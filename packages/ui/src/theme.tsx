@@ -24,7 +24,8 @@ export interface PaletteOption {
   label: string;
 }
 
-const media = typeof window !== "undefined" ? window.matchMedia("(prefers-color-scheme: dark)") : undefined;
+// jsdom (consumers' tests) has a window but no matchMedia: treat it like no window.
+const media = typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : undefined;
 const listeners = new Set<() => void>();
 
 function readStored(key: string): string | null {
