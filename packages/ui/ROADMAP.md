@@ -77,6 +77,19 @@ HodyPesTracker need no changes; they can now replace their native
 `<select>`s, bottom-nav tabs and bare checkboxes when convenient.
 Still deferred: `Toast`.
 
+## v0.5 - live-system pieces for TopoLab (done)
+
+`LogView`, `StatusBadge`, `EmbedFrame`, and in `src/lib` `fetchJson` /
+`ProblemError` and `createReconnectingSocket` / `websocketUrl`: what
+TopoLab's UI needs that isn't about TopoLab. Purely additive - no existing
+component changed shape; checked against HodyPesTracker's typecheck.
+`StatusBadge`'s `pill` variant is the exact tinted Badge HodyPesTracker
+hand-rolls three times (`RequestsPage`, `EmailPage`), so those can switch
+when convenient; Mernel BrokerAdmin's `LogsView` could become a `LogView`.
+module-host's live client keeps its own socket code (contract-checked
+events, the vault-lock close code); it could sit on
+`createReconnectingSocket` if it's ever reworked. Still deferred: `Toast`.
+
 ## Open questions
 
 - No visual direction has been chosen yet (palette, radius, tone) -

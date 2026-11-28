@@ -60,6 +60,19 @@ phone-first pieces HodyPesTracker v2 needed:
   `addMonths`, `formatDate`): never `toISOString()`, which is yesterday
   after midnight in Europe
 
+For dashboards over live systems (TopoLab first; Mernel's admin pages fit too):
+
+- `LogView`: a log tail with follow (pinned to the newest line until you
+  scroll up), a filter, timestamps, sources, and an error tone for stderr
+- `StatusBadge`: a status in a tone (`ok`, `warn`, `error`, `busy`, `idle`),
+  as a dot and label, or `variant="pill"` for the tinted badge look
+- `EmbedFrame`: another app's page in an iframe, with reload and "open in tab"
+- No-React helpers in `src/lib`: `fetchJson` + `ProblemError` (JSON over
+  fetch, RFC 7807 problem details with their `errors` list, both
+  `[{path, message}]` and ASP.NET's `{field: [messages]}`), and
+  `createReconnectingSocket` + `websocketUrl` (a JSON WebSocket with backoff
+  and an `onOpen` hook for resubscribing)
+
 ## Ready-made platform screens
 
 Two optional entries for apps on the self-hosted platform (vault-service +
