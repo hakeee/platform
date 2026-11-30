@@ -11,8 +11,6 @@
     "sourceMap": true,
     "skipLibCheck": true,
     "esModuleInterop": true,
-    "verbatimModuleSyntax": true,
-    "isolatedModules": true,
     "jsx": "react-jsx",
     "types": ["node"],
     "customConditions": ["development"]

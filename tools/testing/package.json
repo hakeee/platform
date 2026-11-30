@@ -1,0 +1,30 @@
+{
+  "name": "@hakeee/testing",
+  "version": "0.1.0",
+  "description": "A module-host test host: in-memory SQLite, migrations, users with unlockable vaults",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "development": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "migrations",
+    "!dist/**/*.test.*"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hakeee/platform.git",
+    "directory": "tools/testing"
+  },
+  "private": true
+}

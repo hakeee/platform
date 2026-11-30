@@ -11,3 +11,6 @@ allowBuilds:
 overrides:
   # exceljs pins uuid 8, which has an advisory (missing buffer bounds checks), fixed in 11.1.1.
   uuid: "^11.1.1"
+# Modules list module-host, drizzle and zod as peers; in this workspace they
+# resolve from the root's devDependencies (one copy each), never from npm.
+autoInstallPeers: false
