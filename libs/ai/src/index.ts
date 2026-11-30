@@ -1,0 +1,400 @@
+/**
+ * AI for apps, independent of the model behind it. A `Provider` talks to one
+ * model (Ollama, any OpenAI-compatible server or cloud API, or a fake for
+ * tests). An `Assistant` puts the rules around it that every app needs:
+ *
+ * - Local first: cloud providers are used only when the caller's consent
+ *   says so (`allowCloud`), never as a silent fallback.
+ * - Prompts are built from named facts the task allows, plus the user's own
+ *   material, with contact details redacted.
+ * - Every call has a timeout, so a slow model never blocks the request that
+ *   asked for it, and reports a usage event with sizes and timings, never text.
+ * - Output is a draft: what to do with it is the app's decision.
+ */
+
+export interface ChatMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+export interface GenerateRequest {
+  messages: readonly ChatMessage[];
+  temperature?: number;
+  maxTokens?: number;
+  /** A JSON Schema the output must follow (providers that support structured output). */
+  jsonSchema?: Record<string, unknown>;
+  signal?: AbortSignal;
+}
+
+export interface GenerateResult {
+  text: string;
+  provider: string;
+  model: string;
+  promptTokens?: number;
+  completionTokens?: number;
+}
+
+export interface Provider {
+  /** A name for logs and settings, e.g. `ollama` or `openai`. */
+  readonly id: string;
+  /** Cloud providers send text off the machine and need consent. */
+  readonly kind: "local" | "cloud";
+  readonly model: string;
+  generate(request: GenerateRequest): Promise<GenerateResult>;
+  /** Text as it's generated, chunk by chunk. */
+  stream?(request: GenerateRequest): AsyncIterable<string>;
+}
+
+type Fetch = typeof fetch;
+
+async function* lines(body: ReadableStream<Uint8Array>): AsyncIterable<string> {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for await (const chunk of body as unknown as AsyncIterable<Uint8Array>) {
+    buffer += decoder.decode(chunk, { stream: true });
+    let nl: number;
+    while ((nl = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, nl).trim();
+      buffer = buffer.slice(nl + 1);
+      if (line) yield line;
+    }
+  }
+  if (buffer.trim()) yield buffer.trim();
+}
+
+async function failure(response: Response, what: string): Promise<Error> {
+  const detail = (await response.text().catch(() => "")).slice(0, 200);
+  return new Error(`${what} failed: ${response.status}${detail ? ` ${detail}` : ""}`);
+}
+
+/** Ollama's chat API (`/api/chat`), local by default. */
+export function ollamaProvider(options: { baseUrl: string; model: string; kind?: "local" | "cloud"; fetch?: Fetch }): Provider {
+  const f = options.fetch ?? fetch;
+  const body = (r: GenerateRequest, stream: boolean) =>
+    JSON.stringify({
+      model: options.model,
+      messages: r.messages,
+      stream,
+      format: r.jsonSchema,
+      options: { temperature: r.temperature ?? 0.3, ...(r.maxTokens ? { num_predict: r.maxTokens } : {}) },
+    });
+  return {
+    id: "ollama",
+    kind: options.kind ?? "local",
+    model: options.model,
+    async generate(r) {
+      const res = await f(`${options.baseUrl}/api/chat`, { method: "POST", headers: { "content-type": "application/json" }, body: body(r, false), signal: r.signal });
+      if (!res.ok) throw await failure(res, "Ollama request");
+      const data = (await res.json()) as { message?: { content?: string }; prompt_eval_count?: number; eval_count?: number };
+      return { text: data.message?.content ?? "", provider: "ollama", model: options.model, promptTokens: data.prompt_eval_count, completionTokens: data.eval_count };
+    },
+    async *stream(r) {
+      const res = await f(`${options.baseUrl}/api/chat`, { method: "POST", headers: { "content-type": "application/json" }, body: body(r, true), signal: r.signal });
+      if (!res.ok || !res.body) throw await failure(res, "Ollama request");
+      for await (const line of lines(res.body)) {
+        const data = JSON.parse(line) as { message?: { content?: string }; done?: boolean };
+        if (data.message?.content) yield data.message.content;
+        if (data.done) return;
+      }
+    },
+  };
+}
+
+/**
+ * Any server speaking the OpenAI chat completions API (`/v1/chat/completions`):
+ * llama.cpp's server, vLLM, LM Studio locally, or a cloud API. `kind` says
+ * which; a cloud provider needs consent before the assistant uses it.
+ */
+export function openAiCompatibleProvider(options: { id?: string; baseUrl: string; model: string; apiKey?: string; kind: "local" | "cloud"; fetch?: Fetch }): Provider {
+  const f = options.fetch ?? fetch;
+  const id = options.id ?? "openai-compatible";
+  const headers = { "content-type": "application/json", ...(options.apiKey ? { authorization: `Bearer ${options.apiKey}` } : {}) };
+  const body = (r: GenerateRequest, stream: boolean) =>
+    JSON.stringify({
+      model: options.model,
+      messages: r.messages,
+      stream,
+      temperature: r.temperature ?? 0.3,
+      ...(r.maxTokens ? { max_tokens: r.maxTokens } : {}),
+      ...(r.jsonSchema ? { response_format: { type: "json_schema", json_schema: { name: "output", schema: r.jsonSchema, strict: true } } } : {}),
+    });
+  return {
+    id,
+    kind: options.kind,
+    model: options.model,
+    async generate(r) {
+      const res = await f(`${options.baseUrl}/v1/chat/completions`, { method: "POST", headers, body: body(r, false), signal: r.signal });
+      if (!res.ok) throw await failure(res, `${id} request`);
+      const data = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+      return { text: data.choices?.[0]?.message?.content ?? "", provider: id, model: options.model, promptTokens: data.usage?.prompt_tokens, completionTokens: data.usage?.completion_tokens };
+    },
+    async *stream(r) {
+      const res = await f(`${options.baseUrl}/v1/chat/completions`, { method: "POST", headers, body: body(r, true), signal: r.signal });
+      if (!res.ok || !res.body) throw await failure(res, `${id} request`);
+      for await (const line of lines(res.body)) {
+        if (!line.startsWith("data:")) continue;
+        const payload = line.slice(5).trim();
+        if (payload === "[DONE]") return;
+        const text = (JSON.parse(payload) as { choices?: { delta?: { content?: string } }[] }).choices?.[0]?.delta?.content;
+        if (text) yield text;
+      }
+    },
+  };
+}
+
+/** A provider that answers with a function: for tests, demos without a model, and offline development. */
+export function fakeProvider(answer: (request: GenerateRequest) => string | Promise<string>, options: { kind?: "local" | "cloud"; delayMs?: number } = {}): Provider {
+  const wait = (signal?: AbortSignal) =>
+    new Promise<void>((resolve, reject) => {
+      if (!options.delayMs) return resolve();
+      const t = setTimeout(resolve, options.delayMs);
+      signal?.addEventListener("abort", () => {
+        clearTimeout(t);
+        reject(signal.reason ?? new Error("aborted"));
+      });
+    });
+  return {
+    id: "fake",
+    kind: options.kind ?? "local",
+    model: "fake",
+    async generate(r) {
+      await wait(r.signal);
+      return { text: await answer(r), provider: "fake", model: "fake" };
+    },
+    async *stream(r) {
+      await wait(r.signal);
+      for (const word of (await answer(r)).split(/(?<=\s)/)) yield word;
+    },
+  };
+}
+
+// --- Prompts -------------------------------------------------------------------
+
+const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/g;
+const PHONE = /(?<!\w)\+?\d[\d\s().-]{7,}\d(?!\w)/g;
+const IBAN = /\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,4})?\b/g;
+
+/** Removes email addresses, phone numbers and IBANs: a model never needs them to write a note. */
+export const redactContacts = (text: string) =>
+  text
+    .replace(EMAIL, "[email]")
+    .replace(IBAN, "[account]")
+    // A phone number has at least 9 digits; dates (8) and times stay.
+    .replace(PHONE, (m) => (m.replace(/\D/g, "").length >= 9 ? "[phone]" : m));
+
+export interface Task {
+  readonly id: string;
+  /** Instructions per language (the output's language), or one text for all. */
+  readonly system: string | Readonly<Record<string, string>>;
+  /** The facts this task may see; anything else passed in is dropped. */
+  readonly facts?: readonly string[];
+  readonly temperature?: number;
+  readonly maxTokens?: number;
+  /** Output longer than this is cut (characters). */
+  readonly maxChars?: number;
+}
+
+export interface DraftInput {
+  /** The language to write in, e.g. `cs`. */
+  language: string;
+  /** Named facts, e.g. `{ lesson: "Agility, 60 min", dog: "Rex" }`; filtered by the task's `facts`. */
+  facts?: Readonly<Record<string, string | number | null | undefined>>;
+  /** The user's own material: bullets, earlier private notes, chosen topics. */
+  material?: readonly string[];
+  /** One-off guidance from the user ("shorter", "more encouraging"). */
+  instruction?: string;
+}
+
+const LANGUAGE_NAMES: Readonly<Record<string, string>> = { cs: "Czech", en: "English", sk: "Slovak", sv: "Swedish", de: "German", pl: "Polish" };
+
+export function buildMessages(task: Task, input: DraftInput): ChatMessage[] {
+  const system = typeof task.system === "string" ? task.system : (task.system[input.language] ?? task.system.en ?? Object.values(task.system)[0] ?? "");
+  const allowed = task.facts ? new Set(task.facts) : null;
+  const facts = Object.entries(input.facts ?? {}).filter(([k, v]) => v !== null && v !== undefined && String(v).trim() && (!allowed || allowed.has(k)));
+  const parts = [
+    facts.length ? `Facts:\n${facts.map(([k, v]) => `- ${k}: ${redactContacts(String(v))}`).join("\n")}` : "",
+    input.material?.length ? `Material from the user:\n${input.material.map((m) => `- ${redactContacts(m)}`).join("\n")}` : "",
+    input.instruction ? `Request: ${redactContacts(input.instruction)}` : "",
+    `Write in ${LANGUAGE_NAMES[input.language] ?? input.language}.`,
+  ].filter(Boolean);
+  return [
+    { role: "system", content: system },
+    { role: "user", content: parts.join("\n\n") },
+  ];
+}
+
+// --- The assistant -------------------------------------------------------------
+
+export interface UsageEvent {
+  task: string;
+  provider: string;
+  model: string;
+  kind: "local" | "cloud";
+  ms: number;
+  inputChars: number;
+  outputChars: number;
+  ok: boolean;
+  error?: string;
+  /** Whatever the app passed in `context` (org, user): ids only. */
+  context?: Readonly<Record<string, string | number>>;
+}
+
+export class AiUnavailableError extends Error {
+  constructor(message = "no AI provider is available for this request") {
+    super(message);
+    this.name = "AiUnavailableError";
+  }
+}
+
+export class AiTimeoutError extends Error {
+  constructor(ms: number) {
+    super(`the AI didn't answer within ${Math.round(ms / 1000)} s`);
+    this.name = "AiTimeoutError";
+  }
+}
+
+export interface AssistantOptions {
+  /** In order of preference. Cloud providers are skipped unless the call allows them. */
+  providers: readonly Provider[];
+  timeoutMs?: number;
+  onUsage?: (event: UsageEvent) => void;
+}
+
+export interface CallOptions {
+  /** The caller has consent to send this text to a cloud provider. */
+  allowCloud?: boolean;
+  /** Ids for the usage event (org, user, record). Never text. */
+  context?: Readonly<Record<string, string | number>>;
+  signal?: AbortSignal;
+}
+
+export interface Draft {
+  text: string;
+  provider: string;
+  model: string;
+  kind: "local" | "cloud";
+  ms: number;
+  /** Always true: the app decides what to do with it. */
+  draft: true;
+}
+
+export function createAssistant(options: AssistantOptions) {
+  const timeoutMs = options.timeoutMs ?? 60_000;
+
+  const pick = (allowCloud: boolean) => {
+    const p = options.providers.find((x) => x.kind === "local" || allowCloud);
+    if (!p) throw new AiUnavailableError(options.providers.length ? "only cloud AI is configured, and this request has no consent to use it" : undefined);
+    return p;
+  };
+
+  const withTimeout = (signal?: AbortSignal) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new AiTimeoutError(timeoutMs)), timeoutMs);
+    signal?.addEventListener("abort", () => controller.abort(signal.reason));
+    return { signal: controller.signal, done: () => clearTimeout(timer) };
+  };
+
+  const report = (task: Task, p: Provider, started: number, messages: readonly ChatMessage[], output: string, call: CallOptions, error?: unknown) =>
+    options.onUsage?.({
+      task: task.id,
+      provider: p.id,
+      model: p.model,
+      kind: p.kind,
+      ms: Date.now() - started,
+      inputChars: messages.reduce((n, m) => n + m.content.length, 0),
+      outputChars: output.length,
+      ok: !error,
+      ...(error ? { error: error instanceof Error ? error.name : "Error" } : {}),
+      ...(call.context ? { context: call.context } : {}),
+    });
+
+  const finish = (task: Task, text: string) => {
+    const t = text.trim();
+    return task.maxChars && t.length > task.maxChars ? t.slice(0, task.maxChars).trimEnd() : t;
+  };
+
+  return {
+    /** Which provider a call would use, or null (for showing "AI unavailable" up front). */
+    providerFor(call: Pick<CallOptions, "allowCloud"> = {}): Pick<Provider, "id" | "kind" | "model"> | null {
+      try {
+        const p = pick(!!call.allowCloud);
+        return { id: p.id, kind: p.kind, model: p.model };
+      } catch {
+        return null;
+      }
+    },
+
+    async draft(task: Task, input: DraftInput, call: CallOptions = {}): Promise<Draft> {
+      const p = pick(!!call.allowCloud);
+      const messages = buildMessages(task, input);
+      const started = Date.now();
+      const t = withTimeout(call.signal);
+      try {
+        const result = await p.generate({ messages, temperature: task.temperature, maxTokens: task.maxTokens, signal: t.signal });
+        const text = finish(task, result.text);
+        report(task, p, started, messages, text, call);
+        return { text, provider: p.id, model: p.model, kind: p.kind, ms: Date.now() - started, draft: true };
+      } catch (error) {
+        const reason = t.signal.aborted && t.signal.reason instanceof AiTimeoutError ? t.signal.reason : error;
+        report(task, p, started, messages, "", call, reason);
+        throw reason;
+      } finally {
+        t.done();
+      }
+    },
+
+    /** The draft as it's written. Falls back to one chunk for providers without streaming. */
+    async *stream(task: Task, input: DraftInput, call: CallOptions = {}): AsyncIterable<string> {
+      const p = pick(!!call.allowCloud);
+      const messages = buildMessages(task, input);
+      const started = Date.now();
+      const t = withTimeout(call.signal);
+      let out = "";
+      try {
+        const source = p.stream ? p.stream({ messages, temperature: task.temperature, maxTokens: task.maxTokens, signal: t.signal }) : (async function* () {
+          yield (await p.generate({ messages, temperature: task.temperature, maxTokens: task.maxTokens, signal: t.signal })).text;
+        })();
+        for await (const chunk of source) {
+          const room = task.maxChars ? task.maxChars - out.length : Infinity;
+          if (room <= 0) break;
+          const piece = chunk.slice(0, room);
+          out += piece;
+          yield piece;
+        }
+        report(task, p, started, messages, out, call);
+      } catch (error) {
+        const reason = t.signal.aborted && t.signal.reason instanceof AiTimeoutError ? t.signal.reason : error;
+        report(task, p, started, messages, out, call, reason);
+        throw reason;
+      } finally {
+        t.done();
+      }
+    },
+
+    /** Output that must match a JSON Schema; `parse` validates it (e.g. a zod schema's `parse`). One retry on invalid output. */
+    async structured<T>(task: Task, input: DraftInput, schema: { jsonSchema: Record<string, unknown>; parse: (value: unknown) => T }, call: CallOptions = {}): Promise<T> {
+      const p = pick(!!call.allowCloud);
+      const messages = buildMessages(task, input);
+      const started = Date.now();
+      let lastError: unknown;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const t = withTimeout(call.signal);
+        try {
+          const result = await p.generate({ messages, temperature: task.temperature ?? 0.1, maxTokens: task.maxTokens, jsonSchema: schema.jsonSchema, signal: t.signal });
+          const value = schema.parse(JSON.parse(result.text));
+          report(task, p, started, messages, result.text, call);
+          return value;
+        } catch (error) {
+          lastError = t.signal.aborted && t.signal.reason instanceof AiTimeoutError ? t.signal.reason : error;
+          if (lastError instanceof AiTimeoutError) break;
+        } finally {
+          t.done();
+        }
+      }
+      report(task, p, started, messages, "", call, lastError);
+      throw lastError;
+    },
+  };
+}
+
+export type Assistant = ReturnType<typeof createAssistant>;
