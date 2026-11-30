@@ -1,0 +1,51 @@
+import { defineContract } from "@hakeee/module-host";
+import { z } from "zod";
+
+export const ref = z.string().regex(/^[a-z][a-z0-9-]*:.+$/).max(120);
+
+export const fileDto = z.object({
+  id: z.number(),
+  name: z.string(),
+  mimeType: z.string(),
+  size: z.number(),
+  sha256: z.string(),
+  uploadedBy: z.number().nullable(),
+  createdAt: z.string(),
+  /** Records the file is attached to (`task:12`, `client:4`). */
+  links: z.array(z.string()),
+  archived: z.boolean(),
+});
+export type FileInfo = z.infer<typeof fileDto>;
+
+/**
+ * Files people upload and attach to records. Bytes live on disk, stored by
+ * their hash (never in SQLite), one directory per org; the database keeps the
+ * metadata and the links. Reading a file needs access to one of the records it
+ * is attached to (the app's rule), having uploaded it, or `files:manageAll`.
+ * Download: `GET <module prefix>/files/download/:id`.
+ */
+export const filesContract = defineContract({
+  id: "files",
+  version: 1,
+  actions: ["manageAll"],
+  queries: {
+    /** Files attached to a record the caller may see. */
+    list: { input: z.object({ ref, includeArchived: z.boolean().optional() }), output: z.array(fileDto), vault: false },
+    get: { input: z.object({ id: z.number() }), output: fileDto, vault: false },
+    /** The bytes, base64, for other modules (e.g. attaching a file to an email). */
+    content: { input: z.object({ id: z.number() }), output: z.object({ name: z.string(), mimeType: z.string(), base64: z.string() }), vault: false, serverOnly: true },
+    usage: { input: z.object({}), output: z.object({ bytes: z.number(), files: z.number(), quota: z.number().nullable() }), vault: false },
+  },
+  commands: {
+    /** Uploads (base64; the size cap applies) and attaches the file to `ref`. The same bytes uploaded twice are stored once. */
+    upload: { input: z.object({ ref, name: z.string().trim().min(1).max(200), mimeType: z.string().max(100), base64: z.string() }), output: fileDto, vault: false },
+    link: { input: z.object({ id: z.number(), ref }), output: fileDto, vault: false },
+    unlink: { input: z.object({ id: z.number(), ref }), output: fileDto, vault: false },
+    setArchived: { input: z.object({ id: z.number(), archived: z.boolean() }), output: fileDto, vault: false },
+  },
+  events: {
+    changed: { payload: z.object({ ref: z.string() }), live: true, invalidates: ["list", "get", "usage"] },
+    /** A file was attached to a record (for automation: "email the client when a document is added"). */
+    attached: z.object({ fileId: z.number(), ref: z.string(), orgId: z.number(), name: z.string() }),
+  },
+});

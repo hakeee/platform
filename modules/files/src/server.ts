@@ -1,0 +1,216 @@
+import { OperationError } from "@hakeee/module-host";
+import { defineServerModule, type Caller } from "@hakeee/module-host/server";
+import { iso, parseRef, resolveOptions, type ModuleOptions, type RefAccess } from "@hakeee/module-kit";
+import { and, eq, inArray } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { filesContract, type FileInfo } from "./contract.js";
+import * as schema from "./schema.js";
+
+const { filesFile, filesLink } = schema;
+type Row = typeof filesFile.$inferSelect;
+
+/** Types browsers display inline are risky to serve from the app's origin (HTML, SVG run script), so only these are accepted. */
+export const DEFAULT_MIME_TYPES = [
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "text/plain",
+  "text/csv",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel",
+  "application/msword",
+  "application/zip",
+];
+
+export interface FilesOptions extends ModuleOptions {
+  /** Where the bytes go: `<dir>/<org>/<hash prefix>/<hash>`. */
+  dir: string;
+  /** Who may read (or attach to) each kind of record. Types with no rule are refused. */
+  access: Readonly<Record<string, RefAccess>>;
+  maxBytes?: number;
+  /** Bytes per org; null = no quota. */
+  quotaBytes?: number | null;
+  mimeTypes?: readonly string[];
+  /** Privacy: which ref type is the client subject (`client:<id>`). Default `client`. */
+  clientRef?: string;
+}
+
+export function createFilesServer(options: FilesOptions) {
+  const { orgOf, now } = resolveOptions(options);
+  const maxBytes = options.maxBytes ?? 20 * 1024 * 1024;
+  const quota = options.quotaBytes === undefined ? 5 * 1024 ** 3 : options.quotaBytes;
+  const mimeTypes = new Set(options.mimeTypes ?? DEFAULT_MIME_TYPES);
+  const clientRef = options.clientRef ?? "client";
+  const pathOf = (orgId: number, sha: string) => join(options.dir, String(orgId), sha.slice(0, 2), sha);
+
+  return defineServerModule({
+    contract: filesContract,
+    schema,
+    migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)),
+    implement: (ctx) => {
+      const { db } = ctx;
+      const linksOf = (ids: number[]) => (ids.length ? db.select().from(filesLink).where(inArray(filesLink.fileId, ids)).all() : []);
+      const toDto = (r: Row, links = linksOf([r.id])): FileInfo => ({
+        id: r.id,
+        name: r.name,
+        mimeType: r.mimeType,
+        size: r.size,
+        sha256: r.sha256,
+        uploadedBy: r.uploadedBy,
+        createdAt: iso(r.createdAt),
+        links: links.filter((l) => l.fileId === r.id).map((l) => l.ref).sort(),
+        archived: r.archived,
+      });
+      const mayAccess = async (call: Caller, ref: string, mode: "read" | "write") => {
+        const parsed = parseRef(ref);
+        const rule = parsed && options.access[parsed.type];
+        return !!rule && !!parsed && (await rule(call, parsed, mode));
+      };
+      const requireRef = async (call: Caller, ref: string, mode: "read" | "write") => {
+        if (!(await mayAccess(call, ref, mode))) throw new OperationError(404, "no such record");
+      };
+      /** A file in the caller's org they may read: uploader, manager, or access to any record it's attached to. */
+      const fileFor = async (call: Caller, id: number) => {
+        const row = db.select().from(filesFile).where(and(eq(filesFile.id, id), eq(filesFile.orgId, orgOf(call)))).get();
+        if (row) {
+          if (row.uploadedBy === call.userId || (await ctx.can(call, "files:manageAll"))) return row;
+          for (const l of linksOf([id])) if (await mayAccess(call, l.ref, "read")) return row;
+        }
+        throw new OperationError(404, "no such file");
+      };
+      const bytesUsed = (orgId: number) => {
+        // Stored once per hash, so count each hash once.
+        const rows = db.select({ sha: filesFile.sha256, size: filesFile.size }).from(filesFile).where(eq(filesFile.orgId, orgId)).all();
+        return [...new Map(rows.map((r) => [r.sha, r.size])).values()].reduce((a, b) => a + b, 0);
+      };
+      /** Deletes bytes no row points at any more. */
+      const collect = (orgId: number, sha: string) => {
+        if (!db.select().from(filesFile).where(and(eq(filesFile.orgId, orgId), eq(filesFile.sha256, sha))).get()) rmSync(pathOf(orgId, sha), { force: true });
+      };
+      const changed = (call: Caller, ref: string) => ctx.emit(call, "changed", { ref });
+
+      ctx.privacy.handle("client", {
+        export: (_call, clientId) => {
+          const ids = db.select().from(filesLink).where(eq(filesLink.ref, `${clientRef}:${clientId}`)).all().map((l) => l.fileId);
+          const rows = ids.length ? db.select().from(filesFile).where(inArray(filesFile.id, ids)).all() : [];
+          return rows.length ? { files: rows.map((r) => ({ ...toDto(r), base64: existsSync(pathOf(r.orgId, r.sha256)) ? readFileSync(pathOf(r.orgId, r.sha256)).toString("base64") : null })) } : undefined;
+        },
+        // Files attached only to the client go; files also attached elsewhere (e.g. an invoice) lose the client link.
+        erase: (_call, clientId) => {
+          const ref = `${clientRef}:${clientId}`;
+          const ids = db.select().from(filesLink).where(eq(filesLink.ref, ref)).all().map((l) => l.fileId);
+          db.delete(filesLink).where(eq(filesLink.ref, ref)).run();
+          let removed = 0;
+          for (const r of ids.length ? db.select().from(filesFile).where(inArray(filesFile.id, ids)).all() : []) {
+            if (linksOf([r.id]).length) continue;
+            db.delete(filesFile).where(eq(filesFile.id, r.id)).run();
+            collect(r.orgId, r.sha256);
+            removed++;
+          }
+          return { removed, kept: ids.length > removed ? [{ count: ids.length - removed, why: "also attached to other records" }] : [] };
+        },
+      });
+      ctx.privacy.handle("user", {
+        export: (_call, userId) => {
+          const n = db.select({ id: filesFile.id }).from(filesFile).where(eq(filesFile.uploadedBy, userId)).all().length;
+          return n ? { filesUploaded: n } : undefined;
+        },
+        erase: (_call, userId) => ({ anonymized: db.update(filesFile).set({ uploadedBy: null }).where(eq(filesFile.uploadedBy, userId)).run().changes }),
+      });
+
+      ctx.routes((app) => {
+        app.get<{ Params: { id: string } }>("/download/:id", async (request, reply) => {
+          const call = ctx.requireCall(request, reply);
+          if (!call) return;
+          try {
+            const row = await fileFor(call, Number(request.params.id));
+            reply
+              .header("content-type", row.mimeType)
+              .header("content-disposition", `attachment; filename*=UTF-8''${encodeURIComponent(row.name)}`)
+              .header("x-content-type-options", "nosniff")
+              .header("cache-control", "private, no-store");
+            return reply.send(readFileSync(pathOf(row.orgId, row.sha256)));
+          } catch (error) {
+            if (error instanceof OperationError) return reply.code(error.status).send({ error: error.message });
+            throw error;
+          }
+        });
+      });
+
+      return {
+        queries: {
+          list: async (call, { ref, includeArchived }) => {
+            await requireRef(call, ref, "read");
+            const ids = db.select().from(filesLink).where(eq(filesLink.ref, ref)).all().map((l) => l.fileId);
+            if (!ids.length) return [];
+            const rows = db.select().from(filesFile).where(and(inArray(filesFile.id, ids), eq(filesFile.orgId, orgOf(call)))).all().filter((r) => includeArchived || !r.archived);
+            const links = linksOf(rows.map((r) => r.id));
+            return rows.sort((a, b) => b.createdAt - a.createdAt).map((r) => toDto(r, links));
+          },
+          get: async (call, { id }) => toDto(await fileFor(call, id)),
+          content: async (call, { id }) => {
+            const row = await fileFor(call, id);
+            return { name: row.name, mimeType: row.mimeType, base64: readFileSync(pathOf(row.orgId, row.sha256)).toString("base64") };
+          },
+          usage: (call) => {
+            const orgId = orgOf(call);
+            return { bytes: bytesUsed(orgId), files: db.select({ id: filesFile.id }).from(filesFile).where(eq(filesFile.orgId, orgId)).all().length, quota };
+          },
+        },
+        commands: {
+          upload: async (call, { ref, name, mimeType, base64 }) => {
+            await requireRef(call, ref, "write");
+            const type = mimeType.split(";")[0]!.trim().toLowerCase();
+            if (!mimeTypes.has(type)) throw new OperationError(415, `files of type ${type || "unknown"} aren't accepted`);
+            const data = Buffer.from(base64, "base64");
+            if (!data.length) throw new OperationError(400, "the file is empty");
+            if (data.length > maxBytes) throw new OperationError(413, `files can be at most ${Math.round(maxBytes / 1024 / 1024)} MB`);
+            const orgId = orgOf(call);
+            const sha = createHash("sha256").update(data).digest("hex");
+            const target = pathOf(orgId, sha);
+            if (!existsSync(target)) {
+              if (quota !== null && bytesUsed(orgId) + data.length > quota) throw new OperationError(413, "the organization's file storage is full");
+              mkdirSync(join(target, ".."), { recursive: true });
+              // Write then rename, so a crash never leaves a half-written file under its hash.
+              writeFileSync(`${target}.part`, data);
+              renameSync(`${target}.part`, target);
+            }
+            const row = db.insert(filesFile).values({ orgId, name: name.replace(/[/\\\0]/g, "_"), mimeType: type, size: data.length, sha256: sha, uploadedBy: call.userId, createdAt: now() }).returning().get();
+            db.insert(filesLink).values({ fileId: row.id, ref }).run();
+            await ctx.emit(call, "attached", { fileId: row.id, ref, orgId, name: row.name });
+            await changed(call, ref);
+            return toDto(row);
+          },
+          link: async (call, { id, ref }) => {
+            const row = await fileFor(call, id);
+            await requireRef(call, ref, "write");
+            const added = db.insert(filesLink).values({ fileId: id, ref }).onConflictDoNothing().run().changes > 0;
+            if (added) await ctx.emit(call, "attached", { fileId: id, ref, orgId: row.orgId, name: row.name });
+            await changed(call, ref);
+            return toDto(row);
+          },
+          unlink: async (call, { id, ref }) => {
+            const row = await fileFor(call, id);
+            await requireRef(call, ref, "write");
+            db.delete(filesLink).where(and(eq(filesLink.fileId, id), eq(filesLink.ref, ref))).run();
+            await changed(call, ref);
+            return toDto(row);
+          },
+          setArchived: async (call, { id, archived }) => {
+            const row = await fileFor(call, id);
+            if (row.uploadedBy !== call.userId && !(await ctx.can(call, "files:manageAll"))) throw new OperationError(403, "only the uploader can archive this file");
+            const updated = db.update(filesFile).set({ archived }).where(eq(filesFile.id, id)).returning().get();
+            for (const l of linksOf([id])) await changed(call, l.ref);
+            return toDto(updated);
+          },
+        },
+      };
+    },
+  });
+}

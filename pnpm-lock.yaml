@@ -82,6 +82,16 @@ importers:
 
   libs/schedule: {}
 
+  modules/files:
+    dependencies:
+      '@hakeee/module-kit':
+        specifier: workspace:*
+        version: link:../../libs/module-kit
+    devDependencies:
+      '@hakeee/testing':
+        specifier: workspace:*
+        version: link:../../tools/testing
+
   modules/notes:
     dependencies:
       '@hakeee/module-kit':
