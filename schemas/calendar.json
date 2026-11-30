@@ -1,0 +1,205 @@
+{
+  "id": "calendar",
+  "version": 1,
+  "actions": [],
+  "operations": {
+    "mine": {
+      "kind": "query",
+      "path": "/calendar/rpc/mine",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "number"
+            },
+            "kind": {
+              "type": "string"
+            },
+            "param": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "createdAt": {
+              "type": "string"
+            },
+            "lastUsedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "param",
+            "label",
+            "createdAt",
+            "lastUsedAt"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "kinds": {
+      "kind": "query",
+      "path": "/calendar/rpc/kinds",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "needsParam": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "label",
+            "needsParam"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "create": {
+      "kind": "command",
+      "path": "/calendar/rpc/create",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "param": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "feed": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "number"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "param": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "lastUsedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "param",
+              "label",
+              "createdAt",
+              "lastUsedAt"
+            ],
+            "additionalProperties": false
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "feed",
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "revoke": {
+      "kind": "command",
+      "path": "/calendar/rpc/revoke",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "revoked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "revoked"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "events": {
+    "changed": {
+      "live": true,
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      }
+    }
+  }
+}

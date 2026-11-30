@@ -1,0 +1,354 @@
+{
+  "id": "ai",
+  "version": 1,
+  "actions": [
+    "ai:manage"
+  ],
+  "operations": {
+    "status": {
+      "kind": "query",
+      "path": "/ai/rpc/status",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "allowCloud": {
+            "type": "boolean"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "local",
+                      "cloud"
+                    ]
+                  },
+                  "model": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "model"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "enabled",
+          "allowCloud",
+          "provider",
+          "tasks"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "settings": {
+      "kind": "query",
+      "path": "/ai/rpc/settings",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "allowCloud": {
+            "type": "boolean"
+          },
+          "consentBy": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "consentAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "consentText": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "enabled",
+          "allowCloud",
+          "consentBy",
+          "consentAt",
+          "consentText"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "usage": {
+      "kind": "query",
+      "path": "/ai/rpc/usage",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 366
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "task": {
+              "type": "string"
+            },
+            "provider": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string"
+            },
+            "calls": {
+              "type": "number"
+            },
+            "failed": {
+              "type": "number"
+            },
+            "avgMs": {
+              "type": "number"
+            },
+            "inputChars": {
+              "type": "number"
+            },
+            "outputChars": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "task",
+            "provider",
+            "kind",
+            "calls",
+            "failed",
+            "avgMs",
+            "inputChars",
+            "outputChars"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "draft": {
+      "kind": "command",
+      "path": "/ai/rpc/draft",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^[a-z]{2,3}$"
+          },
+          "facts": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "material": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 5000
+            }
+          },
+          "instruction": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "task",
+          "language"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "local",
+              "cloud"
+            ]
+          },
+          "ms": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "text",
+          "provider",
+          "model",
+          "kind",
+          "ms"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "saveSettings": {
+      "kind": "command",
+      "path": "/ai/rpc/saveSettings",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "allowCloud": {
+            "type": "boolean"
+          },
+          "consentText": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "enabled",
+          "allowCloud"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "allowCloud": {
+            "type": "boolean"
+          },
+          "consentBy": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "consentAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "consentText": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "enabled",
+          "allowCloud",
+          "consentBy",
+          "consentAt",
+          "consentText"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "events": {}
+}

@@ -1,0 +1,38 @@
+name: ci
+
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      # module-host and vault-service are linked from sibling checkouts (link:../module-host) until they move in here.
+      - uses: actions/checkout@v4
+        with: { path: platform }
+      - uses: actions/checkout@v4
+        with: { repository: hakeee/module-host, path: module-host }
+      - uses: actions/checkout@v4
+        with: { repository: hakeee/vault-service, path: vault-service }
+      - uses: pnpm/action-setup@v4
+        with: { version: 11.25.0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: pnpm install --frozen-lockfile
+        working-directory: vault-service
+      - run: pnpm install --frozen-lockfile
+        working-directory: module-host
+      - run: pnpm install --frozen-lockfile
+        working-directory: platform
+      - run: pnpm -r run typecheck
+        working-directory: platform
+      - run: pnpm -r run test
+        working-directory: platform
+      - run: pnpm -r run build
+        working-directory: platform
+      - name: Contract schemas are up to date
+        working-directory: platform
+        run: pnpm schemas && git diff --exit-code schemas

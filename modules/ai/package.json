@@ -1,0 +1,77 @@
+{
+  "name": "@hakeee/module-ai",
+  "version": "0.1.0",
+  "description": "AI drafting per org: settings, consent for cloud models, usage log, streaming",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "development": "./src/index.ts",
+      "default": "./dist/index.js"
+    },
+    "./contract": {
+      "types": "./src/contract.ts",
+      "development": "./src/contract.ts",
+      "default": "./dist/contract.js"
+    },
+    "./schema": {
+      "types": "./src/schema.ts",
+      "development": "./src/schema.ts",
+      "default": "./dist/schema.js"
+    },
+    "./server": {
+      "types": "./src/server.ts",
+      "development": "./src/server.ts",
+      "default": "./dist/server.js"
+    }
+  },
+  "files": [
+    "dist",
+    "migrations",
+    "!dist/**/*.test.*"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "generate": "../../scripts/generate.sh ai"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./contract": {
+        "types": "./dist/contract.d.ts",
+        "default": "./dist/contract.js"
+      },
+      "./schema": {
+        "types": "./dist/schema.d.ts",
+        "default": "./dist/schema.js"
+      },
+      "./server": {
+        "types": "./dist/server.d.ts",
+        "default": "./dist/server.js"
+      }
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hakeee/platform.git",
+    "directory": "modules/ai"
+  },
+  "peerDependencies": {
+    "@hakeee/module-host": "^0.1.0",
+    "drizzle-orm": "^0.45.0",
+    "zod": "^4.0.0"
+  },
+  "dependencies": {
+    "@hakeee/module-kit": "workspace:*",
+    "@hakeee/ai": "workspace:*"
+  },
+  "devDependencies": {
+    "@hakeee/testing": "workspace:*"
+  }
+}
