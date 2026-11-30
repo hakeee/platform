@@ -1,0 +1,301 @@
+import { OperationError } from "@hakeee/module-host";
+import { defineServerModule, type Caller } from "@hakeee/module-host/server";
+import { iso, isoOrNull, json, resolveOptions, type ModuleOptions } from "@hakeee/module-kit";
+import { and, desc, eq, inArray, isNull, lt, lte, or, type SQL } from "drizzle-orm";
+import { fileURLToPath } from "node:url";
+import { messagingContract, type Message, type MessageTemplate } from "./contract.js";
+import * as schema from "./schema.js";
+import { maskSecrets, renderMessage, templateProblem } from "./templates.js";
+
+const { messagingMessage, messagingTemplate, messagingAttachment } = schema;
+type Row = typeof messagingMessage.$inferSelect;
+
+export interface TemplateDef {
+  readonly label: string;
+  readonly placeholders: readonly string[];
+  /** Placeholders that carry a secret (an invite link): text only, masked when shown, wiped once sent. */
+  readonly secret?: readonly string[];
+  /** The built-in subject and body per language. */
+  readonly defaults: Readonly<Record<string, { readonly subject: string; readonly body: string }>>;
+}
+
+export interface OutgoingEmail {
+  from: string;
+  replyTo: string | null;
+  to: string;
+  toName: string | null;
+  subject: string;
+  text: string;
+  attachments: { filename: string; contentType: string; data: Buffer }[];
+}
+
+/** Delivers one email or throws. `smtpTransport` (`./smtp`) is the usual one. */
+export interface Transport {
+  send(email: OutgoingEmail): Promise<void>;
+}
+
+export interface MessagingOptions extends ModuleOptions {
+  templates: Readonly<Record<string, TemplateDef>>;
+  languages: readonly string[];
+  /** Null = no mail server: messages are held until one is configured. */
+  transport: Transport | null;
+  /** The sender per org (one domain per org, or the same for all), and vars every template gets (e.g. `business`). */
+  senderOf: (orgId: number) => { from: string; replyTo?: string; vars?: Readonly<Record<string, string>> };
+  /** Send in the background (a timer and after each send). Off in tests: call `deliver`. Default on. */
+  autoSend?: boolean;
+  /** Sent emails not tied to a person are deleted after this many days. Default 90. */
+  unlinkedRetentionDays?: number;
+  /** Privacy: which subject type is the client (`client:<id>`). Default `client`. */
+  clientSubject?: string;
+}
+
+/** Retries after 1, 5, 30 minutes, 2 and 12 hours; then it stays failed. */
+const BACKOFF_MS = [60_000, 300_000, 1_800_000, 7_200_000, 43_200_000];
+
+/** A refused connection to a host with several addresses is an AggregateError with an empty message. */
+function errorText(error: unknown): string {
+  const e = error as { message?: string; code?: string; errors?: { message?: string; code?: string }[] };
+  const inner = (e.errors ?? []).map((x) => x.message || x.code).filter(Boolean);
+  return e.message || [e.code, ...inner].filter(Boolean).join(": ") || String(error);
+}
+
+export function createMessagingServer(options: MessagingOptions) {
+  const { orgOf, now } = resolveOptions(options);
+  const retentionMs = (options.unlinkedRetentionDays ?? 90) * 86_400_000;
+  const clientSubject = options.clientSubject ?? "client";
+
+  return defineServerModule({
+    contract: messagingContract,
+    schema,
+    migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)),
+    implement: (ctx) => {
+      const { db } = ctx;
+      const secretsOf = (r: Pick<Row, "secrets">) => json<string[]>(r.secrets, []);
+      const attachmentNames = (ids: number[]) => {
+        const out = new Map<number, string[]>();
+        if (ids.length)
+          for (const a of db.select({ messageId: messagingAttachment.messageId, filename: messagingAttachment.filename }).from(messagingAttachment).where(inArray(messagingAttachment.messageId, ids)).all())
+            out.set(a.messageId, [...(out.get(a.messageId) ?? []), a.filename]);
+        return out;
+      };
+      const toDto = (r: Row, names: string[] = []): Message => ({
+        id: r.id,
+        to: r.to,
+        toName: r.toName,
+        subject: maskSecrets(r.subject, secretsOf(r)),
+        text: maskSecrets(r.text, secretsOf(r)),
+        language: r.language,
+        template: r.template,
+        ref: r.ref,
+        about: r.subjectRef,
+        status: r.status,
+        attempts: r.attempts,
+        error: r.error,
+        createdBy: r.createdBy,
+        createdAt: iso(r.createdAt),
+        sentAt: isoOrNull(r.sentAt),
+        attachments: names,
+      });
+      const def = (key: string) => {
+        const d = options.templates[key];
+        if (!d) throw new OperationError(400, `unknown template "${key}"`);
+        return d;
+      };
+      const checkLanguage = (language: string) => {
+        if (!options.languages.includes(language)) throw new OperationError(400, `unknown language "${language}"`);
+      };
+      const templateOf = (orgId: number, key: string, language: string): MessageTemplate => {
+        const d = def(key);
+        const row = db.select().from(messagingTemplate).where(and(eq(messagingTemplate.orgId, orgId), eq(messagingTemplate.key, key), eq(messagingTemplate.language, language))).get();
+        const builtIn = d.defaults[language] ?? d.defaults[options.languages[0]!] ?? Object.values(d.defaults)[0] ?? { subject: key, body: "" };
+        return { key, label: d.label, language, subject: row?.subject ?? builtIn.subject, body: row?.body ?? builtIn.body, placeholders: [...d.placeholders], custom: !!row };
+      };
+      const removeMessages = (where: SQL) => {
+        const ids = db.select({ id: messagingMessage.id }).from(messagingMessage).where(where).all().map((r) => r.id);
+        if (!ids.length) return 0;
+        db.delete(messagingAttachment).where(inArray(messagingAttachment.messageId, ids)).run();
+        return db.delete(messagingMessage).where(inArray(messagingMessage.id, ids)).run().changes;
+      };
+      const changed = (call: Caller) => ctx.emit(call, "changed", {});
+
+      let sending: Promise<{ sent: number; failed: number }> | null = null;
+      /** Sends what's due, one at a time. Overlapping calls share one run. */
+      const pump = () => {
+        if (!options.transport) return Promise.resolve({ sent: 0, failed: 0 });
+        // Cleared in .finally (not inside the run): a run with nothing to send finishes synchronously.
+        sending ??= (async () => {
+          const result = { sent: 0, failed: 0 };
+          {
+            for (;;) {
+              const t = now();
+              const next = db
+                .select()
+                .from(messagingMessage)
+                .where(or(eq(messagingMessage.status, "queued"), and(eq(messagingMessage.status, "failed"), lte(messagingMessage.nextAttemptAt, t))))
+                .orderBy(messagingMessage.id)
+                .get();
+              if (!next) break;
+              const attempts = next.attempts + 1;
+              const files = db.select().from(messagingAttachment).where(eq(messagingAttachment.messageId, next.id)).all();
+              try {
+                await options.transport!.send({
+                  from: next.fromAddress ?? options.senderOf(next.orgId).from,
+                  replyTo: next.replyTo,
+                  to: next.to,
+                  toName: next.toName,
+                  subject: next.subject,
+                  text: next.text,
+                  attachments: files.map((f) => ({ filename: f.filename, contentType: f.contentType, data: f.data })),
+                });
+                // Delivered: the secrets have done their job and needn't stay in the database.
+                const secrets = secretsOf(next);
+                db.update(messagingMessage)
+                  .set({ status: "sent", attempts, sentAt: now(), error: null, nextAttemptAt: null, ...(secrets.length ? { subject: maskSecrets(next.subject, secrets), text: maskSecrets(next.text, secrets), secrets: null } : {}) })
+                  .where(eq(messagingMessage.id, next.id))
+                  .run();
+                result.sent++;
+              } catch (error) {
+                const delay = BACKOFF_MS[attempts - 1];
+                db.update(messagingMessage)
+                  .set({ status: "failed", attempts, error: errorText(error).slice(0, 500), nextAttemptAt: delay === undefined ? null : now() + delay })
+                  .where(eq(messagingMessage.id, next.id))
+                  .run();
+                result.failed++;
+              }
+            }
+            removeMessages(and(isNull(messagingMessage.subjectRef), eq(messagingMessage.status, "sent"), lt(messagingMessage.sentAt, now() - retentionMs))!);
+          }
+          return result;
+        })().finally(() => {
+          sending = null;
+        });
+        return sending;
+      };
+      if (options.autoSend !== false) {
+        setInterval(() => void pump(), 30_000).unref();
+        // Whatever was waiting when the server stopped.
+        setTimeout(() => void pump(), 2_000).unref();
+      }
+
+      ctx.privacy.handle("client", {
+        export: (_call, clientId) => {
+          const rows = db.select().from(messagingMessage).where(eq(messagingMessage.subjectRef, `${clientSubject}:${clientId}`)).all();
+          return rows.length ? { emails: rows.map((r) => ({ to: r.to, subject: toDto(r).subject, text: toDto(r).text, status: r.status, createdAt: iso(r.createdAt), sentAt: isoOrNull(r.sentAt) })) } : undefined;
+        },
+        erase: (_call, clientId, { terms }) => {
+          const removed = removeMessages(eq(messagingMessage.subjectRef, `${clientSubject}:${clientId}`));
+          // Emails never linked to the client may still name them: listed for a person to review.
+          const words = terms.map((t) => t.trim().toLowerCase()).filter((t) => t.length > 1);
+          const review = words.length
+            ? db
+                .select()
+                .from(messagingMessage)
+                .where(isNull(messagingMessage.subjectRef))
+                .all()
+                .filter((r) => words.some((w) => `${r.toName ?? ""} ${r.text}`.toLowerCase().includes(w)))
+                .map((r) => ({ what: `Email to ${r.to} on ${iso(r.createdAt).slice(0, 10)}`, ref: `message:${r.id}`, excerpt: r.subject }))
+            : [];
+          return { removed, review };
+        },
+      });
+      ctx.privacy.handle("user", {
+        export: (_call, userId) => {
+          const n = db.select({ id: messagingMessage.id }).from(messagingMessage).where(eq(messagingMessage.createdBy, userId)).all().length;
+          return n ? { emailsSentOnTheirAction: n } : undefined;
+        },
+        erase: (_call, userId) => ({ anonymized: db.update(messagingMessage).set({ createdBy: null }).where(eq(messagingMessage.createdBy, userId)).run().changes }),
+      });
+
+      return {
+        queries: {
+          status: (call) => ({ configured: options.transport !== null, from: options.senderOf(orgOf(call)).from }),
+          messages: (call, { about, ref, status, limit = 200 }) => {
+            const rows = db
+              .select()
+              .from(messagingMessage)
+              .where(and(eq(messagingMessage.orgId, orgOf(call)), about ? eq(messagingMessage.subjectRef, about) : undefined, ref ? eq(messagingMessage.ref, ref) : undefined, status ? eq(messagingMessage.status, status) : undefined))
+              .orderBy(desc(messagingMessage.id))
+              .limit(limit)
+              .all();
+            const names = attachmentNames(rows.map((r) => r.id));
+            return rows.map((r) => toDto(r, names.get(r.id)));
+          },
+          templates: (call) => Object.keys(options.templates).flatMap((key) => options.languages.map((language) => templateOf(orgOf(call), key, language))),
+        },
+        commands: {
+          send: async (call, input) => {
+            checkLanguage(input.language);
+            const d = def(input.template);
+            const orgId = orgOf(call);
+            const sender = options.senderOf(orgId);
+            const { subject, text, secrets } = renderMessage(templateOf(orgId, input.template, input.language), { ...sender.vars, ...input.vars }, [...(d.secret ?? []), ...(input.secretVars ?? [])]);
+            const row = db
+              .insert(messagingMessage)
+              .values({
+                orgId,
+                to: input.to,
+                toName: input.toName ?? null,
+                fromAddress: sender.from,
+                replyTo: sender.replyTo ?? null,
+                subject,
+                text,
+                language: input.language,
+                template: input.template,
+                ref: input.ref ?? null,
+                subjectRef: input.about ?? null,
+                status: options.transport ? "queued" : "held",
+                createdBy: call.userId,
+                createdAt: now(),
+                secrets: secrets.length ? JSON.stringify(secrets) : null,
+              })
+              .returning()
+              .get();
+            for (const a of input.attachments ?? []) db.insert(messagingAttachment).values({ messageId: row.id, filename: a.filename, contentType: a.contentType, data: Buffer.from(a.base64, "base64") }).run();
+            if (options.autoSend !== false) void pump();
+            await changed(call);
+            return { id: row.id, status: row.status };
+          },
+          link: async (call, { ref, about }) => {
+            const linked = db.update(messagingMessage).set({ subjectRef: about }).where(and(eq(messagingMessage.orgId, orgOf(call)), eq(messagingMessage.ref, ref), isNull(messagingMessage.subjectRef))).run().changes;
+            if (linked) await changed(call);
+            return { linked };
+          },
+          saveTemplate: async (call, { key, language, subject, body }) => {
+            checkLanguage(language);
+            const problem = templateProblem(subject, def(key).secret);
+            if (problem) throw new OperationError(400, problem);
+            const orgId = orgOf(call);
+            db.insert(messagingTemplate)
+              .values({ orgId, key, language, subject, body, updatedAt: now() })
+              .onConflictDoUpdate({ target: [messagingTemplate.orgId, messagingTemplate.key, messagingTemplate.language], set: { subject, body, updatedAt: now() } })
+              .run();
+            await changed(call);
+            return templateOf(orgId, key, language);
+          },
+          resetTemplate: async (call, { key, language }) => {
+            def(key);
+            const orgId = orgOf(call);
+            db.delete(messagingTemplate).where(and(eq(messagingTemplate.orgId, orgId), eq(messagingTemplate.key, key), eq(messagingTemplate.language, language))).run();
+            await changed(call);
+            return templateOf(orgId, key, language);
+          },
+          retry: async (call, { id }) => {
+            const row = db.select().from(messagingMessage).where(and(eq(messagingMessage.id, id), eq(messagingMessage.orgId, orgOf(call)))).get();
+            if (!row) throw new OperationError(404, "no such message");
+            if (row.status === "sent" || row.status === "queued") throw new OperationError(409, `already ${row.status}`);
+            if (!options.transport) throw new OperationError(409, "no mail server is configured");
+            db.update(messagingMessage).set({ status: "queued", nextAttemptAt: null }).where(eq(messagingMessage.id, id)).run();
+            await pump();
+            await changed(call);
+            return toDto(db.select().from(messagingMessage).where(eq(messagingMessage.id, id)).get()!, attachmentNames([id]).get(id));
+          },
+          deliver: async (call) => {
+            const result = await pump();
+            if (result.sent || result.failed) await changed(call);
+            return result;
+          },
+        },
+      };
+    },
+  });
+}

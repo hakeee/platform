@@ -92,6 +92,22 @@ importers:
         specifier: workspace:*
         version: link:../../tools/testing
 
+  modules/messaging:
+    dependencies:
+      '@hakeee/module-kit':
+        specifier: workspace:*
+        version: link:../../libs/module-kit
+      nodemailer:
+        specifier: ^10.6.0
+        version: 10.6.1
+    devDependencies:
+      '@hakeee/testing':
+        specifier: workspace:*
+        version: link:../../tools/testing
+      '@types/nodemailer':
+        specifier: 8.0.2
+        version: 8.0.2
+
   modules/notes:
     dependencies:
       '@hakeee/module-kit':
@@ -767,6 +783,9 @@ packages:
 
   '@types/node@24.19.4':
     resolution: {integrity: sha512-s04odlR3ksJrLu7QLi+pddkWLD0RmSbcP9KuWn2/ozQKAp/YgwBC/6x9kJj8yAzZnGPfxePm7zm7nysVPCRagw==}
+
+  '@types/nodemailer@8.0.2':
+    resolution: {integrity: sha512-c7M5ox8p0nEOfbJ2E9Qcmt8/QCu/VzsiAhzBiZbvky2PhKZDHpKB3sQHBM5MEZNkCfBOaS6S9//AGPRTNB7IaA==}
 
   '@types/react@19.3.3':
     resolution: {integrity: sha512-K8uWpJc4teiuOPdiP1umjeA9rGMgVPiXuoL66fcS1QlwBT1WMqY8PORmub9FadopIs+RCW6siYEs7Lpq+vDlog==}
@@ -1541,6 +1560,10 @@ packages:
   node-addon-api@8.9.2:
     resolution: {integrity: sha512-VijLXbi3UACN69I0JVXJsX4tjACjNoQDgv2gTF6sx2wWEi8tkSg2eX8p5gSIFi8z2+DL3oHmY6OyKce38SDolg==}
     engines: {node: ^18 || ^20 || >= 21}
+
+  nodemailer@10.6.1:
+    resolution: {integrity: sha512-d7kfFfS/tR4Aca+SBvRaQ+MXKNv7d2JiRe5TxaRcFT/kYMh4GGPnW9aKksTIEvyEbA7d/7HYWE4YPDEHxzJj/g==}
+    engines: {node: '>=20.0.0'}
 
   normalize-path@3.0.0:
     resolution: {integrity: sha512-6eZs5Ls3WtCisHWp9S2GUy8dqkpGi4BVSz3GaqiE6ezub0512ESztXUwUB6C6IKbQkY2Pnb/mD4WYojCRwcwLA==}
@@ -2360,6 +2383,10 @@ snapshots:
   '@types/node@24.19.4':
     dependencies:
       undici-types: 7.24.6
+
+  '@types/nodemailer@8.0.2':
+    dependencies:
+      '@types/node': 24.19.4
 
   '@types/react@19.3.3':
     dependencies:
@@ -3216,6 +3243,8 @@ snapshots:
     optional: true
 
   node-addon-api@8.9.2: {}
+
+  nodemailer@10.6.1: {}
 
   normalize-path@3.0.0: {}
 

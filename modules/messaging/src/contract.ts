@@ -1,0 +1,98 @@
+import { defineContract } from "@hakeee/module-host";
+import { z } from "zod";
+
+export const messageStatus = z.enum(["queued", "sent", "failed", "held"]);
+export type MessageStatus = z.infer<typeof messageStatus>;
+const language = z.string().regex(/^[a-z]{2,3}$/);
+const ref = z.string().max(120);
+
+export const templateDto = z.object({
+  key: z.string(),
+  label: z.string(),
+  language: z.string(),
+  subject: z.string(),
+  body: z.string(),
+  placeholders: z.array(z.string()),
+  /** Changed by someone in this org (false = the app's built-in text). */
+  custom: z.boolean(),
+});
+export type MessageTemplate = z.infer<typeof templateDto>;
+
+export const messageDto = z.object({
+  id: z.number(),
+  to: z.string(),
+  toName: z.string().nullable(),
+  subject: z.string(),
+  /** With secret values masked. */
+  text: z.string(),
+  language: z.string(),
+  template: z.string(),
+  /** What it's about, e.g. `booking:12` or `invoice:3`. */
+  ref: z.string().nullable(),
+  /** Who it's about, e.g. `client:4` (for the person's email history and GDPR). */
+  about: z.string().nullable(),
+  /** held = not sent because no mail server is configured (send it later). */
+  status: messageStatus,
+  attempts: z.number(),
+  error: z.string().nullable(),
+  createdBy: z.number().nullable(),
+  createdAt: z.string(),
+  sentAt: z.string().nullable(),
+  attachments: z.array(z.string()),
+});
+export type Message = z.infer<typeof messageDto>;
+
+const attachment = z.object({ filename: z.string().min(1).max(120), contentType: z.string().max(100), base64: z.string().max(14_000_000) });
+
+/**
+ * Email as an outbox: every email is a stored, rendered message sent in the
+ * background with retries, so a slow or broken mail server never fails the
+ * request that caused it. Without a mail server nothing is lost: messages wait
+ * as `held`. Templates are plain text with `{placeholders}`, registered by the
+ * app per language; each org can override them. Modules send through `send`.
+ */
+export const messagingContract = defineContract({
+  id: "messaging",
+  version: 1,
+  queries: {
+    status: { input: z.object({}), output: z.object({ configured: z.boolean(), from: z.string().nullable() }), vault: false },
+    /** Newest first, in the caller's org. */
+    messages: {
+      input: z.object({ about: ref.optional(), ref: ref.optional(), status: messageStatus.optional(), limit: z.number().int().min(1).max(500).optional() }),
+      output: z.array(messageDto),
+      vault: false,
+    },
+    templates: { input: z.object({}), output: z.array(templateDto), vault: false },
+  },
+  commands: {
+    /** Renders a template and queues the email, as the caller. */
+    send: {
+      input: z.object({
+        to: z.email(),
+        toName: z.string().max(200).optional(),
+        template: z.string().max(60),
+        language,
+        vars: z.record(z.string(), z.string()),
+        /** Vars nobody may read back (an invite link): masked on the email page, wiped once sent. */
+        secretVars: z.array(z.string()).optional(),
+        about: ref.nullable().optional(),
+        ref: ref.optional(),
+        attachments: z.array(attachment).max(5).optional(),
+      }),
+      output: z.object({ id: z.number(), status: messageStatus }),
+      vault: false,
+      serverOnly: true,
+    },
+    /** Ties earlier emails about `ref` (a booking request) to the person they turned out to be. */
+    link: { input: z.object({ ref, about: ref }), output: z.object({ linked: z.number() }), vault: false, serverOnly: true },
+    saveTemplate: { input: z.object({ key: z.string().max(60), language, subject: z.string().trim().min(1).max(200), body: z.string().trim().min(1).max(10_000) }), output: templateDto, vault: false },
+    resetTemplate: { input: z.object({ key: z.string().max(60), language }), output: templateDto, vault: false },
+    /** A held or failed message, again now. */
+    retry: { input: z.object({ id: z.number() }), output: messageDto, vault: false },
+    /** Sends what's due now (the background timer does this too). */
+    deliver: { input: z.object({}), output: z.object({ sent: z.number(), failed: z.number() }), vault: false, serverOnly: true },
+  },
+  events: {
+    changed: { payload: z.object({}), live: true, invalidates: ["messages", "templates"] },
+  },
+});
