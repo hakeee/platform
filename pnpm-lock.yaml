@@ -157,6 +157,16 @@ importers:
         specifier: ^3.6.4
         version: 3.6.4
 
+  modules/rules:
+    dependencies:
+      '@hakeee/module-kit':
+        specifier: workspace:*
+        version: link:../../libs/module-kit
+    devDependencies:
+      '@hakeee/testing':
+        specifier: workspace:*
+        version: link:../../tools/testing
+
   modules/snippets:
     dependencies:
       '@hakeee/module-kit':
