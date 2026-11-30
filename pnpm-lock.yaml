@@ -112,6 +112,19 @@ importers:
         specifier: workspace:*
         version: link:../../tools/testing
 
+  modules/tasks:
+    dependencies:
+      '@hakeee/export':
+        specifier: workspace:*
+        version: link:../../libs/export
+      '@hakeee/module-kit':
+        specifier: workspace:*
+        version: link:../../libs/module-kit
+    devDependencies:
+      '@hakeee/testing':
+        specifier: workspace:*
+        version: link:../../tools/testing
+
   tools/testing: {}
 
 packages:

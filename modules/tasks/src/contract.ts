@@ -1,0 +1,122 @@
+import { defineContract } from "@hakeee/module-host";
+import { z } from "zod";
+
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+export const priority = z.enum(["low", "normal", "high", "urgent"]);
+export const column = z.object({ id: z.string().regex(/^[a-z0-9-]{1,30}$/), name: z.string().trim().min(1).max(60) });
+/** The board a new project starts with. The last column means done. */
+export const DEFAULT_COLUMNS = [
+  { id: "todo", name: "To do" },
+  { id: "doing", name: "In progress" },
+  { id: "done", name: "Done" },
+] as const;
+
+export const projectDto = z.object({
+  id: z.number(),
+  divisionId: z.number().nullable(),
+  name: z.string(),
+  description: z.string(),
+  ownerId: z.number().nullable(),
+  columns: z.array(column),
+  startDate: z.string().nullable(),
+  dueDate: z.string().nullable(),
+  archived: z.boolean(),
+  /** Open (not done) tasks, and those past their due date. */
+  open: z.number(),
+  overdue: z.number(),
+});
+export type Project = z.infer<typeof projectDto>;
+
+export const checklistItem = z.object({ text: z.string().trim().min(1).max(300), done: z.boolean() });
+
+export const taskDto = z.object({
+  id: z.number(),
+  projectId: z.number(),
+  parentId: z.number().nullable(),
+  title: z.string(),
+  description: z.string(),
+  column: z.string(),
+  position: z.number(),
+  priority,
+  dueDate: z.string().nullable(),
+  assigneeIds: z.array(z.number()),
+  labels: z.array(z.string()),
+  checklist: z.array(checklistItem),
+  /** Other records by reference (`client:4`, `invoice:12`). */
+  links: z.array(z.string()),
+  createdBy: z.number().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  completedAt: z.string().nullable(),
+  /** Subtasks done / all. */
+  subtasks: z.object({ done: z.number(), total: z.number() }),
+});
+export type Task = z.infer<typeof taskDto>;
+
+export const commentDto = z.object({ id: z.number(), taskId: z.number(), authorId: z.number().nullable(), text: z.string(), createdAt: z.string() });
+
+const taskFields = {
+  title: z.string().trim().min(1).max(200),
+  description: z.string().max(20_000).optional(),
+  priority: priority.optional(),
+  dueDate: isoDate.nullable().optional(),
+  assigneeIds: z.array(z.number()).max(20).optional(),
+  labels: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+  checklist: z.array(checklistItem).max(100).optional(),
+  links: z.array(z.string().regex(/^[a-z][a-z0-9-]*:.+$/).max(120)).max(20).optional(),
+};
+
+/**
+ * Projects and their tasks, kept simple: a kanban board per project (columns
+ * are data), one level of subtasks, checklists, labels, comments, and links to
+ * records in other modules. People change tasks they created or are assigned
+ * to, and projects they own; `tasks:manageAll` changes anything in the org.
+ */
+export const tasksContract = defineContract({
+  id: "tasks",
+  version: 1,
+  actions: ["manageAll"],
+  queries: {
+    projects: { input: z.object({ includeArchived: z.boolean().optional(), divisionId: z.number().optional() }), output: z.array(projectDto), vault: false },
+    board: { input: z.object({ projectId: z.number() }), output: z.object({ project: projectDto, tasks: z.array(taskDto) }), vault: false },
+    /** Open tasks assigned to the caller in this org, soonest due first. */
+    mine: { input: z.object({}), output: z.array(taskDto), vault: false },
+    comments: { input: z.object({ taskId: z.number() }), output: z.array(commentDto), vault: false },
+  },
+  commands: {
+    saveProject: {
+      input: z.object({
+        id: z.number().optional(),
+        name: z.string().trim().min(1).max(200),
+        description: z.string().max(20_000).optional(),
+        divisionId: z.number().nullable().optional(),
+        ownerId: z.number().nullable().optional(),
+        columns: z.array(column).min(2).max(12).optional(),
+        startDate: isoDate.nullable().optional(),
+        dueDate: isoDate.nullable().optional(),
+        archived: z.boolean().optional(),
+      }),
+      output: projectDto,
+      vault: false,
+    },
+    createTask: { input: z.object({ projectId: z.number(), parentId: z.number().nullable().optional(), column: z.string().optional(), ...taskFields }), output: taskDto, vault: false },
+    updateTask: { input: z.object({ id: z.number(), ...taskFields, title: taskFields.title.optional() }), output: taskDto, vault: false },
+    /** To a column and a place in it (0 = top). Moving into the last column completes the task. */
+    moveTask: { input: z.object({ id: z.number(), column: z.string(), position: z.number().int().min(0) }), output: taskDto, vault: false },
+    removeTask: { input: z.object({ id: z.number() }), output: z.object({ removed: z.number() }), vault: false },
+    addComment: { input: z.object({ taskId: z.number(), text: z.string().trim().min(1).max(10_000) }), output: commentDto, vault: false },
+    /** Rows from a spreadsheet (parse with @hakeee/export's `parseCsv` + `recordsFrom`); unknown columns go to the first one. */
+    importTasks: {
+      input: z.object({
+        projectId: z.number(),
+        rows: z.array(z.object({ title: z.string().max(200), description: z.string().max(20_000).optional(), column: z.string().max(60).optional(), dueDate: z.string().max(20).optional(), labels: z.string().max(400).optional() })).max(2000),
+      }),
+      output: z.object({ created: z.number(), skipped: z.array(z.object({ row: z.number(), reason: z.string() })) }),
+      vault: false,
+    },
+  },
+  events: {
+    changed: { payload: z.object({ projectId: z.number() }), live: true, invalidates: ["projects", "board", "mine", "comments"] },
+    completed: z.object({ taskId: z.number(), projectId: z.number(), orgId: z.number() }),
+  },
+});
