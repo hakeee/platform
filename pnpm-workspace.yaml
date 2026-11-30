@@ -1,0 +1,13 @@
+# One workspace for the shared code: pure libraries (libs/), modules for
+# module-host (modules/) and dev tooling (tools/). The platform packages
+# (module-host, vault-service, ui, ai-kit) can move in here later as packages/.
+packages:
+  - libs/*
+  - modules/*
+  - tools/*
+allowBuilds:
+  better-sqlite3: true
+  esbuild: true
+overrides:
+  # exceljs pins uuid 8, which has an advisory (missing buffer bounds checks), fixed in 11.1.1.
+  uuid: "^11.1.1"

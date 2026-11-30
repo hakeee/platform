@@ -1,0 +1,31 @@
+{
+  "name": "hakeee-platform",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@11.25.0",
+  "engines": { "node": ">=24" },
+  "type": "module",
+  "scripts": {
+    "typecheck": "pnpm -r run typecheck",
+    "test": "pnpm -r run test",
+    "build": "pnpm -r run build",
+    "generate": "scripts/generate.sh",
+    "schemas": "tsx scripts/export-schemas.ts"
+  },
+  "devDependencies": {
+    "@hakeee/module-host": "link:../module-host",
+    "@hakeee/vault-service": "link:../vault-service/packages/server",
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^24.19.2",
+    "@types/react": "^19.3.0",
+    "better-sqlite3": "13.0.3",
+    "drizzle-kit": "^0.31.11",
+    "drizzle-orm": "0.45.4",
+    "fastify": "5.12.8",
+    "react": "^19.3.0",
+    "tsx": "^4.20.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.0",
+    "zod": "4.6.6"
+  }
+}

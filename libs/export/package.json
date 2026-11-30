@@ -1,0 +1,61 @@
+{
+  "name": "@hakeee/export",
+  "version": "0.1.0",
+  "description": "One table model with CSV, Excel and PDF writers",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "development": "./src/index.ts",
+      "default": "./dist/index.js"
+    },
+    "./xlsx": {
+      "types": "./src/xlsx.ts",
+      "development": "./src/xlsx.ts",
+      "default": "./dist/xlsx.js"
+    },
+    "./pdf": {
+      "types": "./src/pdf.ts",
+      "development": "./src/pdf.ts",
+      "default": "./dist/pdf.js"
+    }
+  },
+  "files": [
+    "dist",
+    "migrations",
+    "!dist/**/*.test.*"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./xlsx": {
+        "types": "./dist/xlsx.d.ts",
+        "default": "./dist/xlsx.js"
+      },
+      "./pdf": {
+        "types": "./dist/pdf.d.ts",
+        "default": "./dist/pdf.js"
+      }
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hakeee/platform.git",
+    "directory": "libs/export"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "pdf-lib": "^1.17.1",
+    "@pdf-lib/fontkit": "^1.1.1",
+    "dejavu-fonts-ttf": "^2.37.3"
+  }
+}
