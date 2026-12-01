@@ -40,9 +40,9 @@
     "@radix-ui/react-tabs": "^1.2.1",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.0",
-    "lucide-react": "^0.468.0",
-    "qrcode-generator": "1.4.4",
-    "tailwind-merge": "^2.5.0"
+    "lucide-react": "^1.84.0",
+    "qrcode-generator": "2.0.4",
+    "tailwind-merge": "^3.7.1"
   },
   "peerDependencies": {
     "@hakeee/module-host": "*",
