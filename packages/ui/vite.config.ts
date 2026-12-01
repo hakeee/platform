@@ -2,7 +2,6 @@ import { resolve } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
-import dts from "vite-plugin-dts";
 
 const root = import.meta.dirname;
 
@@ -10,12 +9,6 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    // Declarations stay per file, mirrored under dist/ (package.json's "types" and exports point there).
-    dts({
-      include: ["src/**/*.ts", "src/**/*.tsx"],
-      exclude: ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test/**"],
-      rollupTypes: false,
-    }),
   ],
   build: {
     lib: {

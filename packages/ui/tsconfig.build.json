@@ -1,0 +1,15 @@
+{
+  // Declarations only; the JavaScript and CSS come from vite build. The build script then drops
+  // index.d.ts's `import "./styles.css"`, which apps couldn't resolve (the CSS is ./style.css).
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "emitDeclarationOnly": true,
+    "declaration": true,
+    "outDir": "dist",
+    "rootDir": "src",
+    "types": ["node", "vite/client"]
+  },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test/**"]
+}
