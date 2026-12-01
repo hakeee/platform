@@ -2,7 +2,7 @@ import { OperationError } from "@hakeee/module-host";
 import { defineServerModule } from "@hakeee/module-host/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
-import webpush from "web-push";
+import { generateVAPIDKeys, sendNotification } from "web-push";
 import { pushContract } from "./contract.js";
 import * as schema from "./schema.js";
 
@@ -54,7 +54,7 @@ export function createPushServer(options: PushOptions) {
           const row = db.select().from(pushVapid).where(eq(pushVapid.id, 1)).get();
           if (row) keys = { publicKey: row.publicKey, privateKey: row.privateKey };
           else {
-            keys = webpush.generateVAPIDKeys();
+            keys = generateVAPIDKeys();
             db.insert(pushVapid).values({ id: 1, ...keys }).run();
           }
         }
@@ -62,7 +62,7 @@ export function createPushServer(options: PushOptions) {
           ? options.sender(keys)
           : {
               send: async (sub, payload) => {
-                await webpush.sendNotification(sub, payload, { TTL: 3600, vapidDetails: { subject: options.subject, publicKey: keys!.publicKey, privateKey: keys!.privateKey } });
+                await sendNotification(sub, payload, { TTL: 3600, vapidDetails: { subject: options.subject, publicKey: keys!.publicKey, privateKey: keys!.privateKey } });
               },
             };
         return { keys, sender };

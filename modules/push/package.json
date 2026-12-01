@@ -69,7 +69,7 @@
   },
   "dependencies": {
     "@hakeee/module-kit": "workspace:*",
-    "web-push": "^3.6.7"
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@hakeee/testing": "workspace:*",
