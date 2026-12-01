@@ -17,10 +17,7 @@
     "noEmit": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "types": ["node", "vite/client", "@testing-library/jest-dom"],
-    // ui builds with vite 6, the rest of the workspace with vite 8, so there are two vitest
-    // instances; jest-dom's matchers must extend the one ui's tests import.
-    "paths": { "vitest": ["./node_modules/vitest"] }
+    "types": ["node", "vite/client", "@testing-library/jest-dom"]
   },
   "include": ["src"]
 }

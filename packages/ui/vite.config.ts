@@ -10,11 +10,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    // rollupTypes: true would consolidate these into one dist/index.d.ts,
-    // but API Extractor's bundled TS version (5.9.x) silently produces an
-    // empty declaration file against this project's TS 6.0 - so
-    // declarations stay per-file, mirrored under dist/src/... (see
-    // package.json's "types"/exports paths, which point there directly).
+    // Declarations stay per file, mirrored under dist/ (package.json's "types" and exports point there).
     dts({
       include: ["src/**/*.ts", "src/**/*.tsx"],
       exclude: ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test/**"],
