@@ -56,8 +56,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/hakeee/vault-service.git",
-    "directory": "packages/server"
+    "url": "git+https://github.com/hakeee/platform.git",
+    "directory": "packages/vault-service"
   },
   "license": "MIT"
 }

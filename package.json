@@ -15,8 +15,8 @@
     "schemas": "tsx scripts/export-schemas.ts"
   },
   "devDependencies": {
-    "@hakeee/module-host": "link:../module-host",
-    "@hakeee/vault-service": "link:../vault-service/packages/server",
+    "@hakeee/module-host": "workspace:*",
+    "@hakeee/vault-service": "workspace:*",
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",

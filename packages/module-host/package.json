@@ -1,7 +1,6 @@
 {
   "name": "@hakeee/module-host",
   "version": "0.1.0",
-  "packageManager": "pnpm@11.25.0",
   "engines": {
     "node": ">=24"
   },
@@ -85,7 +84,7 @@
   "devDependencies": {
     "@fastify/secure-session": "^8.4.1",
     "@fastify/websocket": "11.2.0",
-    "@hakeee/vault-service": "link:../vault-service/packages/server",
+    "@hakeee/vault-service": "workspace:*",
     "@tanstack/react-query": "^5.104.2",
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^24.19.2",
@@ -132,7 +131,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/hakeee/module-host.git"
+    "url": "git+https://github.com/hakeee/platform.git",
+    "directory": "packages/module-host"
   },
   "license": "MIT"
 }

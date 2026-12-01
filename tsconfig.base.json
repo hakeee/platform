@@ -13,6 +13,7 @@
     "esModuleInterop": true,
     "jsx": "react-jsx",
     "types": ["node"],
+    "resolveJsonModule": true,
     "customConditions": ["development"]
   }
 }

@@ -1,7 +1,8 @@
-# One workspace for the shared code: pure libraries (libs/), modules for
+# One workspace for the shared code: the platform packages (packages/), pure libraries (libs/), modules for
 # module-host (modules/) and dev tooling (tools/). The platform packages
-# (module-host, vault-service, ui, ai-kit) can move in here later as packages/.
+# (module-host, vault-service, ui) live in packages/; ai-kit can follow.
 packages:
+  - packages/*
   - libs/*
   - modules/*
   - tools/*
@@ -11,6 +12,8 @@ allowBuilds:
 overrides:
   # exceljs pins uuid 8, which has an advisory (missing buffer bounds checks), fixed in 11.1.1.
   uuid: "^11.1.1"
+  # ws 8.23.1 makes @fastify/websocket answer upgrades with 400 (module-host live tests); web and Ebba lock 8.23.0.
+  ws: "8.23.0"
 # Modules list module-host, drizzle and zod as peers; in this workspace they
 # resolve from the root's devDependencies (one copy each), never from npm.
 autoInstallPeers: false
