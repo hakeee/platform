@@ -17,7 +17,7 @@
   "devDependencies": {
     "@hakeee/module-host": "workspace:*",
     "@hakeee/vault-service": "workspace:*",
-    "@types/better-sqlite3": "^7.6.13",
+    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",
     "better-sqlite3": "13.2.0",
