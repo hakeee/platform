@@ -1,0 +1,13 @@
+diff --git a/index.js b/index.js
+index 67712e46a592f51d03b5106efd3dcb25913b5aa4..c809c007177381d63bd4e98d8ec8f554629d151e 100644
+--- a/index.js
++++ b/index.js
+@@ -93,7 +93,7 @@ function fastifyWebsocket (fastify, opts, next) {
+         ...upgradeContext.headers,
+         connection: 'upgrade',
+         upgrade: 'websocket',
+-        'sec-websocket-version': 13,
++        'sec-websocket-version': '13', // ws 8.23.1 compares it as a string
+         'sec-websocket-key': randomBytes(16).toString('base64')
+       },
+       httpVersion: '1.1',

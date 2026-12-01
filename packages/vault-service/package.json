@@ -21,7 +21,7 @@
     "@node-rs/argon2": "^2.2.2",
     "@simplewebauthn/server": "^14.0.0",
     "openid-client": "^6.8.1",
-    "zod": "^4.2.0"
+    "zod": "^4.6.7"
   },
   "peerDependencies": {
     "@fastify/secure-session": "^8.1.1",
@@ -32,7 +32,7 @@
     "@fastify/secure-session": "^8.1.1",
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^24.0.0",
-    "better-sqlite3": "^13.0.3",
+    "better-sqlite3": "^13.2.0",
     "drizzle-kit": "^0.31.11",
     "fastify": "^5.12.8",
     "typescript": "^6.0.2",
