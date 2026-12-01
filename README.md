@@ -1,10 +1,14 @@
 # platform
 
-Shared libraries and modules for apps built on [module-host](https://github.com/hakeee/module-host) and
-[vault-service](https://github.com/hakeee/vault-service).
+The shared platform for the owner's apps: the module host, auth and vault, UI, and the libraries and
+modules built on them. One repo, separately released packages.
 
 | Package | What |
 |---|---|
+| `@hakeee/module-host` | Features as modules with typed contracts: server host, web host, router, live updates, jobs, IAM |
+| `@hakeee/vault-service` | Users, login (none / single / OIDC), sessions, per-user encrypted vault |
+| `@hakeee/vault-service-react` | Headless React hooks for login and the vault |
+| `@hakeee/ui` | React components and the ready-made platform screens (login, unlock, security, access) |
 | `@hakeee/i18n` | Typed message catalogs, translated fields, languages as data, locale formatting |
 | `@hakeee/business` | Money, VAT by date, IBAN, document numbering; CZ, SK, SE profiles and the EU EPC QR code |
 | `@hakeee/export` | CSV, Excel and PDF from one table model; CSV parsing for imports |

@@ -1,12 +1,21 @@
 # AGENTS.md
 
-Shared code for the owner's apps (HodyPesTracker in `../web`, Ebba in `../Ebba`, and the next ones). A pnpm
-workspace, published as GitHub release tarballs like the platform repos. Working name: `platform`; not on GitHub
-yet. The plan behind it is `../web/apps/hodypes/UNIFIED.md` §12.
+The shared platform for the owner's apps (HodyPesTracker in `../web`, Ebba in `../Ebba`, and the next ones): one
+pnpm workspace, each package released on its own as a GitHub release tarball. Not on GitHub yet (meant to be the
+public `hakeee/platform`). The plan behind it is `../web/apps/hodypes/UNIFIED.md` §12.
+
+module-host, vault-service and ui were imported with their history (`git log -- packages/module-host`). Their old
+repos (`../module-host`, `../vault-service`, `../ui`) still exist and are what web and Ebba use until they switch
+to releases from here; change things here, not there. ai-kit follows once the AI demo built on it settles.
 
 ## Layout
 
 ```
+packages/   the platform itself
+  module-host           modules, contracts, server and web hosts, IAM (read its DESIGN.md before adding features)
+  vault-service         users, login, sessions, per-user vault (server)
+  vault-service-react   headless hooks for it
+  ui                    components and platform screens (vite build; declarations from tsc)
 libs/       pure libraries, no database
   i18n        typed catalogs (Czech plurals etc.), translated fields { cs, en }, languages as data, Intl formatting, React hooks (./react)
   business    money, VAT per date, IBAN, document numbering; country profiles ./cz (IČO, accounts, QR Platba), ./sk, ./se, ./eu (EPC QR)
@@ -33,8 +42,11 @@ schemas/    JSON Schema of every contract (generated: `pnpm schemas`), for backe
 - **Every module** ships migrations, privacy hooks (`ctx.privacy.handle`) and declared actions; personal data is
   exported and erased by subject (`client` via the app's ref type, `user`).
 - **Peers, one copy.** Modules list module-host, drizzle and zod as peer dependencies; here they resolve from the
-  root's devDependencies (`autoInstallPeers: false`). Pinned to the versions module-host and vault-service resolve
-  (drizzle-orm 0.45.4, fastify 5.12.8, better-sqlite3 13.0.3, zod 4.6.6), or TypeScript sees two copies.
+  root's devDependencies (`autoInstallPeers: false`, so a package needing a peer lists it as a devDependency).
+  Packages depend on each other with `workspace:*`. The lockfile keeps one copy of fastify, drizzle-orm,
+  better-sqlite3, react and zod; apps linking these packages must pin the same versions (`../web/AGENTS.md`).
+- **Latest versions.** Dependencies are kept on their latest releases (`pnpm -r outdated`), except `@types/node`,
+  which follows the Node major we run (24).
 - **Nothing TLP:AMBER** (EET documents, test certificates): this repo is meant to be public.
 - **Country data is data:** VAT rates carry a `from` date; check them with an accountant before production.
 
@@ -49,8 +61,22 @@ scripts/generate.sh [module...]                  # drizzle-kit migrations after 
 pnpm schemas                                     # schemas/<module>.json
 ```
 
-- module-host and vault-service are linked from the sibling checkouts (`link:../module-host`); their source is used
-  through the `development` condition (`vitest.shared.ts`), so their `dist/` doesn't need rebuilding for tests.
+- module-host and vault-service export their source under the `development` condition (`vitest.shared.ts`,
+  `customConditions` in `tsconfig.base.json`), so tests and typechecks don't need their `dist/` rebuilt. ui only
+  exports `dist/`: build it after changing it.
+- TypeScript 7: no JavaScript compiler API, so tools built on it (vite-plugin-dts, API Extractor) don't work.
+- `patches/`: `@fastify/websocket`'s `injectWS` sends `Sec-WebSocket-Version` as a number, which ws 8.23.1 refuses;
+  only module-host's tests use it. Drop the patch once upstream sends a string.
+
+## Releases
+
+Each package has its own version. Bump it, commit, tag `<name>-v<version>` (the package name without `@hakeee/`:
+`module-host-v0.2.0`, `ui-v0.2.0`, `module-messaging-v0.1.0`; `vault-service-v<x>` releases both vault-service
+packages, keep their versions equal) and push the tag. CI tests, packs and creates the release; it's never
+replaced, since apps' lockfiles hold the hashes. Release URLs:
+`https://github.com/hakeee/platform/releases/download/<tag>/hakeee-<name>-<version>.tgz`.
+A package's `workspace:*` dependencies become the exact version when packed, so release those first (modules need
+`module-kit`). The old repos' releases stay where they are.
 - Tests: each module's `*.test.ts` builds a host with `createTestHost`, calls operations with `host.client(contract)`
   as `as(user, org)`, and passes `authorize` when a test needs someone to lack an action (without it, everything is
   allowed). Privacy hooks are run through a tiny coordinator module (see notes, files, messaging tests).
@@ -60,6 +86,7 @@ pnpm schemas                                     # schemas/<module>.json
 
 - Web parts (pages, components) for the modules: they ship contract and server only. The first web parts come with
   the app that needs them (the AI demo app, then HodyPesTracker's adoption).
-- Moving module-host, vault-service, ui and ai-kit in here (the monorepo question), and the release workflow.
+- Switching web and Ebba to releases from here (and their link mode to `packages/*`); until then their old repos
+  must not drift from `packages/`. Moving ai-kit in.
 - HodyPesTracker doesn't use any of this yet: its own messaging, notes, calendar and reminders modules move over in
   UNIFIED.md step S4, with a data migration each.

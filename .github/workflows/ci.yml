@@ -1,38 +1,53 @@
+# Typecheck, test and build on every push. A tag <package>-v<version> (the package name without
+# @hakeee/, e.g. module-host-v0.2.0, ui-v0.2.0, module-messaging-v0.1.0) also packs that package
+# and attaches the tarball to a GitHub release: that release URL is what apps put in their
+# package.json. vault-service-v<x> releases both vault-service packages (they share a version).
 name: ci
-
 on:
   push:
     branches: [master]
-    tags: ["v*"]
+    tags: ["*-v*"]
   pull_request:
-
+permissions:
+  contents: read
 jobs:
-  test:
+  build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # the release, on tags only
     steps:
-      # module-host and vault-service are linked from sibling checkouts (link:../module-host) until they move in here.
-      - uses: actions/checkout@v4
-        with: { path: platform }
-      - uses: actions/checkout@v4
-        with: { repository: hakeee/module-host, path: module-host }
-      - uses: actions/checkout@v4
-        with: { repository: hakeee/vault-service, path: vault-service }
+      - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
-        with: { version: 11.25.0 }
-      - uses: actions/setup-node@v4
-        with: { node-version: 24 }
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
       - run: pnpm install --frozen-lockfile
-        working-directory: vault-service
-      - run: pnpm install --frozen-lockfile
-        working-directory: module-host
-      - run: pnpm install --frozen-lockfile
-        working-directory: platform
       - run: pnpm -r run typecheck
-        working-directory: platform
       - run: pnpm -r run test
-        working-directory: platform
       - run: pnpm -r run build
-        working-directory: platform
       - name: Contract schemas are up to date
-        working-directory: platform
         run: pnpm schemas && git diff --exit-code schemas
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          name="${GITHUB_REF_NAME%-v*}"
+          version="${GITHUB_REF_NAME##*-v}"
+          names=("$name")
+          if [ "$name" = vault-service ]; then names+=(vault-service-react); fi
+          mkdir -p "$RUNNER_TEMP/out"
+          for n in "${names[@]}"; do
+            dir=$(for f in packages/*/package.json libs/*/package.json modules/*/package.json; do
+              [ "$(jq -r .name "$f")" = "@hakeee/$n" ] && dirname "$f"; done || true)
+            if [ -z "$dir" ]; then echo "::error::no package @hakeee/$n"; exit 1; fi
+            if [ "$(jq -r .private "$dir/package.json")" = true ]; then echo "::error::@hakeee/$n is private"; exit 1; fi
+            actual=$(jq -r .version "$dir/package.json")
+            if [ "$actual" != "$version" ]; then
+              echo "::error::$dir/package.json says $actual, the tag says $version"; exit 1
+            fi
+            (cd "$dir" && pnpm pack --pack-destination "$RUNNER_TEMP/out")
+          done
+          # A release is never replaced: apps' lockfiles hold each tarball's integrity hash.
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/out/*.tgz --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
