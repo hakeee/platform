@@ -6,7 +6,7 @@
  * `HOST`, `NODE_ENV`, `SESSION_SECRET`, vault-service's `AUTH_MODE`, `MFA_*`,
  * `OIDC_*`, and IAM's `IAM_ROOT_EMAIL` / `IAM_OIDC_ROLE_MAP`.
  */
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyBaseLogger, FastifyInstance, FastifyRequest, FastifyServerOptions } from "fastify";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -45,8 +45,12 @@ export const listenHost = (env: Env) => env.HOST?.trim() || (isProduction(env) ?
 export const redactUrl = (url: string) => url.replace(/[A-Za-z0-9_-]{20,}/g, "[token]");
 
 /** Fastify's `logger` option: request lines without secret links. */
-export function requestLogger(): { serializers: { req: (req: { method: string; url: string; hostname?: string; ip?: string }) => object } } {
-  return { serializers: { req: (req) => ({ method: req.method, url: redactUrl(req.url), host: req.hostname, remoteAddress: req.ip }) } };
+export function requestLogger(): Exclude<FastifyServerOptions["logger"], FastifyBaseLogger | undefined> {
+  return {
+    serializers: {
+      req: (req: { method: string; url: string; hostname?: string; ip?: string }) => ({ method: req.method, url: redactUrl(req.url), host: req.hostname, remoteAddress: req.ip }),
+    },
+  };
 }
 
 /**
