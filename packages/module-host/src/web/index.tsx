@@ -10,6 +10,8 @@ import {
   type UseQueryOptions,
   type UseQueryResult,
 } from "@tanstack/react-query";
+import { createTranslator, type Catalog, type Message, type Messages, type Translate } from "@hakeee/i18n";
+import { useLanguageSettings } from "@hakeee/i18n/react";
 import {
   Component,
   createContext,
@@ -68,8 +70,14 @@ type ParamsArg<P extends PageRef> = {} extends Output<P["params"]>
   ? { readonly params?: Output<P["params"]> }
   : { readonly params: Output<P["params"]> };
 
-export type NavItem<P extends PageRef = PageRef> = {
-  readonly label: string;
+/**
+ * A nav label: fixed text, or picked from the module's `strings` catalog in
+ * the current language (`(t) => t("nav")`), so shared modules arrive translated.
+ */
+export type Label<M extends Messages = Messages> = string | ((t: Translate<M>) => string);
+
+export type NavItem<P extends PageRef = PageRef, M extends Messages = Messages> = {
+  readonly label: Label<M>;
   readonly to: P;
   readonly icon?: ComponentType<{ className?: string }>;
   /** Lower first. Default 100. */
@@ -101,9 +109,9 @@ type ComponentsOf<C> = C extends AnyContract
       }
   : { readonly components?: Record<string, never> };
 
-export type WebModuleParts<C extends AnyContract | undefined> = PagesOf<C> & ComponentsOf<C> & {
+export type WebModuleParts<C extends AnyContract | undefined, M extends Messages = Messages> = PagesOf<C> & ComponentsOf<C> & {
   // biome-ignore lint: nav targets are validated at runtime against visible contracts
-  readonly nav?: readonly NavItem<any>[];
+  readonly nav?: readonly NavItem<any, M>[];
   // biome-ignore lint: see above
   readonly contributions?: readonly Contribution<any>[];
 };
@@ -114,12 +122,21 @@ export interface WebModule<C extends AnyContract | undefined = AnyContract | und
   readonly contract: C;
   readonly requires: R;
   readonly parts: WebModuleParts<C>;
+  /** The module's own UI strings (see `webModule`'s `strings`). */
+  readonly strings?: Catalog;
 }
 
-export interface WebModuleBuilder<C extends AnyContract | undefined, R extends readonly Requirement[]> {
+export interface WebModuleBuilder<C extends AnyContract | undefined, R extends readonly Requirement[], M extends Messages = Messages> {
   readonly id: string;
   readonly contract: C;
   readonly requires: R;
+  /**
+   * A translator for this module's `strings` in the current language (from
+   * `@hakeee/i18n/react`'s `<LanguageProvider>`), with the app's overrides
+   * from `createWebHost({ strings })` applied. Missing keys fall back to the
+   * catalog's base language, then to the key itself.
+   */
+  useT(): Translate<M>;
   /** Typed data hooks for this module's own contract or one it requires. Anything else is a type error. */
   useModule<U extends ContractOf<R[number]> | OwnContract<C>>(contract: U): ContractHooks<U>;
   /**
@@ -147,7 +164,7 @@ export interface WebModuleBuilder<C extends AnyContract | undefined, R extends r
     handler: (payload: Output<U["events"][E] extends EventRef<string, string, infer S> ? S : never>) => void,
   ): void;
   /** Pages (one per page in the contract), nav entries and slot contributions. */
-  define(parts: WebModuleParts<C>): WebModule<C, R>;
+  define(parts: WebModuleParts<C, M>): WebModule<C, R>;
 }
 
 /**
@@ -168,22 +185,39 @@ export interface WebModuleBuilder<C extends AnyContract | undefined, R extends r
  * contract), all data (a contract whose hooks other modules use, with no
  * pages), or both.
  */
-export function webModule<const C extends AnyContract | undefined = undefined, const R extends readonly Requirement[] = readonly []>(decl: {
+export function webModule<
+  const C extends AnyContract | undefined = undefined,
+  const R extends readonly Requirement[] = readonly [],
+  M extends Messages = Messages,
+>(decl: {
   readonly id?: string;
   readonly contract?: C;
   readonly requires?: R;
-}): WebModuleBuilder<C, R> {
+  /**
+   * The module's UI strings, an `@hakeee/i18n` catalog (`defineCatalog("en", {...}, { cs: {...} })`).
+   * Components read them with `mod.useT()`, nav labels with `label: (t) => t("key")`;
+   * apps reword them or add languages through `createWebHost({ strings })`.
+   */
+  readonly strings?: Catalog<M>;
+}): WebModuleBuilder<C, R, M> {
   const id = decl.id ?? decl.contract?.id;
   if (!id) throw new Error("a web module without a contract needs an id");
   assertModuleId(id);
   const contract = decl.contract as C;
   const requires = (decl.requires ?? []) as R;
   const visible = visibleContracts({ id, contract, requires });
+  const ownStrings = decl.strings as Catalog | undefined;
 
   return {
     id,
     contract,
     requires,
+    useT() {
+      const { language, fallbacks } = useLanguageSettings();
+      // Outside a provider (a component rendered on its own in a test), the module's own catalog.
+      const catalog = useContext(HostContext)?.host.strings(id) ?? ownStrings;
+      return useMemo(() => translatorFor(catalog, language, fallbacks), [catalog, language, fallbacks]) as Translate<M>;
+    },
     useModule(target) {
       if (!visible.has(target.id)) throw new ModuleCompositionError(`"${id}" uses contract "${target.id}" without requiring it`);
       return useContractHooks(target);
@@ -214,7 +248,7 @@ export function webModule<const C extends AnyContract | undefined = undefined, c
       useLiveSubscription(target.id, event, handler as (payload: unknown) => void);
     },
     define(parts) {
-      return { kind: "web-module", id, contract, requires, parts };
+      return { kind: "web-module", id, contract, requires, parts: parts as WebModuleParts<C>, ...(ownStrings ? { strings: ownStrings } : {}) };
     },
   };
 }
@@ -337,6 +371,14 @@ export interface WebHostOptions {
    * reports a lock first; this catches the rest.
    */
   onVaultLocked?: () => void;
+  /**
+   * The app's wording of module strings, per module id and language:
+   * `{ notes: { cs: { title: "Poznámky k lekci" }, sv: { ... } } }`. Overrides
+   * replace single keys; a language the module doesn't ship is added. Keys
+   * the module doesn't define fail at startup, so a renamed key isn't
+   * silently ignored.
+   */
+  strings?: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, Message>>>>>>;
 }
 
 interface ResolvedNavItem {
@@ -369,6 +411,14 @@ export interface WebHost {
   label(entity: EntityRef, id: number): Promise<string | null>;
   /** Every contract this bundle knows (installed web modules' and their requirements'), by id. */
   readonly contracts: ReadonlyMap<string, AnyContract>;
+  /** A module's strings with the app's overrides applied, or undefined for a module without strings. */
+  strings(moduleId: string): Catalog | undefined;
+  /**
+   * Keys each module lacks in each of `languages`, counting the app's
+   * overrides: `{ notes: { sv: ["title"] } }`. Empty when complete, so an
+   * app's test can require every installed module in its languages.
+   */
+  missingStrings(languages: readonly string[]): Record<string, Record<string, string[]>>;
 }
 
 export function createWebHost(options: WebHostOptions): WebHost {
@@ -437,6 +487,8 @@ export function createWebHost(options: WebHostOptions): WebHost {
     return wrapper;
   };
 
+  const catalogs = mergeStrings(modules, options.strings ?? {});
+
   const knownContracts = new Map<string, AnyContract>();
   for (const module of modules) {
     if (module.contract) knownContracts.set(module.contract.id, module.contract as AnyContract);
@@ -466,16 +518,19 @@ export function createWebHost(options: WebHostOptions): WebHost {
       if (!knownPages.has(pageKey(item.to))) {
         throw new ModuleCompositionError(`web "${module.id}" links nav to "${pageKey(item.to)}", which no installed module renders`);
       }
-      nav.push({
+      const label = item.label as Label;
+      const resolved: ResolvedNavItem = {
         module: module.id,
-        label: item.label,
+        label: typeof label === "string" ? label : label(translatorFor(catalogs.get(module.id), catalogs.get(module.id)?.base ?? "en")),
         page: item.to,
         href: buildHref(item.to, item.params as Record<string, unknown> | undefined),
         icon: item.icon,
         useBadge: item.useBadge,
         activeOn: item.activeOn ?? [],
         order: item.order ?? 100,
-      });
+      };
+      if (typeof label !== "string") translatedLabels.set(resolved, label);
+      nav.push(resolved);
     }
   }
   nav.sort((a, b) => a.order - b.order);
@@ -535,6 +590,19 @@ export function createWebHost(options: WebHostOptions): WebHost {
     contributionsFor: (slot) => contributions.get(pageKey(slot)) ?? [],
     href: (page, params) => buildHref(page, params as Record<string, unknown> | undefined),
     contracts: knownContracts,
+    strings: (moduleId) => catalogs.get(moduleId),
+    missingStrings(languages) {
+      const out: Record<string, Record<string, string[]>> = {};
+      for (const [moduleId, catalog] of catalogs) {
+        const keys = Object.keys(catalog.messages[catalog.base] ?? {});
+        for (const language of languages) {
+          const have = (catalog.messages as Record<string, Messages | undefined>)[language] ?? {};
+          const missing = keys.filter((key) => !Object.hasOwn(have, key));
+          if (missing.length) (out[moduleId] ??= {})[language] = missing;
+        }
+      }
+      return out;
+    },
     async get(path) {
       return parse(await doFetch(`${options.baseUrl}${path}`, { credentials: "include" }));
     },
@@ -559,6 +627,39 @@ export function createWebHost(options: WebHostOptions): WebHost {
     },
     rpc: hostRpc,
   };
+}
+
+// --- strings ----------------------------------------------------------------------
+
+/** Nav items whose label is translated per language; the item's `label` holds the base-language text. */
+const translatedLabels = new WeakMap<ResolvedNavItem, (t: Translate<Messages>) => string>();
+
+const noStrings: Catalog = { base: "en", languages: ["en"], messages: { en: {} } };
+
+function translatorFor(catalog: Catalog | undefined, language: string, fallbacks: readonly string[] = []): Translate<Messages> {
+  return createTranslator(catalog ?? noStrings, language, fallbacks);
+}
+
+/** Each module's catalog with the app's overrides laid over it. */
+function mergeStrings(modules: readonly AnyWebModule[], overrides: NonNullable<WebHostOptions["strings"]>): Map<string, Catalog> {
+  const out = new Map<string, Catalog>();
+  for (const module of modules) if (module.strings) out.set(module.id, module.strings);
+  for (const [moduleId, byLanguage] of Object.entries(overrides)) {
+    const catalog = out.get(moduleId);
+    if (!catalog) {
+      const installed = modules.some((m) => m.id === moduleId);
+      throw new ModuleCompositionError(`strings for "${moduleId}": ${installed ? "the module has no strings catalog" : "no such web module is installed"}`);
+    }
+    const known = new Set(Object.keys(catalog.messages[catalog.base] ?? {}));
+    const messages: Record<string, Messages> = { ...(catalog.messages as Record<string, Messages>) };
+    for (const [language, words] of Object.entries(byLanguage)) {
+      const unknown = Object.keys(words).filter((key) => !known.has(key));
+      if (unknown.length) throw new ModuleCompositionError(`strings for "${moduleId}" (${language}): unknown keys ${unknown.join(", ")}`);
+      messages[language] = { ...messages[language], ...words };
+    }
+    out.set(moduleId, { base: catalog.base, languages: Object.keys(messages), messages } as Catalog);
+  }
+  return out;
 }
 
 // --- react bindings ---------------------------------------------------------------
@@ -722,10 +823,15 @@ export function useNav(): readonly NavEntry[] {
   const { host } = useHostContext();
   const access = useContext(AccessContext);
   const route = useRoute();
+  const { language, fallbacks } = useLanguageSettings();
   const isRoute = (page: PageRef) => route !== undefined && route.page.contractId === page.contractId && route.page.name === page.name;
+  const labelOf = (item: ResolvedNavItem) => {
+    const translate = translatedLabels.get(item);
+    return translate ? translate(translatorFor(host.strings(item.module), language, fallbacks)) : item.label;
+  };
   return host.nav
     .filter((item) => item.page.action === undefined || (access.ready && access.can(item.page.action)))
-    .map((item) => ({ ...item, active: isRoute(item.page) || item.activeOn.some(isRoute) }));
+    .map((item) => ({ ...item, label: labelOf(item), active: isRoute(item.page) || item.activeOn.some(isRoute) }));
 }
 
 // --- access ---------------------------------------------------------------------------

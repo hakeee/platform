@@ -42,7 +42,10 @@ schemas/    JSON Schema of every contract (generated: `pnpm schemas`), for backe
   `orgs` option resolves per request, or 0 in apps without orgs. `createTestHost` turns the host's org guard on, so a
   table without `org_id` fails every test of its module (`packages/module-host/DESIGN.md` "Organizations").
 - **Every module** ships migrations, privacy hooks (`ctx.privacy.handle`) and declared actions; personal data is
-  exported and erased by subject (`client` via the app's ref type, `user`).
+  exported and erased by subject (`client` via the app's ref type, `user`). Its web part, when it has one, brings
+  its UI strings as an `@hakeee/i18n` catalog in at least `en` and `cs` (`webModule({ strings })`, `mod.useT()`,
+  nav `label: (t) => t("nav")`); apps reword them with `createWebHost({ strings })` (module-host DESIGN.md
+  "Module strings").
 - **Peers, one copy.** Modules list module-host, drizzle and zod as peer dependencies; here they resolve from the
   root's devDependencies (`autoInstallPeers: false`, so a package needing a peer lists it as a devDependency).
   Packages depend on each other with `workspace:*`. The lockfile keeps one copy of fastify, drizzle-orm,
@@ -78,7 +81,8 @@ packages, keep their versions equal) and push the tag. CI tests, packs and creat
 replaced, since apps' lockfiles hold the hashes. Release URLs:
 `https://github.com/hakeee/platform/releases/download/<tag>/hakeee-<name>-<version>.tgz`.
 A package's `workspace:*` dependencies become the exact version when packed, so release those first (modules need
-`module-kit`). The old repos' releases stay where they are.
+`module-kit`). `@hakeee/i18n` is a peer of module-host's `./web` (one `LanguageProvider` context for app and
+modules): release it before module-host 0.3.0, and apps using `./web` from release tarballs install it too. The old repos' releases stay where they are.
 - Tests: each module's `*.test.ts` builds a host with `createTestHost`, calls operations with `host.client(contract)`
   as `as(user, org)`, and passes `authorize` when a test needs someone to lack an action (without it, everything is
   allowed). Privacy hooks are run through a tiny coordinator module (see notes, files, messaging tests).

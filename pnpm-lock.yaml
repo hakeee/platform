@@ -214,6 +214,9 @@ importers:
       '@fastify/websocket':
         specifier: 11.3.7
         version: 11.3.7(patch_hash=7359f3f7c33541b2ff28204a4e3097039b393357a0d91fe939f21b56a4c4a51b)
+      '@hakeee/i18n':
+        specifier: workspace:*
+        version: link:../../libs/i18n
       '@hakeee/vault-service':
         specifier: workspace:*
         version: link:../vault-service

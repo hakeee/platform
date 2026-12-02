@@ -238,6 +238,44 @@ export default mod.define({
   built against with the server's `/_manifest`. A mismatch usually means a
   stale tab after a deploy, so prompt a reload.
 
+### Module strings
+
+Shared modules arrive translated. A web module brings its own
+`@hakeee/i18n` catalog; the app picks the language and may reword
+anything:
+
+```tsx
+const strings = defineCatalog("en", { nav: "Notes", empty: "No notes yet" }, { cs: { nav: "Poznámky", empty: "Zatím žádné poznámky" } });
+const mod = webModule({ contract: notesContract, strings });
+
+function NotesPage() {
+  const t = mod.useT();                                 // keys typed from the catalog
+  return <p>{t("empty")}</p>;
+}
+export default mod.define({ pages: { list: NotesPage }, nav: [{ label: (t) => t("nav"), to: notesContract.pages.list }] });
+
+// the app
+const host = createWebHost({ modules, baseUrl, strings: { notes: { cs: { nav: "Poznámky k lekcím" }, sv: { nav: "Anteckningar", empty: "…" } } } });
+<LanguageProvider language={language}><ModuleHostProvider host={host}>…</ModuleHostProvider></LanguageProvider>
+```
+
+- The language comes from `@hakeee/i18n/react`'s `<LanguageProvider>`
+  (an optional peer dependency, so the app and every module share one
+  context). Missing keys fall back to the provider's fallbacks, the
+  catalog's base language, then the key itself.
+- App overrides replace single keys and can add a language the module
+  doesn't ship. An override for a module that isn't installed, has no
+  catalog, or lacks the key fails at startup, so a renamed key isn't
+  silently ignored.
+- `host.missingStrings(["cs", "en"])` lists what each module still lacks
+  in the app's languages, counting overrides; an app test can require it
+  to be `{}`. `host.strings(id)` is the merged catalog.
+- Nav labels may be text or `(t) => t("key")`. `useNav()` returns them in
+  the current language; `host.nav` holds the base-language text.
+- Server-side text (emails, push) stays with the modules that send it
+  (messaging templates per language); errors are codes, translated in the
+  web part.
+
 ### Shared components
 
 A module can offer UI to others, not just data hooks. Declare it in the

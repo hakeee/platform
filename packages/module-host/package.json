@@ -66,6 +66,7 @@
   },
   "peerDependencies": {
     "@fastify/websocket": "^11.0.0",
+    "@hakeee/i18n": "^0.1.0",
     "@hakeee/vault-service": "^0.3.0",
     "@tanstack/react-query": "^5.0.0",
     "drizzle-orm": "^0.45.0",
@@ -94,11 +95,15 @@
     },
     "zod": {
       "optional": true
+    },
+    "@hakeee/i18n": {
+      "optional": true
     }
   },
   "devDependencies": {
     "@fastify/secure-session": "^8.4.1",
     "@fastify/websocket": "11.3.7",
+    "@hakeee/i18n": "workspace:*",
     "@hakeee/vault-service": "workspace:*",
     "@tanstack/react-query": "^5.104.2",
     "@types/better-sqlite3": "^9.6.0",
