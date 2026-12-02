@@ -21,6 +21,16 @@
       "development": "./src/web/index.tsx",
       "default": "./dist/web/index.js"
     },
+    "./audit": {
+      "types": "./src/audit/index.ts",
+      "development": "./src/audit/index.ts",
+      "default": "./dist/audit/index.js"
+    },
+    "./audit/server": {
+      "types": "./src/audit/server.ts",
+      "development": "./src/audit/server.ts",
+      "default": "./dist/audit/server.js"
+    },
     "./iam": {
       "types": "./src/iam/index.ts",
       "development": "./src/iam/index.ts",
@@ -114,6 +124,14 @@
       "./web": {
         "types": "./dist/web/index.d.ts",
         "default": "./dist/web/index.js"
+      },
+      "./audit": {
+        "types": "./dist/audit/index.d.ts",
+        "default": "./dist/audit/index.js"
+      },
+      "./audit/server": {
+        "types": "./dist/audit/server.d.ts",
+        "default": "./dist/audit/server.js"
       },
       "./iam": {
         "types": "./dist/iam/index.d.ts",

@@ -498,6 +498,21 @@ Every operation is an **action**: `module:operation` (`notes:list`,
     app's business. Invites made without a name get the email's local part
     (`nameFromEmail`), never the address.
 
+## Audit trail
+
+`@hakeee/module-host/audit/server`'s `createAudit()` is a built-in module
+(`audit_event`, the `audit` contract) plus its writers: `onOperation` for the
+host (every command a browser calls, every refusal, and the reads listed in
+`sensitiveQueries`), `onAuth` for vault-service's `onAudit` (logins, second
+factors, the vault), and `record` for anything else (server commands as
+`cli:...`). Only ids and the `namedFields` per action go in (`describeInput`),
+never contents. Writing isn't an operation, so nothing can call it and IAM
+doesn't gate it; a failed write is logged. Events older than `retentionDays`
+(90) are pruned hourly. With orgs, events carry the call's `orgId`, and a call
+acting in an org reads only that org's (every org's and the install-wide ones
+need `audit:allOrgs`). Its first migration is HodyPesTracker's, so that app's
+existing trail is taken over as is.
+
 ## Organizations
 
 Optional: an app with several organizations (companies, each with its own
