@@ -46,6 +46,7 @@ export const messagingAttachment = sqliteTable(
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     messageId: integer("message_id").notNull().references(() => messagingMessage.id, { onDelete: "cascade" }),
+    orgId: integer("org_id").notNull(),
     filename: text("filename").notNull(),
     contentType: text("content_type").notNull(),
     data: blob("data", { mode: "buffer" }).notNull(),

@@ -1,11 +1,9 @@
 /**
  * Small helpers every shared module uses, so they behave the same way:
  *
- * - **Org scoping.** Shared modules store an `org_id` on every row from the
- *   start. module-host passes handlers only `userId` and `sessionId` today, so
- *   apps with orgs pass `orgOf` (e.g. the session's active org, kept by the
- *   app when someone switches orgs); apps without orgs use org 0. Once the
- *   host carries `call.orgId`, the default picks it up and `orgOf` can go.
+ * - **Org scoping.** Shared modules store an `org_id` on every row. The host
+ *   resolves the org each request acts in (module-host's `orgs` option) and
+ *   passes it as `call.orgId`; apps without orgs have none, which is org 0.
  * - **Time.** Timestamps are ISO strings in contracts and milliseconds in the
  *   database; `now` is injectable for tests.
  * - **JSON columns** parsed defensively, so a hand-edited row can't crash a list.
@@ -24,14 +22,12 @@ export type OrgOf = (call: CallerLike) => number;
 export const defaultOrgOf: OrgOf = (call) => call.orgId ?? 0;
 
 export interface ModuleOptions {
-  /** Which org a call acts in. Default: `call.orgId`, else 0. */
-  orgOf?: OrgOf;
   /** The clock, for tests. */
   now?: () => number;
 }
 
 export function resolveOptions(options: ModuleOptions = {}) {
-  return { orgOf: options.orgOf ?? defaultOrgOf, now: options.now ?? Date.now };
+  return { orgOf: defaultOrgOf, now: options.now ?? Date.now };
 }
 
 export const iso = (ms: number) => new Date(ms).toISOString();

@@ -1,5 +1,5 @@
 import { defineServerModule, type ServerContext } from "@hakeee/module-host/server";
-import { createTestHost, testOrgOf } from "@hakeee/testing";
+import { createTestHost } from "@hakeee/testing";
 import { describe, expect, it } from "vitest";
 import { notesContract } from "./contract.js";
 import { createNotesServer } from "./server.js";
@@ -12,7 +12,7 @@ let privacy: ServerContext<any, any, any>["privacy"];
 const coordinator = defineServerModule({ id: "coord", setup: (ctx) => void (privacy = ctx.privacy) });
 
 function setup() {
-  const t = createTestHost([createNotesServer({ access, orgOf: testOrgOf }), coordinator], { authorize: authorize as never });
+  const t = createTestHost([createNotesServer({ access }), coordinator], { authorize: authorize as never });
   return { ...t, notes: t.host.client(notesContract) };
 }
 

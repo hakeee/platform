@@ -8,6 +8,7 @@ export interface TableOwner {
   readonly schema: Readonly<Record<string, unknown>> | undefined;
   readonly legacyTableNames: readonly string[] | undefined;
   readonly requires: readonly unknown[];
+  readonly globalTables?: readonly string[];
 }
 
 export function tablesOf(schema: Readonly<Record<string, unknown>> | undefined): SQLiteTable[] {
@@ -26,8 +27,15 @@ export function tablesOf(schema: Readonly<Record<string, unknown>> | undefined):
  *    it), or at the host's `sharedTables` (e.g. vault-service's `user`).
  *    Requiring only a contract doesn't allow FKs: its implementation could
  *    be swapped out, so reference its data by id through the contract.
+ * 4. With organizations (`orgs`), every table has an `org_id` column, unless
+ *    the module or the host lists it as global: forgetting it would leak
+ *    one org's rows to another.
  */
-export function checkTables(modules: readonly TableOwner[], sharedTables: readonly string[]): void {
+export function checkTables(
+  modules: readonly TableOwner[],
+  sharedTables: readonly string[],
+  orgs?: { readonly globalTables: readonly string[] },
+): void {
   const ownerOf = new Map<string, string>();
   for (const module of modules) {
     for (const table of tablesOf(module.schema)) {
@@ -38,6 +46,14 @@ export function checkTables(modules: readonly TableOwner[], sharedTables: readon
         throw new ModuleCompositionError(`"${module.id}" claims "${name}", which is a host shared table`);
       }
       ownerOf.set(name, module.id);
+
+      if (orgs && !orgs.globalTables.includes(name) && !module.globalTables?.includes(name)) {
+        if (!getTableConfig(table).columns.some((c) => c.name === "org_id")) {
+          throw new ModuleCompositionError(
+            `"${module.id}" table "${name}" has no org_id column (add one, or list it in globalTables if every organization shares it)`,
+          );
+        }
+      }
 
       const prefix = `${module.id.replaceAll("-", "_")}_`;
       if (!name.startsWith(prefix) && !module.legacyTableNames?.includes(name)) {

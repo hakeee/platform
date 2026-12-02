@@ -44,6 +44,9 @@ export function createPushServer(options: PushOptions) {
   return defineServerModule({
     contract: pushContract,
     schema,
+    // The VAPID key pair is the install's; a subscription is a person's browser, which gets
+    // notifications from every organization they belong to.
+    globalTables: ["push_vapid", "push_subscription"],
     migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)),
     implement: (ctx) => {
       const { db } = ctx;

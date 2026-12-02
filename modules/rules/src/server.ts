@@ -15,8 +15,8 @@ export interface TriggerDef<P = any> {
   event: string;
   /** Fields of the payload rules may test, for the editor. */
   fields?: readonly string[];
-  /** The org the event happened in. */
-  orgOf: (payload: P) => number;
+  /** The org the event happened in. Default: the org of the call that emitted it. */
+  orgOf?: (payload: P) => number;
   /** A stable id per event occurrence, so a rule runs once per event even if it's delivered twice. */
   eventId: (payload: P) => string;
 }
@@ -101,9 +101,9 @@ export function createRulesServer(options: RulesOptions) {
         for (const a of actions) if (!options.actions[a.type]) throw new OperationError(400, `unknown action "${a.type}"`);
       };
 
-      const run = async (key: string, payload: unknown) => {
+      const run = async (key: string, call: Caller, payload: unknown) => {
         const trigger = options.triggers[key]!;
-        const orgId = trigger.orgOf(payload);
+        const orgId = trigger.orgOf ? trigger.orgOf(payload) : orgOf(call);
         const eventId = trigger.eventId(payload);
         const rules = db.select().from(rulesRule).where(and(eq(rulesRule.orgId, orgId), eq(rulesRule.trigger, key), eq(rulesRule.enabled, true))).all();
         if (!rules.length) return;
@@ -111,7 +111,7 @@ export function createRulesServer(options: RulesOptions) {
         for (const rule of rules) {
           const rule0 = toDto(rule);
           // Once per event: the unique (rule, event) row claims it before anything runs.
-          const claimed = db.insert(rulesRun).values({ ruleId: rule.id, eventId, status: "skipped", createdAt: now() }).onConflictDoNothing().returning().get();
+          const claimed = db.insert(rulesRun).values({ ruleId: rule.id, orgId, eventId, status: "skipped", createdAt: now() }).onConflictDoNothing().returning().get();
           if (!claimed) continue;
           if (!matches(rule0.conditions, payload)) continue;
           try {
@@ -132,7 +132,7 @@ export function createRulesServer(options: RulesOptions) {
 
       for (const [key, t] of Object.entries(options.triggers)) {
         // Trigger contracts are the app's choice, so `requires` is only known at runtime.
-        (ctx.on as (c: AnyContract, e: string, h: (call: Caller, p: unknown) => Promise<void>) => void)(t.contract, t.event, (_call, payload) => run(key, payload));
+        (ctx.on as (c: AnyContract, e: string, h: (call: Caller, p: unknown) => Promise<void>) => void)(t.contract, t.event, (call, payload) => run(key, call, payload));
       }
 
       ctx.privacy.handle("user", {

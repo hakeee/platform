@@ -37,6 +37,20 @@ export const iamUserRole = sqliteTable(
   (t) => [primaryKey({ columns: [t.userId, t.role, t.source] })],
 );
 
+/**
+ * Roles someone has in one organization only (apps with the host's `orgs`). `iam_user_role` grants apply in
+ * every organization; these add to them when a call acts in `org_id`. Org ids belong to the app.
+ */
+export const iamOrgRole = sqliteTable(
+  "iam_org_role",
+  {
+    userId: integer("user_id").notNull().references(() => user.id),
+    orgId: integer("org_id").notNull(),
+    role: text("role").notNull().references(() => iamRole.name),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.orgId, t.role] })],
+);
+
 /** The one root account: always allowed everything, like AWS's root user. */
 export const iamRoot = sqliteTable("iam_root", {
   userId: integer("user_id").primaryKey().references(() => user.id),

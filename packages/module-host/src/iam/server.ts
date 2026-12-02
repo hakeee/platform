@@ -4,7 +4,7 @@ import type { Caller } from "../client.js";
 import { defineServerModule } from "../server/index.js";
 import { iamContract } from "./contract.js";
 import { MANAGED_POLICIES, STARTER_ROLES, evaluate, isDenied, statementProblems, type ActionMeta, type PolicyDocument, type PolicyStatement } from "./policy.js";
-import { iamPolicy, iamRole, iamRolePolicy, iamRoot, iamUserRole } from "./schema.js";
+import { iamOrgRole, iamPolicy, iamRole, iamRolePolicy, iamRoot, iamUserRole } from "./schema.js";
 
 export interface IamAccount {
   id: number;
@@ -151,7 +151,7 @@ export function createIam(options: IamOptions) {
   let listActions: () => readonly { action: string; kind: ActionKind; resource?: string }[] = () => [];
   let seeded = false;
   let rootId: number | undefined;
-  const statementsByUser = new Map<number, PolicyStatement[]>();
+  const statementsByUser = new Map<string, PolicyStatement[]>();
 
   const db = () => {
     if (!raw) throw new Error("IAM: the module isn't installed in a server host");
@@ -199,31 +199,36 @@ export function createIam(options: IamOptions) {
     return (rootId = candidate.id);
   };
 
-  const statementsFor = (userId: number): PolicyStatement[] => {
-    let statements = statementsByUser.get(userId);
+  /** The user's roles everywhere, plus their roles in `orgId` when the call acts in one. */
+  const statementsFor = (userId: number, orgId?: number): PolicyStatement[] => {
+    const key = `${userId}:${orgId ?? ""}`;
+    let statements = statementsByUser.get(key);
     if (!statements) {
       const rows = db()
         .prepare(
-          `SELECT DISTINCT p.name, p.document FROM iam_user_role ur
-           JOIN iam_role_policy rp ON rp.role = ur.role
-           JOIN iam_policy p ON p.name = rp.policy
-           WHERE ur.user_id = ?`,
+          `SELECT DISTINCT p.name, p.document FROM (
+             SELECT role FROM iam_user_role WHERE user_id = ?
+             UNION SELECT role FROM iam_org_role WHERE user_id = ? AND org_id = ?
+           ) r
+           JOIN iam_role_policy rp ON rp.role = r.role
+           JOIN iam_policy p ON p.name = rp.policy`,
         )
-        .all(userId) as { document: string }[];
+        .all(userId, userId, orgId ?? null) as { document: string }[];
       statements = rows.flatMap((r) => (JSON.parse(r.document) as PolicyDocument).statements);
-      statementsByUser.set(userId, statements);
+      statementsByUser.set(key, statements);
     }
     return statements;
   };
 
   const selfServiceActions = () => listActions().filter((a) => a.kind === "self-service").map((a) => a.action);
-  const allowedFor = (userId: number, action: string, resource?: ResourceCheck): boolean => {
+  const allowedFor = (userId: number, action: string, resource?: ResourceCheck, orgId?: number): boolean => {
     if (ALWAYS_ALLOWED.has(action)) return true;
     seed();
     if (userId === root()) return true;
     const request = { userId, resource };
-    if (infoOf(action)?.kind === "self-service") return !isDenied(statementsFor(userId), action, infoOf, request);
-    return evaluate(statementsFor(userId), action, infoOf, request);
+    const statements = statementsFor(userId, orgId);
+    if (infoOf(action)?.kind === "self-service") return !isDenied(statements, action, infoOf, request);
+    return evaluate(statements, action, infoOf, request);
   };
   /** Admin actions on someone else's account: never root, and (for disabling) not yourself. */
   const assertTarget = (callerId: number, userId: number, what: string, notSelf = false) => {
@@ -299,7 +304,9 @@ export function createIam(options: IamOptions) {
 
   const module = defineServerModule({
     contract: iamContract,
-    schema: { iamPolicy, iamRole, iamRolePolicy, iamUserRole, iamRoot },
+    schema: { iamPolicy, iamRole, iamRolePolicy, iamUserRole, iamOrgRole, iamRoot },
+    // Roles and policies are defined once for the install; iam_org_role carries its org itself.
+    globalTables: ["iam_policy", "iam_role", "iam_role_policy", "iam_user_role", "iam_root"],
     migrationsFolder: fileURLToPath(new URL("../../migrations/iam", import.meta.url)),
     implement: (ctx) => {
       // Raw SQL rather than ctx.db's query builder: the app's drizzle copy and
@@ -311,10 +318,13 @@ export function createIam(options: IamOptions) {
         export: (_call, userId) => ({
           root: userId === root(),
           roles: db().prepare("SELECT role, source FROM iam_user_role WHERE user_id = ? ORDER BY role").all(userId) as { role: string; source: string }[],
+          orgRoles: db().prepare("SELECT org_id AS orgId, role FROM iam_org_role WHERE user_id = ? ORDER BY org_id, role").all(userId) as { orgId: number; role: string }[],
         }),
         erase: (_call, userId) => {
           if (userId === root()) throw new OperationError(400, "root can't be erased");
-          const removed = (db().prepare("DELETE FROM iam_user_role WHERE user_id = ?").run(userId) as { changes: number }).changes;
+          const removed =
+            (db().prepare("DELETE FROM iam_user_role WHERE user_id = ?").run(userId) as { changes: number }).changes +
+            (db().prepare("DELETE FROM iam_org_role WHERE user_id = ?").run(userId) as { changes: number }).changes;
           changed();
           return { removed };
         },
@@ -326,8 +336,8 @@ export function createIam(options: IamOptions) {
             return {
               userId: call.userId,
               root: call.userId === root(),
-              statements: statementsFor(call.userId),
-              selfService: selfServiceActions().map((action) => ({ action, allowed: allowedFor(call.userId, action) })),
+              statements: statementsFor(call.userId, call.orgId),
+              selfService: selfServiceActions().map((action) => ({ action, allowed: allowedFor(call.userId, action, undefined, call.orgId) })),
             };
           },
           users: async () => {
@@ -350,6 +360,12 @@ export function createIam(options: IamOptions) {
               root: a.id === rootUser,
               roles: rows.filter((r) => r.userId === a.id).map((r) => ({ name: r.role, source: r.source })),
             }));
+          },
+          orgRoles: (_call, { orgId }) => {
+            const rows = db().prepare("SELECT user_id AS userId, role FROM iam_org_role WHERE org_id = ? ORDER BY user_id, role").all(orgId) as { userId: number; role: string }[];
+            const byUser = new Map<number, string[]>();
+            for (const r of rows) byUser.set(r.userId, [...(byUser.get(r.userId) ?? []), r.role]);
+            return [...byUser].map(([userId, roles]) => ({ userId, roles }));
           },
           roles: () => {
             seed();
@@ -458,6 +474,17 @@ export function createIam(options: IamOptions) {
             if ("error" in result) throw new OperationError(400, "this account has no password login (it signs in through the identity provider)");
             return {};
           },
+          setOrgRoles: (_call, { userId, orgId, roles }) => {
+            seed();
+            assertRolesExist(roles);
+            const sql = db();
+            sql.transaction(() => {
+              sql.prepare("DELETE FROM iam_org_role WHERE user_id = ? AND org_id = ?").run(userId, orgId);
+              for (const role of new Set(roles)) sql.prepare("INSERT INTO iam_org_role (user_id, org_id, role) VALUES (?, ?, ?)").run(userId, orgId, role);
+            })();
+            changed();
+            return {};
+          },
           setUserRoles: async (_call, { userId, roles }) => {
             seed();
             assertRolesExist(roles);
@@ -485,6 +512,7 @@ export function createIam(options: IamOptions) {
             const sql = db();
             sql.transaction(() => {
               sql.prepare("DELETE FROM iam_user_role WHERE role = ?").run(name);
+              sql.prepare("DELETE FROM iam_org_role WHERE role = ?").run(name);
               sql.prepare("DELETE FROM iam_role_policy WHERE role = ?").run(name);
               sql.prepare("DELETE FROM iam_role WHERE name = ?").run(name);
             })();
@@ -528,7 +556,7 @@ export function createIam(options: IamOptions) {
      * actions are allowed unless a policy explicitly denies them).
      */
     authorize(caller: Caller, action: string, resource?: ResourceCheck): boolean {
-      return allowedFor(caller.userId, action, resource);
+      return allowedFor(caller.userId, action, resource, caller.orgId);
     },
 
     /** Whether this account is root (e.g. to keep it out of vault-service's `linkByEmail`). */

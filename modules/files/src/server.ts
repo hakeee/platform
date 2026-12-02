@@ -182,7 +182,7 @@ export function createFilesServer(options: FilesOptions) {
               renameSync(`${target}.part`, target);
             }
             const row = db.insert(filesFile).values({ orgId, name: name.replace(/[/\\\0]/g, "_"), mimeType: type, size: data.length, sha256: sha, uploadedBy: call.userId, createdAt: now() }).returning().get();
-            db.insert(filesLink).values({ fileId: row.id, ref }).run();
+            db.insert(filesLink).values({ fileId: row.id, orgId, ref }).run();
             await ctx.emit(call, "attached", { fileId: row.id, ref, orgId, name: row.name });
             await changed(call, ref);
             return toDto(row);
@@ -190,7 +190,7 @@ export function createFilesServer(options: FilesOptions) {
           link: async (call, { id, ref }) => {
             const row = await fileFor(call, id);
             await requireRef(call, ref, "write");
-            const added = db.insert(filesLink).values({ fileId: id, ref }).onConflictDoNothing().run().changes > 0;
+            const added = db.insert(filesLink).values({ fileId: id, orgId: row.orgId, ref }).onConflictDoNothing().run().changes > 0;
             if (added) await ctx.emit(call, "attached", { fileId: id, ref, orgId: row.orgId, name: row.name });
             await changed(call, ref);
             return toDto(row);

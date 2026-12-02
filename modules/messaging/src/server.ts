@@ -250,7 +250,7 @@ export function createMessagingServer(options: MessagingOptions) {
               })
               .returning()
               .get();
-            for (const a of input.attachments ?? []) db.insert(messagingAttachment).values({ messageId: row.id, filename: a.filename, contentType: a.contentType, data: Buffer.from(a.base64, "base64") }).run();
+            for (const a of input.attachments ?? []) db.insert(messagingAttachment).values({ messageId: row.id, orgId: row.orgId, filename: a.filename, contentType: a.contentType, data: Buffer.from(a.base64, "base64") }).run();
             if (options.autoSend !== false) void pump();
             await changed(call);
             return { id: row.id, status: row.status };

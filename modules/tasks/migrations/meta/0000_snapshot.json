@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "2198d03e-149a-4b25-ab9c-0599ea81368e",
+  "id": "e7990072-fa61-4b5f-a6ef-9e9a679657a7",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "tasks_comment": {
@@ -16,6 +16,13 @@
         },
         "task_id": {
           "name": "task_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "org_id": {
+          "name": "org_id",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
@@ -181,6 +188,13 @@
         },
         "project_id": {
           "name": "project_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "org_id": {
+          "name": "org_id",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,

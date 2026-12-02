@@ -1,4 +1,4 @@
-import { createTestHost, testOrgOf } from "@hakeee/testing";
+import { createTestHost } from "@hakeee/testing";
 import { describe, expect, it } from "vitest";
 import { snippetsContract } from "./contract.js";
 import { createSnippetsServer } from "./server.js";
@@ -7,7 +7,7 @@ import { createSnippetsServer } from "./server.js";
 const authorize = async (caller: { userId: number }, action: string) => action !== "snippets:manageShared" || caller.userId === 1;
 
 function setup() {
-  const t = createTestHost([createSnippetsServer({ orgOf: testOrgOf })], { authorize: authorize as never });
+  const t = createTestHost([createSnippetsServer({})], { authorize: authorize as never });
   return { ...t, snippets: t.host.client(snippetsContract) };
 }
 

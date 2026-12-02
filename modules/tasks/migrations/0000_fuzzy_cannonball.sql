@@ -1,6 +1,7 @@
 CREATE TABLE `tasks_comment` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`task_id` integer NOT NULL,
+	`org_id` integer NOT NULL,
 	`author_id` integer,
 	`text` text NOT NULL,
 	`created_at` integer NOT NULL,
@@ -26,6 +27,7 @@ CREATE INDEX `tasks_project_org_idx` ON `tasks_project` (`org_id`);--> statement
 CREATE TABLE `tasks_task` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`project_id` integer NOT NULL,
+	`org_id` integer NOT NULL,
 	`parent_id` integer,
 	`title` text NOT NULL,
 	`description` text DEFAULT '' NOT NULL,

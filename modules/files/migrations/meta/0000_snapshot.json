@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "6522e083-6866-4db6-a531-f73a58eb2727",
+  "id": "58c0bf65-b475-40f1-9d98-aa0836949f1c",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "files_file": {
@@ -100,6 +100,13 @@
       "columns": {
         "file_id": {
           "name": "file_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "org_id": {
+          "name": "org_id",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,

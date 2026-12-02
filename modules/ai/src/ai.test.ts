@@ -1,5 +1,5 @@
 import { fakeProvider } from "@hakeee/ai";
-import { createTestHost, testOrgOf } from "@hakeee/testing";
+import { createTestHost } from "@hakeee/testing";
 import { describe, expect, it } from "vitest";
 import { aiContract } from "./contract.js";
 import { createAiServer } from "./server.js";
@@ -8,7 +8,7 @@ const authorize = async (caller: { userId: number }, action: string) => action !
 const tasks = { lessonNote: { id: "lesson-note", label: "Lesson note", system: "Write a short lesson note.", facts: ["lesson", "dog"] } };
 
 function setup(providers = [fakeProvider((r) => `Draft from: ${r.messages[1]!.content.split("\n")[1]}`)]) {
-  const t = createTestHost([createAiServer({ providers, tasks, orgOf: testOrgOf })], { authorize: authorize as never });
+  const t = createTestHost([createAiServer({ providers, tasks })], { authorize: authorize as never });
   return { ...t, ai: t.host.client(aiContract) };
 }
 

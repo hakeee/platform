@@ -498,6 +498,30 @@ Every operation is an **action**: `module:operation` (`notes:list`,
     app's business. Invites made without a name get the email's local part
     (`nameFromEmail`), never the address.
 
+## Organizations
+
+Optional: an app with several organizations (companies, each with its own
+data) passes the host `orgs`. Without it nothing below applies, and calls
+carry no org.
+
+- **`call.orgId`.** `orgs.resolve(request, caller)` returns the org a browser
+  request acts in, e.g. from a header the web app sends when someone switches,
+  checked against the caller's memberships (the app keeps those); `undefined`
+  for none, or throw an `OperationError` to refuse (the request gets that
+  status). It's never read from an operation's input. Every call made on that
+  request's behalf carries it: the handler's `call`, in-process calls, events
+  (subscribers get the emitter's `orgId`), jobs (stored with the job), privacy
+  runs, `authorize` and `onOperation`. Schedules run per user without an org;
+  a module that needs per-org work loops over the orgs itself.
+- **Every table has `org_id`.** At boot, each module table must have an
+  `org_id` column unless the module lists it in `globalTables` (or the host
+  in `orgs.globalTables`): tables every org shares, like the orgs themselves
+  or an install's keys. Child rows carry their own `org_id` too, so no query
+  depends on a join to stay inside one org. Handlers filter by `call.orgId`.
+- **Roles per org.** IAM's `iam_user_role` grants apply in every org;
+  `iam_org_role` (`setOrgRoles`, `orgRoles`) adds roles for calls acting in
+  one org. Root is global. Roles and policies are defined once per install.
+
 ## Rules that aren't enforced by types (yet)
 
 - Don't import another module's `server`/`web` internals. Package

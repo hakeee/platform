@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS ${JOBS_TABLE} (
   name TEXT NOT NULL,
   user_id INTEGER NOT NULL,
   session_id TEXT NOT NULL,
+  org_id INTEGER,
   payload BLOB NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'done', 'failed')),
   attempts INTEGER NOT NULL DEFAULT 0,
@@ -33,6 +34,7 @@ export interface JobRow {
   name: string;
   user_id: number;
   session_id: string;
+  org_id: number | null;
   payload: Buffer;
   status: "queued" | "running" | "done" | "failed";
   attempts: number;
@@ -56,16 +58,19 @@ export function createJobStore(sqlite: RawSqlite) {
   return {
     ensureTable(): void {
       sqlite.exec(JOBS_DDL);
+      // Tables made before jobs carried the caller's org.
+      const columns = sqlite.prepare(`PRAGMA table_info(${JOBS_TABLE})`).all() as { name: string }[];
+      if (!columns.some((c) => c.name === "org_id")) sqlite.exec(`ALTER TABLE ${JOBS_TABLE} ADD COLUMN org_id INTEGER`);
     },
 
-    insert(row: { module: string; name: string; userId: number; sessionId: string; payload: Buffer; maxAttempts: number; runAt: number }): number {
+    insert(row: { module: string; name: string; userId: number; sessionId: string; orgId: number | null; payload: Buffer; maxAttempts: number; runAt: number }): number {
       const now = Date.now();
       const result = sqlite
         .prepare(
-          `INSERT INTO ${JOBS_TABLE} (module, name, user_id, session_id, payload, status, attempts, max_attempts, run_at, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?)`,
+          `INSERT INTO ${JOBS_TABLE} (module, name, user_id, session_id, org_id, payload, status, attempts, max_attempts, run_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?)`,
         )
-        .run(row.module, row.name, row.userId, row.sessionId, row.payload, row.maxAttempts, row.runAt, now, now);
+        .run(row.module, row.name, row.userId, row.sessionId, row.orgId, row.payload, row.maxAttempts, row.runAt, now, now);
       return Number(result.lastInsertRowid);
     },
 

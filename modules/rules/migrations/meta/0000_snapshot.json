@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "fe5efe79-43b5-42c5-9a1b-2ac181539155",
+  "id": "7fb4f665-6067-4f35-a8f1-2ba15d99a229",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "rules_rule": {
@@ -117,6 +117,13 @@
         },
         "rule_id": {
           "name": "rule_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "org_id": {
+          "name": "org_id",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,

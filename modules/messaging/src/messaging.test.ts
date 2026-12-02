@@ -1,5 +1,5 @@
 import { defineServerModule, type ServerContext } from "@hakeee/module-host/server";
-import { createTestHost, testOrgOf } from "@hakeee/testing";
+import { createTestHost } from "@hakeee/testing";
 import { describe, expect, it } from "vitest";
 import { messagingContract } from "./contract.js";
 import { createMessagingServer, type OutgoingEmail, type Transport } from "./server.js";
@@ -29,7 +29,6 @@ function setup(transport: Transport | null) {
       transport,
       senderOf: (orgId) => ({ from: orgId === 2 ? "events@b.example" : "info@a.example", vars: { business: orgId === 2 ? "B Events" : "A Training" } }),
       autoSend: false,
-      orgOf: testOrgOf,
       now: () => clock,
     }),
     coordinator,

@@ -12,10 +12,8 @@ import { drizzle } from "drizzle-orm/better-sqlite3";
 export interface TestCaller {
   userId: number;
   sessionId: string;
+  orgId?: number;
 }
-
-/** The org of a test caller made by `as(user, org)`; 0 without one. */
-export const testOrgOf = (call: { sessionId: string }) => Number(call.sessionId.match(/-o(\d+)$/)?.[1] ?? 0);
 
 export function createTestHost(modules: readonly AnyServerModule[], options: { users?: number; authorize?: Parameters<typeof createServerHost>[0]["authorize"] } = {}) {
   const sqlite = new Database(":memory:");
@@ -36,6 +34,8 @@ export function createTestHost(modules: readonly AnyServerModule[], options: { u
     vaultFor,
     requireVault: (_request, reply) => void reply.code(423).send({ error: "vault locked" }),
     requireCaller: (_request, reply) => void reply.code(401).send({ error: "login required" }),
+    // Orgs on, so the boot guard checks that every table has org_id (or is declared global).
+    orgs: { resolve: () => undefined },
     ...(options.authorize ? { authorize: options.authorize } : {}),
   });
   host.migrate();
@@ -43,15 +43,11 @@ export function createTestHost(modules: readonly AnyServerModule[], options: { u
     host,
     db,
     sqlite,
-    /**
-     * User `n`'s caller, optionally acting in an org. The org rides in the
-     * session id (`s-<user>-o<org>`), since module-host passes handlers only
-     * `userId` and `sessionId`; give modules `orgOf: testOrgOf`.
-     */
+    /** User `n`'s caller, optionally acting in an org (as the host's `orgs.resolve` would set it). */
     as(userId: number, orgId?: number): TestCaller {
-      return { userId, sessionId: orgId === undefined ? `s-${userId}` : `s-${userId}-o${orgId}` };
+      return orgId === undefined ? { userId, sessionId: `s-${userId}` } : { userId, sessionId: `s-${userId}`, orgId };
     },
-    /** Unlocks the user's vault for all their sessions (any org). */
+    /** Unlocks the user's vault. */
     unlock(userId: number) {
       if (!deks.has(userId)) deks.set(userId, generateDek());
       unlocked.add(userId);

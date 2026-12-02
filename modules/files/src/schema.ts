@@ -20,6 +20,7 @@ export const filesLink = sqliteTable(
   "files_link",
   {
     fileId: integer("file_id").notNull().references(() => filesFile.id, { onDelete: "cascade" }),
+    orgId: integer("org_id").notNull(),
     ref: text("ref").notNull(),
   },
   (t) => [primaryKey({ columns: [t.fileId, t.ref] }), index("files_link_ref_idx").on(t.ref)],

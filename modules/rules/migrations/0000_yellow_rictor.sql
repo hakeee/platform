@@ -16,6 +16,7 @@ CREATE INDEX `rules_rule_trigger_idx` ON `rules_rule` (`org_id`,`trigger`);--> s
 CREATE TABLE `rules_run` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`rule_id` integer NOT NULL,
+	`org_id` integer NOT NULL,
 	`event_id` text NOT NULL,
 	`status` text NOT NULL,
 	`error` text,

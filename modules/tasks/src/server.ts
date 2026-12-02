@@ -196,6 +196,7 @@ export function createTasksServer(options: ModuleOptions = {}) {
               .insert(tasksTask)
               .values({
                 projectId,
+                orgId: project.orgId,
                 parentId: parentId ?? null,
                 title,
                 description: description ?? "",
@@ -256,7 +257,7 @@ export function createTasksServer(options: ModuleOptions = {}) {
           },
           addComment: async (call, { taskId, text }) => {
             const { project } = taskFor(call, taskId);
-            const c = db.insert(tasksComment).values({ taskId, authorId: call.userId, text, createdAt: now() }).returning().get();
+            const c = db.insert(tasksComment).values({ taskId, orgId: project.orgId, authorId: call.userId, text, createdAt: now() }).returning().get();
             await changed(call, project.id);
             return { id: c.id, taskId: c.taskId, authorId: c.authorId, text: c.text, createdAt: iso(c.createdAt) };
           },
@@ -280,6 +281,7 @@ export function createTasksServer(options: ModuleOptions = {}) {
               db.insert(tasksTask)
                 .values({
                   projectId,
+                  orgId: project.orgId,
                   title,
                   description: r.description ?? "",
                   column: col,

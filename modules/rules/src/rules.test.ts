@@ -1,6 +1,6 @@
 import { defineContract } from "@hakeee/module-host";
 import { defineServerModule } from "@hakeee/module-host/server";
-import { createTestHost, testOrgOf } from "@hakeee/testing";
+import { createTestHost } from "@hakeee/testing";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { rulesContract } from "./contract.js";
@@ -26,7 +26,6 @@ function setup() {
   const t = createTestHost([
     docs,
     createRulesServer({
-      orgOf: testOrgOf,
       triggers: { "docs.attached": { label: "A document is attached", contract: docsContract, event: "attached", fields: ["ref", "name"], orgOf: (p: { orgId: number }) => p.orgId, eventId: (p: { id: number; ref: string }) => `${p.id}@${p.ref}` } },
       actions: {
         email: {

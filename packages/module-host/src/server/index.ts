@@ -19,7 +19,7 @@ import {
   type OperationRef,
 } from "../contract.js";
 import { ModuleCompositionError, resolveModules, visibleContracts } from "../resolve.js";
-import type { Caller, Client } from "../client.js";
+import { callerOf, type Caller, type Client } from "../client.js";
 import { ContractInputError, ContractValidationError, validate, type Input, type Output, type Schema } from "../standardSchema.js";
 import { createRemoteInvoker, registerInternalRoutes, relayLive, type RemoteDef } from "./internal.js";
 import { JOBS_TABLE, createJobStore, retryDelayMs, type JobRow, type JobStore, type RawSqlite } from "./jobs.js";
@@ -28,6 +28,7 @@ import { checkTables } from "./tables.js";
 import { ipBucket } from "./ipBucket.js";
 
 export { checkTables, tablesOf } from "./tables.js";
+export { callerOf } from "../client.js";
 export type { Caller, Client } from "../client.js";
 export { JOBS_TABLE, retryDelayMs } from "./jobs.js";
 export { LIVE_CLOSE_VAULT_LOCKED, type LiveMessage, type VaultChange } from "./live.js";
@@ -261,6 +262,11 @@ export interface ServerModuleDef<
   readonly schema?: Readonly<Record<string, unknown>>;
   /** Tables exempt from the `<id>_` naming rule because they predate the module. */
   readonly legacyTableNames?: readonly string[];
+  /**
+   * Tables that deliberately have no `org_id`, shared by every organization (e.g. the organizations
+   * themselves). Only checked when the host has `orgs`.
+   */
+  readonly globalTables?: readonly string[];
   /** drizzle-kit output folder; tracked in `__module_<id>_migrations`. */
   readonly migrationsFolder?: string;
   /** Exposes `call.legacy` (vault-service's legacy scope) for data written before scopes existed. */
@@ -356,6 +362,17 @@ export interface ServerHostOptions {
   extraActions?: readonly ActionInfo[];
   /** Tables outside any module that modules may reference, e.g. `["user"]`. */
   sharedTables?: readonly string[];
+  /**
+   * Organizations, for apps with several (optional: without it nothing changes). `resolve` returns the org a
+   * browser request acts in - e.g. from a header the web app sends, checked against the caller's memberships -
+   * or `undefined` for none; throw an `OperationError` (e.g. 403) to refuse. Every call made on that request's
+   * behalf carries it as `orgId`: operations, events, jobs, privacy runs. With this option, every module table
+   * must have an `org_id` column unless it's listed in `globalTables` here or in its module's `globalTables`.
+   */
+  orgs?: {
+    resolve(request: FastifyRequest, caller: Caller): number | undefined;
+    globalTables?: readonly string[];
+  };
   logError?: (error: unknown, message: string) => void;
   /**
    * Live updates over WebSocket at `<prefix>/_live` (default on). Needs
@@ -525,8 +542,9 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
   const logError = options.logError ?? ((error, message) => console.error(message, error));
 
   checkTables(
-    modules.map((m) => ({ id: m.id, schema: m.def.schema, legacyTableNames: m.def.legacyTableNames, requires: m.requires })),
+    modules.map((m) => ({ id: m.id, schema: m.def.schema, legacyTableNames: m.def.legacyTableNames, requires: m.requires, globalTables: m.def.globalTables })),
     sharedTables,
+    options.orgs && { globalTables: options.orgs.globalTables ?? [] },
   );
 
   const runtimes = new Map<string, Runtime>();
@@ -561,7 +579,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
   }
 
   const buildCall = (runtime: Runtime, caller: Caller, vault: VaultHandle): CallContext => {
-    const base: CallContext = { userId: caller.userId, sessionId: caller.sessionId, vault: vault.scope(runtime.module.id) };
+    const base: CallContext = { ...callerOf(caller), vault: vault.scope(runtime.module.id) };
     if (!runtime.module.def.legacyEncryption) return base;
     const withLegacy: LegacyCallContext = { ...base, legacy: vault.legacy };
     return withLegacy;
@@ -583,7 +601,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
     const locked = (): never => {
       throw new ModuleVaultLockedError();
     };
-    const call = { userId: caller.userId, sessionId: caller.sessionId } as CallContext;
+    const call = callerOf(caller) as CallContext;
     Object.defineProperty(call, "vault", { get: locked, enumerable: false });
     if (runtime.module.def.legacyEncryption) Object.defineProperty(call, "legacy", { get: locked, enumerable: false });
     return call;
@@ -591,7 +609,22 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
 
   /** The context an operation's handler gets: just the caller for `vault: false`, else the vault scope (or a locked error). */
   const callForOp = (runtime: Runtime, op: OperationRef, caller: Caller): CallContext =>
-    runsLocked(op) ? ({ userId: caller.userId, sessionId: caller.sessionId } as CallContext) : callFor(runtime, caller);
+    runsLocked(op) ? (callerOf(caller) as CallContext) : callFor(runtime, caller);
+
+  /** The caller with the org this request acts in (host `orgs`), or undefined after replying with the refusal. */
+  const withOrg = <T extends Caller>(request: FastifyRequest, reply: FastifyReply, caller: T): T | undefined => {
+    if (!options.orgs) return caller;
+    try {
+      const orgId = options.orgs.resolve(request, caller);
+      return orgId === undefined ? caller : { ...caller, orgId };
+    } catch (error) {
+      if (error instanceof OperationError) {
+        void reply.code(error.status).send({ error: error.message });
+        return undefined;
+      }
+      throw error;
+    }
+  };
 
   const can = async (caller: Caller, action: string, resource?: ResourceCheck) =>
     options.authorize ? await options.authorize(caller, action, resource) : true;
@@ -672,6 +705,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
       name,
       userId: caller.userId,
       sessionId: caller.sessionId,
+      orgId: caller.orgId ?? null,
       payload: call.vault.encryptString(`job:${name}`, JSON.stringify(valid)),
       maxAttempts: enqueueOptions.maxAttempts ?? 3,
       runAt: at + (enqueueOptions.delayMs ?? 0),
@@ -749,7 +783,8 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
       actions: () => allActions,
       resources: () => allResources,
       requireCall(request, reply) {
-        const unlocked = options.requireVault(request, reply);
+        const vaulted = options.requireVault(request, reply);
+        const unlocked = vaulted && withOrg(request, reply, vaulted);
         return unlocked ? (buildCall(runtime, unlocked, unlocked.vault) as never) : undefined;
       },
       callFor(caller) {
@@ -830,8 +865,8 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
       if (!hook) continue;
       const call: PrivacyCall =
         vault && vault.userId === caller.userId
-          ? { userId: caller.userId, sessionId: caller.sessionId, vault: vault.scope(runtime.module.id) }
-          : { userId: caller.userId, sessionId: caller.sessionId };
+          ? { ...callerOf(caller), vault: vault.scope(runtime.module.id) }
+          : callerOf(caller);
       const result = await hook(call, subjectId, full);
       if (result !== undefined) results.push({ module: runtime.module.id, result });
     }
@@ -843,7 +878,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
   const runJob = async (row: JobRow, now: number) => {
     const runtime = runtimes.get(row.module)!;
     const event = { id: row.id, module: row.module, name: row.name, sessionId: row.session_id };
-    const caller = { userId: row.user_id, sessionId: row.session_id };
+    const caller = callerOf({ userId: row.user_id, sessionId: row.session_id, orgId: row.org_id ?? undefined });
     let call: CallContext;
     try {
       await options.prepareVault?.(row.session_id);
@@ -998,7 +1033,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
                   const outcome = status < 300 ? "ok" : status === 403 ? "denied" : status === 400 ? "invalid" : status === 404 ? "not-found" : "error";
                   try {
                     options.onOperation({
-                      caller: { userId: caller.userId, sessionId: caller.sessionId },
+                      caller: callerOf(caller),
                       action: actionOf(op),
                       kind: request.params.op in (module.contract!.commands ?? {}) ? "command" : "query",
                       input: request.body,
@@ -1012,11 +1047,13 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
                 };
                 let call: CallContext;
                 if (runsLocked(op)) {
-                  const caller = options.requireCaller!(request, reply);
+                  const login = options.requireCaller!(request, reply);
+                  const caller = login && withOrg(request, reply, login);
                   if (!caller) return reply;
                   call = callForOp(runtime, op, caller);
                 } else {
-                  const unlocked = options.requireVault(request, reply);
+                  const vaulted = options.requireVault(request, reply);
+                  const unlocked = vaulted && withOrg(request, reply, vaulted);
                   if (!unlocked) return reply;
                   call = buildCall(runtime, unlocked, unlocked.vault);
                 }

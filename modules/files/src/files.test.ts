@@ -1,5 +1,5 @@
 import { defineServerModule, type ServerContext } from "@hakeee/module-host/server";
-import { createTestHost, testOrgOf } from "@hakeee/testing";
+import { createTestHost } from "@hakeee/testing";
 import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,7 +24,7 @@ const b64 = (s: string) => Buffer.from(s).toString("base64");
 
 function setup(extra: { quotaBytes?: number } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "files-"));
-  const t = createTestHost([createFilesServer({ dir, access, orgOf: testOrgOf, ...extra }), helper], { authorize: authorize as never });
+  const t = createTestHost([createFilesServer({ dir, access, ...extra }), helper], { authorize: authorize as never });
   return { ...t, dir, files: t.host.client(filesContract) };
 }
 

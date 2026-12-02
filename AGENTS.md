@@ -37,9 +37,10 @@ schemas/    JSON Schema of every contract (generated: `pnpm schemas`), for backe
   what varies from the app as options: templates, feed kinds, triggers and actions, AI tasks, and **access rules for
   records they don't own** (`access: { client: (call, ref, mode) => … }`, a `RefAccess`). They never import another
   module's tables; records elsewhere are `type:id` strings (`client:4`).
-- **Org-aware from birth.** Every row has `org_id` (or is deliberately global, like `orgs` itself). module-host passes
-  handlers only `userId` and `sessionId` today, so apps with orgs pass `orgOf` (e.g. the session's active org);
-  without it everything is org 0. When module-host carries `call.orgId`, `defaultOrgOf` reads it and `orgOf` can go.
+- **Org-aware from birth.** Every row has `org_id`, child rows included (or the module lists the table in
+  `globalTables`, like `orgs_org`). Handlers scope by `orgOf(call)` (module-kit): `call.orgId`, which module-host's
+  `orgs` option resolves per request, or 0 in apps without orgs. `createTestHost` turns the host's org guard on, so a
+  table without `org_id` fails every test of its module (`packages/module-host/DESIGN.md` "Organizations").
 - **Every module** ships migrations, privacy hooks (`ctx.privacy.handle`) and declared actions; personal data is
   exported and erased by subject (`client` via the app's ref type, `user`).
 - **Peers, one copy.** Modules list module-host, drizzle and zod as peer dependencies; here they resolve from the

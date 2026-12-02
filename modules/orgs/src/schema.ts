@@ -42,6 +42,7 @@ export const orgsMemberDivision = sqliteTable(
   "orgs_member_division",
   {
     memberId: integer("member_id").notNull().references(() => orgsMember.id, { onDelete: "cascade" }),
+    orgId: integer("org_id").notNull(),
     divisionId: integer("division_id").notNull().references(() => orgsDivision.id, { onDelete: "cascade" }),
   },
   (t) => [primaryKey({ columns: [t.memberId, t.divisionId] })],

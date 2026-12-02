@@ -67,6 +67,12 @@ export const iamContract = defineContract({
       ),
       vault: false,
     },
+    /** Who has which roles in one organization (on top of the roles they have everywhere). */
+    orgRoles: {
+      input: z.object({ orgId: z.number() }),
+      output: z.array(z.object({ userId: z.number(), roles: z.array(z.string()) })),
+      vault: false,
+    },
     roles: {
       input: none,
       output: z.array(z.object({ name: z.string(), description: z.string(), policies: z.array(z.string()) })),
@@ -139,6 +145,8 @@ export const iamContract = defineContract({
     resetPassword: { input: z.object({ userId: z.number(), password: z.string().min(8, "at least 8 characters") }), output: none },
     /** Replaces the user's manually given roles; roles from OIDC are managed at login. */
     setUserRoles: { input: z.object({ userId: z.number(), roles: z.array(z.string()) }), output: none },
+    /** Replaces the user's roles in one organization; their roles everywhere (`setUserRoles`) stay. */
+    setOrgRoles: { input: z.object({ userId: z.number(), orgId: z.number(), roles: z.array(z.string()) }), output: none },
     putRole: { input: z.object({ name, description: z.string().default(""), policies: z.array(z.string()) }), output: none },
     deleteRole: { input: z.object({ name: z.string() }), output: none },
     putPolicy: { input: z.object({ name, description: z.string().default(""), document: policyDocumentSchema }), output: none },

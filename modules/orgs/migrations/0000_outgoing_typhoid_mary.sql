@@ -24,6 +24,7 @@ CREATE UNIQUE INDEX `orgs_member_org_user_idx` ON `orgs_member` (`org_id`,`user_
 CREATE INDEX `orgs_member_user_idx` ON `orgs_member` (`user_id`);--> statement-breakpoint
 CREATE TABLE `orgs_member_division` (
 	`member_id` integer NOT NULL,
+	`org_id` integer NOT NULL,
 	`division_id` integer NOT NULL,
 	PRIMARY KEY(`member_id`, `division_id`),
 	FOREIGN KEY (`member_id`) REFERENCES `orgs_member`(`id`) ON UPDATE no action ON DELETE cascade,

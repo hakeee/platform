@@ -126,6 +126,31 @@ describe("IAM", () => {
     env = setup();
   });
 
+  it("grants org roles only for calls acting in that org, on top of the roles someone has everywhere", async () => {
+    const root = env.addUser("root@example.com");
+    const anna = env.addUser("anna@example.com");
+    const iam = env.host.client(iamContract);
+    const asRoot = unlock(root);
+    await iam.commands.setUserRoles(asRoot, { userId: anna, roles: [] });
+    await iam.commands.setOrgRoles(asRoot, { userId: anna, orgId: 2, roles: ["admin"] });
+    expect(await iam.queries.orgRoles(asRoot, { orgId: 2 })).toEqual([{ userId: anna, roles: ["admin"] }]);
+    expect(await iam.queries.orgRoles(asRoot, { orgId: 3 })).toEqual([]);
+
+    const a = unlock(anna);
+    expect(env.iam.authorize({ ...a, orgId: 2 }, "notes:create")).toBe(true);
+    expect(env.iam.authorize({ ...a, orgId: 3 }, "notes:create")).toBe(false);
+    expect(env.iam.authorize(a, "notes:create")).toBe(false);
+    expect((await iam.queries.myAccess({ ...a, orgId: 2 }, {})).statements.length).toBeGreaterThan(0);
+    await expect(iam.commands.setOrgRoles(asRoot, { userId: anna, orgId: 2, roles: ["nope"] })).rejects.toThrow(/unknown role/);
+
+    // Global roles still apply in every org.
+    await iam.commands.setUserRoles(asRoot, { userId: anna, roles: ["admin"] });
+    expect(env.iam.authorize({ ...a, orgId: 3 }, "notes:create")).toBe(true);
+
+    await iam.commands.deleteRole(asRoot, { name: "admin" });
+    expect(await iam.queries.orgRoles(asRoot, { orgId: 2 })).toEqual([]);
+  });
+
   it("makes the first account root, allowed everything; others get nothing without roles", async () => {
     const root = env.addUser("root@example.com");
     const other = env.addUser("other@example.com");

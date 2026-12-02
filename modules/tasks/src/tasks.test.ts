@@ -1,6 +1,6 @@
 import { parseCsv, recordsFrom } from "@hakeee/export";
 import { defineServerModule } from "@hakeee/module-host/server";
-import { createTestHost, testOrgOf } from "@hakeee/testing";
+import { createTestHost } from "@hakeee/testing";
 import { describe, expect, it } from "vitest";
 import { tasksContract } from "./contract.js";
 import { createTasksServer } from "./server.js";
@@ -11,7 +11,7 @@ const listener = defineServerModule({ id: "listener", requires: [tasksContract],
 
 function setup() {
   const now = Date.UTC(2026, 10, 30);
-  const t = createTestHost([createTasksServer({ orgOf: testOrgOf, now: () => now }), listener], { authorize: authorize as never });
+  const t = createTestHost([createTasksServer({ now: () => now }), listener], { authorize: authorize as never });
   return { ...t, tasks: t.host.client(tasksContract) };
 }
 

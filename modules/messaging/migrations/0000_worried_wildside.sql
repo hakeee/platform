@@ -1,6 +1,7 @@
 CREATE TABLE `messaging_attachment` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`message_id` integer NOT NULL,
+	`org_id` integer NOT NULL,
 	`filename` text NOT NULL,
 	`content_type` text NOT NULL,
 	`data` blob NOT NULL,

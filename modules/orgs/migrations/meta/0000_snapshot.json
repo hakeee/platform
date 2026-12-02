@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "05da31e8-0590-463d-805b-205d272baf88",
+  "id": "8c6f9d1f-a1b2-44de-b333-d3e21af520c2",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "orgs_division": {
@@ -175,6 +175,13 @@
       "columns": {
         "member_id": {
           "name": "member_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "org_id": {
+          "name": "org_id",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,

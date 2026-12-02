@@ -1,4 +1,4 @@
-import { createTestHost, testOrgOf } from "@hakeee/testing";
+import { createTestHost } from "@hakeee/testing";
 import Fastify from "fastify";
 import { describe, expect, it } from "vitest";
 import { calendarContract } from "./contract.js";
@@ -10,7 +10,6 @@ let disabled = new Set<number>();
 async function setup() {
   const t = createTestHost([
     createCalendarServer({
-      orgOf: testOrgOf,
       timeZoneOf: () => "Europe/Prague",
       ownerActive: (id) => !disabled.has(id),
       kinds: {

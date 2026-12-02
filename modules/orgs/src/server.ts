@@ -15,6 +15,7 @@ export function createOrgsServer(options: { now?: () => number } = {}) {
   return defineServerModule({
     contract: orgsContract,
     schema,
+    globalTables: ["orgs_org"],
     migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)),
     implement: (ctx) => {
       const { db } = ctx;
@@ -129,7 +130,7 @@ export function createOrgsServer(options: { now?: () => number } = {}) {
             if (existing && Object.keys(values).length) db.update(orgsMember).set(values).where(eq(orgsMember.id, memberId)).run();
             if (divisionIds) {
               db.delete(orgsMemberDivision).where(eq(orgsMemberDivision.memberId, memberId)).run();
-              for (const divisionId of new Set(divisionIds)) db.insert(orgsMemberDivision).values({ memberId, divisionId }).run();
+              for (const divisionId of new Set(divisionIds)) db.insert(orgsMemberDivision).values({ memberId, orgId, divisionId }).run();
             }
             await changed(call, orgId);
             return memberOf(orgId, userId)!;

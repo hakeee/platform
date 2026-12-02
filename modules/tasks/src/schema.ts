@@ -23,6 +23,7 @@ export const tasksTask = sqliteTable(
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     projectId: integer("project_id").notNull().references(() => tasksProject.id, { onDelete: "cascade" }),
+    orgId: integer("org_id").notNull(),
     parentId: integer("parent_id"),
     title: text("title").notNull(),
     description: text("description").notNull().default(""),
@@ -47,6 +48,7 @@ export const tasksComment = sqliteTable(
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     taskId: integer("task_id").notNull().references(() => tasksTask.id, { onDelete: "cascade" }),
+    orgId: integer("org_id").notNull(),
     authorId: integer("author_id"),
     text: text("text").notNull(),
     createdAt: integer("created_at").notNull(),
