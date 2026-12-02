@@ -5,8 +5,9 @@ pnpm workspace, each package released on its own as a GitHub release tarball. No
 public `hakeee/platform`). The plan behind it is `../web/apps/hodypes/UNIFIED.md` §12.
 
 module-host, vault-service and ui were imported with their history (`git log -- packages/module-host`). Their old
-repos (`../module-host`, `../vault-service`, `../ui`) still exist and are what web and Ebba use until they switch
-to releases from here; change things here, not there. ai-kit follows once the AI demo built on it settles.
+repos (`../module-host`, `../vault-service`, `../ui`) are frozen: web (link mode) and Ebba use `packages/*` here,
+and web's release installs use the old repos' tarballs until this repo is published. Change things here, not there.
+Ebba's Docker build copies this whole repo in (`.dockerignore` keeps `node_modules` out). ai-kit follows once the AI demo built on it settles.
 
 ## Layout
 
@@ -86,7 +87,7 @@ A package's `workspace:*` dependencies become the exact version when packed, so 
 
 - Web parts (pages, components) for the modules: they ship contract and server only. The first web parts come with
   the app that needs them (the AI demo app, then HodyPesTracker's adoption).
-- Switching web and Ebba to releases from here (and their link mode to `packages/*`); until then their old repos
-  must not drift from `packages/`. Moving ai-kit in.
+- Publishing (GitHub repo, first releases). web's link mode and Ebba already use `packages/*` (2026-12-02), but
+  web's release installs still use the old repos' tarballs until then. Moving ai-kit in.
 - HodyPesTracker doesn't use any of this yet: its own messaging, notes, calendar and reminders modules move over in
   UNIFIED.md step S4, with a data migration each.
