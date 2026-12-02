@@ -31,6 +31,11 @@
       "development": "./src/audit/server.ts",
       "default": "./dist/audit/server.js"
     },
+    "./kit": {
+      "types": "./src/kit/index.ts",
+      "development": "./src/kit/index.ts",
+      "default": "./dist/kit/index.js"
+    },
     "./iam": {
       "types": "./src/iam/index.ts",
       "development": "./src/iam/index.ts",
@@ -132,6 +137,10 @@
       "./audit/server": {
         "types": "./dist/audit/server.d.ts",
         "default": "./dist/audit/server.js"
+      },
+      "./kit": {
+        "types": "./dist/kit/index.d.ts",
+        "default": "./dist/kit/index.js"
       },
       "./iam": {
         "types": "./dist/iam/index.d.ts",

@@ -498,6 +498,17 @@ Every operation is an **action**: `module:operation` (`notes:list`,
     app's business. Invites made without a name get the email's local part
     (`nameFromEmail`), never the address.
 
+## Server kit
+
+`@hakeee/module-host/kit` is the hardening every app's API needs, from
+HodyPesTracker's security audits: `hardenApp` (cross-site guard for anything
+but GET/HEAD/OPTIONS from a foreign `Origin`, open prefixes like `/p/` aside;
+nosniff, no referrer, no framing, a deny-all CSP, HSTS on https),
+`sessionCookie` (`__Host-session` on https, Lax), `trustProxy` / `webOrigins` /
+`cookieSecure` / `listenHost` from the environment, `requestLogger` (secret
+links masked), `logUserIds`, `closeOnSignals` (PID 1 in a container), and
+`productionProblems` (refuses a production start with unsafe settings).
+
 ## Audit trail
 
 `@hakeee/module-host/audit/server`'s `createAudit()` is a built-in module
