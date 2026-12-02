@@ -9,6 +9,11 @@
       "types": "./src/index.ts",
       "development": "./src/index.ts",
       "default": "./dist/index.js"
+    },
+    "./dom": {
+      "types": "./src/dom.ts",
+      "development": "./src/dom.ts",
+      "default": "./dist/dom.js"
     }
   },
   "files": [
@@ -24,5 +29,8 @@
     "url": "git+https://github.com/hakeee/platform.git",
     "directory": "tools/testing"
   },
-  "private": true
+  "private": true,
+  "devDependencies": {
+    "happy-dom": "^21.0.4"
+  }
 }

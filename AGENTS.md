@@ -24,9 +24,10 @@ libs/       pure libraries, no database
   schedule    recurrence, terms with breaks, exceptions, occurrence keys, rotas, clashes, free slots, time zones
   ai          providers (Ollama, OpenAI-compatible, fake) and an assistant: consent for cloud, timeouts, redaction, usage events
   module-kit  what every module shares: orgOf, refs between modules, JSON columns
-modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; migrations/ from drizzle-kit
-  orgs, snippets, notes, tasks, files, messaging (./smtp), calendar, push, rules, ai
-tools/testing   createTestHost: in-memory SQLite, migrations, users with unlockable vaults (private)
+modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; migrations/ from drizzle-kit;
+            web parts in src/web.tsx + strings.ts (./web), shown through contract components
+  orgs, snippets, notes (./web: NotesPanel), tasks, files, messaging (./smtp), calendar, push, rules, ai
+tools/testing   createTestHost: in-memory SQLite, migrations, users with unlockable vaults; ./dom for web parts (private)
 scripts/    scaffold.sh, new-module.sh, generate.sh (migrations), check.sh (one package), export-schemas.ts
 schemas/    JSON Schema of every contract (generated: `pnpm schemas`), for backends in other languages
 ```
@@ -86,12 +87,20 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
 - Tests: each module's `*.test.ts` builds a host with `createTestHost`, calls operations with `host.client(contract)`
   as `as(user, org)`, and passes `authorize` when a test needs someone to lack an action (without it, everything is
   allowed). Privacy hooks are run through a tiny coordinator module (see notes, files, messaging tests).
+- Web part tests render against the real server module: `import "@hakeee/testing/dom"` first (not
+  `@vitest-environment happy-dom`, which transforms server code for the browser and breaks `import.meta.url`), and a
+  `fetch` for `createWebHost` that answers `/rpc/<op>` with `host.client(contract)` as the current caller
+  (`modules/notes/src/web.test.tsx`).
+- Web parts take `@hakeee/ui`, `@hakeee/i18n` and react as optional peers (server-only installs skip them), and
+  other modules show them through the contract (`<mod.Component of={notesContract.components.NotesPanel} …/>`),
+  never by importing the file.
 - Generated migrations: check the SQL before committing (see `../web/AGENTS.md`, foreign keys and table rebuilds).
 
 ## Not done yet
 
-- Web parts (pages, components) for the modules: they ship contract and server only. The first web parts come with
-  the app that needs them (the AI demo app, then HodyPesTracker's adoption).
+- Web parts for the other modules: only notes has one (`NotesPanel`). The rest come with the app that needs them
+  (the AI demo app, then HodyPesTracker's adoption). Module peers on module-host still say `^0.1.0` except notes
+  (`^0.3.0`, for module strings): update each when it's next released.
 - Publishing (GitHub repo, first releases). web's link mode and Ebba already use `packages/*` (2026-12-02), but
   web's release installs still use the old repos' tarballs until then. Moving ai-kit in.
 - HodyPesTracker doesn't use any of this yet: its own messaging, notes, calendar and reminders modules move over in

@@ -1,4 +1,4 @@
-import { defineContract } from "@hakeee/module-host";
+import { component, defineContract } from "@hakeee/module-host";
 import { z } from "zod";
 
 /** A record another module owns, as `type:id` (`client:4`, `entry:88`, `session:12:2026-11-30`). */
@@ -36,6 +36,17 @@ export const targetSummary = z.object({
   sent: z.number(),
 });
 export type TargetSummary = z.infer<typeof targetSummary>;
+
+/** Props of the notes panel another module's page shows for one of its records. */
+export interface NotesPanelProps {
+  /** The record, as `type:id` (`client:4`). The app's access rule for the type decides who sees and writes. */
+  target: string;
+  /** Which kinds of note can be written here, in this order; the first is preselected. Default: staff, private. */
+  visibilities?: readonly Visibility[];
+  /** Heading; default the module's "Notes". */
+  title?: string;
+}
+export type Visibility = (typeof VISIBILITIES)[number];
 
 const text = z.string().trim().min(1).max(20_000);
 
@@ -75,6 +86,10 @@ export const notesContract = defineContract({
     remove: { input: z.object({ id: z.number() }), output: z.object({ removed: z.boolean() }), vault: false },
     /** Records that the app sent a final client note (e.g. by email). */
     markSent: { input: z.object({ id: z.number() }), output: noteDto, vault: false, serverOnly: true },
+  },
+  components: {
+    /** Notes on one record: list, write (staff, private, client), edit, finish drafts, remove. From `@hakeee/module-notes/web`. */
+    NotesPanel: component<NotesPanelProps>(),
   },
   events: {
     changed: { payload: z.object({ target: z.string() }), live: true, invalidates: ["list", "summaries"] },

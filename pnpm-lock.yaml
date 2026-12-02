@@ -143,9 +143,24 @@ importers:
         specifier: workspace:*
         version: link:../../libs/module-kit
     devDependencies:
+      '@hakeee/i18n':
+        specifier: workspace:*
+        version: link:../../libs/i18n
       '@hakeee/testing':
         specifier: workspace:*
         version: link:../../tools/testing
+      '@hakeee/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      '@tanstack/react-query':
+        specifier: ^5.104.2
+        version: 5.108.4(@types/react@19.3.3)(react@19.3.1)
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.3)
+      react-dom:
+        specifier: ^19.3.0
+        version: 19.3.1(react@19.3.1)
 
   modules/orgs:
     dependencies:
@@ -428,7 +443,11 @@ importers:
         specifier: ^5.0.4
         version: 5.1.2(@types/node@24.19.4)(happy-dom@21.0.4)(jsdom@31.0.1)(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
 
-  tools/testing: {}
+  tools/testing:
+    devDependencies:
+      happy-dom:
+        specifier: ^21.0.4
+        version: 21.0.4
 
 packages:
 
