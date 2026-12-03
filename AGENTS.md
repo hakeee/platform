@@ -26,7 +26,7 @@ libs/       pure libraries, no database
   module-kit  what every module shares: orgOf, refs between modules, JSON columns
 modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; migrations/ from drizzle-kit;
             web parts in src/web.tsx + strings.ts (./web), shown through contract components
-  orgs, snippets, notes (./web: NotesPanel), tasks (./web: projects and board pages, MyTasks), files, messaging (./smtp), calendar, push, rules, ai
+  orgs, snippets, notes (./web: NotesPanel), tasks (./web: projects and board pages, MyTasks), files (./web: FilesPanel), messaging (./smtp), calendar, push, rules, ai
 tools/testing   createTestHost: in-memory SQLite, migrations, users with unlockable vaults; ./web (mountWeb) and ./dom for web parts (private)
 scripts/    scaffold.sh, new-module.sh, generate.sh (migrations), check.sh (one package), export-schemas.ts
 schemas/    JSON Schema of every contract (generated: `pnpm schemas`), for backends in other languages
@@ -101,7 +101,8 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
 
 ## Not done yet
 
-- Web parts for the other modules: notes (`NotesPanel`) and tasks (no drag-and-drop test, no column editor) have one. The rest come with the app that needs them
+- Web parts for the other modules: notes (`NotesPanel`), tasks (no drag-and-drop test, no column editor) and files
+  (`FilesPanel`; uploads are base64 RPCs within `maxBytes`, no streaming yet) have one. The rest come with the app that needs them
   (the AI demo app, then HodyPesTracker's adoption). Module peers on module-host still say `^0.1.0` except notes
   (`^0.3.0`, for module strings): update each when it's next released.
 - Publishing (GitHub repo, first releases). web's link mode and Ebba already use `packages/*` (2026-12-02), but

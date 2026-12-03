@@ -128,7 +128,7 @@ function ProjectsPage() {
       <QuickAdd label={t("projectName")} button={t("newProject")} size="default" onAdd={(name) => run(() => tasks.commands.saveProject.call({ name, columns }))} />
       <Problem>{problem}</Problem>
       <label className="flex items-center gap-2 text-sm">
-        <Checkbox checked={includeArchived} onCheckedChange={(v) => setIncludeArchived(v === true)} />
+        <Checkbox aria-label={t("showArchived")} checked={includeArchived} onCheckedChange={(v) => setIncludeArchived(v === true)} />
         {t("showArchived")}
       </label>
       {projects.isPending ? (

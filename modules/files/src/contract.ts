@@ -1,4 +1,4 @@
-import { defineContract } from "@hakeee/module-host";
+import { component, defineContract } from "@hakeee/module-host";
 import { z } from "zod";
 
 export const ref = z.string().regex(/^[a-z][a-z0-9-]*:.+$/).max(120);
@@ -16,6 +16,16 @@ export const fileDto = z.object({
   archived: z.boolean(),
 });
 export type FileInfo = z.infer<typeof fileDto>;
+
+/** Props of the files panel another module's page shows for one of its records. */
+export interface FilesPanelProps {
+  /** The record, as `type:id` (`client:4`). The app's access rule for the type decides who sees and uploads. */
+  target: string;
+  /** Heading; default the module's "Files". */
+  title?: string;
+  /** Hint for the file picker (`accept`), e.g. `"image/*,application/pdf"`. The server's type list still decides. */
+  accept?: string;
+}
 
 /**
  * Files people upload and attach to records. Bytes live on disk, stored by
@@ -42,6 +52,10 @@ export const filesContract = defineContract({
     link: { input: z.object({ id: z.number(), ref }), output: fileDto, vault: false },
     unlink: { input: z.object({ id: z.number(), ref }), output: fileDto, vault: false },
     setArchived: { input: z.object({ id: z.number(), archived: z.boolean() }), output: fileDto, vault: false },
+  },
+  components: {
+    /** Files on one record: upload (picker or drop), download, archive, remove from the record. From `@hakeee/module-files/web`. */
+    FilesPanel: component<FilesPanelProps>(),
   },
   events: {
     changed: { payload: z.object({ ref: z.string() }), live: true, invalidates: ["list", "get", "usage"] },

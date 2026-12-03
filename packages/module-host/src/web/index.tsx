@@ -407,6 +407,8 @@ export interface WebHost {
   rpc(contractId: string, op: string, input: unknown): Promise<unknown>;
   /** GET a path under `baseUrl` (credentials included). */
   get(path: string): Promise<unknown>;
+  /** A path under `baseUrl` as a URL, for links to module routes (downloads): `host.url("/files/download/4")`. */
+  url(path: string): string;
   /** One label for an entity id; lookups in the same tick are batched into one request per entity type. */
   label(entity: EntityRef, id: number): Promise<string | null>;
   /** Every contract this bundle knows (installed web modules' and their requirements'), by id. */
@@ -606,6 +608,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
     async get(path) {
       return parse(await doFetch(`${options.baseUrl}${path}`, { credentials: "include" }));
     },
+    url: (path) => `${options.baseUrl}${path}`,
     label(entity, id) {
       const key = `${entity.contractId}.${entity.labels.name}`;
       let batch = labelBatches.get(key);
