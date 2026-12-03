@@ -27,7 +27,7 @@ libs/       pure libraries, no database
 modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; migrations/ from drizzle-kit;
             web parts in src/web.tsx + strings.ts (./web), shown through contract components
   orgs, snippets, notes (./web: NotesPanel), tasks (./web: projects and board pages, MyTasks), files, messaging (./smtp), calendar, push, rules, ai
-tools/testing   createTestHost: in-memory SQLite, migrations, users with unlockable vaults; ./dom for web parts (private)
+tools/testing   createTestHost: in-memory SQLite, migrations, users with unlockable vaults; ./web (mountWeb) and ./dom for web parts (private)
 scripts/    scaffold.sh, new-module.sh, generate.sh (migrations), check.sh (one package), export-schemas.ts
 schemas/    JSON Schema of every contract (generated: `pnpm schemas`), for backends in other languages
 ```
@@ -87,11 +87,13 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
 - Tests: each module's `*.test.ts` builds a host with `createTestHost`, calls operations with `host.client(contract)`
   as `as(user, org)`, and passes `authorize` when a test needs someone to lack an action (without it, everything is
   allowed). Privacy hooks are run through a tiny coordinator module (see notes, files, messaging tests).
-- Web part tests render against the real server module: import `@hakeee/testing/dom` first (not
-  `@vitest-environment happy-dom`, which transforms server code for the browser and breaks `import.meta.url`); it
-  also has `until`, `click`, `type`, `submit`, `byLabel` and `button`. A `fetch` for `createWebHost` answers
-  `/rpc/<op>` with `host.client(contract)` as the current caller (`modules/notes/src/web.test.tsx`,
-  `modules/tasks/src/web.test.tsx`).
+- Web part tests render against the real server module with `mountWeb(testHost, { serve, modules, path, language,
+  access })` from `@hakeee/testing/web`, imported first (it installs happy-dom; not `@vitest-environment happy-dom`,
+  which transforms server code for the browser and breaks `import.meta.url`). Requests go to `host.client(contract)`
+  as the current caller (`actAs`, `remount`), people come from the test `user` table, and `until`, `click`, `type`,
+  `submit`, `byLabel` and `button` come with it (`modules/notes/src/web.test.tsx`, `modules/tasks/src/web.test.tsx`).
+- Users in web parts: `useMe()`, `<PersonName>`, `usePeople()` from module-host/web (DESIGN.md "People"); never
+  emails, and keep working without a `<PeopleProvider>`.
 - Web parts take `@hakeee/ui`, `@hakeee/i18n` and react as optional peers (server-only installs skip them), and
   other modules show them through the contract (`<mod.Component of={notesContract.components.NotesPanel} …/>`),
   never by importing the file.
@@ -99,8 +101,7 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
 
 ## Not done yet
 
-- Web parts for the other modules: notes (`NotesPanel`) and tasks (no drag-and-drop test, no column editor, no
-  assignee picker: users are ids until an app supplies names) have one. The rest come with the app that needs them
+- Web parts for the other modules: notes (`NotesPanel`) and tasks (no drag-and-drop test, no column editor) have one. The rest come with the app that needs them
   (the AI demo app, then HodyPesTracker's adoption). Module peers on module-host still say `^0.1.0` except notes
   (`^0.3.0`, for module strings): update each when it's next released.
 - Publishing (GitHub repo, first releases). web's link mode and Ebba already use `packages/*` (2026-12-02), but

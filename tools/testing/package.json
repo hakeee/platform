@@ -14,6 +14,11 @@
       "types": "./src/dom.ts",
       "development": "./src/dom.ts",
       "default": "./dist/dom.js"
+    },
+    "./web": {
+      "types": "./src/web.tsx",
+      "development": "./src/web.tsx",
+      "default": "./dist/web.js"
     }
   },
   "files": [
@@ -31,6 +36,10 @@
   },
   "private": true,
   "devDependencies": {
-    "happy-dom": "^21.0.4"
+    "@hakeee/i18n": "workspace:*",
+    "@tanstack/react-query": "^5.104.2",
+    "@types/react-dom": "^19.3.0",
+    "happy-dom": "^21.0.4",
+    "react-dom": "^19.3.0"
   }
 }

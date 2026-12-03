@@ -47,6 +47,17 @@ export const iamContract = defineContract({
       }),
       vault: false,
     },
+    /**
+     * Display names of people, for modules' web parts (authors, assignees).
+     * Names only, never emails. Always allowed; `ids` left out lists everyone
+     * the caller may pick (accounts not disabled). Apps can narrow who is visible
+     * (`createIam({ people })`).
+     */
+    people: {
+      input: z.object({ ids: z.array(z.number().int()).max(500).optional() }),
+      output: z.array(z.object({ id: z.number(), name: z.string() })),
+      vault: false,
+    },
     users: {
       input: none,
       output: z.array(

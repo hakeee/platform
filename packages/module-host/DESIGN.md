@@ -238,6 +238,29 @@ export default mod.define({
   built against with the server's `/_manifest`. A mismatch usually means a
   stale tab after a deploy, so prompt a reload.
 
+### People
+
+Modules store users as ids (authors, assignees); the app says who the
+current user is and how to name people:
+
+```tsx
+<PeopleProvider me={userId} source={{ names: (ids) => …, list: () => … }}>…</PeopleProvider>
+// in a module
+const me = useMe();                                   // undefined when the app doesn't say
+<PersonName id={note.authorId} you={t("you")} />      // batched lookups, "#7" until known
+const everyone = usePeople();                          // for pickers; undefined without `list`
+```
+
+- **With the built-in IAM** nothing to wire: `<IamAccess>` provides it over
+  `iam:people`, a query every logged-in user may call (it works while
+  locked). It returns names only, never emails; without `ids` it lists
+  every account that isn't disabled. `createIam({ people: { visible } })`
+  narrows whose names a caller sees, for orgs that are separate companies.
+- Lookups made in the same tick go out as one `names` call and are cached
+  for five minutes (TanStack Query keys `["_people", …]`).
+- Modules must work without a provider: show `#id`, and when `useMe()` is
+  undefined offer actions and let the server refuse.
+
 ### Module strings
 
 Shared modules arrive translated. A web module brings its own

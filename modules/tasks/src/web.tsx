@@ -9,7 +9,7 @@
  */
 import { formatDate, formatDateTime } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
-import { Link, ModuleRpcError, webModule, type PageProps } from "@hakeee/module-host/web";
+import { Link, ModuleRpcError, PersonName, useMe, usePeople, usePersonName, webModule, type PageProps } from "@hakeee/module-host/web";
 import {
   Alert,
   AlertDescription,
@@ -285,6 +285,16 @@ function TaskCard({ task, left, right, onMove, onOpen }: { task: Task; left?: Co
             {label}
           </Badge>
         ))}
+        {task.assigneeIds.length > 0 && (
+          <span data-assignees>
+            {task.assigneeIds.map((id, i) => (
+              <span key={id}>
+                {i > 0 && ", "}
+                <PersonName id={id} you={t("you")} />
+              </span>
+            ))}
+          </span>
+        )}
       </div>
       {(left || right) && (
         <div className="flex justify-between">
@@ -371,6 +381,8 @@ function TaskDetails({ task, project, subtasks, onRemoved }: { task: Task; proje
         </div>
       </form>
 
+      <Assignees task={task} run={run} />
+
       <section className="space-y-2" aria-label={t("checklist")}>
         <h3 className="text-sm font-semibold">{t("checklist")}</h3>
         <ul className="space-y-1">
@@ -442,6 +454,67 @@ function TaskDetails({ task, project, subtasks, onRemoved }: { task: Task; proje
   );
 }
 
+/** Who works on the task: names with a remove button, a picker of everyone else, and "assign to me". */
+function Assignees({ task, run }: { task: Task; run: Run }) {
+  const t = mod.useT();
+  const tasks = mod.useModule(tasksContract);
+  const me = useMe();
+  const people = usePeople();
+  const assign = (assigneeIds: number[]) => run(() => tasks.commands.updateTask.call({ id: task.id, assigneeIds }));
+  const others = (people ?? []).filter((p) => !task.assigneeIds.includes(p.id));
+  return (
+    <section className="space-y-2" aria-label={t("assignees")}>
+      <h3 className="text-sm font-semibold">{t("assignees")}</h3>
+      {task.assigneeIds.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("noAssignees")}</p>
+      ) : (
+        <ul className="flex flex-wrap gap-2">
+          {task.assigneeIds.map((id) => (
+            <Assignee key={id} id={id} onRemove={() => void assign(task.assigneeIds.filter((a) => a !== id))} />
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {others.length > 0 && (
+          <select
+            aria-label={t("addAssignee")}
+            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+            value=""
+            onChange={(e) => e.target.value && void assign([...task.assigneeIds, Number(e.target.value)])}
+          >
+            <option value="">{t("addAssignee")}</option>
+            {others.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.id === me ? `${p.name} (${t("you")})` : p.name}
+              </option>
+            ))}
+          </select>
+        )}
+        {me !== undefined && !task.assigneeIds.includes(me) && (
+          <Button size="sm" variant="secondary" onClick={() => void assign([...task.assigneeIds, me])}>
+            {t("assignToMe")}
+          </Button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Assignee({ id, onRemove }: { id: number; onRemove: () => void }) {
+  const t = mod.useT();
+  const me = useMe();
+  const looked = usePersonName(id);
+  const name = id === me ? t("you") : (looked ?? `#${id}`);
+  return (
+    <li className="flex items-center gap-1 rounded-full bg-secondary py-0.5 pl-3 pr-1 text-sm">
+      {name}
+      <Button size="sm" variant="ghost" className="h-6 w-6 rounded-full p-0" aria-label={t("unassign", { name })} onClick={onRemove}>
+        ×
+      </Button>
+    </li>
+  );
+}
+
 function Comments({ taskId, run }: { taskId: number; run: Run }) {
   const t = mod.useT();
   const language = useLanguage();
@@ -459,9 +532,10 @@ function Comments({ taskId, run }: { taskId: number; run: Run }) {
       <ul className="space-y-2">
         {comments.data?.map((c) => (
           <li key={c.id} className="rounded-md bg-muted/50 p-2 text-sm">
-            <time className="block text-xs text-muted-foreground" dateTime={c.createdAt}>
-              {formatDateTime(c.createdAt, language, Intl.DateTimeFormat().resolvedOptions().timeZone)}
-            </time>
+            <div className="flex gap-2 text-xs text-muted-foreground">
+              {c.authorId === null ? <span>{t("formerUser")}</span> : <PersonName id={c.authorId} you={t("you")} className="font-medium text-foreground" />}
+              <time dateTime={c.createdAt}>{formatDateTime(c.createdAt, language, Intl.DateTimeFormat().resolvedOptions().timeZone)}</time>
+            </div>
             <p className="whitespace-pre-wrap">{c.text}</p>
           </li>
         ))}

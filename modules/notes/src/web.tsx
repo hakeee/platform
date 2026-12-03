@@ -10,7 +10,7 @@
  */
 import { formatDateTime } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
-import { ModuleRpcError, useVaultUnlocked, webModule } from "@hakeee/module-host/web";
+import { ModuleRpcError, PersonName, useCan, useMe, useVaultUnlocked, webModule } from "@hakeee/module-host/web";
 import { Alert, AlertDescription, Badge, Button, SegmentedControl, Textarea } from "@hakeee/ui";
 import { useState, type SubmitEvent } from "react";
 import { notesContract, type Note, type NotesPanelProps, type Visibility } from "./contract.js";
@@ -159,6 +159,10 @@ function NoteItem({ note, text, run }: { note: Note; text: string | null; run: R
   const when = (iso: string) => formatDateTime(iso, language, timeZone());
   const isPrivate = note.visibility === "private";
   const readable = text !== null;
+  const me = useMe();
+  const manager = useCan("notes:manageAll");
+  // Without a current user from the app, offer everything and let the server decide.
+  const mayChange = me === undefined || note.authorId === me || (manager && !isPrivate);
 
   const saveEdit = async () => {
     if (editing === null || !editing.trim()) return;
@@ -173,6 +177,7 @@ function NoteItem({ note, text, run }: { note: Note; text: string | null; run: R
         {note.status === "draft" && <Badge variant="outline">{t("draft")}</Badge>}
         {note.sentAt && <span>{t("sent", { date: when(note.sentAt) })}</span>}
         {note.visibility === "client" && !note.authorShown && <span>{t("authorHidden")}</span>}
+        {note.authorId === null ? <span>{t("formerUser")}</span> : <PersonName id={note.authorId} you={t("you")} className="font-medium text-foreground" />}
         <time dateTime={note.createdAt}>{when(note.createdAt)}</time>
         {note.updatedAt !== note.createdAt && <span>· {t("edited", { date: when(note.updatedAt) })}</span>}
       </div>
@@ -193,7 +198,7 @@ function NoteItem({ note, text, run }: { note: Note; text: string | null; run: R
         <p className={readable ? "whitespace-pre-wrap text-sm" : "text-sm italic text-muted-foreground"}>{readable ? text : t("locked")}</p>
       )}
 
-      {editing === null && (
+      {editing === null && mayChange && (
         <div className="flex flex-wrap gap-2">
           {confirming ? (
             <>

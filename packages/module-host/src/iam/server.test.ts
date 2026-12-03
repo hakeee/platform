@@ -171,6 +171,31 @@ describe("IAM", () => {
     expect(access.json()).toEqual({ userId: other, root: false, statements: [], selfService: [{ action: "vault:setRecoveryKey", allowed: true }] });
   });
 
+  it("names people for anyone logged in, names only, narrowed by the app's rule", async () => {
+    const root = env.addUser("root@example.com");
+    const other = env.addUser("other@example.com");
+    const rpc = await http(env.host);
+    // No roles and a locked vault: still allowed, and never an email beyond the display name.
+    const named = await rpc("iam/rpc/people", other, { ids: [root, other, 999] });
+    expect(named.statusCode).toBe(200);
+    expect(named.json()).toEqual([
+      { id: root, name: "root@example.com" },
+      { id: other, name: "other@example.com" },
+    ]);
+    env.sqlite.prepare("UPDATE user SET display_name = 'Root' WHERE id = ?").run(root);
+    expect((await rpc("iam/rpc/people", other, {})).json()).toEqual([
+      { id: root, name: "Root" },
+      { id: other, name: "other@example.com" },
+    ]);
+
+    // Separate companies: the app shows each caller only their own people.
+    const narrowed = setup({ people: { visible: (call, accounts) => accounts.filter((a) => a.id === call.userId) } });
+    const a = narrowed.addUser("a@example.com");
+    const b = narrowed.addUser("b@example.com");
+    const iam = narrowed.host.client(iamContract);
+    expect(await iam.queries.people({ userId: b, sessionId: `s${b}` }, { ids: [a, b] })).toEqual([{ id: b, name: "b@example.com" }]);
+  });
+
   it("seeds admin and member; member reads but can't write, from the browser or in-process", async () => {
     const root = env.addUser("root@example.com");
     const member = env.addUser("m@example.com");

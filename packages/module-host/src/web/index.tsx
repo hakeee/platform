@@ -1022,3 +1022,4 @@ export function EntityLink({ entity, id, className, fallback = "Unknown" }: { en
 }
 
 export { isContract, operationsOf };
+export { PeopleProvider, PersonName, useMe, usePeople, usePersonName, type PeopleSource, type Person } from "./people.js";

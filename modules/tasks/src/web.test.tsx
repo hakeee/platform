@@ -1,11 +1,8 @@
-import { button, byLabel, click, submit, type, until } from "@hakeee/testing/dom";
-import { LanguageProvider } from "@hakeee/i18n/react";
+import { button, byLabel, click, mountWeb, submit, type, unmountWeb, until } from "@hakeee/testing/web";
 import { defineContract } from "@hakeee/module-host";
-import { ModuleHostProvider, RouterOutlet, createWebHost, memoryHistory, webModule } from "@hakeee/module-host/web";
+import { createWebHost, memoryHistory, webModule } from "@hakeee/module-host/web";
 import { createTestHost } from "@hakeee/testing";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { tasksContract } from "./contract.js";
@@ -20,49 +17,13 @@ const homeWeb = home.define({ pages: { home: () => <home.Component of={tasksCont
 // Only user 3 manages everything; users 1 and 2 change what they own, created or are assigned to.
 const authorize = async (caller: { userId: number }, action: string) => action !== "tasks:manageAll" || caller.userId === 3;
 
-let root: Root | undefined;
-afterEach(() => {
-  act(() => root?.unmount());
-  document.body.innerHTML = "";
-});
+afterEach(unmountWeb);
 
-function setup(path: string) {
+function setup(path: string, userId = 1) {
   const t = createTestHost([createTasksServer()], { authorize: authorize as never });
   const tasks = t.host.client(tasksContract);
-  let caller = t.as(1, 1);
-  const fetch = (async (url: string, init: RequestInit) => {
-    const op = url.split("/rpc/")[1]!;
-    const fn = (tasks.queries as Record<string, unknown>)[op] ?? (tasks.commands as Record<string, unknown>)[op];
-    try {
-      return new Response(JSON.stringify(await (fn as (c: unknown, i: unknown) => Promise<unknown>)(caller, JSON.parse(String(init.body)))), { status: 200 });
-    } catch (error) {
-      return new Response(JSON.stringify({ error: (error as Error).message }), { status: (error as { status?: number }).status ?? 500 });
-    }
-  }) as typeof globalThis.fetch;
-  const history = memoryHistory(path);
-  const container = document.createElement("div");
-  document.body.append(container);
-  const host = createWebHost({ modules: [homeWeb, tasksWeb], baseUrl: "/m", history, fetch });
-  root = createRoot(container);
-  act(() =>
-    root!.render(
-      <LanguageProvider language="cs">
-        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-          <ModuleHostProvider host={host}>
-            <RouterOutlet />
-          </ModuleHostProvider>
-        </QueryClientProvider>
-      </LanguageProvider>,
-    ),
-  );
-  return {
-    ...t,
-    tasks,
-    history,
-    actAs: (userId: number) => (caller = t.as(userId, 1)),
-    /** Navigates client-side, as a link click would. */
-    open: (to: string) => act(() => history.push(to)),
-  };
+  const web = mountWeb(t, { serve: [tasksContract], modules: [homeWeb, tasksWeb], path, language: "cs", userId });
+  return { ...t, tasks, history: web.history, actAs: (id: number) => web.actAs(id), open: web.open };
 }
 
 // The task sheet renders in a portal, so look in the whole body.
@@ -140,6 +101,37 @@ describe("tasks web", () => {
     await click(button("Smazat", dialog));
     await until(() => expect(card(task.id)).toBeNull());
     expect((await tasks.queries.board(as(1, 1), { projectId: project.id })).tasks).toEqual([]);
+  });
+
+  it("shows assignees by name and assigns people from the sheet", async () => {
+    const { tasks, as, open, sqlite } = setup("/tasks");
+    sqlite.prepare("UPDATE user SET display_name = ? WHERE id = ?").run("Tereza", 2);
+    const project = await tasks.commands.saveProject(as(1, 1), { name: "Výstava" });
+    const task = await tasks.commands.createTask(as(1, 1), { projectId: project.id, title: "Ozvučení", assigneeIds: [2] });
+    open(`/tasks/projects/${project.id}`);
+    await until(() => expect(card(task.id)!.querySelector("[data-assignees]")?.textContent).toBe("Tereza"));
+
+    await click(button("Ozvučení", card(task.id)!));
+    const dialog = await until(() => document.querySelector<HTMLElement>('[role="dialog"]')!);
+    await click(button("Přiřadit mně", dialog));
+    await until(() => expect(card(task.id)!.querySelector("[data-assignees]")?.textContent).toBe("Tereza, Vy"));
+
+    const picker = byLabel<HTMLSelectElement>("Přidat člověka…", dialog);
+    expect(Array.from(picker.options).map((o) => o.textContent)).toEqual(["Přidat člověka…", "User 3"]);
+    await act(async () => {
+      picker.value = "3";
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await until(() => expect(card(task.id)!.querySelector("[data-assignees]")?.textContent).toBe("Tereza, Vy, User 3"));
+
+    await click(button("Odebrat Tereza", dialog));
+    await until(() => expect(card(task.id)!.querySelector("[data-assignees]")?.textContent).toBe("Vy, User 3"));
+    expect((await tasks.queries.board(as(1, 1), { projectId: project.id })).tasks[0]!.assigneeIds).toEqual([1, 3]);
+
+    await type(byLabel("Napište komentář…", dialog), "Beru to");
+    await submit(byLabel("Napište komentář…", dialog));
+    // The comment shows its author.
+    await until(() => expect(dialog.querySelector("section[aria-label=Komentáře] li")?.textContent).toMatch(/^Vy.*Beru to$/));
   });
 
   it("explains a refused move in the user's language", async () => {

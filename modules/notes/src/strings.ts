@@ -35,6 +35,8 @@ export const notesStrings = defineCatalog(
     "error.notFound": "This note is gone or you can't see it any more.",
     "error.other": "Something went wrong. Try again.",
     edited: "edited {date}",
+    you: "You",
+    formerUser: "Former user",
   },
   {
     cs: {
@@ -69,6 +71,8 @@ export const notesStrings = defineCatalog(
       "error.notFound": "Poznámka už neexistuje, nebo ji nevidíte.",
       "error.other": "Něco se pokazilo. Zkuste to znovu.",
       edited: "upraveno {date}",
+      you: "Vy",
+      formerUser: "Bývalý uživatel",
     },
   },
 );

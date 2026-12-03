@@ -100,6 +100,12 @@ export interface IamOptions {
    */
   invites?: { link(token: string): string; send?(call: Caller, mail: IamInviteMail): Promise<void> };
   logError?: (error: unknown, message: string) => void;
+  /**
+   * Whose names `iam:people` shows the caller. Default: every account, which
+   * suits one team. With orgs that are separate companies, narrow it to the
+   * people of the caller's org (`call.orgId`), e.g. from the orgs module.
+   */
+  people?: { visible(call: Caller, accounts: readonly IamAccount[]): readonly IamAccount[] | Promise<readonly IamAccount[]> };
 }
 
 interface Raw {
@@ -111,7 +117,7 @@ interface Raw {
   transaction<T>(fn: () => T): () => T;
 }
 
-const ALWAYS_ALLOWED = new Set(["iam:myAccess"]);
+const ALWAYS_ALLOWED = new Set(["iam:myAccess", "iam:people"]);
 
 /** Zitadel puts project roles in `urn:zitadel:iam:org:project[:<projectId>]:roles` as `{ role: {...orgs} }`. */
 export function zitadelRoles(claims: Record<string, unknown>): string[] {
@@ -339,6 +345,12 @@ export function createIam(options: IamOptions) {
               statements: statementsFor(call.userId, call.orgId),
               selfService: selfServiceActions().map((action) => ({ action, allowed: allowedFor(call.userId, action, undefined, call.orgId) })),
             };
+          },
+          people: async (call, { ids }) => {
+            const all = await options.accounts.list();
+            const visible = options.people ? await options.people.visible(call, all) : all;
+            const wanted = ids === undefined ? visible.filter((a) => !a.disabled) : visible.filter((a) => ids.includes(a.id));
+            return wanted.map((a) => ({ id: a.id, name: a.displayName }));
           },
           users: async () => {
             seed();

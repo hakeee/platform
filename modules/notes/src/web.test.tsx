@@ -1,12 +1,8 @@
-import { button, click, type, until } from "@hakeee/testing/dom";
-import { LanguageProvider } from "@hakeee/i18n/react";
+import { button, click, mountWeb, type, unmountWeb, until } from "@hakeee/testing/web";
 import { defineContract } from "@hakeee/module-host";
 import { defineServerModule } from "@hakeee/module-host/server";
-import { ModuleHostProvider, RouterOutlet, createWebHost, memoryHistory, webModule, type PageProps } from "@hakeee/module-host/web";
+import { createWebHost, memoryHistory, webModule, type PageProps } from "@hakeee/module-host/web";
 import { createTestHost } from "@hakeee/testing";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { notesContract } from "./contract.js";
@@ -26,53 +22,28 @@ function ClientPage({ params }: PageProps<typeof clientsContract.pages.detail>) 
 const clientsWeb = clients.define({ pages: { detail: ClientPage } });
 
 // User 1 manages all notes; users 1 and 2 may see client 4.
-const authorize = async (caller: { userId: number }, action: string) => action !== "notes:manageAll" || caller.userId === 1;
+const access = (caller: { userId: number }, action: string) => action !== "notes:manageAll" || caller.userId === 1;
+const authorize = async (caller: { userId: number }, action: string) => access(caller, action);
 const coordinator = defineServerModule({ id: "coord", setup: () => {} });
 
-let container: HTMLElement | undefined;
-let root: Root | undefined;
-afterEach(() => {
-  act(() => root?.unmount());
-  container?.remove();
-});
+afterEach(unmountWeb);
 
-function setup() {
+let container: HTMLElement | undefined;
+function setup(options: { people?: boolean } = {}) {
   const t = createTestHost([createNotesServer({ access: { client: (call, ref) => ref.id === "4" && call.userId !== 3 } }), coordinator], { authorize: authorize as never });
   const notes = t.host.client(notesContract);
-  let caller = t.as(1, 1);
-  // The browser's requests, answered in-process by the real notes module as the current caller.
-  const fetch = (async (url: string, init: RequestInit) => {
-    const op = url.split("/rpc/")[1]!;
-    const fn = (notes.queries as Record<string, unknown>)[op] ?? (notes.commands as Record<string, unknown>)[op];
-    try {
-      const result = await (fn as (c: unknown, i: unknown) => Promise<unknown>)(caller, JSON.parse(String(init.body)));
-      return new Response(JSON.stringify(result), { status: 200 });
-    } catch (error) {
-      const status = (error as { status?: number }).status ?? 500;
-      return new Response(JSON.stringify({ error: (error as Error).message }), { status });
-    }
-  }) as typeof globalThis.fetch;
-
+  let web: ReturnType<typeof mountWeb> | undefined;
+  let user = 1;
   const mount = (unlocked = true) => {
-    act(() => root?.unmount());
-    container?.remove();
-    container = document.createElement("div");
-    document.body.append(container);
-    const host = createWebHost({ modules: [clientsWeb, notesWeb], baseUrl: "/m", history: memoryHistory("/clients/4"), fetch });
-    root = createRoot(container);
-    act(() =>
-      root!.render(
-        <LanguageProvider language="cs">
-          <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-            <ModuleHostProvider host={host} unlocked={unlocked}>
-              <RouterOutlet />
-            </ModuleHostProvider>
-          </QueryClientProvider>
-        </LanguageProvider>,
-      ),
-    );
+    if (!web) web = mountWeb(t, { serve: [notesContract], modules: [clientsWeb, notesWeb], path: "/clients/4", language: "cs", unlocked, userId: user, access, ...options });
+    else web.remount({ unlocked });
+    container = web.container;
   };
-  return { ...t, notes, mount, actAs: (userId: number) => (caller = t.as(userId, 1)) };
+  const actAs = (userId: number) => {
+    user = userId;
+    web?.actAs(userId);
+  };
+  return { ...t, notes, mount, actAs };
 }
 
 const text = () => container!.textContent ?? "";
@@ -111,7 +82,8 @@ describe("NotesPanel", () => {
   });
 
   it("drafts client notes, finishes, edits and deletes them, and explains refusals", async () => {
-    const { mount, notes, as, actAs } = setup();
+    // Without people from the app every note offers its buttons, and the server has the last word.
+    const { mount, notes, as, actAs } = setup({ people: false });
     mount();
     await until(() => expect(text()).toContain("Zatím žádné poznámky."));
 
@@ -144,6 +116,28 @@ describe("NotesPanel", () => {
     expect(text()).toContain("Smazat tuto poznámku?");
     await click(button("Smazat", note(draft!.id)));
     await until(() => expect(text()).toContain("Zatím žádné poznámky."));
+  });
+
+  it("names authors, says 'Vy' for your own notes, and offers changes only to the author or a manager", async () => {
+    const { mount, notes, as, actAs, sqlite } = setup();
+    sqlite.prepare("UPDATE user SET display_name = ? WHERE id = ?").run("Tereza", 2);
+    const mine = await notes.commands.add(as(1, 1), { target: "client:4", visibility: "staff", text: "Od jedničky" });
+    const hers = await notes.commands.add(as(2, 1), { target: "client:4", visibility: "staff", text: "Od Terezy" });
+    const note = (id: number) => container!.querySelector<HTMLElement>(`[data-note="${id}"]`)!;
+
+    actAs(2);
+    mount();
+    await until(() => expect(note(hers.id).textContent).toContain("Vy"));
+    await until(() => expect(note(mine.id).textContent).toContain("User 1"));
+    expect(note(hers.id).textContent).toContain("Upravit");
+    expect(note(mine.id).textContent).not.toContain("Upravit");
+    expect(note(mine.id).textContent).not.toContain("Smazat");
+
+    // User 1 manages all notes: they may change Tereza's too.
+    actAs(1);
+    mount();
+    await until(() => expect(note(hers.id).textContent).toContain("Tereza"));
+    expect(note(hers.id).textContent).toContain("Upravit");
   });
 
   it("is translated completely into English and Czech", () => {
