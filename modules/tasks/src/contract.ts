@@ -1,4 +1,4 @@
-import { defineContract } from "@hakeee/module-host";
+import { component, defineContract } from "@hakeee/module-host";
 import { z } from "zod";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -52,6 +52,12 @@ export const taskDto = z.object({
   subtasks: z.object({ done: z.number(), total: z.number() }),
 });
 export type Task = z.infer<typeof taskDto>;
+
+/** Props of the "my tasks" list, for an app's home page or dashboard. */
+export interface MyTasksProps {
+  /** At most this many, soonest due first. Default 10. */
+  limit?: number;
+}
 
 export const commentDto = z.object({ id: z.number(), taskId: z.number(), authorId: z.number().nullable(), text: z.string(), createdAt: z.string() });
 
@@ -114,6 +120,16 @@ export const tasksContract = defineContract({
       output: z.object({ created: z.number(), skipped: z.array(z.object({ row: z.number(), reason: z.string() })) }),
       vault: false,
     },
+  },
+  pages: {
+    /** Projects of the org, with open and overdue counts. From `@hakeee/module-tasks/web`. */
+    projects: { path: "/tasks", params: z.object({}) },
+    /** One project's kanban board, with task details. */
+    board: { path: "/tasks/projects/:projectId", params: z.object({ projectId: z.coerce.number().int().positive() }) },
+  },
+  components: {
+    /** The caller's open tasks, soonest due first, linking to their boards. */
+    MyTasks: component<MyTasksProps>(),
   },
   events: {
     changed: { payload: z.object({ projectId: z.number() }), live: true, invalidates: ["projects", "board", "mine", "comments"] },

@@ -1,4 +1,4 @@
-import "@hakeee/testing/dom";
+import { button, click, type, until } from "@hakeee/testing/dom";
 import { LanguageProvider } from "@hakeee/i18n/react";
 import { defineContract } from "@hakeee/module-host";
 import { defineServerModule } from "@hakeee/module-host/server";
@@ -7,7 +7,7 @@ import { createTestHost } from "@hakeee/testing";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { notesContract } from "./contract.js";
 import { createNotesServer } from "./server.js";
@@ -76,21 +76,6 @@ function setup() {
 }
 
 const text = () => container!.textContent ?? "";
-const until = (check: () => void) => vi.waitFor(check, { timeout: 2000 });
-const button = (label: string, within: ParentNode = container!) => {
-  const found = Array.from(within.querySelectorAll("button")).find((b) => b.textContent === label);
-  if (!found) throw new Error(`no button "${label}" in: ${text()}`);
-  return found;
-};
-const click = async (el: HTMLElement) => {
-  await act(async () => el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-};
-const type = async (el: HTMLTextAreaElement, value: string) => {
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, value);
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-};
 const composer = () => container!.querySelector<HTMLTextAreaElement>('textarea[aria-label="Napište poznámku…"]')!;
 const note = (id: number) => container!.querySelector<HTMLElement>(`[data-note="${id}"]`)!;
 
