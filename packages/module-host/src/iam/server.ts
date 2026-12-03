@@ -101,11 +101,11 @@ export interface IamOptions {
   invites?: { link(token: string): string; send?(call: Caller, mail: IamInviteMail): Promise<void> };
   logError?: (error: unknown, message: string) => void;
   /**
-   * Whose names `iam:people` shows the caller. Default: every account, which
-   * suits one team. With orgs that are separate companies, narrow it to the
-   * people of the caller's org (`call.orgId`), e.g. from the orgs module.
+   * Org memberships for `iam:people`'s `iam:orgs` attribute (which
+   * `PeopleInMyOrg` tests), on top of the orgs where people have IAM org
+   * roles: e.g. from the orgs module, where membership lives. User id -> org ids.
    */
-  people?: { visible(call: Caller, accounts: readonly IamAccount[]): readonly IamAccount[] | Promise<readonly IamAccount[]> };
+  people?: { orgsOf(userIds: readonly number[]): ReadonlyMap<number, readonly number[]> | Promise<ReadonlyMap<number, readonly number[]>> };
 }
 
 interface Raw {
@@ -228,10 +228,11 @@ export function createIam(options: IamOptions) {
 
   const selfServiceActions = () => listActions().filter((a) => a.kind === "self-service").map((a) => a.action);
   const allowedFor = (userId: number, action: string, resource?: ResourceCheck, orgId?: number): boolean => {
-    if (ALWAYS_ALLOWED.has(action)) return true;
+    // Always allowed to run; record checks (iam:people's people) still go through policies.
+    if (ALWAYS_ALLOWED.has(action) && resource === undefined) return true;
     seed();
     if (userId === root()) return true;
-    const request = { userId, resource };
+    const request = { userId, orgId, resource };
     const statements = statementsFor(userId, orgId);
     if (infoOf(action)?.kind === "self-service") return !isDenied(statements, action, infoOf, request);
     return evaluate(statements, action, infoOf, request);
@@ -347,10 +348,29 @@ export function createIam(options: IamOptions) {
             };
           },
           people: async (call, { ids }) => {
+            seed();
             const all = await options.accounts.list();
-            const visible = options.people ? await options.people.visible(call, all) : all;
-            const wanted = ids === undefined ? visible.filter((a) => !a.disabled) : visible.filter((a) => ids.includes(a.id));
-            return wanted.map((a) => ({ id: a.id, name: a.displayName }));
+            const wanted = ids === undefined ? all.filter((a) => !a.disabled) : all.filter((a) => ids.includes(a.id));
+            if (!wanted.length) return [];
+            const userIds = wanted.map((a) => a.id);
+            const marks = userIds.map(() => "?").join(",");
+            const orgs = new Map<number, Set<number>>();
+            const roles = new Map<number, string[]>();
+            for (const r of db().prepare(`SELECT user_id AS userId, org_id AS orgId FROM iam_org_role WHERE user_id IN (${marks})`).all(...userIds) as { userId: number; orgId: number }[]) {
+              orgs.set(r.userId, (orgs.get(r.userId) ?? new Set()).add(r.orgId));
+            }
+            for (const [userId, extra] of (await options.people?.orgsOf(userIds)) ?? []) {
+              for (const orgId of extra) orgs.set(userId, (orgs.get(userId) ?? new Set()).add(orgId));
+            }
+            for (const r of db().prepare(`SELECT user_id AS userId, role FROM iam_user_role WHERE user_id IN (${marks})`).all(...userIds) as { userId: number; role: string }[]) {
+              roles.set(r.userId, [...(roles.get(r.userId) ?? []), r.role]);
+            }
+            const visible = wanted.filter(
+              (a) =>
+                a.id === call.userId ||
+                allowedFor(call.userId, "iam:people", iamContract.resources.person.of(a.id, { orgs: [...(orgs.get(a.id) ?? [])], roles: roles.get(a.id) ?? [] }), call.orgId),
+            );
+            return visible.map((a) => ({ id: a.id, name: a.displayName }));
           },
           users: async () => {
             seed();

@@ -253,9 +253,16 @@ const everyone = usePeople();                          // for pickers; undefined
 
 - **With the built-in IAM** nothing to wire: `<IamAccess>` provides it over
   `iam:people`, a query every logged-in user may call (it works while
-  locked). It returns names only, never emails; without `ids` it lists
-  every account that isn't disabled. `createIam({ people: { visible } })`
-  narrows whose names a caller sees, for orgs that are separate companies.
+  locked). It returns names only, never emails, and only of the people
+  policies let the caller see, plus themselves: each account is a record
+  `iam:person/<id>` with attributes `iam:orgs` (orgs where they have IAM org
+  roles, plus what `createIam({ people: { orgsOf } })` adds, e.g. the orgs
+  module's memberships) and `iam:roles` (their roles everywhere). Without
+  `ids` it lists everyone visible whose account isn't disabled.
+  - Managed policies: `PeopleDirectory` (everyone; the starter `member`
+    role has it) and `PeopleInMyOrg` (`{ "iam:orgs": "${org.id}" }`, for
+    orgs that are separate companies). Custom ones work too, e.g.
+    `{ "iam:roles": "trainer" }` to see the trainers.
 - Lookups made in the same tick go out as one `names` call and are cached
   for five minutes (TanStack Query keys `["_people", …]`).
 - Modules must work without a provider: show `#id`, and when `useMe()` is
@@ -495,16 +502,19 @@ Every operation is an **action**: `module:operation` (`notes:list`,
       deny never blocks a whole operation.
     - A condition matches when any attribute value equals any listed value;
       all conditions must match; a missing attribute never matches.
-      `${user.id}` is the only variable, and saving a policy rejects
-      statements that could never match.
+      Variables: `${user.id}` (the caller) and `${org.id}` (the org the call
+      acts in; outside an org such a statement never applies). Saving a
+      policy rejects statements that could never match.
     - `iam.resources` lists record types for editors; `iam.actions` marks
       record-checking actions. The browser's `useCan` answers for the
       operation only; record checks are the server's.
-  - Managed policies: AdministratorAccess (`*`) and ReadOnlyAccess (every
-    query except IAM's). Starter roles `admin` and `member` are created on a
-    fresh install and are ordinary data afterwards.
+  - Managed policies: AdministratorAccess (`*`), ReadOnlyAccess (every
+    query except IAM's), PeopleDirectory and PeopleInMyOrg (see "People").
+    Starter roles `admin` and `member` (ReadOnlyAccess + PeopleDirectory)
+    are created on a fresh install and are ordinary data afterwards.
   - Root is the first account (or `rootEmail`) and is always allowed
-    everything. `iam:myAccess` is always allowed.
+    everything. `iam:myAccess` is always allowed, and so is running
+    `iam:people` (its records are checked one by one).
   - IAM's tables are plain data (checked while locked, edited by admins for
     others). Its reads are `vault: false`; its changes need an unlocked vault,
     so a stolen cookie can't grant itself access.

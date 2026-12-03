@@ -4,10 +4,13 @@ export type ActionOption = { action: string; kind: string; resource?: string };
 export type ResourceOption = { type: string; description?: string; attributes: string[] };
 
 export const ME = "${user.id}";
+/** The organization the request acts in. */
+export const MY_ORG = "${org.id}";
 
 const list = (items: readonly string[]) => (items.length <= 3 ? items.join(", ") : `${items.slice(0, 3).join(", ")} and ${items.length - 3} more`);
 const attributeName = (key: string) => key.split(":")[1] ?? key;
-const valueText = (value: string) => (value === ME ? "you" : value === "true" ? "yes" : value === "false" ? "no" : value);
+const valueText = (value: string) =>
+  value === ME ? "you" : value === MY_ORG ? "your organization" : value === "true" ? "yes" : value === "false" ? "no" : value;
 
 /** One statement in plain words, for the policy list. */
 export function describeStatement(statement: PolicyStatement): string {
@@ -39,7 +42,11 @@ export function resourceTypesFor(actions: readonly string[], options: readonly A
   return [...types].sort();
 }
 
-/** Ready-made conditions for a record type: "includes me" for id lists, yes/no for flags (guessed from the name). */
+/**
+ * Ready-made conditions for a record type, guessed from attribute names:
+ * yes/no for flags, "includes my organization" for org lists, none for role
+ * names (typed by hand), "includes me" otherwise.
+ */
 export function conditionPresets(resource: ResourceOption): { label: string; key: string; value: string }[] {
   return resource.attributes.flatMap((key) => {
     const name = attributeName(key);
@@ -48,6 +55,10 @@ export function conditionPresets(resource: ResourceOption): { label: string; key
           { label: `${name}: yes`, key, value: "true" },
           { label: `${name}: no`, key, value: "false" },
         ]
-      : [{ label: `${name} includes me`, key, value: ME }];
+      : /^orgs?(ids?)?$|^organi[sz]ations?$/i.test(name)
+        ? [{ label: `${name} includes my organization`, key, value: MY_ORG }]
+        : /^roles?$/i.test(name)
+          ? []
+          : [{ label: `${name} includes me`, key, value: ME }];
   });
 }

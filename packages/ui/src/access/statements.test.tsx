@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { PolicyStatement } from "@hakeee/module-host/iam";
 import { StatementEditor } from "./StatementEditor.js";
-import { ME, conditionPresets, describeStatement, resourceTypesFor } from "./statements.js";
+import { ME, MY_ORG, conditionPresets, describeStatement, resourceTypesFor } from "./statements.js";
 
 const actions = [
   { action: "clients:list", kind: "query", resource: "clients:client" },
@@ -27,6 +27,10 @@ describe("policy statements in words", () => {
     expect(resourceTypesFor(["clients:*"], actions)).toEqual(["clients:client"]);
     expect(resourceTypesFor(["ledger:*", "clients:create"], actions)).toEqual([]);
     expect(conditionPresets(resources[0]!).map((p) => p.label)).toEqual(["trainers includes me", "archived: yes", "archived: no"]);
+    expect(conditionPresets({ type: "iam:person", attributes: ["iam:orgs", "iam:roles"] })).toEqual([
+      { label: "orgs includes my organization", key: "iam:orgs", value: MY_ORG },
+    ]);
+    expect(describeStatement({ effect: "allow", actions: ["iam:people"], conditions: { "iam:orgs": MY_ORG } })).toBe("Allow iam:people where orgs is your organization");
   });
 });
 

@@ -34,6 +34,10 @@ const inviteSchema = z.object({ link: z.string().nullable(), expiresAt: z.string
 export const iamContract = defineContract({
   id: "iam",
   version: 1,
+  resources: {
+    /** For `iam:people`: whose names a caller sees (`PeopleInMyOrg`: `{ "iam:orgs": "${org.id}" }`). */
+    person: { description: "A user account, as others see it: a display name.", attributes: ["orgs", "roles"] },
+  },
   queries: {
     /** The caller's own effective permissions. Always allowed, so any UI can ask. */
     myAccess: {
@@ -49,14 +53,16 @@ export const iamContract = defineContract({
     },
     /**
      * Display names of people, for modules' web parts (authors, assignees).
-     * Names only, never emails. Always allowed; `ids` left out lists everyone
-     * the caller may pick (accounts not disabled). Apps can narrow who is visible
-     * (`createIam({ people })`).
+     * Names only, never emails. Anyone may ask; the answer holds the caller
+     * and the people policies let them see, record by record
+     * (`iam:person/<id>`, attributes `iam:orgs` and `iam:roles`). `ids` left
+     * out lists everyone visible whose account isn't disabled.
      */
     people: {
       input: z.object({ ids: z.array(z.number().int()).max(500).optional() }),
       output: z.array(z.object({ id: z.number(), name: z.string() })),
       vault: false,
+      resource: "person",
     },
     users: {
       input: none,
@@ -94,13 +100,13 @@ export const iamContract = defineContract({
       output: z.array(z.object({ name: z.string(), description: z.string(), managed: z.boolean(), document: policyDocumentSchema })),
       vault: false,
     },
-    /** Every action the installed modules define, for policy editors. */
     /** Record types policies can be scoped to, with the attributes conditions may test. */
     resources: {
       input: none,
       output: z.array(z.object({ type: z.string(), description: z.string().optional(), attributes: z.array(z.string()) })),
       vault: false,
     },
+    /** Every action the installed modules define, for policy editors. */
     actions: {
       input: none,
       output: z.array(

@@ -171,29 +171,66 @@ describe("IAM", () => {
     expect(access.json()).toEqual({ userId: other, root: false, statements: [], selfService: [{ action: "vault:setRecoveryKey", allowed: true }] });
   });
 
-  it("names people for anyone logged in, names only, narrowed by the app's rule", async () => {
+  it("names the people policies let a caller see, record by record, and always the caller", async () => {
     const root = env.addUser("root@example.com");
-    const other = env.addUser("other@example.com");
+    const anna = env.addUser("anna@example.com");
+    const ben = env.addUser("ben@example.com");
+    const cyril = env.addUser("cyril@example.com");
+    const iam = env.host.client(iamContract);
+    const asRoot = unlock(root);
     const rpc = await http(env.host);
-    // No roles and a locked vault: still allowed, and never an email beyond the display name.
-    const named = await rpc("iam/rpc/people", other, { ids: [root, other, 999] });
-    expect(named.statusCode).toBe(200);
-    expect(named.json()).toEqual([
-      { id: root, name: "root@example.com" },
-      { id: other, name: "other@example.com" },
-    ]);
-    env.sqlite.prepare("UPDATE user SET display_name = 'Root' WHERE id = ?").run(root);
-    expect((await rpc("iam/rpc/people", other, {})).json()).toEqual([
-      { id: root, name: "Root" },
-      { id: other, name: "other@example.com" },
-    ]);
+    const everyone = [root, anna, ben, cyril];
+    const names = async (userId: number, orgId?: number) =>
+      (await iam.queries.people({ userId, sessionId: `s${userId}`, ...(orgId === undefined ? {} : { orgId }) }, {})).map((p) => p.name);
 
-    // Separate companies: the app shows each caller only their own people.
-    const narrowed = setup({ people: { visible: (call, accounts) => accounts.filter((a) => a.id === call.userId) } });
-    const a = narrowed.addUser("a@example.com");
-    const b = narrowed.addUser("b@example.com");
-    const iam = narrowed.host.client(iamContract);
-    expect(await iam.queries.people({ userId: b, sessionId: `s${b}` }, { ids: [a, b] })).toEqual([{ id: b, name: "b@example.com" }]);
+    // No roles and a locked vault: the call runs, and shows only themselves - names, never more.
+    for (const id of everyone.slice(1)) await iam.commands.setUserRoles(asRoot, { userId: id, roles: [] });
+    const own = await rpc("iam/rpc/people", anna, { ids: everyone });
+    expect(own.statusCode).toBe(200);
+    expect(own.json()).toEqual([{ id: anna, name: "anna@example.com" }]);
+
+    // member: ReadOnlyAccess + PeopleDirectory, everyone's name.
+    await iam.commands.setUserRoles(asRoot, { userId: anna, roles: ["member"] });
+    expect(await names(anna)).toEqual(["root@example.com", "anna@example.com", "ben@example.com", "cyril@example.com"]);
+
+    // Separate companies: PeopleInMyOrg shows who belongs to the org the call acts in.
+    await iam.commands.putRole(asRoot, { name: "staff", description: "", policies: ["ReadOnlyAccess", "PeopleInMyOrg"] });
+    await iam.commands.setOrgRoles(asRoot, { userId: ben, orgId: 2, roles: ["staff"] });
+    await iam.commands.setOrgRoles(asRoot, { userId: cyril, orgId: 3, roles: ["staff"] });
+    await iam.commands.setOrgRoles(asRoot, { userId: anna, orgId: 2, roles: ["staff"] });
+    expect(await names(ben, 2)).toEqual(["anna@example.com", "ben@example.com"]);
+    expect(await names(cyril, 3)).toEqual(["cyril@example.com"]);
+    expect(await names(ben)).toEqual(["ben@example.com"]); // outside an org, ${org.id} matches nobody
+
+    // Root sees everyone; ids the caller can't see are simply missing.
+    expect(await names(root)).toHaveLength(4);
+    expect((await iam.queries.people({ userId: cyril, sessionId: `s${cyril}`, orgId: 3 }, { ids: [ben, cyril] })).map((p) => p.id)).toEqual([cyril]);
+  });
+
+  it("takes org memberships from the app for PeopleInMyOrg, and conditions on roles", async () => {
+    const members = new Map([[3, [7]], [4, [7]]]);
+    const withOrgs = setup({ people: { orgsOf: (ids) => new Map([...members].filter(([id]) => ids.includes(id))) } });
+    const root = withOrgs.addUser("root@example.com");
+    const a = withOrgs.addUser("a@example.com");
+    const b = withOrgs.addUser("b@example.com");
+    const c = withOrgs.addUser("c@example.com");
+    const iam = withOrgs.host.client(iamContract);
+    const asRoot = unlock(root);
+    await iam.commands.putPolicy(asRoot, {
+      name: "SeeTrainers",
+      description: "",
+      document: { version: 1, statements: [{ effect: "allow", actions: ["iam:people"], conditions: { "iam:roles": "trainer" } }] },
+    });
+    await iam.commands.putRole(asRoot, { name: "trainer", description: "", policies: [] });
+    await iam.commands.putRole(asRoot, { name: "colleague", description: "", policies: ["PeopleInMyOrg", "SeeTrainers"] });
+    await iam.commands.setUserRoles(asRoot, { userId: a, roles: ["colleague"] });
+    await iam.commands.setUserRoles(asRoot, { userId: b, roles: ["trainer"] });
+    await iam.commands.setUserRoles(asRoot, { userId: c, roles: [] });
+    // In org 7: b and c through the app's memberships; b is also a trainer; root is in neither.
+    const seen = await iam.queries.people({ userId: a, sessionId: `s${a}`, orgId: 7 }, {});
+    expect(seen.map((p) => p.id)).toEqual([a, b, c]);
+    // Elsewhere, only trainers.
+    expect((await iam.queries.people({ userId: a, sessionId: `s${a}` }, {})).map((p) => p.id)).toEqual([a, b]);
   });
 
   it("seeds admin and member; member reads but can't write, from the browser or in-process", async () => {
@@ -223,7 +260,7 @@ describe("IAM", () => {
     const iam = env.host.client(iamContract);
     expect((await iam.queries.roles(asRoot, {})).map((r) => r.name)).toEqual(["reader"]);
     const policies = await iam.queries.policies(asRoot, {});
-    expect(policies.filter((p) => p.managed).map((p) => p.name).sort()).toEqual(["AdministratorAccess", "NotesReader", "ReadOnlyAccess"]);
+    expect(policies.filter((p) => p.managed).map((p) => p.name).sort()).toEqual(["AdministratorAccess", "NotesReader", "PeopleDirectory", "PeopleInMyOrg", "ReadOnlyAccess"]);
     await expect(
       iam.commands.putPolicy(asRoot, { name: "NotesReader", description: "", document: { version: 1, statements: [] } }),
     ).rejects.toMatchObject({ status: 400 });

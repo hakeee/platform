@@ -69,6 +69,13 @@ describe("record-level rules", () => {
     expect(evaluate([mine], "clients:get", info, { userId: 2, resource: { id: "clients:client/1", attributes: {} } })).toBe(false);
     // Without a caller, ${user.id} can't resolve: no match.
     expect(evaluate([mine], "clients:get", info, { resource: client(1, [2]) })).toBe(false);
+    // ${org.id}: the org the call acts in; outside an org the statement doesn't apply.
+    const inMyOrg: PolicyStatement = { effect: "allow", actions: ["clients:get"], conditions: { "clients:orgs": "${org.id}" } };
+    const inOrgs = (...orgs: number[]) => ({ id: "clients:client/1", attributes: { "clients:orgs": orgs } });
+    expect(evaluate([inMyOrg], "clients:get", info, { userId: 2, orgId: 5, resource: inOrgs(4, 5) })).toBe(true);
+    expect(evaluate([inMyOrg], "clients:get", info, { userId: 2, orgId: 6, resource: inOrgs(4, 5) })).toBe(false);
+    expect(evaluate([inMyOrg], "clients:get", info, { userId: 2, resource: inOrgs(4, 5) })).toBe(false);
+    expect(statementProblems(inMyOrg)).toEqual([]);
   });
 
   it("lets a scoped allow run a record-checking operation, but nothing else", () => {

@@ -8,7 +8,7 @@ import { Input } from "../components/Input.js";
 import { Label } from "../components/Label.js";
 import { SegmentedControl } from "../components/SegmentedControl.js";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/Select.js";
-import { ME, conditionPresets, resourceTypesFor, type ActionOption, type ResourceOption } from "./statements.js";
+import { ME, MY_ORG, conditionPresets, resourceTypesFor, type ActionOption, type ResourceOption } from "./statements.js";
 
 const ANY_KIND = "any";
 
@@ -133,8 +133,8 @@ export function StatementEditor({
             value={scoped ? "some" : "all"}
             onValueChange={(v) => {
               if (v === "all") return set({ resources: undefined, conditions: undefined });
-              const attribute = firstAttribute(types, resources);
-              if (attribute) setCondition(attribute, ME);
+              const preset = firstPreset(types, resources);
+              if (preset) setCondition(preset.key, preset.value);
               else set({ resources: [`${types[0]}/*`] });
             }}
             options={[
@@ -180,7 +180,7 @@ export function StatementEditor({
                 </div>
               ))}
               <p className="text-xs text-muted-foreground">
-                <code>{ME}</code> is the person asking. Records can also be named in <code>resources</code> (Advanced), e.g.{" "}
+                <code>{ME}</code> is the person asking, <code>{MY_ORG}</code> the organization they act in. Records can also be named in <code>resources</code> (Advanced), e.g.{" "}
                 <code>{types[0] ?? "module:type"}/42</code>.
               </p>
             </>
@@ -191,11 +191,11 @@ export function StatementEditor({
   );
 }
 
-function firstAttribute(types: readonly string[], resources: readonly ResourceOption[]): string | undefined {
+function firstPreset(types: readonly string[], resources: readonly ResourceOption[]): { key: string; value: string } | undefined {
   for (const type of types) {
     const resource = resources.find((r) => r.type === type);
     const preset = resource && conditionPresets(resource)[0];
-    if (preset) return preset.key;
+    if (preset) return preset;
   }
   return undefined;
 }

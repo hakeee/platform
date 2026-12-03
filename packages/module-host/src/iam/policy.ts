@@ -11,7 +11,9 @@ import type { ActionKind, ResourceAttributeValue, ResourceCheck } from "../contr
  * **Records.** `resources` limits a statement to records
  * (`clients:client/42`, `clients:client/*`) and `conditions` to records whose
  * attributes match (`{ "clients:trainers": "${user.id}" }`: any value equal
- * to any listed value). `${user.id}` is the caller. Such a *scoped*
+ * to any listed value). `${user.id}` is the caller and `${org.id}` the org
+ * the call acts in (a statement using it never applies to calls outside an
+ * org). Such a *scoped*
  * statement:
  * - in a check for one record, applies when the record matches;
  * - in a check of the operation itself (no record), applies only if it's
@@ -50,10 +52,12 @@ export interface PolicyRequest {
   readonly resource?: ResourceCheck;
   /** The caller, for `${user.id}`. */
   readonly userId?: number;
+  /** The org the call acts in, for `${org.id}`. */
+  readonly orgId?: number;
 }
 
 /** The variables a policy may use. Anything else in `${...}` is rejected when a policy is saved. */
-export const POLICY_VARIABLES = ["user.id"] as const;
+export const POLICY_VARIABLES = ["user.id", "org.id"] as const;
 
 const patternCache = new Map<string, RegExp>();
 
@@ -68,11 +72,12 @@ export function actionMatches(pattern: string, action: string): boolean {
 }
 
 const VARIABLE = /\$\{([^}]*)\}/g;
-/** Fills in `${user.id}`; undefined when a variable can't be resolved (the statement then doesn't apply). */
+/** Fills in `${user.id}` and `${org.id}`; undefined when a variable can't be resolved (the statement then doesn't apply). */
 function substitute(text: string, request: PolicyRequest): string | undefined {
   let unresolved = false;
   const out = text.replace(VARIABLE, (_, name: string) => {
     if (name === "user.id" && request.userId !== undefined) return String(request.userId);
+    if (name === "org.id" && request.orgId !== undefined) return String(request.orgId);
     unresolved = true;
     return "";
   });
@@ -163,6 +168,14 @@ export const MANAGED_POLICIES: Readonly<Record<string, { description: string; do
     description: "Everything, in every module.",
     document: { version: 1, statements: [{ effect: "allow", actions: ["*"] }] },
   },
+  PeopleDirectory: {
+    description: "Everyone's display name (iam:people), e.g. to pick assignees. Suits one team.",
+    document: { version: 1, statements: [{ effect: "allow", actions: ["iam:people"] }] },
+  },
+  PeopleInMyOrg: {
+    description: "Display names of the people in the organization the user acts in.",
+    document: { version: 1, statements: [{ effect: "allow", actions: ["iam:people"], conditions: { "iam:orgs": "${org.id}" } }] },
+  },
   ReadOnlyAccess: {
     description: "Every query (read) in every module except IAM; no commands.",
     document: { version: 1, statements: [{ effect: "allow", actions: ["*"], notActions: ["iam:*"], kind: "query" }] },
@@ -172,5 +185,5 @@ export const MANAGED_POLICIES: Readonly<Record<string, { description: string; do
 /** Roles created on first use. Ordinary data afterwards: edit or delete them freely. */
 export const STARTER_ROLES: Readonly<Record<string, { description: string; policies: readonly string[] }>> = {
   admin: { description: "Full access.", policies: ["AdministratorAccess"] },
-  member: { description: "Can read everything; grant more per module.", policies: ["ReadOnlyAccess"] },
+  member: { description: "Can read everything and see everyone's name; grant more per module.", policies: ["ReadOnlyAccess", "PeopleDirectory"] },
 };

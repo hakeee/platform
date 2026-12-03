@@ -102,6 +102,7 @@ describe("IAM resources", () => {
     const iam = host.client(iamContract);
     expect(await iam.queries.resources(caller(1), {})).toEqual([
       { type: "clients:client", description: "A client of the business.", attributes: ["clients:trainers", "clients:archived"] },
+      { type: "iam:person", description: "A user account, as others see it: a display name.", attributes: ["iam:orgs", "iam:roles"] },
     ]);
     const actions = await iam.queries.actions(caller(1), {});
     expect(actions.find((a) => a.action === "clients:list")).toEqual({ action: "clients:list", kind: "query", resource: "clients:client" });
