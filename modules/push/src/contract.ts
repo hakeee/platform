@@ -1,10 +1,18 @@
-import { defineContract } from "@hakeee/module-host";
+import { component, defineContract } from "@hakeee/module-host";
 import { z } from "zod";
 
 export const subscription = z.object({
   endpoint: z.url().max(1000),
   keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }),
 });
+
+/** Props of the "notifications on this device" switch, for an app's settings or profile page. */
+export interface PushToggleProps {
+  /** The heading; default "Notifications". */
+  title?: string;
+  /** What the app notifies about, shown under the heading. */
+  description?: string;
+}
 
 /**
  * Web Push: browsers subscribe on their push service (FCM, Mozilla, Apple,
@@ -32,5 +40,12 @@ export const pushContract = defineContract({
       vault: false,
       serverOnly: true,
     },
+  },
+  components: {
+    /**
+     * Turns notifications on or off in this browser. The app's service worker
+     * shows them: `handlePush(self)` from `@hakeee/module-push/sw`.
+     */
+    PushToggle: component<PushToggleProps>(),
   },
 });

@@ -24,6 +24,21 @@
       "types": "./src/server.ts",
       "development": "./src/server.ts",
       "default": "./dist/server.js"
+    },
+    "./strings": {
+      "types": "./src/strings.ts",
+      "development": "./src/strings.ts",
+      "default": "./dist/strings.js"
+    },
+    "./web": {
+      "types": "./src/web.tsx",
+      "development": "./src/web.tsx",
+      "default": "./dist/web.js"
+    },
+    "./sw": {
+      "types": "./src/sw.ts",
+      "development": "./src/sw.ts",
+      "default": "./dist/sw.js"
     }
   },
   "files": [
@@ -54,6 +69,18 @@
       "./server": {
         "types": "./dist/server.d.ts",
         "default": "./dist/server.js"
+      },
+      "./strings": {
+        "types": "./dist/strings.d.ts",
+        "default": "./dist/strings.js"
+      },
+      "./web": {
+        "types": "./dist/web.d.ts",
+        "default": "./dist/web.js"
+      },
+      "./sw": {
+        "types": "./dist/sw.d.ts",
+        "default": "./dist/sw.js"
       }
     }
   },
@@ -63,8 +90,11 @@
     "directory": "modules/push"
   },
   "peerDependencies": {
-    "@hakeee/module-host": "^0.1.0",
+    "@hakeee/i18n": "^0.1.0",
+    "@hakeee/module-host": "^0.3.0",
+    "@hakeee/ui": "^0.2.0",
     "drizzle-orm": "^0.45.0",
+    "react": "^19.0.0",
     "zod": "^4.0.0"
   },
   "dependencies": {
@@ -72,7 +102,23 @@
     "web-push": "^4.0.0"
   },
   "devDependencies": {
+    "@hakeee/i18n": "workspace:*",
     "@hakeee/testing": "workspace:*",
-    "@types/web-push": "^3.6.4"
+    "@hakeee/ui": "workspace:*",
+    "@tanstack/react-query": "^5.104.2",
+    "@types/react-dom": "^19.3.0",
+    "@types/web-push": "^3.6.4",
+    "react-dom": "^19.3.0"
+  },
+  "peerDependenciesMeta": {
+    "@hakeee/i18n": {
+      "optional": true
+    },
+    "@hakeee/ui": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
   }
 }
