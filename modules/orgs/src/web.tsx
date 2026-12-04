@@ -266,6 +266,8 @@ function Divisions({ org }: { org: Org }) {
   const mayEdit = useCan("orgs:saveDivision");
   const { run, problem } = useRunner();
   const [editing, setEditing] = useState<number | null>(null);
+  const members = orgs.queries.members.useQuery({ orgId: org.id }).data ?? [];
+  const peopleIn = (divisionId: number) => members.filter((m) => m.divisionIds.includes(divisionId));
   return (
     <section className="space-y-3" aria-label={t("divisions")}>
       <h2 className="text-lg font-semibold">{t("divisions")}</h2>
@@ -282,6 +284,16 @@ function Divisions({ org }: { org: Org }) {
                 <>
                   <span className="font-medium">{pick(d.name, language, fallbacks)}</span>
                   {d.archived && <Badge variant="outline">{t("archived")}</Badge>}
+                  <span className="text-muted-foreground" data-people>
+                    {peopleIn(d.id).length === 0
+                      ? t("noOneHere")
+                      : peopleIn(d.id).map((m, i) => (
+                          <span key={m.userId}>
+                            {i > 0 && ", "}
+                            <PersonName id={m.userId} you={t("you")} />
+                          </span>
+                        ))}
+                  </span>
                   {mayEdit && (
                     <span className="ml-auto flex gap-1">
                       <Button size="sm" variant="ghost" onClick={() => setEditing(d.id)}>
@@ -382,7 +394,7 @@ function MemberItem({ org, member, mayEdit, mayRemove, run }: { org: Org; member
     <li className="space-y-2 p-3 text-sm" data-member={member.userId}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <PersonName id={member.userId} you={t("you")} className="font-medium" />
-        <span className="text-muted-foreground">{divisionNames.length ? divisionNames.join(", ") : t("wholeOrg")}</span>
+        <span className="text-muted-foreground">{divisionNames.length ? t("worksIn", { divisions: divisionNames.join(", ") }) : t("wholeOrg")}</span>
         {member.activeFrom && <span className="text-muted-foreground">{t("since", { date: formatDate(member.activeFrom, language) })}</span>}
         {member.activeTo && <span className="text-muted-foreground">{t("until", { date: formatDate(member.activeTo, language) })}</span>}
         {!activeToday(member) && <Badge variant="outline">{t("inactive")}</Badge>}
@@ -446,12 +458,16 @@ function MemberItem({ org, member, mayEdit, mayRemove, run }: { org: Org; member
 
 // --- switcher -------------------------------------------------------------------------
 
-/** The caller's active orgs as a picker; nothing for people in one org or none. */
+/**
+ * The orgs the caller is a member of, as a picker; nothing for people in one
+ * org or none. Managers see every org on the orgs page, but act only in their
+ * own (as module-host's `orgs.resolve` checks).
+ */
 export function OrgSwitcher({ current, onSwitch }: OrgSwitcherProps) {
   const t = mod.useT();
   const orgs = mod.useModule(orgsContract);
   const mine = orgs.queries.mine.useQuery({});
-  const list = mine.data ?? [];
+  const list = (mine.data ?? []).filter((m) => m.membership !== null);
   if (list.length < 2) return null;
   return (
     <select aria-label={t("switchOrg")} className={selectClass} value={current ?? ""} onChange={(e) => onSwitch(Number(e.target.value))}>

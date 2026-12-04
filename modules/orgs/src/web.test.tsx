@@ -82,7 +82,8 @@ describe("orgs pages", () => {
     expect(seminars!.name).toEqual({ en: "Seminars" });
 
     await until(() => expect(member(1).textContent).toContain("Vy"));
-    expect(member(1).textContent).toContain("Celá organizace");
+    expect(member(1).textContent).toContain("Pracuje v celé organizaci");
+    expect(document.querySelector(`[data-division="${training!.id}"]`)!.textContent).toContain("Zatím nikdo");
     // Add Jan, then put him in one division for a while.
     await until(() => expect(Array.from(document.querySelectorAll("option")).map((o) => o.textContent)).toContain("Jan"));
     await act(async () => {
@@ -99,7 +100,8 @@ describe("orgs pages", () => {
     await type(byLabel("Do", member(2)), "2026-06-30");
     await submit(byLabel("Od", member(2)));
     await until(() => expect(member(2).textContent).toContain("Dnes neaktivní"));
-    expect(member(2).textContent).toContain("Výcvik");
+    expect(member(2).textContent).toContain("Pracuje v: Výcvik");
+    await until(() => expect(document.querySelector(`[data-division="${training!.id}"]`)!.textContent).toContain("Jan"));
     expect(await orgs.queries.membership(as(1), { orgId: org.id, userId: 2 })).toMatchObject({ divisionIds: [training!.id], activeFrom: "2026-01-01", activeTo: "2026-06-30" });
 
     await click(button("Odebrat", member(2)));
@@ -142,6 +144,19 @@ describe("OrgSwitcher", () => {
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(text()).toContain(`acting in ${b.id}`);
+  });
+
+  it("offers a manager only the orgs they're a member of, though they see every org elsewhere", async () => {
+    const { orgs, as, mount } = setup(1, "/home");
+    const a = await orgs.commands.create(as(1), { slug: "a", name: "A s.r.o." });
+    const b = await orgs.commands.create(as(1), { slug: "b", name: "B s.r.o." });
+    await orgs.commands.create(as(1), { slug: "c", name: "Not a member" });
+    await orgs.commands.saveMember(as(1), { orgId: a.id, userId: 1 });
+    await orgs.commands.saveMember(as(1), { orgId: b.id, userId: 1 });
+    expect(await orgs.queries.mine(as(1), {})).toHaveLength(3);
+    mount();
+    const select = await until(() => byLabel<HTMLSelectElement>("Organizace"));
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual(["", "A s.r.o.", "B s.r.o."]);
   });
 
   it("suggests addresses and is translated completely", () => {
