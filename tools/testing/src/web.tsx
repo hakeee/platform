@@ -31,6 +31,8 @@ export interface MountOptions {
   modules: readonly AnyWebModule[];
   path?: string;
   language?: string;
+  /** The language's fallbacks (`<LanguageProvider fallbacks>`), usually the app's other languages. */
+  fallbacks?: readonly string[];
   /** Vault state as the app would tell `<ModuleHostProvider unlocked>`. Default true. */
   unlocked?: boolean;
   /**
@@ -110,7 +112,7 @@ export function mountWeb(test: TestHost, options: MountOptions) {
     );
     act(() =>
       root.render(
-        <LanguageProvider language={overrides.language ?? options.language ?? "en"}>
+        <LanguageProvider language={overrides.language ?? options.language ?? "en"} fallbacks={options.fallbacks}>
           <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{app}</QueryClientProvider>
         </LanguageProvider>,
       ),

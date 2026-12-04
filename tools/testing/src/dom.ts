@@ -72,11 +72,20 @@ export async function submit(element: Element): Promise<void> {
   await act(async () => void form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
 }
 
-/** The element labelled `label` (`aria-label`), or a readable failure listing what's on screen. */
+/**
+ * The element labelled `label`: by `aria-label`, or the control a `<label>`
+ * with that text points at (`for`, as `Field` does) or wraps. A readable
+ * failure lists what's on screen.
+ */
 export function byLabel<E extends Element = HTMLElement>(label: string, within: ParentNode = document.body): E {
-  const found = within.querySelector<E & Element>(`[aria-label="${label.replace(/"/g, '\\"')}"]`);
+  const found =
+    within.querySelector<E & Element>(`[aria-label="${label.replace(/"/g, '\\"')}"]`) ??
+    Array.from(within.querySelectorAll("label"))
+      .filter((l) => l.textContent?.trim() === label)
+      .map((l) => (l.htmlFor ? document.getElementById(l.htmlFor) : l.querySelector("input, textarea, select, button")))
+      .find((e): e is HTMLElement => e !== null);
   if (!found) throw new Error(`nothing labelled "${label}" in: ${document.body.textContent}`);
-  return found;
+  return found as E;
 }
 
 /** The button whose text or `aria-label` is `label`. */

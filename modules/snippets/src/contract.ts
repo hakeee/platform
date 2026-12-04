@@ -1,4 +1,4 @@
-import { defineContract } from "@hakeee/module-host";
+import { component, defineContract } from "@hakeee/module-host";
 import { z } from "zod";
 
 /** Text in several languages (`{ cs: "…", en: "…" }`); which languages is the app's choice. */
@@ -17,6 +17,16 @@ export const snippetDto = z.object({
   updatedAt: z.string(),
 });
 export type Snippet = z.infer<typeof snippetDto>;
+
+/** Props of the snippet picker another module's editor shows next to its text field. */
+export interface SnippetPickerProps {
+  /** Called with the snippet's text in the user's language (falling back to another language it has). */
+  onInsert: (text: string, snippet: Snippet) => void;
+  /** Only snippets with this tag, e.g. the topics of one kind of note. */
+  tag?: string;
+  /** The button's text; default "Insert snippet". */
+  label?: string;
+}
 
 const fields = {
   title: translated(200),
@@ -50,6 +60,14 @@ export const snippetsContract = defineContract({
     setArchived: { input: z.object({ id: z.number(), archived: z.boolean() }), output: snippetDto, vault: false },
     /** Into the shared library or back into this org's. Needs `snippets:manageShared`. */
     move: { input: z.object({ id: z.number(), shared: z.boolean() }), output: snippetDto, vault: false },
+  },
+  pages: {
+    /** The org's library and the shared one: write, tag, archive, move. From `@hakeee/module-snippets/web`. */
+    library: { path: "/snippets", params: z.object({}) },
+  },
+  components: {
+    /** A searchable list of snippets that inserts the chosen one's text. */
+    SnippetPicker: component<SnippetPickerProps>(),
   },
   events: {
     changed: { payload: z.object({}), live: true, invalidates: ["list"] },
