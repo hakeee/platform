@@ -379,6 +379,12 @@ export interface WebHostOptions {
    * silently ignored.
    */
   strings?: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, Message>>>>>>;
+  /**
+   * Where the app mounts the server host's `publicRoutes`, e.g.
+   * `https://app.example.com/p` or `/p` (resolved against the page's origin).
+   * Modules build links people take elsewhere with it (calendar feeds).
+   */
+  publicUrl?: string;
 }
 
 interface ResolvedNavItem {
@@ -409,6 +415,12 @@ export interface WebHost {
   get(path: string): Promise<unknown>;
   /** A path under `baseUrl` as a URL, for links to module routes (downloads): `host.url("/files/download/4")`. */
   url(path: string): string;
+  /**
+   * An absolute URL under the app's public routes (`publicUrl`), for links
+   * that work without a login (a calendar feed); undefined when the app
+   * didn't set `publicUrl`.
+   */
+  publicUrl(path: string): string | undefined;
   /** One label for an entity id; lookups in the same tick are batched into one request per entity type. */
   label(entity: EntityRef, id: number): Promise<string | null>;
   /** Every contract this bundle knows (installed web modules' and their requirements'), by id. */
@@ -609,6 +621,11 @@ export function createWebHost(options: WebHostOptions): WebHost {
       return parse(await doFetch(`${options.baseUrl}${path}`, { credentials: "include" }));
     },
     url: (path) => `${options.baseUrl}${path}`,
+    publicUrl: (path) => {
+      if (options.publicUrl === undefined) return undefined;
+      const base = new URL(options.publicUrl, globalThis.location?.href ?? "http://localhost/");
+      return `${base.href.replace(/\/$/, "")}${path}`;
+    },
     label(entity, id) {
       const key = `${entity.contractId}.${entity.labels.name}`;
       let batch = labelBatches.get(key);

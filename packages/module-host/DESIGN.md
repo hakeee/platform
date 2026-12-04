@@ -129,7 +129,9 @@ export default defineServerModule({
   login**, for things a browser session can't carry: calendar feeds,
   webhooks, booking pages. The app mounts `host.publicRoutes` under its own
   prefix (e.g. `/p`), *outside* its auth hook, and the module authenticates
-  each request itself (a secret token, a signature). The host rate-limits
+  each request itself (a secret token, a signature). Web parts link to
+  them with `host.publicUrl(path)`, an absolute URL under
+  `createWebHost({ publicUrl })` (undefined when the app doesn't set it). The host rate-limits
   them per IP (`publicRateLimit`, default 120 a minute; IPv6 per /64) and turns an
   `OperationError` into its status. To act as a user, call operations with
   `{ userId, sessionId }`: they go through IAM like any other call, so a

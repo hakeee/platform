@@ -43,6 +43,8 @@ export interface MountOptions {
   people?: boolean;
   /** The org the caller acts in. Default 1. */
   orgId?: number;
+  /** Where the app mounts public routes (`createWebHost({ publicUrl })`). Default `/p`. */
+  publicUrl?: string;
   /** Who's logged in at first. Default user 1. */
   userId?: number;
   /**
@@ -95,7 +97,7 @@ export function mountWeb(test: TestHost, options: MountOptions) {
     document.body.append(container);
     const root = createRoot(container);
     mounted = { root, container };
-    const host = createWebHost({ modules: options.modules, baseUrl: "/m", history, fetch });
+    const host = createWebHost({ modules: options.modules, baseUrl: "/m", history, fetch, publicUrl: options.publicUrl ?? "/p" });
     const access = options.access;
     const current = caller;
     const withAccess = (node: ReactNode) => (access ? <AccessProvider can={(action) => access(current, action)}>{node}</AccessProvider> : node);
