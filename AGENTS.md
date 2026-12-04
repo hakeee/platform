@@ -26,7 +26,10 @@ libs/       pure libraries, no database
   module-kit  what every module shares: orgOf, refs between modules, JSON columns
 modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; migrations/ from drizzle-kit;
             web parts in src/web.tsx + strings.ts (./web), shown through contract components
-  orgs, snippets, notes (./web: NotesPanel), tasks (./web: projects and board pages, MyTasks), files (./web: FilesPanel), messaging (./smtp), calendar, push, rules, ai
+  each with a web part (./web); pages and the components other modules show:
+  orgs (orgs pages, OrgSwitcher), snippets (library, SnippetPicker), notes (NotesPanel), tasks (projects, boards,
+  MyTasks), files (FilesPanel), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
+  CalendarFeeds), push (PushToggle; ./sw for the app's service worker), rules (automation page), ai (settings, DraftButton)
 tools/testing   createTestHost: in-memory SQLite, migrations, users with unlockable vaults; ./web (mountWeb) and ./dom for web parts (private)
 scripts/    scaffold.sh, new-module.sh, generate.sh (migrations), check.sh (one package), export-schemas.ts
 schemas/    JSON Schema of every contract (generated: `pnpm schemas`), for backends in other languages
@@ -101,10 +104,10 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
 
 ## Not done yet
 
-- Web parts for the other modules: notes (`NotesPanel`), tasks (no drag-and-drop test, no column editor) and files
-  (`FilesPanel`; uploads are base64 RPCs within `maxBytes`, no streaming yet) have one. The rest come with the app that needs them
-  (the AI demo app, then HodyPesTracker's adoption). Module peers on module-host still say `^0.1.0` except notes
-  (`^0.3.0`, for module strings): update each when it's next released.
+- Web parts: every module has one. Gaps: tasks has no drag-and-drop test and no column editor; files uploads are
+  base64 RPCs within `maxBytes` (no streaming); ai's DraftButton waits for the whole draft (the `/ai/stream` route
+  isn't used yet); membership attributes (orgs) and rule action params are plain text fields. Calendar links need
+  `createWebHost({ publicUrl })`. Every module now peers on module-host `^0.3.0`, so they release after it.
 - Publishing (GitHub repo, first releases). web's link mode and Ebba already use `packages/*` (2026-12-02), but
   web's release installs still use the old repos' tarballs until then. Moving ai-kit in.
 - HodyPesTracker doesn't use any of this yet: its own messaging, notes, calendar and reminders modules move over in
