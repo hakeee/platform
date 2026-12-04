@@ -1,4 +1,4 @@
-import { defineContract } from "@hakeee/module-host";
+import { component, defineContract } from "@hakeee/module-host";
 import { z } from "zod";
 
 const slug = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/, "lowercase letters, digits and dashes");
@@ -37,6 +37,13 @@ export const memberDto = z.object({
 });
 export type Member = z.infer<typeof memberDto>;
 
+/** Props of the org switcher in an app's header. The app decides how the chosen org reaches the server (module-host's `orgs.resolve`). */
+export interface OrgSwitcherProps {
+  /** The org the app acts in now. */
+  current: number | undefined;
+  onSwitch: (orgId: number) => void;
+}
+
 /**
  * Organizations (e.g. the legal entities of a group), their divisions, and
  * who belongs to which. A person may belong to several orgs, and to several
@@ -66,6 +73,16 @@ export const orgsContract = defineContract({
       vault: false,
     },
     removeMember: { input: z.object({ orgId: z.number(), userId: z.number() }), output: z.object({ removed: z.boolean() }), vault: false },
+  },
+  pages: {
+    /** The caller's orgs (every org for `orgs:manageAll`); new orgs. From `@hakeee/module-orgs/web`. */
+    list: { path: "/orgs", params: z.object({}) },
+    /** One org: name and address, divisions, members with their divisions and dates. */
+    detail: { path: "/orgs/:orgId", params: z.object({ orgId: z.coerce.number().int().positive() }) },
+  },
+  components: {
+    /** A picker of the caller's orgs; shows nothing for people in only one. */
+    OrgSwitcher: component<OrgSwitcherProps>(),
   },
   events: {
     changed: { payload: z.object({ orgId: z.number() }), live: true, invalidates: ["mine", "get", "members"] },
