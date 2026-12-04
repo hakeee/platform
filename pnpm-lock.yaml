@@ -60,6 +60,112 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
+  apps/demo:
+    dependencies:
+      '@fastify/websocket':
+        specifier: ^11.3.7
+        version: 11.3.7(patch_hash=7359f3f7c33541b2ff28204a4e3097039b393357a0d91fe939f21b56a4c4a51b)
+      '@hakeee/ai':
+        specifier: workspace:*
+        version: link:../../libs/ai
+      '@hakeee/i18n':
+        specifier: workspace:*
+        version: link:../../libs/i18n
+      '@hakeee/module-ai':
+        specifier: workspace:*
+        version: link:../../modules/ai
+      '@hakeee/module-calendar':
+        specifier: workspace:*
+        version: link:../../modules/calendar
+      '@hakeee/module-files':
+        specifier: workspace:*
+        version: link:../../modules/files
+      '@hakeee/module-host':
+        specifier: workspace:*
+        version: link:../../packages/module-host
+      '@hakeee/module-messaging':
+        specifier: workspace:*
+        version: link:../../modules/messaging
+      '@hakeee/module-notes':
+        specifier: workspace:*
+        version: link:../../modules/notes
+      '@hakeee/module-orgs':
+        specifier: workspace:*
+        version: link:../../modules/orgs
+      '@hakeee/module-push':
+        specifier: workspace:*
+        version: link:../../modules/push
+      '@hakeee/module-rules':
+        specifier: workspace:*
+        version: link:../../modules/rules
+      '@hakeee/module-snippets':
+        specifier: workspace:*
+        version: link:../../modules/snippets
+      '@hakeee/module-tasks':
+        specifier: workspace:*
+        version: link:../../modules/tasks
+      '@hakeee/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      '@hakeee/vault-service':
+        specifier: workspace:*
+        version: link:../../packages/vault-service
+      '@tanstack/react-query':
+        specifier: ^5.108.0
+        version: 5.108.4(@types/react@19.3.3)(react@19.3.1)
+      better-sqlite3:
+        specifier: 13.2.0
+        version: 13.2.0
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/better-sqlite3@9.6.0)(better-sqlite3@13.2.0)
+      fastify:
+        specifier: 5.12.8
+        version: 5.12.8
+      lucide-react:
+        specifier: ^1.84.0
+        version: 1.84.0(@types/react@19.3.3)(react@19.3.1)
+      react:
+        specifier: ^19.3.0
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.3.0
+        version: 19.3.1(react@19.3.1)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@tailwindcss/vite':
+        specifier: ^4.0.0
+        version: 4.3.5(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+      '@types/better-sqlite3':
+        specifier: ^9.6.0
+        version: 9.6.0
+      '@types/node':
+        specifier: ^24.19.2
+        version: 24.19.4
+      '@types/react':
+        specifier: ^19.3.0
+        version: 19.3.3
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.3)
+      '@vitejs/plugin-react':
+        specifier: ^6.3.0
+        version: 6.3.0(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+      tailwindcss:
+        specifier: ^4.0.0
+        version: 4.3.5
+      tsx:
+        specifier: ^4.20.0
+        version: 4.23.15
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.4.0
+        version: 8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
+
   libs/ai: {}
 
   libs/business: {}

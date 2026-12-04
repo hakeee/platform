@@ -30,6 +30,8 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   orgs (orgs pages, OrgSwitcher), snippets (library, SnippetPicker), notes (NotesPanel), tasks (projects, boards,
   MyTasks), files (FilesPanel), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
   CalendarFeeds), push (PushToggle; ./sw for the app's service worker), rules (automation page), ai (settings, DraftButton)
+apps/demo   every ui component and module web part against a real server with seeded data (`pnpm demo`, http://localhost:5190);
+            documentation and inspiration for real pages. Add new components and module parts to it (private)
 tools/testing   createTestHost: in-memory SQLite, migrations, users with unlockable vaults; ./web (mountWeb) and ./dom for web parts (private)
 scripts/    scaffold.sh, new-module.sh, generate.sh (migrations), check.sh (one package), export-schemas.ts
 schemas/    JSON Schema of every contract (generated: `pnpm schemas`), for backends in other languages
@@ -97,6 +99,9 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
   `submit`, `byLabel` and `button` come with it (`modules/notes/src/web.test.tsx`, `modules/tasks/src/web.test.tsx`).
 - Users in web parts: `useMe()`, `<PersonName>`, `usePeople()` from module-host/web (DESIGN.md "People"); never
   emails, and keep working without a `<PeopleProvider>`.
+- Apps with their own Tailwind build one stylesheet: ui's theme and `@source` for `@hakeee/ui` and the modules'
+  sources (`apps/demo/src/index.css`). Importing `@hakeee/ui/style.css` next to their own Tailwind loads two copies of
+  the utilities, and ui's `.hidden` then beats the app's `md:block`.
 - Web parts take `@hakeee/ui`, `@hakeee/i18n` and react as optional peers (server-only installs skip them), and
   other modules show them through the contract (`<mod.Component of={notesContract.components.NotesPanel} …/>`),
   never by importing the file.

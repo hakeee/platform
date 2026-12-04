@@ -1,0 +1,748 @@
+/**
+ * Every @hakeee/ui component: what it's for, its variants, and the code. The
+ * examples are live: click, type and open them.
+ */
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+  Checkbox,
+  ChoiceTile,
+  Combobox,
+  CopyField,
+  DateRangePicker,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+  EmbedFrame,
+  EmptyState,
+  Field,
+  formatDate,
+  formatHours,
+  formatMoney,
+  Input,
+  Label,
+  LogView,
+  MonthGrid,
+  NumberInput,
+  SavedBadge,
+  SegmentedControl,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+  StatTile,
+  StatusBadge,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  Textarea,
+  ThemeToggle,
+  addDays,
+  startOfWeek,
+  todayIso,
+  useConfirm,
+  useSavedFlash,
+  type ComboboxOption,
+  type DateRange,
+  type LogLine,
+  type WeekGridEvent,
+  WeekGrid,
+} from "@hakeee/ui";
+import { CalendarDays, Dog, Inbox, Mail, Plus, Trash2, Users } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
+import { Code } from "../Code.js";
+
+// --- layout ---------------------------------------------------------------------------
+
+const SECTIONS = [
+  ["buttons", "Button"],
+  ["badges", "Badge and StatusBadge"],
+  ["alerts", "Alert"],
+  ["cards", "Card, StatTile, EmptyState"],
+  ["forms", "Input, Textarea, Field, Label"],
+  ["number", "NumberInput"],
+  ["choices", "Checkbox, Select, SegmentedControl, ChoiceTile"],
+  ["combobox", "Combobox"],
+  ["dates", "DateRangePicker, MonthGrid"],
+  ["week", "WeekGrid"],
+  ["tabs", "Tabs"],
+  ["overlays", "Dialog, Sheet, useConfirm"],
+  ["saved", "SavedBadge, CopyField"],
+  ["table", "Table"],
+  ["log", "LogView"],
+  ["embed", "EmbedFrame"],
+  ["theme", "ThemeToggle"],
+  ["format", "Formatting helpers"],
+] as const;
+
+function Section({ id, title, intro, children }: { id: string; title: string; intro: ReactNode; children: ReactNode }) {
+  return (
+    <section id={id} className="scroll-mt-20 space-y-4 border-t pt-8">
+      <header className="space-y-1">
+        <h2 className="text-xl font-semibold">{title}</h2>
+        <p className="text-sm text-muted-foreground">{intro}</p>
+      </header>
+      {children}
+    </section>
+  );
+}
+
+function Example({ title, code, children }: { title?: string; code: string; children: ReactNode }) {
+  return (
+    <div className="space-y-2">
+      {title && <h3 className="text-sm font-medium">{title}</h3>}
+      <div className="rounded-lg border p-4">{children}</div>
+      <Code>{code}</Code>
+    </div>
+  );
+}
+
+// --- page -----------------------------------------------------------------------------
+
+export function GalleryPage() {
+  return (
+    <main className="space-y-8">
+      <header className="space-y-2">
+        <h1 className="text-3xl font-semibold">UI components</h1>
+        <p className="text-muted-foreground">
+          <code className="font-mono">@hakeee/ui</code>: shadcn-style components on Radix and Tailwind, themed with CSS variables (light and dark). An app without Tailwind of its own imports{" "}
+          <code className="font-mono">@hakeee/ui/style.css</code> once. An app with Tailwind (like this one) builds one stylesheet: ui's theme plus{" "}
+          <code className="font-mono">@source</code> for ui and the modules (see <code className="font-mono">apps/demo/src/index.css</code>); importing both gives two copies of the utilities, and the later one wins.
+        </p>
+        <nav className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          {SECTIONS.map(([id, title]) => (
+            <a key={id} href={`#${id}`} className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+              {title}
+            </a>
+          ))}
+        </nav>
+      </header>
+      <Buttons />
+      <Badges />
+      <Alerts />
+      <Cards />
+      <Forms />
+      <Numbers />
+      <Choices />
+      <ComboboxSection />
+      <Dates />
+      <Week />
+      <TabsSection />
+      <Overlays />
+      <Saved />
+      <TableSection />
+      <Log />
+      <Embed />
+      <Section id="theme" title="ThemeToggle" intro="Light, dark or the system's; remembered in localStorage. index.html applies it before the first paint (see the demo's).">
+        <Example code={`<ThemeToggle />`}>
+          <ThemeToggle />
+        </Example>
+      </Section>
+      <Formatting />
+    </main>
+  );
+}
+
+// --- sections -------------------------------------------------------------------------
+
+function Buttons() {
+  const [count, setCount] = useState(0);
+  return (
+    <Section id="buttons" title="Button" intro="Actions. One default (primary) button per area; secondary for the rest, ghost in lists and toolbars, destructive to delete, link inside text.">
+      <Example
+        title="Variants"
+        code={`<Button>Save</Button>
+<Button variant="secondary">Cancel</Button>
+<Button variant="ghost">Edit</Button>
+<Button variant="destructive">Delete</Button>
+<Button variant="link">Learn more</Button>`}
+      >
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => setCount(count + 1)}>Save {count > 0 && `(${count})`}</Button>
+          <Button variant="secondary">Cancel</Button>
+          <Button variant="ghost">Edit</Button>
+          <Button variant="destructive">Delete</Button>
+          <Button variant="link">Learn more</Button>
+        </div>
+      </Example>
+      <Example
+        title="Sizes, icons, disabled, as a link"
+        code={`<Button size="sm">Small</Button>
+<Button size="lg">Large</Button>
+<Button size="icon" aria-label="Add"><Plus /></Button>
+<Button><Mail /> With icon</Button>
+<Button disabled>Disabled</Button>
+<Button asChild variant="secondary"><a href="/ui#buttons">A link</a></Button>`}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm">Small</Button>
+          <Button>Default</Button>
+          <Button size="lg">Large</Button>
+          <Button size="icon" aria-label="Add">
+            <Plus className="size-4" />
+          </Button>
+          <Button>
+            <Mail className="size-4" /> With icon
+          </Button>
+          <Button disabled>Disabled</Button>
+          <Button asChild variant="secondary">
+            <a href="#buttons">A link</a>
+          </Button>
+        </div>
+      </Example>
+    </Section>
+  );
+}
+
+function Badges() {
+  return (
+    <Section id="badges" title="Badge and StatusBadge" intro="Badge labels a thing (a tag, archived). StatusBadge says how something is doing, in a tone: a dot for dense tables, a pill elsewhere.">
+      <Example
+        code={`<Badge>New</Badge>
+<Badge variant="secondary">recall</Badge>
+<Badge variant="outline">Archived</Badge>
+<Badge variant="destructive">Overdue</Badge>`}
+      >
+        <div className="flex flex-wrap gap-2">
+          <Badge>New</Badge>
+          <Badge variant="secondary">recall</Badge>
+          <Badge variant="outline">Archived</Badge>
+          <Badge variant="destructive">Overdue</Badge>
+        </div>
+      </Example>
+      <Example
+        code={`<StatusBadge tone="ok">Sent</StatusBadge>
+<StatusBadge tone="busy">Sending</StatusBadge>
+<StatusBadge tone="warn" variant="pill">Held</StatusBadge>`}
+      >
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-4">
+            {(["ok", "warn", "error", "busy", "idle"] as const).map((tone) => (
+              <StatusBadge key={tone} tone={tone}>
+                {tone}
+              </StatusBadge>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {(["ok", "warn", "error", "busy", "idle"] as const).map((tone) => (
+              <StatusBadge key={tone} tone={tone} variant="pill">
+                {tone}
+              </StatusBadge>
+            ))}
+          </div>
+        </div>
+      </Example>
+    </Section>
+  );
+}
+
+function Alerts() {
+  return (
+    <Section id="alerts" title="Alert" intro="A message about the page: an error after an action, a warning, a hint. Not for every validation message (Field has its own error).">
+      <Example
+        code={`<Alert variant="warning">
+  <AlertTitle>No mail server</AlertTitle>
+  <AlertDescription>Emails wait until one is set up.</AlertDescription>
+</Alert>`}
+      >
+        <div className="space-y-3">
+          <Alert>
+            <AlertTitle>Default</AlertTitle>
+            <AlertDescription>Something worth knowing about this page.</AlertDescription>
+          </Alert>
+          <Alert variant="info">
+            <AlertTitle>Info</AlertTitle>
+            <AlertDescription>The calendar app checks for changes every few hours.</AlertDescription>
+          </Alert>
+          <Alert variant="success">
+            <AlertTitle>Success</AlertTitle>
+            <AlertDescription>The course plan was sent to 12 clients.</AlertDescription>
+          </Alert>
+          <Alert variant="warning">
+            <AlertTitle>Warning</AlertTitle>
+            <AlertDescription>No mail server is set up: emails wait until one is.</AlertDescription>
+          </Alert>
+          <Alert variant="destructive">
+            <AlertTitle>Error</AlertTitle>
+            <AlertDescription>Something went wrong. Try again.</AlertDescription>
+          </Alert>
+        </div>
+      </Example>
+    </Section>
+  );
+}
+
+function Cards() {
+  return (
+    <Section id="cards" title="Card, StatTile, EmptyState" intro="Cards group a thing's content. StatTile shows one number for dashboards. EmptyState replaces a list with nothing in it, with the next step.">
+      <Example
+        code={`<Card>
+  <CardHeader><CardTitle>Spring course</CardTitle><CardDescription>…</CardDescription></CardHeader>
+  <CardContent>…</CardContent>
+  <CardFooter><Button>Open</Button></CardFooter>
+</Card>`}
+      >
+        <Card className="max-w-sm">
+          <CardHeader>
+            <CardTitle>Spring course</CardTitle>
+            <CardDescription>Puppies and beginners, March to May.</CardDescription>
+          </CardHeader>
+          <CardContent className="text-sm">8 sessions · 12 dogs · Hall 1</CardContent>
+          <CardFooter className="gap-2">
+            <Button size="sm">Open</Button>
+            <Button size="sm" variant="ghost">
+              Archive
+            </Button>
+          </CardFooter>
+        </Card>
+      </Example>
+      <Example code={`<StatTile label="Open tasks" value="14" detail="3 overdue" />`}>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <StatTile label="Open tasks" value="14" detail="3 overdue" />
+          <StatTile label="Clients" value="128" detail="+6 this month" />
+          <StatTile label="Revenue" value={formatMoney(48_250, "CZK", "cs-CZ")} detail="May" />
+        </div>
+      </Example>
+      <Example
+        code={`<EmptyState icon={<Inbox />} title="No emails yet" action={<Button>Write one</Button>}>
+  Emails you send to clients appear here.
+</EmptyState>`}
+      >
+        <EmptyState icon={<Inbox className="size-8" />} title="No emails yet" action={<Button size="sm">Write one</Button>}>
+          Emails you send to clients appear here.
+        </EmptyState>
+      </Example>
+    </Section>
+  );
+}
+
+function Forms() {
+  const [name, setName] = useState("");
+  return (
+    <Section id="forms" title="Input, Textarea, Field, Label" intro="Field wires a label, a hint and an error to its control (id and aria-describedby), so forms stay accessible without juggling ids.">
+      <Example
+        code={`<Field label="Dog's name" hint="As the owner calls it." error={name ? undefined : "Required"}>
+  <Input value={name} onChange={(e) => setName(e.target.value)} />
+</Field>
+<Field label="Notes"><Textarea rows={3} /></Field>`}
+      >
+        <div className="grid max-w-md gap-4">
+          <Field label="Dog's name" hint="As the owner calls it." error={name ? undefined : "Required"}>
+            <Input value={name} placeholder="Rex" onChange={(e) => setName(e.target.value)} />
+          </Field>
+          <Field label="Notes">
+            <Textarea rows={3} placeholder="Anything the trainer should know…" />
+          </Field>
+          <div className="flex items-center gap-2">
+            <Label htmlFor="plain">A plain Label</Label>
+            <Input id="plain" className="max-w-40" disabled placeholder="disabled" />
+          </div>
+        </div>
+      </Example>
+    </Section>
+  );
+}
+
+function Numbers() {
+  const [minutes, setMinutes] = useState(60);
+  const [price, setPrice] = useState(450);
+  return (
+    <Section id="number" title="NumberInput" intro="Numbers without the browser's spinner quirks: clamps to min and max, optional steppers and a unit.">
+      <Example code={`<NumberInput value={minutes} onValueChange={setMinutes} min={15} max={240} step={15} steppers suffix="min" />`}>
+        <div className="flex flex-wrap gap-4">
+          <Field label="Length">
+            <NumberInput value={minutes} onValueChange={setMinutes} min={15} max={240} step={15} steppers suffix="min" />
+          </Field>
+          <Field label="Price">
+            <NumberInput value={price} onValueChange={setPrice} min={0} suffix="Kč" />
+          </Field>
+        </div>
+      </Example>
+    </Section>
+  );
+}
+
+function Choices() {
+  const [checked, setChecked] = useState(true);
+  const [size, setSize] = useState("medium");
+  const [view, setView] = useState<"week" | "month" | "list">("week");
+  const [plan, setPlan] = useState("group");
+  return (
+    <Section id="choices" title="Checkbox, Select, SegmentedControl, ChoiceTile" intro="Checkbox for yes/no, Select for one of many, SegmentedControl for 2–4 views of the same thing, ChoiceTile for a choice that needs explaining.">
+      <Example
+        code={`<label className="flex items-center gap-2"><Checkbox checked={checked} onCheckedChange={(v) => setChecked(v === true)} /> Remind me</label>
+<Select value={size} onValueChange={setSize}>
+  <SelectTrigger><SelectValue /></SelectTrigger>
+  <SelectContent><SelectItem value="small">Small</SelectItem>…</SelectContent>
+</Select>`}
+      >
+        <div className="flex flex-wrap items-center gap-6">
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox checked={checked} onCheckedChange={(v) => setChecked(v === true)} /> Remind me the day before
+          </label>
+          <div className="w-48">
+            <Select value={size} onValueChange={setSize}>
+              <SelectTrigger aria-label="Dog size">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="small">Small</SelectItem>
+                <SelectItem value="medium">Medium</SelectItem>
+                <SelectItem value="large">Large</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+      </Example>
+      <Example
+        code={`<SegmentedControl aria-label="View" value={view} onValueChange={setView}
+  options={[{ value: "week", label: "Week" }, { value: "month", label: "Month" }, { value: "list", label: "List" }]} />`}
+      >
+        <SegmentedControl
+          aria-label="View"
+          value={view}
+          onValueChange={setView}
+          options={[
+            { value: "week", label: "Week" },
+            { value: "month", label: "Month" },
+            { value: "list", label: "List" },
+          ]}
+        />
+      </Example>
+      <Example code={`<ChoiceTile title="Group lessons" detail="Up to 8 dogs, 60 minutes" icon={<Users />} selected={plan === "group"} onClick={() => setPlan("group")} />`}>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <ChoiceTile title="Group lessons" detail="Up to 8 dogs, 60 minutes" icon={<Users className="size-5" />} selected={plan === "group"} onClick={() => setPlan("group")} />
+          <ChoiceTile title="Private lessons" detail="One dog, at your place" icon={<Dog className="size-5" />} selected={plan === "private"} onClick={() => setPlan("private")} />
+        </div>
+      </Example>
+    </Section>
+  );
+}
+
+const BREEDS = ["Border Collie", "Labrador Retriever", "German Shepherd", "Golden Retriever", "Beagle", "Poodle", "Dachshund", "Czechoslovakian Wolfdog"];
+
+function ComboboxSection() {
+  const [value, setValue] = useState<ComboboxOption | null>(null);
+  const [query, setQuery] = useState("");
+  const [extra, setExtra] = useState<string[]>([]);
+  const options = useMemo(
+    () =>
+      [...BREEDS, ...extra]
+        .filter((b) => b.toLowerCase().includes(query.toLowerCase()))
+        .map((b) => ({ value: b, label: b, ...(b.includes("Retriever") ? { hint: "retriever" } : {}) })),
+    [query, extra],
+  );
+  return (
+    <Section id="combobox" title="Combobox" intro="Search a long list as you type; the caller filters (often on the server) and can offer to create what's missing.">
+      <Example
+        code={`<Combobox aria-label="Breed" value={value} onChange={setValue} options={options} query={query} onQueryChange={setQuery}
+  createLabel={(q) => \`Add “\${q}”\`} onCreate={(q) => add(q)} />`}
+      >
+        <div className="max-w-sm space-y-2">
+          <Combobox
+            aria-label="Breed"
+            value={value}
+            onChange={setValue}
+            options={options}
+            query={query}
+            onQueryChange={setQuery}
+            placeholder="Search breeds…"
+            createLabel={(q) => `Add “${q}”`}
+            onCreate={(q) => {
+              setExtra([...extra, q]);
+              setValue({ value: q, label: q });
+            }}
+          />
+          <p className="text-sm text-muted-foreground">Chosen: {value?.label ?? "nothing"}</p>
+        </div>
+      </Example>
+    </Section>
+  );
+}
+
+function Dates() {
+  const today = todayIso();
+  const [range, setRange] = useState<DateRange>({ from: startOfWeek(today), to: addDays(startOfWeek(today), 6) });
+  const [month, setMonth] = useState(today);
+  const [selected, setSelected] = useState(today);
+  const busy = new Set([addDays(today, 1), addDays(today, 3), addDays(today, 8)]);
+  return (
+    <Section id="dates" title="DateRangePicker, MonthGrid" intro="Dates are ISO strings (YYYY-MM-DD) everywhere, so they never shift with time zones.">
+      <Example code={`<DateRangePicker value={range} onValueChange={setRange} />`}>
+        <DateRangePicker value={range} onValueChange={setRange} />
+        <p className="mt-2 text-sm text-muted-foreground">
+          {range.from} – {range.to}
+        </p>
+      </Example>
+      <Example code={`<MonthGrid month={month} onMonthChange={setMonth} selected={selected} onSelect={setSelected} renderDay={(d) => busy.has(d) && <span className="size-1.5 rounded-full bg-primary" />} />`}>
+        <div className="max-w-sm">
+          <MonthGrid
+            month={month}
+            onMonthChange={setMonth}
+            selected={selected}
+            onSelect={setSelected}
+            renderDay={(d) => (busy.has(d) ? <span className="mx-auto block size-1.5 rounded-full bg-primary" /> : null)}
+          />
+          <p className="mt-2 text-sm text-muted-foreground">Selected: {formatDate(selected)}</p>
+        </div>
+      </Example>
+    </Section>
+  );
+}
+
+function Week() {
+  const monday = startOfWeek(todayIso());
+  const days = Array.from({ length: 5 }, (_, i) => addDays(monday, i));
+  const [picked, setPicked] = useState<string>("Click an event or an empty slot.");
+  const events: WeekGridEvent[] = [
+    { id: "1", date: days[0]!, time: "09:00", durationMinutes: 60, title: "Puppies", subtitle: "Hall 1", tone: "primary" },
+    { id: "2", date: days[0]!, time: "17:30", durationMinutes: 90, title: "Agility A", subtitle: "Field", tone: "muted" },
+    { id: "3", date: days[2]!, time: "10:00", durationMinutes: 60, title: "Private: Rex", tone: "primary", warning: true },
+    { id: "4", date: days[2]!, time: "10:30", durationMinutes: 60, title: "Private: Luna", tone: "primary", warning: true },
+    { id: "5", date: days[3]!, time: "16:00", durationMinutes: 60, title: "Cancelled class", tone: "cancelled" },
+    { id: "6", date: days[4]!, time: "13:00", durationMinutes: 120, title: "Seminar", subtitle: "Tereza", color: "var(--info)", colorForeground: "white" },
+  ];
+  return (
+    <Section id="week" title="WeekGrid" intro="A week of timed events: tones for mine and others', warnings for clashes, own colours per person, and clicks on events or empty slots.">
+      <Example code={`<WeekGrid days={days} events={events} startHour={8} endHour={19} onSelect={(e) => open(e.id)} onSlotClick={(date, time) => create(date, time)} />`}>
+        <WeekGrid
+          days={days}
+          events={events}
+          startHour={8}
+          endHour={19}
+          hourHeight={40}
+          onSelect={(e) => setPicked(`Event: ${String(e.title)}`)}
+          onSlotClick={(date, time) => setPicked(`Empty slot: ${date} ${time}`)}
+        />
+        <p className="mt-2 text-sm text-muted-foreground">{picked}</p>
+      </Example>
+    </Section>
+  );
+}
+
+function TabsSection() {
+  return (
+    <Section id="tabs" title="Tabs" intro="Parts of one thing that don't all fit at once (a client's notes, files, emails).">
+      <Example
+        code={`<Tabs defaultValue="notes">
+  <TabsList><TabsTrigger value="notes">Notes</TabsTrigger><TabsTrigger value="files">Files</TabsTrigger></TabsList>
+  <TabsContent value="notes">…</TabsContent>
+</Tabs>`}
+      >
+        <Tabs defaultValue="notes">
+          <TabsList>
+            <TabsTrigger value="notes">Notes</TabsTrigger>
+            <TabsTrigger value="files">Files</TabsTrigger>
+            <TabsTrigger value="emails">Emails</TabsTrigger>
+          </TabsList>
+          <TabsContent value="notes" className="pt-3 text-sm">
+            Rex is nervous around bikes.
+          </TabsContent>
+          <TabsContent value="files" className="pt-3 text-sm">
+            contract.pdf, training-plan.txt
+          </TabsContent>
+          <TabsContent value="emails" className="pt-3 text-sm">
+            2 emails sent.
+          </TabsContent>
+        </Tabs>
+      </Example>
+    </Section>
+  );
+}
+
+function Overlays() {
+  const confirm = useConfirm();
+  const [answer, setAnswer] = useState<string>("");
+  return (
+    <Section id="overlays" title="Dialog, Sheet, useConfirm" intro="Dialog for a focused task, Sheet for details beside a list (the task board uses it), useConfirm instead of window.confirm.">
+      <Example
+        code={`<Dialog>
+  <DialogTrigger asChild><Button>New client</Button></DialogTrigger>
+  <DialogContent>
+    <DialogHeader><DialogTitle>New client</DialogTitle><DialogDescription>…</DialogDescription></DialogHeader>
+    …
+  </DialogContent>
+</Dialog>`}
+      >
+        <div className="flex flex-wrap gap-2">
+          <Dialog>
+            <DialogTrigger asChild>
+              <Button>Open a dialog</Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>New client</DialogTitle>
+                <DialogDescription>Their details; the dog comes next.</DialogDescription>
+              </DialogHeader>
+              <Field label="Name">
+                <Input autoFocus />
+              </Field>
+              <DialogFooter>
+                <Button>Create</Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+          <Sheet>
+            <SheetTrigger asChild>
+              <Button variant="secondary">Open a sheet</Button>
+            </SheetTrigger>
+            <SheetContent>
+              <SheetHeader>
+                <SheetTitle>Book the hall for Saturdays</SheetTitle>
+                <SheetDescription>Spring course · due in 2 days</SheetDescription>
+              </SheetHeader>
+              <p className="mt-4 text-sm">Details of the thing clicked in the list go here.</p>
+            </SheetContent>
+          </Sheet>
+        </div>
+      </Example>
+      <Example
+        code={`const confirm = useConfirm(); // needs <ConfirmProvider> once
+if (await confirm({ title: "Delete Rex's file?", description: "This can't be undone.", confirmLabel: "Delete", destructive: true })) remove();`}
+      >
+        <div className="flex items-center gap-3">
+          <Button
+            variant="destructive"
+            onClick={async () => setAnswer((await confirm({ title: "Delete Rex's file?", description: "This can't be undone.", confirmLabel: "Delete", destructive: true })) ? "Deleted (not really)." : "Kept.")}
+          >
+            <Trash2 className="size-4" /> Delete…
+          </Button>
+          <span className="text-sm text-muted-foreground">{answer}</span>
+        </div>
+      </Example>
+    </Section>
+  );
+}
+
+function Saved() {
+  const { saved, flash } = useSavedFlash();
+  const [value, setValue] = useState("Studio Praha");
+  return (
+    <Section id="saved" title="SavedBadge, CopyField" intro="SavedBadge confirms an autosave next to the field. CopyField shows a value to copy (an invite or calendar link).">
+      <Example code={`const { saved, flash } = useSavedFlash();
+<Field label="Business name" aside={<SavedBadge show={saved === "name"} />}>
+  <Input onBlur={() => save().then(() => flash("name"))} />
+</Field>`}>
+        <div className="max-w-sm">
+          <Field label="Business name" aside={<SavedBadge show={saved === "name"} />}>
+            <Input value={value} onChange={(e) => setValue(e.target.value)} onBlur={() => flash("name")} />
+          </Field>
+          <p className="mt-1 text-xs text-muted-foreground">Leave the field to "save".</p>
+        </div>
+      </Example>
+      <Example code={`<CopyField value="https://studio.example/p/calendar/abc.ics" label="Copy link" />`}>
+        <CopyField value="https://studio.example/p/calendar/Xq8f-demo-token.ics" label="Copy link" className="max-w-lg" />
+      </Example>
+    </Section>
+  );
+}
+
+function TableSection() {
+  const rows = [
+    { name: "Anna Malá", dog: "Rex", sessions: 8, paid: 3600 },
+    { name: "Karel Veselý", dog: "Bára", sessions: 4, paid: 1800 },
+    { name: "Lucie Horáková", dog: "Max", sessions: 12, paid: 5400 },
+  ];
+  return (
+    <Section id="table" title="Table" intro="Rows of records. Right-align numbers.">
+      <Example code={`<Table><TableHeader><TableRow><TableHead>Client</TableHead>…</TableRow></TableHeader><TableBody>…</TableBody></Table>`}>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Client</TableHead>
+              <TableHead>Dog</TableHead>
+              <TableHead className="text-right">Sessions</TableHead>
+              <TableHead className="text-right">Paid</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((r) => (
+              <TableRow key={r.name}>
+                <TableCell className="font-medium">{r.name}</TableCell>
+                <TableCell>{r.dog}</TableCell>
+                <TableCell className="text-right">{r.sessions}</TableCell>
+                <TableCell className="text-right">{formatMoney(r.paid, "CZK", "cs-CZ")}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Example>
+    </Section>
+  );
+}
+
+function Log() {
+  const lines: LogLine[] = [
+    { id: 1, at: Date.now() - 60_000, text: "Rule “Email the office” ran for file 3", source: "rules" },
+    { id: 2, at: Date.now() - 45_000, text: "Sent: Vítejte v Studio Praha → anna@example.com", source: "messaging" },
+    { id: 3, at: Date.now() - 30_000, text: "550 5.1.1 mailbox unavailable (old.address@bounce.example)", source: "messaging", tone: "error" },
+    { id: 4, at: Date.now() - 10_000, text: "Retrying in 5 minutes", source: "messaging", tone: "muted" },
+  ];
+  return (
+    <Section id="log" title="LogView" intro="A scrolling log with a filter, follow mode and tones: for jobs, imports and admin diagnostics.">
+      <Example code={`<LogView lines={lines} height="12rem" />`}>
+        <LogView lines={lines} height="12rem" />
+      </Example>
+    </Section>
+  );
+}
+
+function Embed() {
+  return (
+    <Section id="embed" title="EmbedFrame" intro="Another app's page in an iframe, with its address, reload and open-in-tab (for pages that refuse to be framed).">
+      <Example code={`<EmbedFrame src="/modules" title="Modules" height="16rem" />`}>
+        <EmbedFrame src="/modules" title="The demo's module docs" height="16rem" />
+      </Example>
+    </Section>
+  );
+}
+
+function Formatting() {
+  return (
+    <Section id="format" title="Formatting helpers" intro="Small helpers from @hakeee/ui (dates as ISO strings). For translated apps, @hakeee/i18n has formatDate, formatNumber and formatMoney per language.">
+      <Example code={`formatMoney(1234.5, "CZK", "cs-CZ")  formatHours(1.5)  formatDate(todayIso())  addDays(todayIso(), 7)`}>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
+          <dt className="font-mono">formatMoney(1234.5, "CZK", "cs-CZ")</dt>
+          <dd>{formatMoney(1234.5, "CZK", "cs-CZ")}</dd>
+          <dt className="font-mono">formatMoney(1234.5, "EUR", "en-IE")</dt>
+          <dd>{formatMoney(1234.5, "EUR", "en-IE")}</dd>
+          <dt className="font-mono">formatHours(1.5)</dt>
+          <dd>{formatHours(1.5)}</dd>
+          <dt className="font-mono">formatDate(todayIso())</dt>
+          <dd>{formatDate(todayIso())}</dd>
+          <dt className="font-mono">addDays(todayIso(), 7)</dt>
+          <dd className="flex items-center gap-1">
+            <CalendarDays className="size-4" /> {addDays(todayIso(), 7)}
+          </dd>
+        </dl>
+      </Example>
+    </Section>
+  );
+}

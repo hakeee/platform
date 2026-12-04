@@ -1,0 +1,52 @@
+{
+  "name": "@hakeee/demo",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Every ui component and module web part in one app, with seeded data: documentation and inspiration",
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm run --parallel \"/^dev:/\"",
+    "dev:api": "tsx watch --conditions=development server/main.ts",
+    "dev:web": "vite",
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@fastify/websocket": "^11.3.7",
+    "@hakeee/ai": "workspace:*",
+    "@hakeee/i18n": "workspace:*",
+    "@hakeee/module-ai": "workspace:*",
+    "@hakeee/module-calendar": "workspace:*",
+    "@hakeee/module-files": "workspace:*",
+    "@hakeee/module-host": "workspace:*",
+    "@hakeee/module-messaging": "workspace:*",
+    "@hakeee/module-notes": "workspace:*",
+    "@hakeee/module-orgs": "workspace:*",
+    "@hakeee/module-push": "workspace:*",
+    "@hakeee/module-rules": "workspace:*",
+    "@hakeee/module-snippets": "workspace:*",
+    "@hakeee/module-tasks": "workspace:*",
+    "@hakeee/ui": "workspace:*",
+    "@hakeee/vault-service": "workspace:*",
+    "@tanstack/react-query": "^5.108.0",
+    "better-sqlite3": "13.2.0",
+    "drizzle-orm": "0.45.4",
+    "fastify": "5.12.8",
+    "lucide-react": "^1.84.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^24.19.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "tailwindcss": "^4.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^7.0.2",
+    "vite": "8.4.0"
+  }
+}

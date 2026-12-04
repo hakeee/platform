@@ -6,6 +6,7 @@ packages:
   - libs/*
   - modules/*
   - tools/*
+  - apps/*
 allowBuilds:
   better-sqlite3: true
   esbuild: true

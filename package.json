@@ -12,7 +12,8 @@
     "test": "pnpm -r run test",
     "build": "pnpm -r run build",
     "generate": "scripts/generate.sh",
-    "schemas": "tsx scripts/export-schemas.ts"
+    "schemas": "tsx scripts/export-schemas.ts",
+    "demo": "pnpm --filter @hakeee/demo dev"
   },
   "devDependencies": {
     "@hakeee/module-host": "workspace:*",

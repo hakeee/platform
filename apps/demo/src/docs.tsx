@@ -1,0 +1,196 @@
+/** What each module offers, how to install it, and where to see it in the demo. */
+import type { PageRef } from "@hakeee/module-host";
+import { Link, useCan } from "@hakeee/module-host/web";
+import { aiContract } from "@hakeee/module-ai/contract";
+import { calendarContract } from "@hakeee/module-calendar/contract";
+import { messagingContract } from "@hakeee/module-messaging/contract";
+import { orgsContract } from "@hakeee/module-orgs/contract";
+import { rulesContract } from "@hakeee/module-rules/contract";
+import { snippetsContract } from "@hakeee/module-snippets/contract";
+import { tasksContract } from "@hakeee/module-tasks/contract";
+import { iamContract } from "@hakeee/module-host/iam";
+import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@hakeee/ui";
+import { Code } from "./Code.js";
+import { demoContract } from "./contract.js";
+
+interface ModuleDoc {
+  id: string;
+  name: string;
+  what: string;
+  pages: readonly { page: PageRef; label: string; params?: Record<string, unknown> }[];
+  components: readonly { name: string; what: string; code: string }[];
+  server: string;
+  notes?: readonly string[];
+}
+
+const MODULES: readonly ModuleDoc[] = [
+  {
+    id: "iam",
+    name: "IAM (in module-host) + access screens (ui)",
+    what: "Users, roles and policies like AWS IAM: actions, record conditions (orgs, roles), managed policies. The access pages come from @hakeee/ui/access.",
+    pages: [
+      { page: iamContract.pages.users, label: "Users" },
+      { page: iamContract.pages.roles, label: "Roles" },
+      { page: iamContract.pages.policies, label: "Policies" },
+    ],
+    components: [{ name: "<IamAccess>", what: "Loads the user's permissions for useCan, nav and pages, and names people (iam:people).", code: "<IamAccess>{app}</IamAccess>" }],
+    server: `const iam = createIam({ accounts, people: { orgsOf } });
+createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
+  },
+  {
+    id: "orgs",
+    name: "@hakeee/module-orgs",
+    what: "Organizations, their divisions and who belongs where (with dates and the app's own fields).",
+    pages: [{ page: orgsContract.pages.list, label: "Organizations" }],
+    components: [{ name: "OrgSwitcher", what: "Picks among the user's orgs (top bar). The app sends the choice with its requests.", code: "<mod.Component of={orgsContract.components.OrgSwitcher} current={orgId} onSwitch={setOrgId} />" }],
+    server: "createOrgsServer()",
+  },
+  {
+    id: "tasks",
+    name: "@hakeee/module-tasks",
+    what: "Projects with kanban boards, subtasks, checklists, labels, assignees and comments.",
+    pages: [{ page: tasksContract.pages.projects, label: "Projects" }],
+    components: [{ name: "MyTasks", what: "The user's open tasks, soonest due first (home page).", code: "<mod.Component of={tasksContract.components.MyTasks} limit={5} />" }],
+    server: "createTasksServer()",
+  },
+  {
+    id: "notes",
+    name: "@hakeee/module-notes",
+    what: "Notes on any record: colleagues', private (encrypted with the author's vault) or for the client, draft or final.",
+    pages: [{ page: demoContract.pages.client, label: "On a client", params: { id: 1 } }],
+    components: [{ name: "NotesPanel", what: "Notes on one record.", code: '<mod.Component of={notesContract.components.NotesPanel} target="client:4" />' }],
+    server: "createNotesServer({ access: { client: (call, ref, mode) => mayISee(call, ref) } })",
+  },
+  {
+    id: "files",
+    name: "@hakeee/module-files",
+    what: "Uploads attached to records: stored once by content, quotas, allowed types, authenticated downloads.",
+    pages: [{ page: demoContract.pages.client, label: "On a client", params: { id: 1 } }],
+    components: [{ name: "FilesPanel", what: "Files of one record: upload by picking or dropping, archive, remove.", code: '<mod.Component of={filesContract.components.FilesPanel} target="client:4" />' }],
+    server: 'createFilesServer({ dir: "/var/lib/app/files", access: { client: … } })',
+  },
+  {
+    id: "snippets",
+    name: "@hakeee/module-snippets",
+    what: "Reusable texts in several languages, per org and shared, inserted while writing.",
+    pages: [{ page: snippetsContract.pages.library, label: "Snippets" }],
+    components: [{ name: "SnippetPicker", what: "Inserts a snippet into an editor.", code: '<mod.Component of={snippetsContract.components.SnippetPicker} tag="topic" onInsert={(t) => setText((x) => x + t)} />' }],
+    server: "createSnippetsServer()",
+  },
+  {
+    id: "messaging",
+    name: "@hakeee/module-messaging",
+    what: "Email as an outbox: templates per language that each org can reword, background sending with retries, held while no mail server is set up.",
+    pages: [
+      { page: messagingContract.pages.outbox, label: "Emails" },
+      { page: messagingContract.pages.templates, label: "Templates" },
+    ],
+    components: [{ name: "MessageHistory", what: "The emails about one person or record.", code: '<mod.Component of={messagingContract.components.MessageHistory} about="client:4" />' }],
+    server: "createMessagingServer({ templates, languages: [\"en\", \"cs\"], transport: smtpTransport(…), senderOf })",
+    notes: ["Other modules send with messaging.commands.send (server-only)."],
+  },
+  {
+    id: "calendar",
+    name: "@hakeee/module-calendar",
+    what: "Calendar subscriptions (ICS) behind secret links; the app decides what each kind of feed contains.",
+    pages: [{ page: calendarContract.pages.feeds, label: "Calendar subscriptions" }],
+    components: [{ name: "CalendarFeeds", what: "Subscribe to one record (a course, a project).", code: '<mod.Component of={calendarContract.components.CalendarFeeds} kind="project" param="4" />' }],
+    server: "createCalendarServer({ kinds: { mine: { label, name, events } }, timeZoneOf })",
+    notes: ["Needs createWebHost({ publicUrl }) and host.publicRoutes mounted outside the login."],
+  },
+  {
+    id: "push",
+    name: "@hakeee/module-push",
+    what: "Web Push to the user's browsers; other modules and rules notify through it.",
+    pages: [{ page: demoContract.pages.settings, label: "Settings" }],
+    components: [{ name: "PushToggle", what: "Notifications on or off in this browser.", code: "<mod.Component of={pushContract.components.PushToggle} />" }],
+    server: 'createPushServer({ subject: "mailto:admin@example.com" })',
+    notes: ['In the service worker: import { handlePush } from "@hakeee/module-push/sw"; handlePush(self);'],
+  },
+  {
+    id: "rules",
+    name: "@hakeee/module-rules",
+    what: "Automation: when an event happens and conditions hold, run the app's actions, as the org's automation account.",
+    pages: [{ page: rulesContract.pages.rules, label: "Automation" }],
+    components: [],
+    server: "createRulesServer({ triggers, actions, actorOf })",
+  },
+  {
+    id: "ai",
+    name: "@hakeee/module-ai",
+    what: "AI drafts for people to edit: local models by default, cloud only after the org agrees, usage logged without text.",
+    pages: [{ page: aiContract.pages.settings, label: "AI drafting" }],
+    components: [{ name: "DraftButton", what: "Puts a draft into an editor.", code: '<mod.Component of={aiContract.components.DraftButton} task="sessionNote" facts={{ client: "Anna" }} onDraft={setText} />' }],
+    server: "createAiServer({ providers: [ollamaProvider({ baseUrl, model })], tasks })",
+    notes: ["The demo uses a fake model; start it with OLLAMA_URL=http://localhost:11434 for a real one."],
+  },
+];
+
+function PageLink({ page, label, params }: ModuleDoc["pages"][number]) {
+  const allowed = useCan(page.action ?? "");
+  if (page.action && !allowed) return <Badge variant="outline">{label} (not for you)</Badge>;
+  return (
+    <Link to={page} params={params ?? {}} className="text-sm underline underline-offset-4">
+      {label}
+    </Link>
+  );
+}
+
+export function ModulesPage() {
+  return (
+    <main className="space-y-8">
+      <header className="space-y-2">
+        <h1 className="text-3xl font-semibold">Modules</h1>
+        <p className="text-muted-foreground">
+          Each module is a server part (tables, operations, events), a contract, and a web part: pages, and components other modules' pages show through the contract. Install the web parts in one
+          host:
+        </p>
+        <Code>{`const host = createWebHost({
+  modules: [myAppWeb, accessWeb, orgsWeb, tasksWeb, notesWeb, filesWeb, snippetsWeb, messagingWeb, calendarWeb, pushWeb, rulesWeb, aiWeb],
+  baseUrl: "/m",
+  publicUrl: "/p",
+  strings: { tasks: { en: { nav: "Projects" } } }, // reword any module's text
+});
+
+// A page of your own app, showing other modules' components:
+const mod = webModule({ contract: myAppContract, requires: [notesContract, filesContract] });
+function ClientPage({ params }) {
+  return <mod.Component of={notesContract.components.NotesPanel} target={\`client:\${params.id}\`} />;
+}`}</Code>
+      </header>
+      {MODULES.map((m) => (
+        <Card key={m.id} id={m.id}>
+          <CardHeader>
+            <CardTitle className="font-mono text-base">{m.name}</CardTitle>
+            <CardDescription>{m.what}</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-sm font-medium">See it:</span>
+              {m.pages.map((p) => (
+                <PageLink key={p.label} {...p} />
+              ))}
+            </div>
+            {m.components.map((c) => (
+              <div key={c.name} className="space-y-1">
+                <p className="text-sm">
+                  <span className="font-mono font-medium">{c.name}</span> — {c.what}
+                </p>
+                <Code>{c.code}</Code>
+              </div>
+            ))}
+            <div className="space-y-1">
+              <p className="text-sm font-medium">Server</p>
+              <Code>{m.server}</Code>
+            </div>
+            {m.notes?.map((n) => (
+              <p key={n} className="text-sm text-muted-foreground">
+                {n}
+              </p>
+            ))}
+          </CardContent>
+        </Card>
+      ))}
+    </main>
+  );
+}

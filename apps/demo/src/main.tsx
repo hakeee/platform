@@ -1,0 +1,63 @@
+import "./index.css";
+import { LanguageProvider } from "@hakeee/i18n/react";
+import { IamAccess } from "@hakeee/module-host/iam/web";
+import { createWebHost, LiveConnection, ModuleHostProvider } from "@hakeee/module-host/web";
+import { aiWeb } from "@hakeee/module-ai/web";
+import { calendarWeb } from "@hakeee/module-calendar/web";
+import { filesWeb } from "@hakeee/module-files/web";
+import { messagingWeb } from "@hakeee/module-messaging/web";
+import { notesWeb } from "@hakeee/module-notes/web";
+import { orgsWeb } from "@hakeee/module-orgs/web";
+import { pushWeb } from "@hakeee/module-push/web";
+import { rulesWeb } from "@hakeee/module-rules/web";
+import { snippetsWeb } from "@hakeee/module-snippets/web";
+import { tasksWeb } from "@hakeee/module-tasks/web";
+import { ConfirmProvider } from "@hakeee/ui";
+import { accessWeb } from "@hakeee/ui/access";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { StrictMode, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { demoContract, demoWeb } from "./demo.js";
+import { Shell } from "./Shell.js";
+
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
+
+const host = createWebHost({
+  modules: [demoWeb, accessWeb, orgsWeb, tasksWeb, notesWeb, filesWeb, snippetsWeb, messagingWeb, calendarWeb, pushWeb, rulesWeb, aiWeb],
+  baseUrl: "/m",
+  publicUrl: "/p",
+  liveUrl: `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/m/_live`,
+  home: demoContract.pages.home,
+  // Apps reword module strings without forking them:
+  strings: { tasks: { en: { nav: "Projects" } } },
+});
+
+const LANGUAGES = ["en", "cs"] as const;
+
+function App() {
+  const [language, setLanguage] = useState<string>(() => localStorage.getItem("demo-language") ?? "en");
+  const changeLanguage = (next: string) => {
+    localStorage.setItem("demo-language", next);
+    setLanguage(next);
+  };
+  return (
+    <LanguageProvider language={language} fallbacks={LANGUAGES.filter((l) => l !== language)}>
+      <QueryClientProvider client={queryClient}>
+        <ModuleHostProvider host={host}>
+          <IamAccess>
+            <ConfirmProvider>
+              <LiveConnection />
+              <Shell language={language} languages={LANGUAGES} onLanguage={changeLanguage} />
+            </ConfirmProvider>
+          </IamAccess>
+        </ModuleHostProvider>
+      </QueryClientProvider>
+    </LanguageProvider>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);

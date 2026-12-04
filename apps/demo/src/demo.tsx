@@ -1,0 +1,227 @@
+/**
+ * The demo's own web module: its pages compose the modules' components the
+ * way a real app's pages would (a client record with notes, files, emails and
+ * an editor with snippets and AI), next to the ui gallery and the docs.
+ */
+import { Link, PersonName, useMe, webModule, type PageProps } from "@hakeee/module-host/web";
+import { aiContract } from "@hakeee/module-ai/contract";
+import { calendarContract } from "@hakeee/module-calendar/contract";
+import { filesContract } from "@hakeee/module-files/contract";
+import { messagingContract } from "@hakeee/module-messaging/contract";
+import { notesContract } from "@hakeee/module-notes/contract";
+import { orgsContract } from "@hakeee/module-orgs/contract";
+import { pushContract } from "@hakeee/module-push/contract";
+import { snippetsContract } from "@hakeee/module-snippets/contract";
+import { tasksContract } from "@hakeee/module-tasks/contract";
+import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Field, Tabs, TabsContent, TabsList, TabsTrigger, Textarea } from "@hakeee/ui";
+import { useState } from "react";
+import { Code } from "./Code.js";
+import { demoContract } from "./contract.js";
+
+export { demoContract } from "./contract.js";
+import { ModulesPage } from "./docs.js";
+import { GalleryPage } from "./gallery/Gallery.js";
+
+
+export const demo = webModule({
+  contract: demoContract,
+  requires: [orgsContract, tasksContract, notesContract, filesContract, messagingContract, snippetsContract, aiContract, calendarContract, pushContract],
+});
+
+/** The app's own records; in a real app another module owns them. */
+export const CLIENTS = [
+  { id: 1, name: "Anna Malá", dog: "Rex", email: "anna@example.com", since: "2025-03-02" },
+  { id: 2, name: "Karel Veselý", dog: "Bára", email: "old.address@bounce.example", since: "2024-09-14" },
+  { id: 3, name: "Lucie Horáková", dog: "Max", email: "lucie@example.com", since: "2026-01-20" },
+  { id: 4, name: "Martin Pokorný", dog: "Luna", email: "martin@example.com", since: "2026-05-11" },
+] as const;
+
+// --- home -----------------------------------------------------------------------------
+
+function HomePage() {
+  const me = useMe();
+  const sections = [
+    { to: demoContract.pages.gallery, title: "UI components", text: "Every @hakeee/ui component with its variants and the code to use it." },
+    { to: demoContract.pages.modules, title: "Modules", text: "What each module offers: pages, components for your pages, and how to install them." },
+    { to: demoContract.pages.client, params: { id: 1 }, title: "A client record", text: "One app page composed from module components: notes, files, emails, snippets and AI drafts." },
+    { to: demoContract.pages.settings, title: "Settings", text: "Notifications in this browser and calendar subscriptions." },
+  ] as const;
+  return (
+    <main className="space-y-8">
+      <header className="space-y-2">
+        <h1 className="text-3xl font-semibold">Platform demo</h1>
+        <p className="text-muted-foreground">
+          Every ui component and every module, running against a real server with a made-up dog training company: two studios, five people with different roles. It's documentation to read and an
+          inspiration for real pages. Everything works; restarting the demo resets the data.
+        </p>
+      </header>
+      <Alert variant="info">
+        <AlertTitle>Try being someone else</AlertTitle>
+        <AlertDescription>
+          Pick a person at the top. Hana (root) sees everything, Jan administers, Tereza works day to day, Petr may only read and sees only his studio's people, Eva works in the other studio. Buttons and
+          pages appear and disappear with what each may do; the server checks every call anyway.
+        </AlertDescription>
+      </Alert>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {sections.map((s) => (
+          <Card key={s.title}>
+            <CardHeader>
+              <CardTitle>
+                <Link to={s.to} params={"params" in s ? s.params : {}} className="hover:underline">
+                  {s.title}
+                </Link>
+              </CardTitle>
+              <CardDescription>{s.text}</CardDescription>
+            </CardHeader>
+          </Card>
+        ))}
+      </div>
+      <section className="space-y-3">
+        <h2 className="text-xl font-semibold">
+          Your tasks{me !== undefined && <span className="text-muted-foreground">, <PersonName id={me} /></span>}
+        </h2>
+        <p className="text-sm text-muted-foreground">The tasks module's MyTasks component, as an app's home page shows it:</p>
+        <Code>{`<mod.Component of={tasksContract.components.MyTasks} limit={5} />`}</Code>
+        <Card>
+          <CardContent className="pt-6">
+            <demo.Component of={tasksContract.components.MyTasks} limit={5} />
+          </CardContent>
+        </Card>
+      </section>
+    </main>
+  );
+}
+
+// --- clients --------------------------------------------------------------------------
+
+function ClientsPage() {
+  return (
+    <main className="space-y-6">
+      <h1 className="text-2xl font-semibold">Clients</h1>
+      <p className="text-sm text-muted-foreground">An app's own records. Their pages show other modules' components; the modules only know them as references like client:1.</p>
+      <ul className="divide-y rounded-lg border">
+        {CLIENTS.map((c) => (
+          <li key={c.id} className="flex flex-wrap items-center gap-3 p-3">
+            <Link to={demoContract.pages.client} params={{ id: c.id }} className="font-medium hover:underline">
+              {c.name}
+            </Link>
+            <span className="text-sm text-muted-foreground">with {c.dog}</span>
+            <span className="text-sm text-muted-foreground">{c.email}</span>
+          </li>
+        ))}
+      </ul>
+    </main>
+  );
+}
+
+function ClientPage({ params }: PageProps<typeof demoContract.pages.client>) {
+  const client = CLIENTS.find((c) => c.id === params.id);
+  if (!client) return <p>No such client.</p>;
+  const ref = `client:${client.id}`;
+  return (
+    <main className="space-y-6">
+      <Link to={demoContract.pages.clients} className="text-sm text-muted-foreground hover:underline">
+        ← Clients
+      </Link>
+      <header className="flex flex-wrap items-baseline gap-3">
+        <h1 className="text-2xl font-semibold">{client.name}</h1>
+        <Badge variant="secondary">{client.dog}</Badge>
+        <span className="text-sm text-muted-foreground">{client.email}</span>
+      </header>
+      <Tabs defaultValue="notes">
+        <TabsList>
+          <TabsTrigger value="notes">Notes</TabsTrigger>
+          <TabsTrigger value="files">Files</TabsTrigger>
+          <TabsTrigger value="emails">Emails</TabsTrigger>
+          <TabsTrigger value="write">Write to them</TabsTrigger>
+        </TabsList>
+        <TabsContent value="notes" className="space-y-4 pt-4">
+          <Code>{`<mod.Component of={notesContract.components.NotesPanel} target="${ref}" />`}</Code>
+          <demo.Component of={notesContract.components.NotesPanel} target={ref} />
+        </TabsContent>
+        <TabsContent value="files" className="space-y-4 pt-4">
+          <Code>{`<mod.Component of={filesContract.components.FilesPanel} target="${ref}" />`}</Code>
+          <demo.Component of={filesContract.components.FilesPanel} target={ref} />
+        </TabsContent>
+        <TabsContent value="emails" className="space-y-4 pt-4">
+          <Code>{`<mod.Component of={messagingContract.components.MessageHistory} about="${ref}" />`}</Code>
+          <demo.Component of={messagingContract.components.MessageHistory} about={ref} />
+        </TabsContent>
+        <TabsContent value="write" className="space-y-4 pt-4">
+          <Writer client={client} />
+        </TabsContent>
+      </Tabs>
+    </main>
+  );
+}
+
+/** An app's editor with the snippet picker and the AI draft button beside it. */
+function Writer({ client }: { client: (typeof CLIENTS)[number] }) {
+  const [text, setText] = useState("");
+  return (
+    <div className="space-y-4">
+      <Code>{`<mod.Component of={snippetsContract.components.SnippetPicker} tag="topic" onInsert={(t) => setText((x) => x + t)} />
+<mod.Component of={aiContract.components.DraftButton} task="sessionNote" facts={{ client: "${client.name} and ${client.dog}" }} onDraft={setText} />`}</Code>
+      <Field label={`Note for ${client.name}`} hint="The app decides what happens with the text: save it as a note, send it as an email…">
+        <Textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} />
+      </Field>
+      <div className="flex flex-wrap items-start gap-3">
+        <demo.Component of={snippetsContract.components.SnippetPicker} tag="topic" label="Insert a topic" onInsert={(t) => setText((x) => (x ? `${x}\n${t}` : t))} />
+        <demo.Component of={aiContract.components.DraftButton} task="sessionNote" facts={{ client: `${client.name} and ${client.dog}`, topic: "recall" }} material={text ? [text] : []} onDraft={setText} />
+      </div>
+      <p className="text-xs text-muted-foreground">No AI button? AI is off for this org, or a person without ai:draft is looking. Settings are under AI drafting in the menu.</p>
+    </div>
+  );
+}
+
+// --- settings -------------------------------------------------------------------------
+
+function SettingsPage() {
+  const tasks = demo.useModule(tasksContract);
+  const projects = tasks.queries.projects.useQuery({});
+  const [sent, setSent] = useState<string | null>(null);
+  const project = projects.data?.[0];
+  return (
+    <main className="space-y-10">
+      <h1 className="text-2xl font-semibold">Settings</h1>
+      <section className="space-y-3">
+        <Code>{`<mod.Component of={pushContract.components.PushToggle} description="…" />`}</Code>
+        <demo.Component of={pushContract.components.PushToggle} description="Reminders and news from your rules (see Automation). The demo's service worker is public/sw.js." />
+        <div className="flex items-center gap-3">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={async () => {
+              const result = (await (await fetch("/demo-api/notify-me", { method: "POST" })).json()) as { sent: number };
+              setSent(result.sent ? `Sent to ${result.sent} browser(s).` : "No browser of yours is subscribed yet: turn notifications on first.");
+            }}
+          >
+            Send me a test notification
+          </Button>
+          {sent && <span className="text-sm text-muted-foreground">{sent}</span>}
+        </div>
+      </section>
+      {project && (
+        <section className="space-y-3">
+          <Code>{`<mod.Component of={calendarContract.components.CalendarFeeds} kind="project" param={String(project.id)} title="…" />`}</Code>
+          <demo.Component of={calendarContract.components.CalendarFeeds} kind="project" param={String(project.id)} title={`Due dates of “${project.name}” in your calendar`} />
+        </section>
+      )}
+      <p className="text-sm text-muted-foreground">
+        All your subscriptions: <Link to={calendarContract.pages.feeds} className="underline">Calendar subscriptions</Link>.
+      </p>
+    </main>
+  );
+}
+
+/** The demo web module: its pages and nav. */
+export const demoWeb = demo.define({
+  pages: { home: HomePage, gallery: GalleryPage, modules: ModulesPage, clients: ClientsPage, client: ClientPage, settings: SettingsPage },
+  nav: [
+    { label: "Start", to: demoContract.pages.home, order: 1 },
+    { label: "UI components", to: demoContract.pages.gallery, order: 2 },
+    { label: "Modules", to: demoContract.pages.modules, order: 3 },
+    { label: "Clients", to: demoContract.pages.clients, activeOn: [demoContract.pages.client], order: 4 },
+    { label: "Settings", to: demoContract.pages.settings, order: 5 },
+  ],
+});

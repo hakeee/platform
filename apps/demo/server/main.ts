@@ -1,0 +1,267 @@
+/**
+ * The demo's API: every platform module in one module-host, with the built-in
+ * IAM, on an in-memory SQLite database seeded with a small made-up company.
+ * Restarting gives a fresh copy.
+ *
+ * No real login: the web app's person switcher sets the `demo_user` and
+ * `demo_org` cookies, and every vault is unlocked. Don't deploy this.
+ */
+import { fakeProvider, ollamaProvider, type Provider } from "@hakeee/ai";
+import { createAiServer } from "@hakeee/module-ai/server";
+import { createCalendarServer } from "@hakeee/module-calendar/server";
+import { createFilesServer } from "@hakeee/module-files/server";
+import { createIam } from "@hakeee/module-host/iam/server";
+import { createServerHost, type Caller } from "@hakeee/module-host/server";
+import { createMessagingServer, type Transport } from "@hakeee/module-messaging/server";
+import { createNotesServer } from "@hakeee/module-notes/server";
+import { createOrgsServer } from "@hakeee/module-orgs/server";
+import { createPushServer } from "@hakeee/module-push/server";
+import { createRulesServer } from "@hakeee/module-rules/server";
+import { createSnippetsServer } from "@hakeee/module-snippets/server";
+import { createTasksServer } from "@hakeee/module-tasks/server";
+import { tasksContract } from "@hakeee/module-tasks/contract";
+import { filesContract } from "@hakeee/module-files/contract";
+import { messagingContract } from "@hakeee/module-messaging/contract";
+import { pushContract } from "@hakeee/module-push/contract";
+import { createLegacyScope, createVaultScope, deriveScopeKeys, generateDek, type VaultHandle } from "@hakeee/vault-service";
+import Database from "better-sqlite3";
+import { drizzle } from "drizzle-orm/better-sqlite3";
+import Fastify, { type FastifyRequest } from "fastify";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PEOPLE, seed } from "./seed.js";
+
+const PORT = Number(process.env.DEMO_API_PORT ?? 5180);
+const WEB_ORIGIN = process.env.DEMO_WEB_ORIGIN ?? "http://localhost:5190";
+
+// --- database and "accounts" --------------------------------------------------------------
+
+const sqlite = new Database(":memory:");
+sqlite.exec("CREATE TABLE user (id INTEGER PRIMARY KEY, display_name TEXT NOT NULL, email TEXT NOT NULL, created_at INTEGER NOT NULL)");
+for (const p of PEOPLE) sqlite.prepare("INSERT INTO user VALUES (?, ?, ?, ?)").run(p.id, p.name, p.email, Date.now());
+const db = drizzle(sqlite);
+
+const deks = new Map<number, Buffer>(PEOPLE.map((p) => [p.id, generateDek()]));
+const sessionOf = (userId: number) => `demo-${userId}`;
+const vaultFor = (sessionId: string): VaultHandle | undefined => {
+  const userId = Number(sessionId.replace("demo-", ""));
+  const dek = deks.get(userId);
+  return dek && { userId, scope: (name: string) => createVaultScope(name, deriveScopeKeys(dek, name)), legacy: createLegacyScope(dek) };
+};
+
+function cookie(request: FastifyRequest, name: string): string | undefined {
+  for (const part of (request.headers.cookie ?? "").split(";")) {
+    const [key, ...value] = part.trim().split("=");
+    if (key === name) return decodeURIComponent(value.join("="));
+  }
+  return undefined;
+}
+const userOf = (request: FastifyRequest) => {
+  const id = Number(cookie(request, "demo_user") ?? 1);
+  return PEOPLE.some((p) => p.id === id) ? id : 1;
+};
+const memberOf = (userId: number, orgId: number) => !!sqlite.prepare("SELECT 1 FROM orgs_member WHERE user_id = ? AND org_id = ?").get(userId, orgId);
+const orgsOf = (userIds: readonly number[]) => {
+  const out = new Map<number, number[]>();
+  for (const id of userIds) out.set(id, (sqlite.prepare("SELECT org_id AS orgId FROM orgs_member WHERE user_id = ?").all(id) as { orgId: number }[]).map((r) => r.orgId));
+  return out;
+};
+
+// --- modules ------------------------------------------------------------------------------
+
+const iam = createIam({
+  accounts: { list: () => (sqlite.prepare("SELECT id, email, display_name AS displayName FROM user").all() as { id: number; email: string; displayName: string }[]) },
+  rootEmail: PEOPLE[0]!.email,
+  policies: {
+    // Everyday work: everything except administration.
+    StaffAccess: {
+      description: "Day-to-day work in every module; no administration (access, orgs, rules, templates, AI settings, shared library).",
+      document: {
+        version: 1,
+        statements: [
+          {
+            effect: "allow",
+            actions: ["*"],
+            notActions: ["iam:*", "*:manage*", "orgs:create", "orgs:update", "orgs:saveDivision", "orgs:saveMember", "orgs:removeMember", "rules:save", "rules:setEnabled", "rules:remove", "messaging:saveTemplate", "messaging:resetTemplate", "ai:saveSettings"],
+          },
+        ],
+      },
+    },
+  },
+  starterRoles: {
+    admin: { description: "Full access.", policies: ["AdministratorAccess"] },
+    staff: { description: "Day-to-day work, sees everyone's name.", policies: ["StaffAccess", "PeopleDirectory"] },
+    viewer: { description: "Reads everything; sees only the names of people in the same organization.", policies: ["ReadOnlyAccess", "PeopleInMyOrg"] },
+  },
+  people: { orgsOf },
+});
+
+// Records the demo's pages show notes and files on: clients 1-6 (see seed.ts). Everyone may.
+const anyClient = { client: () => true, task: () => true };
+
+const outbox: { to: string; subject: string }[] = [];
+const transport: Transport = {
+  async send(email) {
+    // Addresses at bounce.example fail, so the outbox shows what a failure looks like.
+    if (email.to.endsWith("@bounce.example")) throw new Error("550 5.1.1 mailbox unavailable");
+    outbox.push({ to: email.to, subject: email.subject });
+    console.log(`[mail] to ${email.to}: ${email.subject}`);
+  },
+};
+
+const providers: Provider[] = process.env.OLLAMA_URL
+  ? [ollamaProvider({ baseUrl: process.env.OLLAMA_URL, model: process.env.OLLAMA_MODEL ?? "llama3.2" })]
+  : [
+      fakeProvider(
+        (request) => {
+          const asked = request.messages[1]?.content ?? "";
+          const czech = asked.includes("Write in Czech");
+          const fact = /- (?:client|topic|subject): (.+)/.exec(asked)?.[1] ?? (czech ? "dnešní lekce" : "today's session");
+          return czech
+            ? `Dobrý den,\n\nděkujeme za ${fact}. Šlo to skvěle a příště navážeme tam, kde jsme skončili.\n\n(Koncept od demo modelu: spusťte demo s OLLAMA_URL pro skutečný model.)`
+            : `Hello,\n\nthank you for ${fact}. It went well, and next time we'll pick up where we left off.\n\n(A draft from the demo model: start the demo with OLLAMA_URL for a real one.)`;
+        },
+        { delayMs: 600 },
+      ),
+    ];
+
+const push = createPushServer({ subject: "mailto:demo@example.com" });
+
+const host = createServerHost({
+  modules: [
+    iam.module,
+    createOrgsServer(),
+    createSnippetsServer(),
+    createNotesServer({ access: anyClient }),
+    createTasksServer(),
+    createFilesServer({ dir: mkdtempSync(join(tmpdir(), "platform-demo-files-")), access: anyClient, maxBytes: 5 * 1024 * 1024 }),
+    createMessagingServer({
+      templates: {
+        welcome: {
+          label: "Welcome",
+          placeholders: ["name", "business", "link"],
+          secret: ["link"],
+          defaults: {
+            en: { subject: "Welcome to {business}", body: "Hello {name},\n\nset up your account here: {link}\n\n{business}" },
+            cs: { subject: "Vítejte v {business}", body: "Dobrý den, {name},\n\núčet si nastavíte zde: {link}\n\n{business}" },
+          },
+        },
+        note: {
+          label: "Session note",
+          placeholders: ["name", "note", "business"],
+          defaults: {
+            en: { subject: "Notes from today, {name}", body: "Hello {name},\n\n{note}\n\n{business}" },
+            cs: { subject: "Poznámky z dneška, {name}", body: "Dobrý den, {name},\n\n{note}\n\n{business}" },
+          },
+        },
+        fileAdded: {
+          label: "A document was added",
+          placeholders: ["name", "file", "business"],
+          defaults: {
+            en: { subject: "New document: {file}", body: "Hello,\n\n{file} was added to your records.\n\n{business}" },
+            cs: { subject: "Nový dokument: {file}", body: "Dobrý den,\n\nk vašim záznamům přibyl dokument {file}.\n\n{business}" },
+          },
+        },
+      },
+      languages: ["en", "cs"],
+      transport,
+      senderOf: (orgId) => ({ from: orgId === 2 ? "hello@brno.example" : "hello@praha.example", vars: { business: orgId === 2 ? "Studio Brno" : "Studio Praha" } }),
+    }),
+    createCalendarServer({
+      timeZoneOf: () => "Europe/Prague",
+      kinds: {
+        tasks: {
+          label: "My tasks with a due date",
+          name: () => "My tasks",
+          events: async (owner, _param, orgId) =>
+            (await host.client(tasksContract).queries.mine({ ...owner, orgId }, {}))
+              .filter((t) => t.dueDate)
+              .map((t) => ({ uid: `task-${t.id}@demo`, date: t.dueDate!, allDay: true as const, summary: t.title })),
+        },
+        project: {
+          label: "One project's due dates",
+          needsParam: true,
+          allowed: async (owner, param, orgId) => (await host.client(tasksContract).queries.projects({ ...owner, orgId }, {})).some((p) => String(p.id) === param),
+          name: async (owner, param, orgId) => (await host.client(tasksContract).queries.projects({ ...owner, orgId }, {})).find((p) => String(p.id) === param)?.name ?? "Project",
+          events: async (owner, param, orgId) =>
+            (await host.client(tasksContract).queries.board({ ...owner, orgId }, { projectId: Number(param) })).tasks
+              .filter((t) => t.dueDate)
+              .map((t) => ({ uid: `task-${t.id}@demo`, date: t.dueDate!, allDay: true as const, summary: t.title })),
+        },
+      },
+    }),
+    push,
+    createRulesServer({
+      triggers: {
+        "files.attached": { label: "A file is attached to a record", contract: filesContract, event: "attached", fields: ["ref", "name"], orgOf: (p: { orgId: number }) => p.orgId, eventId: (p: { fileId: number; ref: string }) => `${p.fileId}@${p.ref}` },
+        "tasks.completed": { label: "A task is completed", contract: tasksContract, event: "completed", fields: ["taskId", "projectId"], orgOf: (p: { orgId: number }) => p.orgId, eventId: (p: { taskId: number }) => `task-${p.taskId}` },
+      },
+      actions: {
+        email: {
+          label: "Send an email",
+          params: ["to", "file"],
+          run: async (actor, params) => {
+            await host.client(messagingContract).commands.send(actor, { to: String(params.to), template: "fileAdded", language: "en", vars: { file: String(params.file ?? ""), name: "" } });
+          },
+        },
+        notify: {
+          label: "Notify a person's browsers",
+          params: ["userId", "title", "body"],
+          run: async (actor, params) => {
+            await host.client(pushContract).commands.notify(actor, { userIds: [Number(params.userId)], title: String(params.title), body: String(params.body ?? "") });
+          },
+        },
+      },
+      // Rules act as the owner here; a real app gives them their own account.
+      actorOf: (orgId) => ({ userId: 1, sessionId: sessionOf(1), orgId }),
+    }),
+    createAiServer({
+      providers,
+      tasks: {
+        sessionNote: { id: "session-note", label: "Session note for a client", system: "Write a short, warm note to a client about today's session. Plain text, no headings.", facts: ["client", "topic"] },
+        reply: { id: "reply", label: "Reply to a message", system: "Write a short, polite reply. Plain text.", facts: ["subject"] },
+      },
+    }),
+  ],
+  db: db as never,
+  vaultFor,
+  requireCaller: (request) => {
+    const userId = userOf(request);
+    return { userId, sessionId: sessionOf(userId) };
+  },
+  requireVault: (request) => {
+    const userId = userOf(request);
+    return { userId, sessionId: sessionOf(userId), vault: vaultFor(sessionOf(userId))! };
+  },
+  authorize: (caller, action, resource) => iam.authorize(caller, action, resource),
+  sharedTables: ["user"],
+  orgs: {
+    resolve: (request, caller) => {
+      const org = Number(cookie(request, "demo_org"));
+      return org && memberOf(caller.userId, org) ? org : undefined;
+    },
+  },
+  live: { origins: [WEB_ORIGIN] },
+});
+host.migrate();
+await seed(host, iam, sessionOf);
+
+// --- HTTP ---------------------------------------------------------------------------------
+
+const app = Fastify({ logger: false, bodyLimit: 8 * 1024 * 1024 });
+await app.register(import("@fastify/websocket"));
+await app.register(host.routes, { prefix: "/m" });
+await app.register(host.publicRoutes, { prefix: "/p" });
+
+/** Demo-only: who's who, and a push to yourself (push.notify is server-only). */
+app.get("/demo/people", async () => PEOPLE.map(({ id, name, title }) => ({ id, name, title, orgs: orgsOf([id]).get(id) ?? [] })));
+app.post("/demo/notify-me", async (request) => {
+  const userId = userOf(request);
+  const caller: Caller = { userId, sessionId: sessionOf(userId) };
+  return host.client(pushContract).commands.notify(caller, { userIds: [userId], title: "Hello from the demo", body: "Push notifications work in this browser.", url: "/demo/settings" });
+});
+
+host.jobs.start({ pollMs: 1000 });
+await app.listen({ port: PORT, host: "127.0.0.1" });
+console.log(`demo API on http://localhost:${PORT} (web: ${WEB_ORIGIN})`);
