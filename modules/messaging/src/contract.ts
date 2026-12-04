@@ -1,4 +1,4 @@
-import { defineContract } from "@hakeee/module-host";
+import { component, defineContract } from "@hakeee/module-host";
 import { z } from "zod";
 
 export const messageStatus = z.enum(["queued", "sent", "failed", "held"]);
@@ -41,6 +41,18 @@ export const messageDto = z.object({
   attachments: z.array(z.string()),
 });
 export type Message = z.infer<typeof messageDto>;
+
+/** Props of the email history a record's page shows (a client's emails). */
+export interface MessageHistoryProps {
+  /** Emails about this person, e.g. `client:4`. */
+  about?: string;
+  /** Emails about this record, e.g. `booking:12`. */
+  ref?: string;
+  /** The heading; default "Emails". */
+  title?: string;
+  /** At most this many, newest first. Default 50. */
+  limit?: number;
+}
 
 const attachment = z.object({ filename: z.string().min(1).max(120), contentType: z.string().max(100), base64: z.string().max(14_000_000) });
 
@@ -91,6 +103,16 @@ export const messagingContract = defineContract({
     retry: { input: z.object({ id: z.number() }), output: messageDto, vault: false },
     /** Sends what's due now (the background timer does this too). */
     deliver: { input: z.object({}), output: z.object({ sent: z.number(), failed: z.number() }), vault: false, serverOnly: true },
+  },
+  pages: {
+    /** The org's emails, newest first: status, errors, retry. From `@hakeee/module-messaging/web`. */
+    outbox: { path: "/messages", params: z.object({}) },
+    /** The org's wording of each template per language, and back to the built-in text. */
+    templates: { path: "/messages/templates", params: z.object({}) },
+  },
+  components: {
+    /** The emails about one person or record. */
+    MessageHistory: component<MessageHistoryProps>(),
   },
   events: {
     changed: { payload: z.object({}), live: true, invalidates: ["messages", "templates"] },
