@@ -1,7 +1,7 @@
 import { languages as languageInfo } from "@hakeee/i18n";
 import { orgsContract } from "@hakeee/module-orgs/contract";
 import { RouterOutlet, useMe, useNav, useNavigateHref } from "@hakeee/module-host/web";
-import { cn, ThemeToggle } from "@hakeee/ui";
+import { cn, PaletteSelect, ThemeToggle } from "@hakeee/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { demo } from "./demo.js";
@@ -92,6 +92,7 @@ export function Shell({ language, languages, onLanguage }: { language: string; l
               </option>
             ))}
           </select>
+          <PaletteSelect />
           <ThemeToggle />
         </span>
         {identity.person && <p className="w-full text-xs text-muted-foreground">{identity.person.title}</p>}

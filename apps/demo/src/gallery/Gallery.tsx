@@ -74,6 +74,19 @@ import {
   type LogLine,
   type WeekGridEvent,
   WeekGrid,
+  FilterChips,
+  PALETTES,
+  PaletteSelect,
+  SWATCHES,
+  SWATCH_FOREGROUND,
+  SwatchLegend,
+  SwatchPicker,
+  swatchVar,
+  VirtualList,
+  autoSwatch,
+  downloadBlob,
+  matchesSearch,
+  type SwatchColor,
 } from "@hakeee/ui";
 import { CalendarDays, Dog, Inbox, Mail, Plus, Trash2, Users } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
@@ -82,6 +95,7 @@ import { Code } from "../Code.js";
 // --- layout ---------------------------------------------------------------------------
 
 const SECTIONS = [
+  ["theme", "Palettes, PaletteSelect, ThemeToggle"],
   ["buttons", "Button"],
   ["badges", "Badge and StatusBadge"],
   ["alerts", "Alert"],
@@ -98,8 +112,10 @@ const SECTIONS = [
   ["table", "Table"],
   ["log", "LogView"],
   ["embed", "EmbedFrame"],
-  ["theme", "ThemeToggle"],
-  ["format", "Formatting helpers"],
+  ["swatches", "Swatch, SwatchPicker, SwatchLegend"],
+  ["filterchips", "FilterChips"],
+  ["format", "Formatting, search and download helpers"],
+  ["virtual", "VirtualList (last: it's long)"],
 ] as const;
 
 function Section({ id, title, intro, children }: { id: string; title: string; intro: ReactNode; children: ReactNode }) {
@@ -144,6 +160,7 @@ export function GalleryPage() {
           ))}
         </nav>
       </header>
+      <Themes />
       <Buttons />
       <Badges />
       <Alerts />
@@ -160,13 +177,168 @@ export function GalleryPage() {
       <TableSection />
       <Log />
       <Embed />
-      <Section id="theme" title="ThemeToggle" intro="Light, dark or the system's; remembered in localStorage. index.html applies it before the first paint (see the demo's).">
-        <Example code={`<ThemeToggle />`}>
-          <ThemeToggle />
-        </Example>
-      </Section>
+      <Swatches />
+      <FilterChipsSection />
       <Formatting />
+      <Virtual />
     </main>
+  );
+}
+
+// --- sections added from HodyPesTracker ---
+
+const TOKENS = ["background", "card", "primary", "secondary", "muted", "accent", "destructive", "success", "warning", "info", "border", "ring"] as const;
+
+function Themes() {
+  return (
+    <Section
+      id="theme"
+      title="Palettes, PaletteSelect, ThemeToggle"
+      intro="Colour palettes over the same tokens, each in light and dark: Neutral (the default), Fern & Clay, Moss and Ember (palettes.css). Pick one here or in the top bar; it's remembered per browser. Apps can add their own palettes in CSS."
+    >
+      <Example
+        code={`configureTheme({ defaultPalette: "fern-clay" }); // before the first render
+<PaletteSelect />            // PALETTES by default; or palettes={[...PALETTES, { id: "mine", label: "Mine" }]}
+<ThemeToggle />              // system → light → dark
+// CSS for your own: :root[data-palette="mine"] { --primary: …; } :root.dark[data-palette="mine"] { … }`}
+      >
+        <div className="space-y-4">
+          <div className="flex items-center gap-2">
+            <PaletteSelect />
+            <ThemeToggle />
+            <span className="text-sm text-muted-foreground">{PALETTES.length} palettes besides Neutral</span>
+          </div>
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+            {TOKENS.map((token) => (
+              <div key={token} className="space-y-1 text-xs">
+                <div className="h-10 rounded-md border" style={{ background: `var(--${token})` }} />
+                <span className="font-mono text-muted-foreground">--{token}</span>
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button>Primary</Button>
+            <Button variant="secondary">Secondary</Button>
+            <Button variant="destructive">Destructive</Button>
+            <Badge>Badge</Badge>
+            <StatusBadge tone="ok" variant="pill">ok</StatusBadge>
+            <StatusBadge tone="warn" variant="pill">warn</StatusBadge>
+          </div>
+        </div>
+      </Example>
+    </Section>
+  );
+}
+
+const TEAM = ["Hana", "Jan", "Tereza", "Petr", "Eva"];
+
+function Swatches() {
+  const [colors, setColors] = useState<Record<string, SwatchColor>>(() => Object.fromEntries(TEAM.map((name, i) => [name, autoSwatch(i)])));
+  const [editing, setEditing] = useState("Tereza");
+  const taken: Partial<Record<SwatchColor, string[]>> = {};
+  for (const [name, color] of Object.entries(colors)) if (name !== editing) (taken[color] ??= []).push(name);
+  const monday = startOfWeek(todayIso());
+  return (
+    <Section
+      id="swatches"
+      title="Swatch, SwatchPicker, SwatchLegend"
+      intro="Fourteen swatch colours (swatches.css) to tell people or things apart, each readable with white text in light and dark and with every palette. autoSwatch(id) gives a stable colour until someone picks one."
+    >
+      <Example
+        code={`<SwatchLegend items={team.map((p) => ({ key: p.id, label: p.name, color: p.color, onClick: () => edit(p.id) }))} />
+<SwatchPicker value={color} onChange={setColor} taken={{ rose: ["Jan"] }} aria-label="Tereza's colour" />
+<WeekGrid events={[{ …, color: swatchVar("teal"), colorForeground: SWATCH_FOREGROUND }]} />`}
+      >
+        <div className="space-y-4">
+          <SwatchLegend items={TEAM.map((name) => ({ key: name, label: name, color: colors[name]!, onClick: () => setEditing(name) }))} />
+          <div className="max-w-sm space-y-1">
+            <p className="text-sm font-medium">{editing}'s colour (faded ones are taken)</p>
+            <SwatchPicker value={colors[editing]!} onChange={(c) => setColors({ ...colors, [editing]: c })} taken={taken} aria-label={`${editing}'s colour`} />
+          </div>
+          <WeekGrid
+            days={[monday, addDays(monday, 1)]}
+            startHour={9}
+            endHour={13}
+            hourHeight={36}
+            events={TEAM.slice(0, 4).map((name, i) => ({
+              id: name,
+              date: addDays(monday, i % 2),
+              time: `${String(9 + Math.floor(i / 2) * 2).padStart(2, "0")}:00`,
+              durationMinutes: 90,
+              title: name,
+              color: swatchVar(colors[name]!),
+              colorForeground: SWATCH_FOREGROUND,
+            }))}
+          />
+          <p className="text-xs text-muted-foreground">All {SWATCHES.length}: {SWATCHES.join(", ")}.</p>
+        </div>
+      </Example>
+    </Section>
+  );
+}
+
+function FilterChipsSection() {
+  const [level, setLevel] = useState<"beginners" | "intermediate" | "advanced" | null>(null);
+  const courses = [
+    { name: "Puppies", level: "beginners" },
+    { name: "Recall basics", level: "beginners" },
+    { name: "Agility A", level: "advanced" },
+    { name: "Scent work", level: "intermediate" },
+  ];
+  return (
+    <Section id="filterchips" title="FilterChips" intro="One-tap filters for a short list of values, with “any” to clear. Hidden when there's only one value to choose.">
+      <Example code={`<FilterChips label="Level" anyLabel="Any" value={level} onChange={setLevel} options={[{ value: "beginners", label: "Beginners" }, …]} />`}>
+        <div className="space-y-3">
+          <FilterChips
+            label="Level"
+            anyLabel="Any"
+            value={level}
+            onChange={setLevel}
+            options={[
+              { value: "beginners", label: "Beginners" },
+              { value: "intermediate", label: "Intermediate" },
+              { value: "advanced", label: "Advanced" },
+            ]}
+          />
+          <ul className="text-sm">
+            {courses
+              .filter((c) => !level || c.level === level)
+              .map((c) => (
+                <li key={c.name}>{c.name}</li>
+              ))}
+          </ul>
+        </div>
+      </Example>
+    </Section>
+  );
+}
+
+const MANY = Array.from({ length: 5000 }, (_, i) => ({ id: i + 1, name: `Session ${i + 1}`, note: i % 7 === 0 ? "A longer row: rows can differ in height, each is measured once drawn." : null }));
+
+function Virtual() {
+  const [query, setQuery] = useState("");
+  const items = MANY.filter((r) => matchesSearch(query, r.name, r.note));
+  return (
+    <Section
+      id="virtual"
+      title="VirtualList"
+      intro="A long list that draws only the rows on screen, scrolling with the page. Below `threshold` (100) rows it's a plain list. Here: 5000 rows, filtered with matchesSearch."
+    >
+      <Example code={`<VirtualList items={rows} rowKey={(r) => r.id} aria-label="Sessions">{(r) => <Row row={r} />}</VirtualList>`}>
+        <div className="space-y-2">
+          <Input aria-label="Filter rows" placeholder="Filter, e.g. 4999" value={query} onChange={(e) => setQuery(e.target.value)} className="max-w-xs" />
+          <p className="text-xs text-muted-foreground">{items.length} rows</p>
+          <VirtualList items={items} rowKey={(r) => r.id} aria-label="Sessions">
+            {(r) => (
+              <div className="px-3 py-2 text-sm">
+                <span className="font-medium">{r.name}</span>
+                {r.note && <p className="text-muted-foreground">{r.note}</p>}
+              </div>
+            )}
+          </VirtualList>
+        </div>
+      </Example>
+    </Section>
   );
 }
 
@@ -726,7 +898,7 @@ function Embed() {
 
 function Formatting() {
   return (
-    <Section id="format" title="Formatting helpers" intro="Small helpers from @hakeee/ui (dates as ISO strings). For translated apps, @hakeee/i18n has formatDate, formatNumber and formatMoney per language.">
+    <Section id="format" title="Formatting helpers" intro="Small helpers from @hakeee/ui: dates as ISO strings, accent-free search (fold, matchesSearch), downloads (downloadBlob, downloadBase64). For translated apps, @hakeee/i18n has formatDate, formatNumber and formatMoney per language.">
       <Example code={`formatMoney(1234.5, "CZK", "cs-CZ")  formatHours(1.5)  formatDate(todayIso())  addDays(todayIso(), 7)`}>
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
           <dt className="font-mono">formatMoney(1234.5, "CZK", "cs-CZ")</dt>
@@ -737,6 +909,14 @@ function Formatting() {
           <dd>{formatHours(1.5)}</dd>
           <dt className="font-mono">formatDate(todayIso())</dt>
           <dd>{formatDate(todayIso())}</dd>
+          <dt className="font-mono">matchesSearch("sarka dvor", "Šárka Dvořáková")</dt>
+          <dd>{String(matchesSearch("sarka dvor", "Šárka Dvořáková"))}</dd>
+          <dt className="font-mono">downloadBlob(blob, "hello.txt")</dt>
+          <dd>
+            <Button size="sm" variant="secondary" onClick={() => downloadBlob(new Blob(["Hello from the demo\n"], { type: "text/plain" }), "hello.txt")}>
+              Download hello.txt
+            </Button>
+          </dd>
           <dt className="font-mono">addDays(todayIso(), 7)</dt>
           <dd className="flex items-center gap-1">
             <CalendarDays className="size-4" /> {addDays(todayIso(), 7)}

@@ -5,10 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Platform demo</title>
     <script>
-      // Before the first paint, so dark mode doesn't flash (same key as @hakeee/ui's ThemeToggle).
+      // Before the first paint, so dark mode and the palette don't flash (same keys as @hakeee/ui's theme).
       try {
         const t = localStorage.getItem("hakeee-ui-theme");
         if (t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches)) document.documentElement.classList.add("dark");
+        const p = localStorage.getItem("hakeee-ui-palette");
+        if (p && p !== "default") document.documentElement.setAttribute("data-palette", p);
       } catch {}
     </script>
   </head>

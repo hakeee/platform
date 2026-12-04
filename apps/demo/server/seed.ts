@@ -18,8 +18,8 @@ import { tasksContract } from "@hakeee/module-tasks/contract";
 
 export const PEOPLE = [
   { id: 1, name: "Hana Nováková", email: "hana@praha.example", title: "Owner · root, both studios" },
-  { id: 2, name: "Jan Svoboda", email: "jan@praha.example", title: "Manager · admin role, Praha" },
-  { id: 3, name: "Tereza Dvořáková", email: "tereza@praha.example", title: "Trainer · staff role, Praha" },
+  { id: 2, name: "Jan Svoboda", email: "jan@praha.example", title: "Manager · admin role, Praha (Training and Seminars divisions)" },
+  { id: 3, name: "Tereza Dvořáková", email: "tereza@praha.example", title: "Trainer · staff role, Praha (Training division)" },
   { id: 4, name: "Petr Černý", email: "petr@praha.example", title: "Accountant · viewer role, Praha" },
   { id: 5, name: "Eva Králová", email: "eva@brno.example", title: "Trainer · staff role, Brno" },
 ] as const;
@@ -39,10 +39,10 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
   const praha = await orgs.commands.create(as(1), { slug: "praha", name: "Studio Praha", kind: "studio" });
   const brno = await orgs.commands.create(as(1), { slug: "brno", name: "Studio Brno", kind: "studio" });
   const training = await orgs.commands.saveDivision(as(1), { orgId: praha.id, name: { en: "Training", cs: "Výcvik" } });
-  await orgs.commands.saveDivision(as(1), { orgId: praha.id, name: { en: "Seminars", cs: "Semináře" } });
+  const seminars = await orgs.commands.saveDivision(as(1), { orgId: praha.id, name: { en: "Seminars", cs: "Semináře" } });
   await orgs.commands.saveMember(as(1), { orgId: praha.id, userId: 1 });
   await orgs.commands.saveMember(as(1), { orgId: brno.id, userId: 1 });
-  await orgs.commands.saveMember(as(1), { orgId: praha.id, userId: 2, attributes: { contract: "employee" } });
+  await orgs.commands.saveMember(as(1), { orgId: praha.id, userId: 2, attributes: { contract: "employee" }, divisionIds: [training.id, seminars.id] });
   await orgs.commands.saveMember(as(1), { orgId: praha.id, userId: 3, divisionIds: [training.id], activeFrom: day(-400) });
   await orgs.commands.saveMember(as(1), { orgId: praha.id, userId: 4, attributes: { contract: "external" }, activeTo: day(180) });
   await orgs.commands.saveMember(as(1), { orgId: brno.id, userId: 5 });
