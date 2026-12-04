@@ -59,6 +59,10 @@ export const rulesContract = defineContract({
     setEnabled: { input: z.object({ id: z.number(), enabled: z.boolean() }), output: ruleDto, vault: false },
     remove: { input: z.object({ id: z.number() }), output: z.object({ removed: z.boolean() }), vault: false },
   },
+  pages: {
+    /** The org's rules: write them from the app's triggers and actions, switch them on and off, see their runs. From `@hakeee/module-rules/web`. */
+    rules: { path: "/rules", params: z.object({}) },
+  },
   events: {
     changed: { payload: z.object({}), live: true, invalidates: ["list", "runs"] },
   },
