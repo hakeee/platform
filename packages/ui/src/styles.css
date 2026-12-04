@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "./palettes.css";
+@import "./swatches.css";
 
 /* shadcn/ui's default theme (unmodified - no visual direction specified
    yet), trimmed to the tokens this initial component set actually uses.

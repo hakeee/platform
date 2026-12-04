@@ -1,0 +1,155 @@
+/* Colour palettes, picked with <PaletteSelect> (ids in PALETTES, theme.tsx).
+   To add one: copy a block pair, give it a new id, and add { id, label } to
+   PALETTES. Any token left out keeps the neutral default (styles.css).
+   Apps can define their own the same way in their CSS.
+
+   Tokens: background/foreground (page), card, popover (menus), primary
+   (main buttons), secondary (quiet buttons), muted (subtle fills;
+   muted-foreground = secondary text), accent (hover/selected fills),
+   destructive, success, warning, info, border, input (field borders),
+   ring (focus outline). */
+/* Moss: forest green on warm stone greys. */
+:root[data-palette="moss"] {
+  --background: oklch(0.985 0.006 95);
+  --foreground: oklch(0.22 0.02 140);
+  --card: oklch(0.998 0.003 95);
+  --card-foreground: oklch(0.22 0.02 140);
+  --popover: oklch(0.998 0.003 95);
+  --popover-foreground: oklch(0.22 0.02 140);
+  --primary: oklch(0.48 0.1 150);
+  --primary-foreground: oklch(0.985 0.01 150);
+  --secondary: oklch(0.95 0.012 95);
+  --secondary-foreground: oklch(0.28 0.03 140);
+  --muted: oklch(0.95 0.012 95);
+  --muted-foreground: oklch(0.52 0.02 120);
+  --accent: oklch(0.93 0.035 145);
+  --accent-foreground: oklch(0.3 0.06 150);
+  --destructive: oklch(0.55 0.19 28);
+  --success: oklch(0.52 0.13 145);
+  --warning: oklch(0.75 0.15 75);
+  --info: oklch(0.52 0.09 235);
+  --border: oklch(0.9 0.012 95);
+  --input: oklch(0.88 0.014 95);
+  --ring: oklch(0.62 0.1 150);
+}
+:root.dark[data-palette="moss"] {
+  --background: oklch(0.19 0.012 145);
+  --foreground: oklch(0.94 0.01 95);
+  --card: oklch(0.23 0.014 145);
+  --card-foreground: oklch(0.94 0.01 95);
+  --popover: oklch(0.23 0.014 145);
+  --popover-foreground: oklch(0.94 0.01 95);
+  --primary: oklch(0.72 0.12 150);
+  --primary-foreground: oklch(0.2 0.03 150);
+  --secondary: oklch(0.28 0.014 145);
+  --secondary-foreground: oklch(0.94 0.01 95);
+  --muted: oklch(0.28 0.014 145);
+  --muted-foreground: oklch(0.72 0.015 110);
+  --accent: oklch(0.32 0.04 150);
+  --accent-foreground: oklch(0.94 0.02 150);
+  --destructive: oklch(0.68 0.17 25);
+  --success: oklch(0.74 0.14 150);
+  --warning: oklch(0.82 0.14 80);
+  --info: oklch(0.74 0.09 235);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.6 0.1 150);
+}
+
+/* Ember: burnt orange on warm sand. Errors lean crimson and warnings
+   yellow so neither reads as a primary button. */
+:root[data-palette="ember"] {
+  --background: oklch(0.985 0.008 75);
+  --foreground: oklch(0.24 0.025 45);
+  --card: oklch(0.998 0.004 75);
+  --card-foreground: oklch(0.24 0.025 45);
+  --popover: oklch(0.998 0.004 75);
+  --popover-foreground: oklch(0.24 0.025 45);
+  --primary: oklch(0.56 0.16 45);
+  --primary-foreground: oklch(0.99 0.01 60);
+  --secondary: oklch(0.955 0.015 70);
+  --secondary-foreground: oklch(0.3 0.04 45);
+  --muted: oklch(0.955 0.015 70);
+  --muted-foreground: oklch(0.53 0.03 55);
+  --accent: oklch(0.94 0.04 60);
+  --accent-foreground: oklch(0.38 0.1 45);
+  --destructive: oklch(0.5 0.2 20);
+  --success: oklch(0.52 0.12 150);
+  --warning: oklch(0.8 0.15 90);
+  --info: oklch(0.52 0.09 240);
+  --border: oklch(0.9 0.015 70);
+  --input: oklch(0.88 0.018 70);
+  --ring: oklch(0.7 0.14 50);
+}
+:root.dark[data-palette="ember"] {
+  --background: oklch(0.19 0.012 50);
+  --foreground: oklch(0.94 0.012 75);
+  --card: oklch(0.235 0.014 50);
+  --card-foreground: oklch(0.94 0.012 75);
+  --popover: oklch(0.235 0.014 50);
+  --popover-foreground: oklch(0.94 0.012 75);
+  --primary: oklch(0.72 0.15 52);
+  --primary-foreground: oklch(0.2 0.03 45);
+  --secondary: oklch(0.285 0.015 50);
+  --secondary-foreground: oklch(0.94 0.012 75);
+  --muted: oklch(0.285 0.015 50);
+  --muted-foreground: oklch(0.72 0.02 65);
+  --accent: oklch(0.33 0.05 50);
+  --accent-foreground: oklch(0.94 0.03 60);
+  --destructive: oklch(0.66 0.19 20);
+  --success: oklch(0.73 0.13 150);
+  --warning: oklch(0.84 0.14 90);
+  --info: oklch(0.73 0.09 240);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.62 0.13 50);
+}
+
+/* Fern & Clay: olive green for actions, terracotta for hover, focus and
+   highlights, on warm linen. */
+:root[data-palette="fern-clay"] {
+  --background: oklch(0.98 0.01 85);
+  --foreground: oklch(0.23 0.02 120);
+  --card: oklch(0.995 0.005 85);
+  --card-foreground: oklch(0.23 0.02 120);
+  --popover: oklch(0.995 0.005 85);
+  --popover-foreground: oklch(0.23 0.02 120);
+  --primary: oklch(0.46 0.08 135);
+  --primary-foreground: oklch(0.98 0.01 85);
+  --secondary: oklch(0.945 0.018 80);
+  --secondary-foreground: oklch(0.3 0.03 120);
+  --muted: oklch(0.945 0.018 80);
+  --muted-foreground: oklch(0.52 0.025 100);
+  --accent: oklch(0.93 0.045 60);
+  --accent-foreground: oklch(0.42 0.11 45);
+  --destructive: oklch(0.53 0.19 27);
+  --success: oklch(0.52 0.12 150);
+  --warning: oklch(0.76 0.15 78);
+  --info: oklch(0.52 0.08 225);
+  --border: oklch(0.89 0.018 80);
+  --input: oklch(0.87 0.02 80);
+  --ring: oklch(0.68 0.13 55);
+}
+:root.dark[data-palette="fern-clay"] {
+  --background: oklch(0.2 0.015 110);
+  --foreground: oklch(0.93 0.015 85);
+  --card: oklch(0.245 0.017 110);
+  --card-foreground: oklch(0.93 0.015 85);
+  --popover: oklch(0.245 0.017 110);
+  --popover-foreground: oklch(0.93 0.015 85);
+  --primary: oklch(0.74 0.11 130);
+  --primary-foreground: oklch(0.2 0.03 130);
+  --secondary: oklch(0.295 0.017 105);
+  --secondary-foreground: oklch(0.93 0.015 85);
+  --muted: oklch(0.295 0.017 105);
+  --muted-foreground: oklch(0.72 0.02 95);
+  --accent: oklch(0.34 0.05 55);
+  --accent-foreground: oklch(0.88 0.08 60);
+  --destructive: oklch(0.68 0.17 25);
+  --success: oklch(0.73 0.13 150);
+  --warning: oklch(0.82 0.13 80);
+  --info: oklch(0.72 0.08 225);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.7 0.13 55);
+}

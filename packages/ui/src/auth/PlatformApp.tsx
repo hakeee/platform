@@ -33,7 +33,7 @@ export interface PlatformAppProps {
   oidcProvider?: string;
   /** Show a light / dark / system toggle in the header. Off by default: an app needs dark values for every colour it styles itself first. */
   themeToggle?: boolean;
-  /** Colour palettes the app defines in its CSS (`:root[data-palette="<id>"]`); shows a picker in the header. */
+  /** Colour palettes for a picker in the header: `PALETTES` (this package's), and any the app defines in its CSS (`:root[data-palette="<id>"]`). */
   palettes?: PaletteOption[];
   /**
    * Phone layout: below `md`, the nav becomes a bottom tab bar (the first

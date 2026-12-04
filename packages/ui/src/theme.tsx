@@ -24,6 +24,17 @@ export interface PaletteOption {
   label: string;
 }
 
+/**
+ * The palettes this package defines (palettes.css), besides the neutral
+ * default. Apps can add their own in their CSS (`:root[data-palette="<id>"]`)
+ * and pass `[...PALETTES, { id, label }]`.
+ */
+export const PALETTES: PaletteOption[] = [
+  { id: "fern-clay", label: "Fern & Clay" },
+  { id: "moss", label: "Moss" },
+  { id: "ember", label: "Ember" },
+];
+
 // jsdom (consumers' tests) has a window but no matchMedia: treat it like no window.
 const media = typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : undefined;
 const listeners = new Set<() => void>();
@@ -160,8 +171,8 @@ export function ThemeToggle({ className }: { className?: string }) {
   );
 }
 
-/** Dropdown of the app's palettes, plus this package's neutral theme. */
-export function PaletteSelect({ palettes, className }: { palettes: PaletteOption[]; className?: string }) {
+/** Dropdown of the palettes (default: this package's `PALETTES`), plus the neutral theme. */
+export function PaletteSelect({ palettes = PALETTES, className }: { palettes?: PaletteOption[]; className?: string }) {
   const { palette: current, setPalette: set } = usePalette();
   // A saved palette the app no longer defines falls back to the default.
   const value = palettes.some((p) => p.id === current) ? current : "default";

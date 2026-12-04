@@ -16,7 +16,8 @@ packages/   the platform itself
   module-host           modules, contracts, server and web hosts, IAM (read its DESIGN.md before adding features)
   vault-service         users, login, sessions, per-user vault (server)
   vault-service-react   headless hooks for it
-  ui                    components and platform screens (vite build; declarations from tsc)
+  ui                    components and platform screens (vite build; declarations from tsc); palettes (Fern & Clay, Moss,
+                        Ember) and swatch colours in its CSS
 libs/       pure libraries, no database
   i18n        typed catalogs (Czech plurals etc.), translated fields { cs, en }, languages as data, Intl formatting, React hooks (./react)
   business    money, VAT per date, IBAN, document numbering; country profiles ./cz (IČO, accounts, QR Platba), ./sk, ./se, ./eu (EPC QR)
