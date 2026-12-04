@@ -1,4 +1,4 @@
-import { defineContract } from "@hakeee/module-host";
+import { component, defineContract } from "@hakeee/module-host";
 import { z } from "zod";
 
 export const draftInput = z.object({
@@ -19,6 +19,21 @@ export const settingsDto = z.object({
   consentAt: z.string().nullable(),
   consentText: z.string().nullable(),
 });
+
+/** Props of the "draft with AI" button another module's editor shows. */
+export interface DraftButtonProps {
+  /** One of the app's tasks (`createAiServer({ tasks })`). */
+  task: string;
+  /** What the draft is about; the task decides which facts it reads. */
+  facts?: Readonly<Record<string, string | number | null>>;
+  /** Earlier texts to draw on (the last notes). */
+  material?: readonly string[];
+  instruction?: string;
+  /** Called with the draft, for the person to edit before saving. */
+  onDraft: (text: string) => void;
+  /** The button's text; default "Draft with AI". */
+  label?: string;
+}
 
 /**
  * AI drafting for an org: which tasks exist (registered by the app), whether
@@ -50,6 +65,14 @@ export const aiContract = defineContract({
       output: z.array(z.object({ task: z.string(), provider: z.string(), kind: z.string(), calls: z.number(), failed: z.number(), avgMs: z.number(), inputChars: z.number(), outputChars: z.number() })),
       vault: false,
     },
+  },
+  pages: {
+    /** AI on or off for the org, consent for cloud models, usage. From `@hakeee/module-ai/web`. */
+    settings: { path: "/ai", params: z.object({}) },
+  },
+  components: {
+    /** Drafts a text for an editor; shows nothing while AI is off or no model is available. */
+    DraftButton: component<DraftButtonProps>(),
   },
   commands: {
     draft: { input: draftInput, output: draftDto, vault: false },
