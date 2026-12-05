@@ -235,6 +235,46 @@ export function buildMessages(task: Task, input: DraftInput): ChatMessage[] {
   ];
 }
 
+/** Records a conversation is about (a client, their dog, past lessons): what the person attached. */
+export interface ContextItem {
+  title: string;
+  facts?: Readonly<Record<string, string | number | null | undefined>>;
+  text?: string;
+}
+
+export interface ChatInput {
+  /** The language to answer in. */
+  language: string;
+  /** The conversation so far, ending with the person's message: a question, then refinements ("shorter"). */
+  messages: readonly { role: "user" | "assistant"; content: string }[];
+  /** Attached records, given to the model as background. */
+  context?: readonly ContextItem[];
+  /** Passages from the knowledge base, numbered [1], [2]… */
+  knowledge?: DraftInput["knowledge"];
+}
+
+/**
+ * A conversation's messages: the task's instructions with the attached
+ * records and knowledge passages as background in the system message, then
+ * the turns. Contact details are redacted everywhere but the model's own turns.
+ */
+export function buildChatMessages(task: Task, input: ChatInput): ChatMessage[] {
+  const system = typeof task.system === "string" ? task.system : (task.system[input.language] ?? task.system.en ?? Object.values(task.system)[0] ?? "");
+  const context = (input.context ?? []).map((c) => {
+    const facts = Object.entries(c.facts ?? {}).filter(([, v]) => v !== null && v !== undefined && String(v).trim());
+    return [`## ${redactContacts(c.title)}`, ...facts.map(([k, v]) => `- ${k}: ${redactContacts(String(v))}`), c.text ? redactContacts(c.text) : ""].filter(Boolean).join("\n");
+  });
+  const parts = [
+    system,
+    context.length ? `What this is about (from the app's records):\n\n${context.join("\n\n")}` : "",
+    input.knowledge?.length
+      ? `From the team's knowledge base:\n${input.knowledge.map((k, i) => `[${i + 1}] ${k.title}${k.heading ? ` — ${k.heading}` : ""}\n${redactContacts(k.text)}`).join("\n\n")}`
+      : "",
+    `Write in ${LANGUAGE_NAMES[input.language] ?? input.language}.`,
+  ].filter(Boolean);
+  return [{ role: "system", content: parts.join("\n\n") }, ...input.messages.map((m) => ({ role: m.role, content: m.role === "user" ? redactContacts(m.content) : m.content }))];
+}
+
 // --- The assistant -------------------------------------------------------------
 
 export interface UsageEvent {
@@ -337,50 +377,17 @@ export function createAssistant(options: AssistantOptions) {
     },
 
     async draft(task: Task, input: DraftInput, call: CallOptions = {}): Promise<Draft> {
-      const p = pick(!!call.allowCloud);
-      const messages = buildMessages(task, input);
-      const started = Date.now();
-      const t = withTimeout(call.signal);
-      try {
-        const result = await p.generate({ messages, temperature: task.temperature, maxTokens: task.maxTokens, signal: t.signal });
-        const text = finish(task, result.text);
-        report(task, p, started, messages, text, call);
-        return { text, provider: p.id, model: p.model, kind: p.kind, ms: Date.now() - started, draft: true };
-      } catch (error) {
-        const reason = t.signal.aborted && t.signal.reason instanceof AiTimeoutError ? t.signal.reason : error;
-        report(task, p, started, messages, "", call, reason);
-        throw reason;
-      } finally {
-        t.done();
-      }
+      return generate(task, buildMessages(task, input), call);
+    },
+
+    /** The next answer in a conversation (a question, then refinements), with context and knowledge as background. */
+    async chat(task: Task, input: ChatInput, call: CallOptions = {}): Promise<Draft> {
+      return generate(task, buildChatMessages(task, input), call);
     },
 
     /** The draft as it's written. Falls back to one chunk for providers without streaming. */
     async *stream(task: Task, input: DraftInput, call: CallOptions = {}): AsyncIterable<string> {
-      const p = pick(!!call.allowCloud);
-      const messages = buildMessages(task, input);
-      const started = Date.now();
-      const t = withTimeout(call.signal);
-      let out = "";
-      try {
-        const source = p.stream ? p.stream({ messages, temperature: task.temperature, maxTokens: task.maxTokens, signal: t.signal }) : (async function* () {
-          yield (await p.generate({ messages, temperature: task.temperature, maxTokens: task.maxTokens, signal: t.signal })).text;
-        })();
-        for await (const chunk of source) {
-          const room = task.maxChars ? task.maxChars - out.length : Infinity;
-          if (room <= 0) break;
-          const piece = chunk.slice(0, room);
-          out += piece;
-          yield piece;
-        }
-        report(task, p, started, messages, out, call);
-      } catch (error) {
-        const reason = t.signal.aborted && t.signal.reason instanceof AiTimeoutError ? t.signal.reason : error;
-        report(task, p, started, messages, out, call, reason);
-        throw reason;
-      } finally {
-        t.done();
-      }
+      yield* streamed(task, buildMessages(task, input), call);
     },
 
     /** Output that must match a JSON Schema; `parse` validates it (e.g. a zod schema's `parse`). One retry on invalid output. */
@@ -407,6 +414,50 @@ export function createAssistant(options: AssistantOptions) {
       throw lastError;
     },
   };
+
+  async function generate(task: Task, messages: ChatMessage[], call: CallOptions): Promise<Draft> {
+    const p = pick(!!call.allowCloud);
+    const started = Date.now();
+    const t = withTimeout(call.signal);
+    try {
+      const result = await p.generate({ messages, temperature: task.temperature, maxTokens: task.maxTokens, signal: t.signal });
+      const text = finish(task, result.text);
+      report(task, p, started, messages, text, call);
+      return { text, provider: p.id, model: p.model, kind: p.kind, ms: Date.now() - started, draft: true };
+    } catch (error) {
+      const reason = t.signal.aborted && t.signal.reason instanceof AiTimeoutError ? t.signal.reason : error;
+      report(task, p, started, messages, "", call, reason);
+      throw reason;
+    } finally {
+      t.done();
+    }
+  }
+
+  async function* streamed(task: Task, messages: ChatMessage[], call: CallOptions): AsyncIterable<string> {
+    const p = pick(!!call.allowCloud);
+    const started = Date.now();
+    const t = withTimeout(call.signal);
+    let out = "";
+    try {
+      const source = p.stream ? p.stream({ messages, temperature: task.temperature, maxTokens: task.maxTokens, signal: t.signal }) : (async function* () {
+        yield (await p.generate({ messages, temperature: task.temperature, maxTokens: task.maxTokens, signal: t.signal })).text;
+      })();
+      for await (const chunk of source) {
+        const room = task.maxChars ? task.maxChars - out.length : Infinity;
+        if (room <= 0) break;
+        const piece = chunk.slice(0, room);
+        out += piece;
+        yield piece;
+      }
+      report(task, p, started, messages, out, call);
+    } catch (error) {
+      const reason = t.signal.aborted && t.signal.reason instanceof AiTimeoutError ? t.signal.reason : error;
+      report(task, p, started, messages, out, call, reason);
+      throw reason;
+    } finally {
+      t.done();
+    }
+  }
 }
 
 export type Assistant = ReturnType<typeof createAssistant>;

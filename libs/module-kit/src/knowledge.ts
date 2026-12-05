@@ -1,5 +1,5 @@
 /**
- * Knowledge sources: modules whose records an AI may draw on (a team's pages,
+ * Knowledge and context sources for AI. Knowledge sources: modules whose records an AI may draw on (a team's pages,
  * later maybe files or past notes). A source's contract has a `knowledge`
  * query of this shape; the ai module takes such contracts as options and
  * asks each one, as the caller, so the AI only ever sees what the person
@@ -93,3 +93,44 @@ export function rankPassages<P extends { title: string; heading: string | null; 
     .filter((p, _, all) => p.score >= all[0]!.score / 4)
     .slice(0, limit);
 }
+
+// --- context ------------------------------------------------------------------------
+
+/**
+ * Context sources: modules (or the app) whose records a conversation can be
+ * about: a client with their dog, the notes about them. A source's contract
+ * has a `context` query of this shape; the ai module asks every source, as
+ * the caller, for the records attached (`refs`), or for records matching
+ * `query` when someone looks for one to attach. Sources return only refs of
+ * their own types and only what the caller may see.
+ *
+ * ```ts
+ * queries: { context: contextQuery }                  // in the source's contract
+ * createAiServer({ context: [clientsContract, notesContract], … })
+ * ```
+ */
+export const contextInput = z.object({
+  /** The records wanted, `type:id`. */
+  refs: z.array(z.string().max(80)).max(20).optional(),
+  /** Or: records whose name matches, to pick from. */
+  query: z.string().max(200).optional(),
+  language: z.string().regex(/^[a-z]{2,3}$/),
+  limit: z.number().int().min(1).max(20).optional(),
+});
+export type ContextInput = z.infer<typeof contextInput>;
+
+export const contextItem = z.object({
+  /** The record (`client:4`); notes about it can share the ref they're about. */
+  ref: z.string(),
+  /** What it is, for people and the model: "Client Anna Malá", "Notes about Anna Malá". */
+  title: z.string(),
+  /** Named facts (dog: "Rex", course: "Agility A"). */
+  facts: z.record(z.string(), z.union([z.string(), z.number(), z.null()])),
+  /** Longer text: recent notes, history. Keep it short; it goes to a model. */
+  text: z.string(),
+  link: passage.shape.link,
+});
+export type ContextItem = z.infer<typeof contextItem>;
+
+/** The `context` query a context source's contract declares. */
+export const contextQuery = { input: contextInput, output: z.array(contextItem), vault: false as const };

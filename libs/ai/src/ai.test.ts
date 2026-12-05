@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AiTimeoutError, AiUnavailableError, buildMessages, createAssistant, fakeProvider, ollamaProvider, openAiCompatibleProvider, redactContacts, type UsageEvent } from "./index.js";
+import { AiTimeoutError, AiUnavailableError, buildChatMessages, buildMessages, createAssistant, fakeProvider, ollamaProvider, openAiCompatibleProvider, redactContacts, type UsageEvent } from "./index.js";
 
 const note = { id: "lesson-note", system: { en: "You write lesson notes.", cs: "Píšeš poznámky z lekcí." }, facts: ["lesson", "dog"], maxChars: 40 } as const;
 
@@ -29,6 +29,34 @@ describe("prompts", () => {
     });
     expect(user!.content).toContain("[1] Recall — On a long line\nReward every return. Call [phone].");
     expect(user!.content).toContain("[2] Price list\nA lesson is 450 CZK.");
+  });
+});
+
+describe("chat", () => {
+  it("puts context and knowledge behind the instructions, then the conversation, redacting contacts", async () => {
+    const messages = buildChatMessages(note, {
+      language: "en",
+      context: [{ title: "Client Anna Malá", facts: { dog: "Rex", phone: "777 123 456", none: null }, text: "Last lesson: recall, 8 of 10." }],
+      knowledge: [{ title: "Recall", heading: "Steps", text: "Reward every return." }],
+      messages: [
+        { role: "user", content: "Write the note. Her email is anna@example.com" },
+        { role: "assistant", content: "Hi Anna, …" },
+        { role: "user", content: "Shorter, please." },
+      ],
+    });
+    expect(messages.map((m) => m.role)).toEqual(["system", "user", "assistant", "user"]);
+    const system = messages[0]!.content;
+    expect(system.startsWith("You write lesson notes.")).toBe(true);
+    expect(system).toContain("## Client Anna Malá\n- dog: Rex\n- phone: [phone]\nLast lesson: recall, 8 of 10.");
+    expect(system).not.toContain("none");
+    expect(system).toContain("[1] Recall — Steps\nReward every return.");
+    expect(system.endsWith("Write in English.")).toBe(true);
+    expect(messages[1]!.content).toBe("Write the note. Her email is [email]");
+
+    const seen: string[] = [];
+    const ai = createAssistant({ providers: [fakeProvider((r) => (seen.push(r.messages.at(-1)!.content), "Short note."))] });
+    expect((await ai.chat({ id: "chat", system: "Help." }, { language: "en", messages: [{ role: "user", content: "Hi" }] })).text).toBe("Short note.");
+    expect(seen).toEqual(["Hi"]);
   });
 });
 
