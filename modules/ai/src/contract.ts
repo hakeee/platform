@@ -7,9 +7,38 @@ export const draftInput = z.object({
   facts: z.record(z.string().max(40), z.union([z.string().max(2000), z.number(), z.null()])).optional(),
   material: z.array(z.string().max(5000)).max(50).optional(),
   instruction: z.string().max(500).optional(),
+  /** Draw on the knowledge base (`createAiServer({ knowledge })`): search it for `query` (default the instruction and facts), only `tags`, or exactly the `refs`. */
+  knowledge: z
+    .object({
+      query: z.string().max(2000).optional(),
+      tags: z.array(z.string().max(40)).max(20).optional(),
+      refs: z.array(z.string().max(80)).max(50).optional(),
+    })
+    .optional(),
 });
 
-export const draftDto = z.object({ text: z.string(), provider: z.string(), model: z.string(), kind: z.enum(["local", "cloud"]), ms: z.number() });
+/** A record the AI drew on: shown as "based on", linked to its page when the source has one. */
+export const sourceDto = z.object({
+  ref: z.string(),
+  title: z.string(),
+  heading: z.string().nullable(),
+  link: z.object({ module: z.string(), page: z.string(), params: z.record(z.string(), z.union([z.string(), z.number()])) }).nullable(),
+});
+export type Source = z.infer<typeof sourceDto>;
+
+export const draftDto = z.object({ text: z.string(), provider: z.string(), model: z.string(), kind: z.enum(["local", "cloud"]), ms: z.number(), sources: z.array(sourceDto) });
+
+export const answerDto = z.object({
+  /** Empty when the knowledge base has nothing on it (and no model was asked). */
+  text: z.string(),
+  /** The passages given to the model, in the order its [1], [2]… cite them. */
+  sources: z.array(sourceDto),
+  provider: z.string().nullable(),
+  model: z.string().nullable(),
+  kind: z.enum(["local", "cloud"]).nullable(),
+  ms: z.number(),
+});
+export type Answer = z.infer<typeof answerDto>;
 
 export const settingsDto = z.object({
   enabled: z.boolean(),
@@ -29,14 +58,30 @@ export interface DraftButtonProps {
   /** Earlier texts to draw on (the last notes). */
   material?: readonly string[];
   instruction?: string;
+  /**
+   * Draw on the knowledge base: `true` searches it with the instruction and
+   * facts; or search for `query`, only pages with `tags`, or exactly `refs`.
+   * The pages used are shown under the button.
+   */
+  knowledge?: boolean | { query?: string; tags?: readonly string[]; refs?: readonly string[] };
   /** Called with the draft, for the person to edit before saving. */
-  onDraft: (text: string) => void;
+  onDraft: (text: string, sources: readonly Source[]) => void;
   /** The button's text; default "Draft with AI". */
   label?: string;
 }
 
+/** Props of the "ask the knowledge base" panel. */
+export interface AskKnowledgeProps {
+  /** Only pages with these tags. */
+  tags?: readonly string[];
+  /** A heading over the panel; none by default. */
+  title?: string;
+}
+
 /**
- * AI drafting for an org: which tasks exist (registered by the app), whether
+ * AI drafting for an org, and questions answered from its knowledge base
+ * (modules with a `knowledge` query, e.g. snippets' pages; searched as the
+ * caller, so the AI sees only what they could open). Which tasks exist (registered by the app), whether
  * AI is on, and whether text may go to a cloud model (an explicit, recorded
  * consent per org; local models need none). Every call is logged with sizes
  * and timings, never text. Output is always a draft for a person to edit.
@@ -56,6 +101,8 @@ export const aiContract = defineContract({
         /** The model a draft would use now, or null (AI off or no provider allowed). */
         provider: z.object({ id: z.string(), kind: z.enum(["local", "cloud"]), model: z.string() }).nullable(),
         tasks: z.array(z.object({ key: z.string(), label: z.string() })),
+        /** Whether there's a knowledge base to draw on. */
+        knowledge: z.boolean(),
       }),
       vault: false,
     },
@@ -69,13 +116,28 @@ export const aiContract = defineContract({
   pages: {
     /** AI on or off for the org, consent for cloud models, usage. From `@hakeee/module-ai/web`. */
     settings: { path: "/ai", params: z.object({}) },
+    /** Questions to the knowledge base, answered with the pages they come from. */
+    ask: { path: "/ai/ask", params: z.object({}) },
   },
   components: {
     /** Drafts a text for an editor; shows nothing while AI is off or no model is available. */
     DraftButton: component<DraftButtonProps>(),
+    /** A question box answering from the knowledge base, citing its pages; nothing while AI is off or there's no knowledge base. */
+    AskKnowledge: component<AskKnowledgeProps>(),
   },
   commands: {
     draft: { input: draftInput, output: draftDto, vault: false },
+    /** Answers a question from the knowledge base only, citing the passages; empty when it has nothing on it. */
+    ask: {
+      input: z.object({
+        question: z.string().trim().min(1).max(1000),
+        language: z.string().regex(/^[a-z]{2,3}$/),
+        tags: z.array(z.string().max(40)).max(20).optional(),
+        refs: z.array(z.string().max(80)).max(50).optional(),
+      }),
+      output: answerDto,
+      vault: false,
+    },
     saveSettings: { input: z.object({ enabled: z.boolean(), allowCloud: z.boolean(), consentText: z.string().max(2000).optional() }), output: settingsDto, vault: false },
   },
 });

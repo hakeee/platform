@@ -1,7 +1,9 @@
-import { button, byLabel, click, mountWeb, unmountWeb, until } from "@hakeee/testing/web";
+import { button, byLabel, click, mountWeb, submit, type, unmountWeb, until } from "@hakeee/testing/web";
 import { fakeProvider, type Provider } from "@hakeee/ai";
 import { defineContract } from "@hakeee/module-host";
-import { createWebHost, memoryHistory, webModule } from "@hakeee/module-host/web";
+import { defineServerModule } from "@hakeee/module-host/server";
+import { createWebHost, memoryHistory, webModule, type PageProps } from "@hakeee/module-host/web";
+import { knowledgeQuery, rankPassages } from "@hakeee/module-kit/knowledge";
 import { createTestHost } from "@hakeee/testing";
 import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -113,5 +115,74 @@ describe("DraftButton", () => {
   it("is translated completely", () => {
     const host = createWebHost({ modules: [aiWeb], baseUrl: "/m", history: memoryHistory("/") });
     expect(host.missingStrings(["en", "cs"])).toEqual({});
+  });
+});
+
+// A knowledge source with a page per record, to link answers to.
+const docsContract = defineContract({
+  id: "docs",
+  version: 1,
+  queries: { knowledge: knowledgeQuery },
+  pages: { page: { path: "/docs/:id", params: z.object({ id: z.coerce.number() }) } },
+});
+const PAGES = [
+  { ref: "doc:1", title: "Přivolání", heading: "Na dlouhé šňůře", text: "Odměňte každý návrat pamlskem." },
+  { ref: "doc:2", title: "Ceník", heading: null, text: "Lekce stojí 450 Kč." },
+];
+const docsServer = defineServerModule({
+  contract: docsContract,
+  implement: () => ({
+    queries: { knowledge: (_call, { query, limit }) => rankPassages(query, PAGES, limit).map((p) => ({ ...p, link: { module: "docs", page: "page", params: { id: Number(p.ref.slice(4)) } } })) },
+  }),
+});
+const docs = webModule({ contract: docsContract });
+const docsWeb = docs.define({ pages: { page: ({ params }: PageProps<typeof docsContract.pages.page>) => <h1>Stránka {params.id}</h1> } });
+
+describe("knowledge", () => {
+  function setupKnowledge(path: string) {
+    const t = createTestHost([docsServer, createAiServer({ providers: [fakeProvider(() => "Na šňůře odměňte každý návrat [1].")], tasks, knowledge: [docsContract] })], {
+      authorize: (async (caller: { userId: number }, action: string) => access(caller, action)) as never,
+    });
+    return mountWeb(t, { serve: [aiContract, docsContract], modules: [lessonsWeb, aiWeb, docsWeb], path, language: "cs", userId: 2, access });
+  }
+
+  it("answers a question from the pages, citing and linking them", async () => {
+    const { history } = setupKnowledge("/ai/ask");
+    await type(await until(() => byLabel("Otázka")), "Jak učíme přivolání na šňůře?");
+    await submit(byLabel("Otázka"));
+    await until(() => expect(document.querySelector("[data-answer]")?.textContent).toContain("Na šňůře odměňte každý návrat"));
+    const cite = document.querySelector<HTMLAnchorElement>("[data-answer] sup a")!;
+    expect(cite.textContent).toBe("[1]");
+    expect(cite.getAttribute("href")).toBe("/docs/1");
+    expect(document.querySelector("[data-sources]")!.textContent).toContain("Přivolání — Na dlouhé šňůře");
+    expect(document.querySelector("[data-sources]")!.textContent).not.toContain("Ceník");
+
+    await type(byLabel("Otázka"), "Kde se parkuje?");
+    await submit(byLabel("Otázka"));
+    await until(() => expect(text()).toContain("O tom zatím ve znalostní bázi nic není."));
+
+    // Back to an answer, and from its sources to the page.
+    await type(byLabel("Otázka"), "přivolání");
+    await submit(byLabel("Otázka"));
+    await click(await until(() => document.querySelector<HTMLAnchorElement>("[data-source] a")!));
+    expect(history.entries.at(-1)).toBe("/docs/1");
+    await until(() => expect(text()).toContain("Stránka 1"));
+  });
+
+  it("says which pages a draft drew on", async () => {
+    const DraftFromKnowledge = () => {
+      const [value, setValue] = useState("");
+      return (
+        <>
+          <textarea aria-label="Poznámka" value={value} readOnly />
+          <lessons.Component of={aiContract.components.DraftButton} task="lessonNote" knowledge={{ query: "přivolání" }} onDraft={setValue} />
+        </>
+      );
+    };
+    const t = createTestHost([docsServer, createAiServer({ providers: [fakeProvider(() => "Koncept.")], tasks, knowledge: [docsContract] })]);
+    const web = webModule({ contract: lessonsContract, requires: [aiContract] }).define({ pages: { note: DraftFromKnowledge } });
+    mountWeb(t, { serve: [aiContract, docsContract], modules: [web, aiWeb, docsWeb], path: "/lessons/note", language: "cs", userId: 2 });
+    await click(await until(() => button("Napsat koncept s AI")));
+    await until(() => expect(document.querySelector("[data-sources]")?.textContent).toContain("Podle: Přivolání — Na dlouhé šňůře"));
   });
 });

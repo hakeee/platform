@@ -9,13 +9,16 @@
  *
  * The button asks for the whole draft at once (`draft`); the module's
  * streaming route is there for apps that want text to appear as it's written.
+ * With a knowledge base (`createAiServer({ knowledge })`), drafts can draw on
+ * it (`knowledge`) and `AskKnowledge` (also the `ask` page) answers questions
+ * from it, citing the pages.
  */
 import { formatDate, formatNumber } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
-import { ModuleRpcError, useCan, usePersonName, webModule } from "@hakeee/module-host/web";
-import { Alert, AlertDescription, Button, Checkbox, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hakeee/ui";
-import { useState, type ReactNode } from "react";
-import { aiContract, type DraftButtonProps } from "./contract.js";
+import { ModuleRpcError, useCan, useNavigateHref, usePersonName, useWebHost, webModule } from "@hakeee/module-host/web";
+import { Alert, AlertDescription, Button, Checkbox, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from "@hakeee/ui";
+import { useState, type ReactNode, type SubmitEvent } from "react";
+import { aiContract, type Answer, type AskKnowledgeProps, type DraftButtonProps, type Source } from "./contract.js";
 import { aiStrings } from "./strings.js";
 
 export { aiStrings } from "./strings.js";
@@ -216,20 +219,23 @@ function Usage() {
 // --- draft button ---------------------------------------------------------------------
 
 /** "Draft with AI" for an editor; nothing while AI is off, no model is available or the task isn't the app's. */
-export function DraftButton({ task, facts, material, instruction, onDraft, label }: DraftButtonProps) {
+export function DraftButton({ task, facts, material, instruction, knowledge, onDraft, label }: DraftButtonProps) {
   const t = mod.useT();
   const language = useLanguage();
   const ai = mod.useModule(aiContract);
   const status = ai.queries.status.useQuery({});
   const [busy, setBusy] = useState(false);
   const [model, setModel] = useState<string | null>(null);
+  const [used, setUsed] = useState<readonly Source[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   if (!status.data?.enabled || !status.data.provider || !status.data.tasks.some((x) => x.key === task)) return null;
+  const spec = knowledge && status.data.knowledge ? (knowledge === true ? {} : knowledge) : undefined;
 
   const draft = async () => {
     setBusy(true);
     setProblem(null);
     setModel(null);
+    setUsed([]);
     try {
       const result = await ai.commands.draft.call({
         task,
@@ -237,9 +243,13 @@ export function DraftButton({ task, facts, material, instruction, onDraft, label
         ...(facts ? { facts: { ...facts } } : {}),
         ...(material ? { material: [...material] } : {}),
         ...(instruction ? { instruction } : {}),
+        ...(spec
+          ? { knowledge: { ...(spec.query ? { query: spec.query } : {}), ...(spec.tags ? { tags: [...spec.tags] } : {}), ...(spec.refs ? { refs: [...spec.refs] } : {}) } }
+          : {}),
       });
-      onDraft(result.text);
+      onDraft(result.text, result.sources);
       setModel(result.model);
+      setUsed(result.sources);
     } catch (error) {
       setProblem(problemText(t, error));
     } finally {
@@ -257,15 +267,173 @@ export function DraftButton({ task, facts, material, instruction, onDraft, label
           {t("drafted", { model })}
         </p>
       )}
+      {used.length > 0 && <Sources label={t("basedOn")} sources={used} />}
       {problem && <p className="text-xs text-destructive">{problem}</p>}
     </div>
   );
 }
 
-/** The AI web module: the settings page, a nav entry and `DraftButton`. */
+// --- knowledge -------------------------------------------------------------------------
+
+/** A source's page in this app, if the module showing it is installed. */
+function useSourceHref() {
+  const host = useWebHost();
+  return (source: Source) => {
+    const link = source.link;
+    const route = link && host.routes.find((r) => r.page.contractId === link.module && r.page.name === link.page);
+    return route ? host.href(route.page, link.params as never) : undefined;
+  };
+}
+
+/** The pages a draft or answer drew on, numbered like the answer's citations, linked to their pages. */
+function Sources({ label, sources, numbered = false }: { label: string; sources: readonly Source[]; numbered?: boolean }) {
+  const hrefOf = useSourceHref();
+  const navigate = useNavigateHref();
+  return (
+    <div className="text-xs text-muted-foreground" data-sources>
+      <span>{label} </span>
+      <ol className={numbered ? "mt-1 space-y-0.5" : "inline"}>
+        {sources.map((source, i) => {
+          const href = hrefOf(source);
+          const text = source.heading ? `${source.title} — ${source.heading}` : source.title;
+          return (
+            <li key={`${source.ref}-${i}`} className={numbered ? "flex gap-1.5" : "inline after:content-[',_'] last:after:content-none"} data-source={source.ref}>
+              {numbered && <span className="tabular-nums">[{i + 1}]</span>}
+              {href ? (
+                <a href={href} onClick={navigate(href)} className="text-foreground underline-offset-4 hover:underline">
+                  {text}
+                </a>
+              ) : (
+                <span className="text-foreground">{text}</span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
+/** "[2]" in an answer as a small link to that source. */
+function Cited({ text, sources }: { text: string; sources: readonly Source[] }) {
+  const hrefOf = useSourceHref();
+  const navigate = useNavigateHref();
+  const parts = text.split(/(\[\d+\])/g);
+  return (
+    <p className="whitespace-pre-wrap text-sm">
+      {parts.map((part, i) => {
+        const n = part.match(/^\[(\d+)\]$/)?.[1];
+        const source = n ? sources[Number(n) - 1] : undefined;
+        const href = source && hrefOf(source);
+        if (!source) return part;
+        return (
+          <sup key={i} className="mx-0.5">
+            {href ? (
+              <a href={href} onClick={navigate(href)} title={source.title} className="text-primary hover:underline">
+                [{n}]
+              </a>
+            ) : (
+              <span title={source.title}>[{n}]</span>
+            )}
+          </sup>
+        );
+      })}
+    </p>
+  );
+}
+
+/** A question box that answers from the knowledge base, with the pages it used. Nothing while AI is off or there's nothing to ask. */
+export function AskKnowledge({ tags, title }: AskKnowledgeProps) {
+  const t = mod.useT();
+  const language = useLanguage();
+  const ai = mod.useModule(aiContract);
+  const status = ai.queries.status.useQuery({});
+  const [question, setQuestion] = useState("");
+  const [asked, setAsked] = useState<{ question: string; answer: Answer } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  if (!status.data?.enabled || !status.data.provider || !status.data.knowledge) return null;
+
+  const ask = async (event: SubmitEvent) => {
+    event.preventDefault();
+    const q = question.trim();
+    if (!q || busy) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      setAsked({ question: q, answer: await ai.commands.ask.call({ question: q, language, ...(tags ? { tags: [...tags] } : {}) }) });
+    } catch (error) {
+      setProblem(problemText(t, error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="space-y-3" aria-label={title ?? t("ask.title")}>
+      {title && <h2 className="text-lg font-semibold">{title}</h2>}
+      <form className="space-y-2" onSubmit={(e) => void ask(e)}>
+        <Textarea
+          aria-label={t("ask.question")}
+          placeholder={t("ask.placeholder")}
+          rows={2}
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
+          }}
+        />
+        <Button type="submit" size="sm" disabled={busy || !question.trim()}>
+          {busy ? t("ask.thinking") : t("ask.submit")}
+        </Button>
+      </form>
+      {problem && <Problem>{problem}</Problem>}
+      {asked && (
+        <div className="space-y-2 rounded-lg border bg-card p-3" role="status" data-answer>
+          <p className="text-xs font-medium text-muted-foreground">{asked.question}</p>
+          {asked.answer.sources.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("ask.nothing")}</p>
+          ) : (
+            <>
+              <Cited text={asked.answer.text} sources={asked.answer.sources} />
+              <Sources label={t("ask.sources")} sources={asked.answer.sources} numbered />
+              <p className="text-xs text-muted-foreground">{t("ask.check", { model: asked.answer.model ?? "" })}</p>
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function AskPage() {
+  const t = mod.useT();
+  const ai = mod.useModule(aiContract);
+  const status = ai.queries.status.useQuery({});
+  return (
+    <main className="max-w-3xl space-y-4">
+      <header className="space-y-1">
+        <h1 className="text-2xl font-semibold">{t("ask.title")}</h1>
+        <p className="text-sm text-muted-foreground">{t("ask.intro")}</p>
+      </header>
+      {status.data && !(status.data.enabled && status.data.provider && status.data.knowledge) && (
+        <p className="text-sm text-muted-foreground">{!status.data.enabled ? t("status.off") : !status.data.knowledge ? t("ask.noKnowledge") : t("status.none")}</p>
+      )}
+      <AskKnowledge />
+    </main>
+  );
+}
+
+/** The AI web module: the settings and ask pages, nav entries, `DraftButton` and `AskKnowledge`. */
 export const aiWeb = mod.define({
-  pages: { settings: SettingsPage },
-  components: { DraftButton },
-  nav: [{ label: (t) => t("nav"), to: aiContract.pages.settings, order: 85 }],
+  pages: { settings: SettingsPage, ask: AskPage },
+  components: { DraftButton, AskKnowledge },
+  nav: [
+    { label: (t) => t("ask.nav"), to: aiContract.pages.ask, order: 61 },
+    { label: (t) => t("nav"), to: aiContract.pages.settings, order: 85 },
+  ],
 });
 export default aiWeb;

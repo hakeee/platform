@@ -1,11 +1,12 @@
 import { AiTimeoutError, AiUnavailableError, createAssistant, type Provider, type Task, type UsageEvent } from "@hakeee/ai";
-import { OperationError } from "@hakeee/module-host";
+import { OperationError, type AnyContract } from "@hakeee/module-host";
 import { defineServerModule, type Caller } from "@hakeee/module-host/server";
 import { isoOrNull, resolveOptions, type ModuleOptions } from "@hakeee/module-kit";
 import { and, eq, gte } from "drizzle-orm";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { aiContract, draftInput } from "./contract.js";
+import type { KnowledgeInput, Passage } from "@hakeee/module-kit/knowledge";
+import { aiContract, draftInput, type Source } from "./contract.js";
 import * as schema from "./schema.js";
 
 const { aiSetting, aiUsage } = schema;
@@ -15,12 +16,36 @@ export interface AiOptions extends ModuleOptions {
   providers: readonly Provider[];
   tasks: Readonly<Record<string, Task & { label: string }>>;
   timeoutMs?: number;
+  /**
+   * Knowledge sources: contracts with a `knowledge` query (`snippetsContract`).
+   * Drafts may draw on them and `ask` answers from them, always as the caller.
+   */
+  knowledge?: readonly AnyContract[];
+  /** Overrides for the built-in task that answers questions (its instructions, length). */
+  answerTask?: Partial<Task>;
 }
+
+/** Answers questions from the passages only, citing them. */
+export const ANSWER_TASK: Task = {
+  id: "knowledge-answer",
+  system: {
+    en: "You answer a team's questions from its own knowledge base. Use only the numbered passages given and cite them like [1]. If they don't answer the question, say so in one sentence. Be concise; lists are fine.",
+    cs: "Odpovídáš týmu na otázky z jeho vlastní znalostní báze. Používej jen očíslované úryvky a odkazuj na ně jako [1]. Když otázku nepokrývají, řekni to jednou větou. Piš stručně, klidně v bodech.",
+  },
+  temperature: 0.2,
+  maxChars: 4000,
+};
+
+const toSource = (p: Passage): Source => ({ ref: p.ref, title: p.title, heading: p.heading, link: p.link ?? null });
 
 export function createAiServer(options: AiOptions) {
   const { orgOf, now } = resolveOptions(options);
+  const sources = options.knowledge ?? [];
+  for (const c of sources) if (!("knowledge" in ((c as { queries?: object }).queries ?? {}))) throw new Error(`knowledge source "${c.id}" has no knowledge query`);
+  const answerTask = { ...ANSWER_TASK, ...options.answerTask };
   return defineServerModule({
     contract: aiContract,
+    requires: sources,
     schema,
     migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)),
     implement: (ctx) => {
@@ -53,11 +78,28 @@ export function createAiServer(options: AiOptions) {
         if (!t) throw new OperationError(400, `unknown AI task "${key}"`);
         return t;
       };
-      const prepare = (call: Caller, task: string) => {
+      const prepare = (call: Caller, task: string | Task) => {
         const orgId = orgOf(call);
         const s = settingsOf(orgId);
         if (!s.enabled) throw new OperationError(409, "AI is switched off for this organization");
-        return { t: taskOf(task), orgId, allowCloud: s.allowCloud, context: { org: orgId, user: call.userId } };
+        return { t: typeof task === "string" ? taskOf(task) : task, orgId, allowCloud: s.allowCloud, context: { org: orgId, user: call.userId } };
+      };
+      /** The best passages from every source, as the caller; a failing source is left out. */
+      const gather = async (call: Caller, input: Omit<KnowledgeInput, "limit">, limit = 6): Promise<Passage[]> => {
+        if (!sources.length) return [];
+        const use = ctx.use as unknown as (c: AnyContract) => { queries: { knowledge(call: Caller, input: KnowledgeInput): Promise<Passage[]> } };
+        const lists = await Promise.all(sources.map((c) => use(c).queries.knowledge(call, { ...input, limit }).catch(() => [] as Passage[])));
+        return lists
+          .flat()
+          .sort((a, b) => b.score - a.score)
+          .slice(0, limit);
+      };
+      /** A draft's knowledge: searched for its query, else its instruction and facts. */
+      const knowledgeFor = (call: Caller, input: typeof draftInput._output) => {
+        if (!input.knowledge) return Promise.resolve([]);
+        const { query, tags, refs } = input.knowledge;
+        const text = query?.trim() || [input.instruction, ...Object.values(input.facts ?? {})].filter((v) => v !== null && v !== undefined).join(" ");
+        return gather(call, { query: text, language: input.language, ...(tags ? { tags } : {}), ...(refs ? { refs } : {}) });
       };
       const asOperationError = (error: unknown) =>
         error instanceof AiUnavailableError ? new OperationError(503, error.message) : error instanceof AiTimeoutError ? new OperationError(504, error.message) : error;
@@ -83,8 +125,13 @@ export function createAiServer(options: AiOptions) {
           try {
             const { t, allowCloud, context } = prepare(call, parsed.data.task);
             if (!assistant.providerFor({ allowCloud })) throw new AiUnavailableError();
-            const stream = assistant.stream(t, parsed.data, { allowCloud, context });
-            return reply.type("text/plain; charset=utf-8").header("cache-control", "no-store").send(Readable.from(stream));
+            const knowledge = await knowledgeFor(call, parsed.data);
+            const stream = assistant.stream(t, { ...parsed.data, knowledge }, { allowCloud, context });
+            return reply
+              .type("text/plain; charset=utf-8")
+              .header("cache-control", "no-store")
+              .header("x-ai-sources", encodeURIComponent(JSON.stringify(knowledge.map(toSource))))
+              .send(Readable.from(stream));
           } catch (error) {
             const e = asOperationError(error);
             if (e instanceof OperationError) return reply.code(e.status).send({ error: e.message });
@@ -97,7 +144,7 @@ export function createAiServer(options: AiOptions) {
         queries: {
           status: (call) => {
             const s = settingsOf(orgOf(call));
-            return { enabled: s.enabled, allowCloud: s.allowCloud, provider: s.enabled ? assistant.providerFor({ allowCloud: s.allowCloud }) : null, tasks: Object.entries(options.tasks).map(([key, t]) => ({ key, label: t.label })) };
+            return { enabled: s.enabled, allowCloud: s.allowCloud, provider: s.enabled ? assistant.providerFor({ allowCloud: s.allowCloud }) : null, tasks: Object.entries(options.tasks).map(([key, t]) => ({ key, label: t.label })), knowledge: sources.length > 0 };
           },
           settings: (call) => settingsOf(orgOf(call)),
           usage: async (call, { days = 30 }) => {
@@ -120,9 +167,22 @@ export function createAiServer(options: AiOptions) {
         commands: {
           draft: async (call, input) => {
             const { t, allowCloud, context } = prepare(call, input.task);
+            const knowledge = await knowledgeFor(call, input);
             try {
-              const d = await assistant.draft(t, input, { allowCloud, context });
-              return { text: d.text, provider: d.provider, model: d.model, kind: d.kind, ms: d.ms };
+              const d = await assistant.draft(t, { ...input, knowledge }, { allowCloud, context });
+              return { text: d.text, provider: d.provider, model: d.model, kind: d.kind, ms: d.ms, sources: knowledge.map(toSource) };
+            } catch (error) {
+              throw asOperationError(error);
+            }
+          },
+          ask: async (call, { question, language, tags, refs }) => {
+            const { t, allowCloud, context } = prepare(call, answerTask);
+            const knowledge = await gather(call, { query: question, language, ...(tags ? { tags } : {}), ...(refs ? { refs } : {}) });
+            // Nothing on it: say so without asking a model to make something up.
+            if (!knowledge.length) return { text: "", sources: [], provider: null, model: null, kind: null, ms: 0 };
+            try {
+              const d = await assistant.draft(t, { language, instruction: question, knowledge }, { allowCloud, context });
+              return { text: d.text, provider: d.provider, model: d.model, kind: d.kind, ms: d.ms, sources: knowledge.map(toSource) };
             } catch (error) {
               throw asOperationError(error);
             }

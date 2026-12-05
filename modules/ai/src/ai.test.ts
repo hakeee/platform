@@ -1,4 +1,7 @@
 import { fakeProvider } from "@hakeee/ai";
+import { defineContract } from "@hakeee/module-host";
+import { defineServerModule } from "@hakeee/module-host/server";
+import { knowledgeQuery, rankPassages } from "@hakeee/module-kit/knowledge";
 import { createTestHost } from "@hakeee/testing";
 import { describe, expect, it } from "vitest";
 import { aiContract } from "./contract.js";
@@ -45,5 +48,54 @@ describe("ai module", () => {
     await ai.commands.saveSettings(as(1, 1), { enabled: false, allowCloud: false });
     await expect(ai.commands.draft(as(2, 1), { task: "lessonNote", language: "en" })).rejects.toThrow(/switched off/);
     expect((await ai.commands.draft(as(2, 2), { task: "lessonNote", language: "en" })).kind).toBe("local");
+  });
+
+  it("drafts from the knowledge base and answers questions from it only, as the caller", async () => {
+    // A knowledge source: a module with a `knowledge` query. Org 2 has its own page.
+    const docsContract = defineContract({ id: "docs", version: 1, queries: { knowledge: knowledgeQuery } });
+    const pages = [
+      { org: 1, ref: "doc:1", title: "Recall", heading: "On a long line", text: "Reward every return with a treat." },
+      { org: 1, ref: "doc:2", title: "Price list", heading: null, text: "A lesson is 450 CZK." },
+      { org: 2, ref: "doc:3", title: "Recall (other org)", heading: null, text: "Never reward recall." },
+    ];
+    const docs = defineServerModule({
+      contract: docsContract,
+      implement: () => ({
+        queries: {
+          knowledge: (call, { query, limit, refs }) => {
+            const mine = pages.filter((p) => p.org === call.orgId && (!refs || refs.includes(p.ref)));
+            // Like snippets: hand-picked pages come whole when there's nothing to search for.
+            const found = refs && !query.trim() ? mine.map((p) => ({ ...p, score: 0 })) : rankPassages(query, mine, limit);
+            return found.map(({ org: _, ...p }) => ({ ...p, link: { module: "docs", page: "page", params: { id: p.ref.slice(4) } } }));
+          },
+        },
+      }),
+    });
+    const prompts: string[] = [];
+    const provider = fakeProvider((r) => (prompts.push(r.messages[1]!.content), "Reward each return [1]."));
+    const t = createTestHost([docs, createAiServer({ providers: [provider], tasks, knowledge: [docsContract] })], { authorize: authorize as never });
+    const ai = t.host.client(aiContract);
+
+    expect((await ai.queries.status(t.as(2, 1), {})).knowledge).toBe(true);
+    const answer = await ai.commands.ask(t.as(2, 1), { question: "How do we reward recall?", language: "en" });
+    expect(answer).toMatchObject({ text: "Reward each return [1].", kind: "local", sources: [{ ref: "doc:1", title: "Recall", heading: "On a long line", link: { module: "docs", page: "page", params: { id: "1" } } }] });
+    expect(prompts[0]).toContain("[1] Recall — On a long line\nReward every return with a treat.");
+    expect(prompts[0]).not.toContain("other org");
+    // Nothing on it: no model is asked.
+    expect(await ai.commands.ask(t.as(2, 1), { question: "Where do we park?", language: "en" })).toMatchObject({ text: "", sources: [], provider: null });
+    expect(prompts).toHaveLength(1);
+
+    const draft = await ai.commands.draft(t.as(2, 1), { task: "lessonNote", language: "en", facts: { lesson: "recall" }, knowledge: {} });
+    expect(draft.sources.map((s) => s.ref)).toEqual(["doc:1"]);
+    const picked = await ai.commands.draft(t.as(2, 1), { task: "lessonNote", language: "en", knowledge: { refs: ["doc:2"] } });
+    expect(picked.sources.map((s) => s.ref)).toEqual(["doc:2"]);
+    expect(prompts.at(-1)).toContain("A lesson is 450 CZK.");
+    // Without `knowledge` a draft doesn't search.
+    expect((await ai.commands.draft(t.as(2, 1), { task: "lessonNote", language: "en", facts: { lesson: "recall" } })).sources).toEqual([]);
+  });
+
+  it("refuses a knowledge source without a knowledge query", () => {
+    const plain = defineContract({ id: "plain", version: 1 });
+    expect(() => createAiServer({ providers: [], tasks, knowledge: [plain] })).toThrow(/no knowledge query/);
   });
 });
