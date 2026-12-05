@@ -27,8 +27,12 @@ export default defineConfig({
       // The app provides these, one copy each: React contexts (react-query,
       // module-host's host, vault-service's client) only work if the screens
       // and the app share the same module instance.
+      // TanStack Table stays an import (it's a dependency, installed next to
+      // ui): its store uses React's CommonJS use-sync-external-store shim,
+      // which only the app's bundler can turn into ES modules.
       external: (id) =>
         ["react", "react-dom", "react/jsx-runtime", "@tanstack/react-query"].includes(id) ||
+        id.startsWith("@tanstack/react-table") ||
         id.startsWith("@hakeee/module-host") ||
         id.startsWith("@hakeee/vault-service-react"),
     },
