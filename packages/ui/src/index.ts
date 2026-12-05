@@ -12,6 +12,7 @@ export * from "./components/Label.js";
 export * from "./components/Checkbox.js";
 export * from "./components/Table.js";
 export * from "./components/DataTable.js";
+export * from "./components/BlockEditor.js";
 export * from "./components/Popover.js";
 export * from "./components/DropdownMenu.js";
 export * from "./components/Tabs.js";
