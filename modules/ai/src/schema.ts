@@ -29,3 +29,25 @@ export const aiUsage = sqliteTable(
   },
   (t) => [index("ai_usage_org_idx").on(t.orgId, t.createdAt)],
 );
+
+/** System prompts people write: the org's (`ownerId` null) or someone's own. */
+export const aiPrompt = sqliteTable(
+  "ai_prompt",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    orgId: integer("org_id").notNull(),
+    /** Null: the whole org sees it; else only this user. */
+    ownerId: integer("owner_id"),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    system: text("system").notNull(),
+    /** Draw on the knowledge base by default. */
+    knowledge: integer("knowledge", { mode: "boolean" }).notNull().default(false),
+    /** JSON string[]: only pages with these tags. */
+    knowledgeTags: text("knowledge_tags").notNull().default("[]"),
+    createdBy: integer("created_by"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [index("ai_prompt_org_idx").on(t.orgId, t.ownerId)],
+);

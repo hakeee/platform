@@ -1,7 +1,7 @@
 import { fakeProvider } from "@hakeee/ai";
 import { defineContract } from "@hakeee/module-host";
-import { defineServerModule } from "@hakeee/module-host/server";
-import { knowledgeQuery, rankPassages } from "@hakeee/module-kit/knowledge";
+import { defineServerModule, type ServerContext } from "@hakeee/module-host/server";
+import { contextQuery, knowledgeQuery, rankPassages } from "@hakeee/module-kit/knowledge";
 import { createTestHost } from "@hakeee/testing";
 import { describe, expect, it } from "vitest";
 import { aiContract } from "./contract.js";
@@ -111,5 +111,104 @@ describe("ai module", () => {
   it("refuses a knowledge source without a knowledge query", () => {
     const plain = defineContract({ id: "plain", version: 1 });
     expect(() => createAiServer({ providers: [], tasks, knowledge: [plain] })).toThrow(/no knowledge query/);
+  });
+
+  it("keeps the org's prompts and people's own, each editable by whom it belongs to", async () => {
+    let privacy!: ServerContext<any, any, any>["privacy"];
+    const coordinator = defineServerModule({ id: "coord", setup: (ctx) => void (privacy = ctx.privacy) });
+    const t = createTestHost([createAiServer({ providers: [fakeProvider(() => "x")], tasks }), coordinator], { authorize: authorize as never });
+    const ai = t.host.client(aiContract);
+    const keys = async (user: number, org = 1) => (await ai.queries.prompts(t.as(user, org), { language: "cs" })).map((p) => `${p.key}|${p.name}|${p.scope}|${p.editable}`);
+
+    expect(await keys(2)).toEqual(["assistant|Asistent|builtin|false", "task:lessonNote|Lesson note|app|false"]);
+    await expect(ai.commands.savePrompt(t.as(2, 1), { name: "Reply to a client", system: "Write a friendly reply.", scope: "org" })).rejects.toThrow(/ai:manage/);
+    const org = await ai.commands.savePrompt(t.as(1, 1), { name: "Reply to a client", system: "Write a friendly reply.", scope: "org", knowledge: true, tags: ["replies"] });
+    expect(org).toMatchObject({ scope: "org", editable: true, knowledge: true, tags: ["replies"], system: "Write a friendly reply." });
+    const mine = await ai.commands.savePrompt(t.as(2, 1), { name: "Bullet summary", system: "Summarize in bullets.", scope: "mine" });
+    expect(await keys(2)).toEqual([...(await keys(3)).slice(0, 3), `${mine.key}|Bullet summary|mine|true`]);
+    expect((await keys(2)).at(2)).toBe(`${org.key}|Reply to a client|org|false`);
+    // Others don't see my prompts; other orgs don't see the org's.
+    expect(await keys(3)).toHaveLength(3);
+    expect(await keys(2, 2)).toHaveLength(2);
+    const id = Number(mine.key.slice(7));
+    await expect(ai.commands.savePrompt(t.as(3, 1), { id, name: "Mine now", system: "x", scope: "mine" })).rejects.toThrow(/no such prompt/);
+    await expect(ai.commands.savePrompt(t.as(2, 1), { id: Number(org.key.slice(7)), name: "Changed", system: "x", scope: "org" })).rejects.toThrow(/ai:manage/);
+    expect(await ai.commands.savePrompt(t.as(2, 1), { id, name: "Bullets", system: "Summarize in three bullets.", scope: "mine" })).toMatchObject({ name: "Bullets" });
+    await expect(ai.commands.removePrompt(t.as(2, 1), { id: Number(org.key.slice(7)) })).rejects.toThrow(/ai:manage/);
+
+    expect(await privacy.run("export", t.as(1, 1), "user", 2)).toEqual([{ module: "ai", result: { aiPrompts: [{ name: "Bullets", system: "Summarize in three bullets." }] } }]);
+    expect(await privacy.run("erase", t.as(1, 1), "user", 1)).toEqual([{ module: "ai", result: { anonymized: 1, deleted: 0 } }]);
+    expect(await privacy.run("erase", t.as(1, 1), "user", 2)).toEqual([{ module: "ai", result: { anonymized: 0, deleted: 1 } }]);
+    expect(await keys(2)).toHaveLength(3);
+    expect(await ai.commands.removePrompt(t.as(1, 1), { id: Number(org.key.slice(7)) })).toEqual({ ok: true });
+  });
+
+  it("converses with a picked prompt about the app's records, drawing on the knowledge base", async () => {
+    // A context source: the app's clients, per org, and what it says about them.
+    const clientsContract = defineContract({ id: "clients", version: 1, queries: { context: contextQuery } });
+    const people = [
+      { org: 1, id: 4, name: "Anna Malá", dog: "Rex" },
+      { org: 2, id: 5, name: "Other org's client", dog: "Max" },
+    ];
+    const clients = defineServerModule({
+      contract: clientsContract,
+      implement: () => ({
+        queries: {
+          context: (call, { refs, query }) =>
+            people
+              .filter((p) => p.org === call.orgId && (refs ? refs.includes(`client:${p.id}`) : p.name.toLowerCase().includes(query!.toLowerCase())))
+              .map((p) => ({ ref: `client:${p.id}`, title: `Client ${p.name}`, facts: { dog: p.dog }, text: "", link: null })),
+        },
+      }),
+    });
+    const docsContract = defineContract({ id: "docs", version: 1, queries: { knowledge: knowledgeQuery } });
+    const docs = defineServerModule({
+      contract: docsContract,
+      implement: () => ({ queries: { knowledge: (_call, { query, limit }) => rankPassages(query, [{ ref: "doc:1", title: "Replies", heading: null, text: "Sign replies with the trainer's first name." }], limit) } }),
+    });
+    // A second source saying something about the same client, like notes.
+    const memosContract = defineContract({ id: "memos", version: 1, queries: { context: contextQuery } });
+    const memos = defineServerModule({
+      contract: memosContract,
+      implement: () => ({ queries: { context: (_call, { refs = [] }) => refs.filter((r) => r === "client:4").map((ref) => ({ ref, title: "Notes", facts: {}, text: "Recall 8 of 10.", link: null })) } }),
+    });
+    const seen: { role: string; content: string }[][] = [];
+    const provider = fakeProvider((r) => (seen.push(r.messages.map((m) => ({ role: m.role, content: m.content }))), seen.length === 1 ? "Hi Anna, Rex did well. — Eva [1]" : "Rex did well. — Eva"));
+    const t = createTestHost([clients, memos, docs, createAiServer({ providers: [provider], tasks, knowledge: [docsContract], context: [clientsContract, memosContract] })], { authorize: authorize as never });
+    const ai = t.host.client(aiContract);
+
+    expect((await ai.queries.status(t.as(2, 1), {})).context).toBe(true);
+    expect(await ai.queries.findContext(t.as(2, 1), { query: "anna", language: "en" })).toEqual([{ ref: "client:4", title: "Client Anna Malá", link: null }]);
+    expect(await ai.queries.findContext(t.as(2, 2), { query: "anna", language: "en" })).toEqual([]);
+    expect(await ai.queries.findContext(t.as(2, 1), { refs: ["client:4", "client:5"], language: "en" })).toEqual([{ ref: "client:4", title: "Client Anna Malá", link: null }]);
+
+    const prompt = await ai.commands.savePrompt(t.as(2, 1), { name: "Client reply", system: "Write a short reply to the client.", scope: "mine", knowledge: true });
+    const question = { role: "user" as const, content: "Write how the replies should be signed for Rex's owner." };
+    const first = await ai.commands.chat(t.as(2, 1), { prompt: prompt.key, language: "en", messages: [question], context: ["client:4", "client:5"] });
+    expect(first).toMatchObject({ text: "Hi Anna, Rex did well. — Eva [1]", general: false, sources: [{ ref: "doc:1" }], context: [{ ref: "client:4", title: "Client Anna Malá" }] });
+    expect(seen[0]![0]!.content).toMatch(/^Write a short reply to the client\./);
+    expect(seen[0]![0]!.content).toContain("## Client Anna Malá\n- dog: Rex\nNotes:\nRecall 8 of 10.");
+    expect(seen[0]![0]!.content).not.toContain("Max");
+    expect(seen[0]![0]!.content).toContain("[1] Replies\nSign replies");
+
+    // Refining: the whole conversation goes back; the knowledge is still found through the first question.
+    const refined = await ai.commands.chat(t.as(2, 1), { prompt: prompt.key, language: "en", messages: [question, { role: "assistant", content: first.text }, { role: "user", content: "Shorter." }], context: ["client:4"] });
+    expect(refined.sources).toHaveLength(1);
+    expect(seen[1]!.map((m) => m.role)).toEqual(["system", "user", "assistant", "user"]);
+    expect(seen[1]!.at(-1)!.content).toBe("Shorter.");
+    const used = t.sqlite.prepare("SELECT task FROM ai_usage ORDER BY id").all() as { task: string }[];
+    expect(used.map((u) => u.task)).toEqual(["custom", "custom"]);
+
+    // The built-in assistant by default; knowledge can be turned off; someone else's prompt is unknown.
+    await ai.commands.chat(t.as(2, 1), { language: "en", messages: [{ role: "user", content: "Hello" }], knowledge: { enabled: false } });
+    expect(seen[2]![0]!.content).toMatch(/^You help a team/);
+    expect(seen[2]![0]!.content).not.toContain("knowledge base:");
+    await expect(ai.commands.chat(t.as(3, 1), { prompt: prompt.key, language: "en", messages: [question] })).rejects.toThrow(/unknown prompt/);
+    await expect(ai.commands.chat(t.as(2, 1), { language: "en", messages: [{ role: "assistant", content: "x" }] })).rejects.toThrow(/person's message/);
+  });
+
+  it("refuses a context source without a context query", () => {
+    const plain = defineContract({ id: "plain", version: 1 });
+    expect(() => createAiServer({ providers: [], tasks, context: [plain] })).toThrow(/no context query/);
   });
 });

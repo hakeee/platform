@@ -42,6 +42,74 @@ export const answerDto = z.object({
 });
 export type Answer = z.infer<typeof answerDto>;
 
+/**
+ * A system prompt to start a conversation with: the built-in assistant, one
+ * of the app's tasks, or one people wrote for the org or themselves.
+ */
+export const promptDto = z.object({
+  /** `assistant`, `task:<key>` or `prompt:<id>`. */
+  key: z.string(),
+  name: z.string(),
+  description: z.string(),
+  /** The instructions, for prompts people wrote (null for built-in ones and the app's). */
+  system: z.string().nullable(),
+  scope: z.enum(["builtin", "app", "org", "mine"]),
+  /** The caller may change or remove it. */
+  editable: z.boolean(),
+  /** Draws on the knowledge base by default, only pages with `tags` if any. */
+  knowledge: z.boolean(),
+  tags: z.array(z.string()),
+});
+export type Prompt = z.infer<typeof promptDto>;
+
+export const savePromptInput = z.object({
+  /** Changes this one; else a new prompt. */
+  id: z.number().int().optional(),
+  name: z.string().trim().min(1).max(80),
+  description: z.string().trim().max(300).optional(),
+  system: z.string().trim().min(1).max(4000),
+  /** `org`: everyone in the org sees it (needs ai:manage); `mine`: only me. */
+  scope: z.enum(["org", "mine"]),
+  knowledge: z.boolean().optional(),
+  tags: z.array(z.string().max(40)).max(20).optional(),
+});
+
+/** One turn of a conversation. */
+export const chatTurn = z.object({ role: z.enum(["user", "assistant"]), content: z.string().max(20_000) });
+export type ChatTurn = z.infer<typeof chatTurn>;
+
+export const chatInput = z.object({
+  /** A prompt's key (`prompts`); default the built-in assistant. */
+  prompt: z.string().max(80).optional(),
+  language: z.string().regex(/^[a-z]{2,3}$/),
+  /** The conversation so far, ending with the person's message (a question, or "shorter" to refine the last answer). */
+  messages: z.array(chatTurn).min(1).max(40),
+  /** Records it's about (`client:4`), read from the context sources as the caller. */
+  context: z.array(z.string().max(80)).max(20).optional(),
+  /** Draw on the knowledge base (searched with the person's messages); default the prompt's setting. */
+  knowledge: z
+    .object({
+      enabled: z.boolean(),
+      tags: z.array(z.string().max(40)).max(20).optional(),
+      refs: z.array(z.string().max(80)).max(50).optional(),
+    })
+    .optional(),
+});
+
+/** A record a conversation was about, as its source named it. */
+export const contextRefDto = z.object({
+  ref: z.string(),
+  title: z.string(),
+  link: sourceDto.shape.link,
+});
+export type ContextRef = z.infer<typeof contextRefDto>;
+
+export const chatDto = answerDto.extend({
+  /** The records given to the model (a record can come with several items: the client, the notes about them). */
+  context: z.array(contextRefDto),
+});
+export type ChatReply = z.infer<typeof chatDto>;
+
 export const settingsDto = z.object({
   enabled: z.boolean(),
   /** The org agreed to send text to a cloud model. */
@@ -72,6 +140,20 @@ export interface DraftButtonProps {
   label?: string;
 }
 
+/** Props of the assistant panel: pick a prompt, attach records, ask and refine. */
+export interface AssistantProps {
+  /** Records the conversation is about, attached from the start (`["client:4"]`); people can add and remove more. */
+  context?: readonly string[];
+  /** The prompt picked at first (a key from `prompts`). */
+  prompt?: string;
+  /** Only knowledge-base pages with these tags. */
+  tags?: readonly string[];
+  /** Shows "Use this" under answers: put the text into the page's editor. */
+  onUse?: (text: string) => void;
+  /** A heading over the panel; none by default. */
+  title?: string;
+}
+
 /** Props of the "ask the knowledge base" panel. */
 export interface AskKnowledgeProps {
   /** Only pages with these tags. */
@@ -81,7 +163,9 @@ export interface AskKnowledgeProps {
 }
 
 /**
- * AI drafting for an org, and questions answered from its knowledge base
+ * AI drafting for an org, conversations with system prompts people pick or
+ * write (about the app's records: modules with a `context` query), and
+ * questions answered from its knowledge base
  * (modules with a `knowledge` query, e.g. snippets' pages; searched as the
  * caller, so the AI sees only what they could open). Which tasks exist (registered by the app), whether
  * AI is on, and whether text may go to a cloud model (an explicit, recorded
@@ -105,10 +189,20 @@ export const aiContract = defineContract({
         tasks: z.array(z.object({ key: z.string(), label: z.string() })),
         /** Whether there's a knowledge base to draw on. */
         knowledge: z.boolean(),
+        /** Whether conversations can be about the app's records (context sources). */
+        context: z.boolean(),
       }),
       vault: false,
     },
     settings: { input: z.object({}), output: settingsDto, vault: false },
+    /** The prompts the caller can start with: the built-in assistant, the app's tasks, the org's and their own. */
+    prompts: { input: z.object({ language: z.string().regex(/^[a-z]{2,3}$/) }), output: z.array(promptDto), vault: false },
+    /** Records to attach to a conversation, found by name in the context sources, or named by `refs` (for their titles). */
+    findContext: {
+      input: z.object({ query: z.string().trim().max(200).optional(), refs: z.array(z.string().max(80)).max(20).optional(), language: z.string().regex(/^[a-z]{2,3}$/) }),
+      output: z.array(contextRefDto),
+      vault: false,
+    },
     usage: {
       input: z.object({ days: z.number().int().min(1).max(366).optional() }),
       output: z.array(z.object({ task: z.string(), provider: z.string(), kind: z.string(), calls: z.number(), failed: z.number(), avgMs: z.number(), inputChars: z.number(), outputChars: z.number() })),
@@ -120,12 +214,16 @@ export const aiContract = defineContract({
     settings: { path: "/ai", params: z.object({}) },
     /** Questions to the knowledge base, answered with the pages they come from. */
     ask: { path: "/ai/ask", params: z.object({}) },
+    /** The org's and my own system prompts. */
+    prompts: { path: "/ai/prompts", params: z.object({}) },
   },
   components: {
     /** Drafts a text for an editor; shows nothing while AI is off or no model is available. */
     DraftButton: component<DraftButtonProps>(),
     /** A question box answering from the knowledge base, citing its pages; nothing while AI is off or there's no knowledge base. */
     AskKnowledge: component<AskKnowledgeProps>(),
+    /** A conversation with a picked prompt, about attached records, drawing on the knowledge base; answers can be refined and used. */
+    Assistant: component<AssistantProps>(),
   },
   commands: {
     draft: { input: draftInput, output: draftDto, vault: false },
@@ -144,6 +242,14 @@ export const aiContract = defineContract({
       output: answerDto,
       vault: false,
     },
+    /**
+     * One turn of a conversation: the prompt's instructions, the attached
+     * records (`context`) and the knowledge base's passages for the person's
+     * messages, then the turns. Answers cite passages like ask's.
+     */
+    chat: { input: chatInput, output: chatDto, vault: false },
+    savePrompt: { input: savePromptInput, output: promptDto, vault: false },
+    removePrompt: { input: z.object({ id: z.number().int() }), output: z.object({ ok: z.literal(true) }), vault: false },
     saveSettings: { input: z.object({ enabled: z.boolean(), allowCloud: z.boolean(), consentText: z.string().max(2000).optional() }), output: settingsDto, vault: false },
   },
 });

@@ -3,7 +3,7 @@ import { fakeProvider, type Provider } from "@hakeee/ai";
 import { defineContract } from "@hakeee/module-host";
 import { defineServerModule } from "@hakeee/module-host/server";
 import { createWebHost, memoryHistory, webModule, type PageProps } from "@hakeee/module-host/web";
-import { knowledgeQuery, rankPassages } from "@hakeee/module-kit/knowledge";
+import { contextQuery, knowledgeQuery, rankPassages } from "@hakeee/module-kit/knowledge";
 import { createTestHost } from "@hakeee/testing";
 import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -138,16 +138,21 @@ const docsServer = defineServerModule({
 const docs = webModule({ contract: docsContract });
 const docsWeb = docs.define({ pages: { page: ({ params }: PageProps<typeof docsContract.pages.page>) => <h1>Stránka {params.id}</h1> } });
 
+// An app's help page with the knowledge box on it.
+const helpContract = defineContract({ id: "help", version: 1, pages: { ask: { path: "/help", params: z.object({}) } } });
+const help = webModule({ contract: helpContract, requires: [aiContract] });
+const helpWeb = help.define({ pages: { ask: () => <help.Component of={aiContract.components.AskKnowledge} /> } });
+
 describe("knowledge", () => {
   function setupKnowledge(path: string) {
     const t = createTestHost([docsServer, createAiServer({ providers: [fakeProvider(() => "Na šňůře **odměňte** každý návrat [1].")], tasks, knowledge: [docsContract] })], {
       authorize: (async (caller: { userId: number }, action: string) => access(caller, action)) as never,
     });
-    return mountWeb(t, { serve: [aiContract, docsContract], modules: [lessonsWeb, aiWeb, docsWeb], path, language: "cs", userId: 2, access });
+    return mountWeb(t, { serve: [aiContract, docsContract], modules: [lessonsWeb, aiWeb, docsWeb, helpWeb], path, language: "cs", userId: 2, access });
   }
 
   it("answers a question from the pages, citing and linking them", async () => {
-    const { history } = setupKnowledge("/ai/ask");
+    const { history } = setupKnowledge("/help");
     await type(await until(() => byLabel("Otázka")), "Jak učíme přivolání na šňůře?");
     await submit(byLabel("Otázka"));
     await until(() => expect(document.querySelector("[data-answer]")?.textContent).toContain("Na šňůře odměňte každý návrat"));
@@ -187,5 +192,95 @@ describe("knowledge", () => {
     mountWeb(t, { serve: [aiContract, docsContract], modules: [web, aiWeb, docsWeb], path: "/lessons/note", language: "cs", userId: 2 });
     await click(await until(() => button("Napsat koncept s AI")));
     await until(() => expect(document.querySelector("[data-sources]")?.textContent).toContain("Podle: Přivolání — Na dlouhé šňůře"));
+  });
+});
+
+// A context source: the app's clients.
+const clientsContract = defineContract({ id: "clients", version: 1, queries: { context: contextQuery } });
+const CLIENTS = [{ id: 4, name: "Anna Malá", dog: "Rex" }, { id: 7, name: "Petr Novák", dog: "Bára" }];
+const clientsServer = defineServerModule({
+  contract: clientsContract,
+  implement: () => ({
+    queries: {
+      context: (_call, { refs, query }) =>
+        CLIENTS.filter((c) => (refs ? refs.includes(`client:${c.id}`) : c.name.toLowerCase().includes((query ?? "").toLowerCase()))).map((c) => ({
+          ref: `client:${c.id}`,
+          title: `Klient ${c.name}`,
+          facts: { pes: c.dog },
+          text: "",
+          link: null,
+        })),
+    },
+  }),
+});
+
+describe("assistant", () => {
+  function setupAssistant(path: string, userId = 2, reply: (system: string, last: string) => string = (_s, last) => `Odpověď na: ${last}`) {
+    const seen: string[] = [];
+    const provider = fakeProvider((r) => (seen.push(r.messages[0]!.content), reply(r.messages[0]!.content, r.messages.at(-1)!.content)));
+    const t = createTestHost([docsServer, clientsServer, createAiServer({ providers: [provider], tasks, knowledge: [docsContract], context: [clientsContract] })], {
+      authorize: (async (caller: { userId: number }, action: string) => access(caller, action)) as never,
+    });
+    const used: string[] = [];
+    const ClientPage = () => <help.Component of={aiContract.components.Assistant} context={["client:4"]} onUse={(text) => used.push(text)} />;
+    const page = help.define({ pages: { ask: ClientPage } });
+    const web = mountWeb(t, { serve: [aiContract, docsContract, clientsContract], modules: [aiWeb, docsWeb, page], path, language: "cs", userId, access });
+    return { ...t, web, seen, used, ai: t.host.client(aiContract) };
+  }
+  const replies = () => [...document.querySelectorAll("[data-reply]")];
+
+  it("talks about the attached client, then refines and uses the answer", async () => {
+    const { seen, used } = setupAssistant("/help");
+    await until(() => expect(document.querySelector("[data-context='client:4']")?.textContent).toContain("Klient Anna Malá"));
+    // Another client, found by name.
+    await type(byLabel("Přidat klienta nebo záznam…"), "petr");
+    const option = await until(() => {
+      const found = [...document.querySelectorAll<HTMLElement>("[role=option]")].find((o) => o.textContent?.includes("Petr Novák"));
+      if (!found) throw new Error("no option yet");
+      return found;
+    });
+    await click(option);
+    await until(() => expect(document.querySelector("[data-context='client:7']")).not.toBeNull());
+    await click(byLabel("Odebrat Klient Petr Novák"));
+    expect(document.querySelector("[data-context='client:7']")).toBeNull();
+
+    await type(byLabel("Zpráva"), "Napiš shrnutí lekce.");
+    await submit(byLabel("Zpráva"));
+    await until(() => expect(replies()[0]?.textContent).toContain("Odpověď na: Napiš shrnutí lekce."));
+    expect(seen[0]).toContain("## Klient Anna Malá\n- pes: Rex");
+    expect(seen[0]).not.toContain("Petr");
+
+    await click(button("Kratší"));
+    await until(() => expect(replies()).toHaveLength(2));
+    expect(replies()[1]!.textContent).toContain("Odpověď na: Zkrať to.");
+    // Refining is offered under the last answer only.
+    expect(replies()[0]!.textContent).not.toContain("Kratší");
+    await click(replies()[1]!.querySelector<HTMLButtonElement>("button")!);
+    expect(used).toEqual(["Odpověď na: Zkrať to."]);
+
+    await click(button("Nová konverzace"));
+    expect(replies()).toHaveLength(0);
+  });
+
+  it("starts with a prompt someone wrote, from the prompts page", async () => {
+    const { web, seen, ai, as } = setupAssistant("/ai/prompts");
+    await click(await until(() => button("Nové pokyny")));
+    await type(byLabel("Název"), "Odpověď klientovi");
+    await type(byLabel("Pokyny"), "Piš krátké odpovědi klientům.");
+    // Only managers share prompts with the org: user 2 doesn't get to choose.
+    expect(document.querySelector("input[type=radio]")).toBeNull();
+    await click(button("Uložit"));
+    await until(() => expect(document.querySelector("[aria-label='Moje']")?.textContent).toContain("Odpověď klientovi"));
+    const [mine] = (await ai.queries.prompts(as(2, 1), { language: "cs" })).filter((p) => p.scope === "mine");
+
+    web.history.push("/help");
+    const picker = await until(() => byLabel<HTMLSelectElement>("Pokyny"));
+    await until(() => expect([...picker.options].map((o) => o.textContent)).toContain("Odpověď klientovi"));
+    picker.value = mine!.key;
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+    await type(byLabel("Zpráva"), "Ahoj");
+    await submit(byLabel("Zpráva"));
+    await until(() => expect(replies()).toHaveLength(1));
+    expect(seen[0]).toMatch(/^Piš krátké odpovědi klientům\./);
   });
 });
