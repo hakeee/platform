@@ -16,6 +16,16 @@ import {
   CardTitle,
   Checkbox,
   ChoiceTile,
+  DataTable,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  type DataColumn,
   Combobox,
   CopyField,
   DateRangePicker,
@@ -96,7 +106,7 @@ import {
   stripes,
   type TimelineRow,
 } from "@hakeee/ui";
-import { CalendarDays, Dog, Inbox, Mail, MapPin, Plus, Trash2, Users } from "lucide-react";
+import { CalendarDays, Dog, ExternalLink, Inbox, Mail, MapPin, Pencil, Plus, Trash2, Users } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { Code } from "../Code.js";
 
@@ -118,9 +128,10 @@ const SECTIONS = [
   ["timeline", "Timeline"],
   ["availability", "AvailabilityGrid"],
   ["tabs", "Tabs"],
-  ["overlays", "Dialog, Sheet, useConfirm"],
+  ["overlays", "Dialog, Sheet, Popover, DropdownMenu, useConfirm"],
   ["saved", "SavedBadge, CopyField"],
   ["table", "Table"],
+  ["datatable", "DataTable (5000 rows)"],
   ["log", "LogView"],
   ["embed", "EmbedFrame"],
   ["swatches", "Swatch, SwatchPicker, SwatchLegend"],
@@ -189,6 +200,7 @@ export function GalleryPage() {
       <Overlays />
       <Saved />
       <TableSection />
+      <DataTableSection />
       <Log />
       <Embed />
       <Swatches />
@@ -943,7 +955,11 @@ function Overlays() {
   const confirm = useConfirm();
   const [answer, setAnswer] = useState<string>("");
   return (
-    <Section id="overlays" title="Dialog, Sheet, useConfirm" intro="Dialog for a focused task, Sheet for details beside a list (the task board uses it), useConfirm instead of window.confirm.">
+    <Section
+      id="overlays"
+      title="Dialog, Sheet, Popover, DropdownMenu, useConfirm"
+      intro="Dialog for a focused task, Sheet for details beside a list (the task board uses it), Popover for a small panel by its button (DataTable's column options), DropdownMenu for commands (row actions), useConfirm instead of window.confirm."
+    >
       <Example
         code={`<Dialog>
   <DialogTrigger asChild><Button>New client</Button></DialogTrigger>
@@ -983,6 +999,48 @@ function Overlays() {
               <p className="mt-4 text-sm">Details of the thing clicked in the list go here.</p>
             </SheetContent>
           </Sheet>
+        </div>
+      </Example>
+      <Example
+        code={`<Popover><PopoverTrigger asChild><Button>Filter</Button></PopoverTrigger><PopoverContent>…</PopoverContent></Popover>
+<DropdownMenu>
+  <DropdownMenuTrigger asChild><Button>Actions</Button></DropdownMenuTrigger>
+  <DropdownMenuContent>
+    <DropdownMenuItem onSelect={edit}><Pencil /> Edit</DropdownMenuItem>
+    <DropdownMenuSeparator />
+    <DropdownMenuItem destructive onSelect={remove}><Trash2 /> Delete</DropdownMenuItem>
+  </DropdownMenuContent>
+</DropdownMenu>`}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="secondary">Open a popover</Button>
+            </PopoverTrigger>
+            <PopoverContent className="space-y-2">
+              <p className="font-medium">Only paid</p>
+              <Field label="At least (CZK)">
+                <Input type="number" defaultValue={1000} />
+              </Field>
+            </PopoverContent>
+          </Popover>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="secondary">Actions</Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem onSelect={() => setAnswer("Edit chosen.")}>
+                <Pencil /> Edit
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setAnswer("Email chosen.")}>
+                <Mail /> Email
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem destructive onSelect={() => setAnswer("Delete chosen.")}>
+                <Trash2 /> Delete
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </Example>
       <Example
@@ -1055,6 +1113,130 @@ function TableSection() {
             ))}
           </TableBody>
         </Table>
+      </Example>
+    </Section>
+  );
+}
+
+interface DemoClient {
+  id: number;
+  name: string;
+  dog: string;
+  city: string;
+  course: string;
+  sessions: number;
+  paid: number;
+  since: string;
+  tags: string[];
+}
+
+/** 5000 made-up clients, the same every time. */
+function demoClients(): DemoClient[] {
+  const first = ["Anna", "Karel", "Lucie", "Petr", "Eva", "Jan", "Tereza", "Martin", "Hana", "Ondřej", "Žaneta", "Čeněk"];
+  const last = ["Malá", "Veselý", "Horáková", "Novák", "Dvořáková", "Svoboda", "Černá", "Procházka", "Kučerová", "Šimek"];
+  const dogs = ["Rex", "Bára", "Max", "Luna", "Ben", "Aida", "Ťapka", "Ronny", "Bella", "Čiko"];
+  const cities = ["Praha", "Brno", "Ostrava", "Plzeň", "Olomouc"];
+  const courses = ["Puppies", "Agility A", "Scent work", "Obedience", "Private"];
+  const tags = ["family discount", "nervous dog", "newsletter", "second dog"];
+  let seed = 7;
+  const rnd = (n: number) => ((seed = (seed * 16807) % 2147483647), seed % n);
+  return Array.from({ length: 5000 }, (_, i) => {
+    const sessions = rnd(16);
+    return {
+      id: i + 1,
+      name: `${first[rnd(first.length)]} ${last[rnd(last.length)]}`,
+      dog: dogs[rnd(dogs.length)]!,
+      city: cities[rnd(cities.length)]!,
+      course: courses[rnd(courses.length)]!,
+      sessions,
+      paid: sessions * 450 - (rnd(4) === 0 ? 450 : 0),
+      since: new Date(Date.UTC(2022, 0, 1) + rnd(1600) * 86_400_000).toISOString().slice(0, 10),
+      tags: tags.filter(() => rnd(5) === 0),
+    };
+  });
+}
+
+function DataTableSection() {
+  const [clients, setClients] = useState(demoClients);
+  const [said, setSaid] = useState("Click a row, an action, or select some.");
+  const columns: DataColumn<DemoClient>[] = [
+    { id: "name", header: "Client", value: (c) => c.name, pin: "start", width: 180, cell: (c) => <span className="font-medium">{c.name}</span> },
+    { id: "dog", header: "Dog", value: (c) => c.dog, width: 110 },
+    { id: "city", header: "City", value: (c) => c.city, filter: "select", width: 120 },
+    { id: "course", header: "Course", value: (c) => c.course, filter: "select", width: 140 },
+    { id: "sessions", header: "Sessions", value: (c) => c.sessions, filter: "number", align: "end", width: 110, footer: (rows) => rows.reduce((s, c) => s + c.sessions, 0).toLocaleString("cs-CZ") },
+    {
+      id: "paid",
+      header: "Paid",
+      value: (c) => c.paid,
+      filter: "number",
+      align: "end",
+      width: 130,
+      cell: (c) => <span className={c.paid < c.sessions * 450 ? "text-destructive" : undefined}>{formatMoney(c.paid, "CZK", "cs-CZ")}</span>,
+      footer: (rows) => formatMoney(rows.reduce((s, c) => s + c.paid, 0), "CZK", "cs-CZ"),
+    },
+    { id: "since", header: "Client since", value: (c) => c.since, filter: "date", width: 130, cell: (c) => formatDate(c.since, { day: "numeric", month: "numeric", year: "numeric" }, "cs-CZ") },
+    { id: "tags", header: "Tags", value: (c) => c.tags, filter: "select", width: 220, cell: (c) => c.tags.map((t) => <Badge key={t} variant="secondary" className="mr-1">{t}</Badge>) },
+    { id: "id", header: "No.", value: (c) => c.id, align: "end", width: 80, hidden: true },
+  ];
+  return (
+    <Section
+      id="datatable"
+      title="DataTable"
+      intro="For long lists people work in: only the rows on screen are drawn. Sort (Shift+click for more columns), filter per column from its ▾ menu (text, values, number and date ranges), search, drag headers to reorder, drag their edges to resize, hide and pin columns, select rows for bulk actions, quick actions plus a menu per row, pin rows to the top, totals that stick to the bottom. The arrangement is remembered (stateKey); Columns → Reset view undoes it. Built on TanStack Table."
+    >
+      <Example
+        code={`<DataTable data={clients} rowKey={(c) => c.id} stateKey="clients" locale="cs" height="32rem" pinnableRows
+  columns={[
+    { id: "name", header: "Client", value: (c) => c.name, pin: "start", width: 180 },
+    { id: "city", header: "City", value: (c) => c.city, filter: "select" },
+    { id: "paid", header: "Paid", value: (c) => c.paid, filter: "number", align: "end",
+      cell: (c) => formatMoney(c.paid, "CZK"), footer: (rows) => formatMoney(sum(rows), "CZK") },
+    { id: "since", header: "Client since", value: (c) => c.since, filter: "date" },
+    { id: "id", header: "No.", value: (c) => c.id, hidden: true },
+  ]}
+  rowActions={[
+    { id: "open", label: "Open", icon: <ExternalLink />, quick: true, onSelect: open },
+    { id: "delete", label: "Delete", icon: <Trash2 />, destructive: true, onSelect: remove, disabled: (c) => c.paid > 0 },
+  ]}
+  bulkActions={[{ id: "email", label: "Email", onSelect: (rows) => email(rows) }]}
+  onRowClick={open}
+  labels={{ search: "Hledat", columns: "Sloupce", rows: (shown, total) => \`\${shown} z \${total}\` }} />`}
+      >
+        <div className="space-y-2">
+          <DataTable
+            aria-label="Clients"
+            data={clients}
+            rowKey={(c) => c.id}
+            columns={columns}
+            stateKey="demo-clients"
+            locale="cs"
+            height="32rem"
+            pinnableRows
+            onRowClick={(c) => setSaid(`Row clicked: ${c.name} (${c.dog})`)}
+            rowActions={[
+              { id: "open", label: "Open", icon: <ExternalLink className="h-4 w-4" />, quick: true, onSelect: (c) => setSaid(`Open ${c.name}`) },
+              { id: "email", label: "Email", icon: <Mail className="h-4 w-4" />, quick: true, onSelect: (c) => setSaid(`Email ${c.name}`) },
+              { id: "edit", label: "Edit", icon: <Pencil className="h-4 w-4" />, onSelect: (c) => setSaid(`Edit ${c.name}`) },
+              {
+                id: "delete",
+                label: "Delete",
+                icon: <Trash2 className="h-4 w-4" />,
+                destructive: true,
+                disabled: (c) => c.paid > 0,
+                onSelect: (c) => {
+                  setClients((all) => all.filter((x) => x.id !== c.id));
+                  setSaid(`Deleted ${c.name}`);
+                },
+              },
+            ]}
+            bulkActions={[
+              { id: "email", label: "Email", onSelect: (rows) => setSaid(`Email ${rows.length} clients`) },
+              { id: "export", label: "Export CSV", onSelect: (rows) => downloadBlob(new Blob([rows.map((r) => `${r.name};${r.city};${r.paid}`).join("\n")], { type: "text/csv" }), "clients.csv") },
+            ]}
+          />
+          <p className="text-sm text-muted-foreground">{said}</p>
+        </div>
       </Example>
     </Section>
   );
