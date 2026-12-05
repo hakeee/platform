@@ -203,6 +203,8 @@ export interface DraftInput {
   material?: readonly string[];
   /** One-off guidance from the user ("shorter", "more encouraging"). */
   instruction?: string;
+  /** Passages from the team's knowledge base (its own pages, picked by search), numbered [1], [2]… in the prompt. */
+  knowledge?: readonly { title: string; heading?: string | null; text: string }[];
 }
 
 const LANGUAGE_NAMES: Readonly<Record<string, string>> = { cs: "Czech", en: "English", sk: "Slovak", sv: "Swedish", de: "German", pl: "Polish" };
@@ -214,6 +216,11 @@ export function buildMessages(task: Task, input: DraftInput): ChatMessage[] {
   const parts = [
     facts.length ? `Facts:\n${facts.map(([k, v]) => `- ${k}: ${redactContacts(String(v))}`).join("\n")}` : "",
     input.material?.length ? `Material from the user:\n${input.material.map((m) => `- ${redactContacts(m)}`).join("\n")}` : "",
+    input.knowledge?.length
+      ? `From the team's knowledge base (use what fits; don't invent beyond it):\n${input.knowledge
+          .map((k, i) => `[${i + 1}] ${k.title}${k.heading ? ` — ${k.heading}` : ""}\n${redactContacts(k.text)}`)
+          .join("\n\n")}`
+      : "",
     input.instruction ? `Request: ${redactContacts(input.instruction)}` : "",
     `Write in ${LANGUAGE_NAMES[input.language] ?? input.language}.`,
   ].filter(Boolean);

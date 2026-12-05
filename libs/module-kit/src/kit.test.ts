@@ -12,3 +12,19 @@ describe("module kit", () => {
     expect(json("[1", [])).toEqual([]);
   });
 });
+
+describe("knowledge ranking", () => {
+  it("finds passages across accents and word forms, titles first", async () => {
+    const { rankPassages, terms } = await import("./knowledge.js");
+    expect(terms("Přivolání psa na dlouhé šňůře")).toEqual(["privo", "psa", "dlouh", "snure"]);
+    const passages = [
+      { title: "Přivolání", heading: null, text: "Začněte v klidném prostředí, odměňte každý návrat." },
+      { title: "Chůze na volném vodítku", heading: "Přivolání při chůzi", text: "Zastavte se, když pes táhne." },
+      { title: "Ceník", heading: null, text: "Lekce stojí 450 Kč." },
+    ];
+    const ranked = rankPassages("jak naučit přivolávání", passages);
+    expect(ranked.map((p) => p.title)).toEqual(["Přivolání", "Chůze na volném vodítku"]);
+    expect(ranked[0]!.score).toBeGreaterThan(ranked[1]!.score);
+    expect(rankPassages("zcela jiné téma", passages)).toEqual([]);
+  });
+});

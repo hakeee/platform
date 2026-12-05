@@ -18,6 +18,18 @@ describe("prompts", () => {
     expect(user!.content.endsWith("Write in Czech.")).toBe(true);
     expect(redactContacts("2026-11-30 at 18:00")).toBe("2026-11-30 at 18:00");
   });
+
+  it("numbers the knowledge base's passages so answers can cite them", () => {
+    const [, user] = buildMessages(note, {
+      language: "en",
+      knowledge: [
+        { title: "Recall", heading: "On a long line", text: "Reward every return. Call 777 123 456." },
+        { title: "Price list", text: "A lesson is 450 CZK." },
+      ],
+    });
+    expect(user!.content).toContain("[1] Recall — On a long line\nReward every return. Call [phone].");
+    expect(user!.content).toContain("[2] Price list\nA lesson is 450 CZK.");
+  });
 });
 
 describe("assistant", () => {

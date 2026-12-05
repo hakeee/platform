@@ -1,0 +1,86 @@
+/**
+ * Knowledge sources: modules whose records an AI may draw on (a team's pages,
+ * later maybe files or past notes). A source's contract has a `knowledge`
+ * query of this shape; the ai module takes such contracts as options and
+ * asks each one, as the caller, so the AI only ever sees what the person
+ * could open themselves.
+ *
+ * ```ts
+ * queries: { knowledge: knowledgeQuery }               // in the source's contract
+ * createAiServer({ knowledge: [snippetsContract], … }) // in the app
+ * ```
+ */
+import { z } from "zod";
+
+export const knowledgeInput = z.object({
+  /** What to look for: a question, or a draft's facts and instruction. */
+  query: z.string().max(2000),
+  /** The language wanted; sources fall back to others they have. */
+  language: z.string().regex(/^[a-z]{2,3}$/),
+  limit: z.number().int().min(1).max(20).optional(),
+  /** Only records with one of these tags (when the source has tags). */
+  tags: z.array(z.string().max(40)).max(20).optional(),
+  /** Only these records (`snippet:12`), e.g. pages someone picked. */
+  refs: z.array(z.string().max(80)).max(50).optional(),
+});
+export type KnowledgeInput = z.infer<typeof knowledgeInput>;
+
+export const passage = z.object({
+  /** The record, `type:id` (`snippet:12`). */
+  ref: z.string(),
+  /** The record's title, and the section's heading when it's a part of it. */
+  title: z.string(),
+  heading: z.string().nullable(),
+  text: z.string(),
+  score: z.number(),
+  /** The source's page showing it, if it has one: web parts link there through the host's routes. */
+  link: z.object({ module: z.string(), page: z.string(), params: z.record(z.string(), z.union([z.string(), z.number()])) }).nullable().optional(),
+});
+export type Passage = z.infer<typeof passage>;
+
+/** The `knowledge` query a source's contract declares. */
+export const knowledgeQuery = { input: knowledgeInput, output: z.array(passage), vault: false as const };
+
+// --- ranking ------------------------------------------------------------------------
+
+/** Lowercase, no accents: "Přivolání" matches "privolani". */
+export const fold = (text: string) => text.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+
+/**
+ * Words of a text, cut to their first five letters: a crude stem that lets
+ * inflected forms meet (Czech "přivolání", "přivoláním"; English "recall",
+ * "recalling"). Short words (and so most stop words) are dropped.
+ */
+export function terms(text: string): string[] {
+  return (fold(text).match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 3).map((w) => w.slice(0, 5));
+}
+
+/**
+ * The passages that best answer `query`, best first, by BM25 over the
+ * passages given (titles and headings count twice). Passages sharing no word
+ * with the query are left out.
+ */
+export function rankPassages<P extends { title: string; heading: string | null; text: string }>(query: string, passages: readonly P[], limit = 6): (P & { score: number })[] {
+  const wanted = [...new Set(terms(query))];
+  if (!wanted.length || !passages.length) return [];
+  const docs = passages.map((p) => terms(`${p.title} ${p.title} ${p.heading ?? ""} ${p.heading ?? ""} ${p.text}`));
+  const avg = docs.reduce((s, d) => s + d.length, 0) / docs.length || 1;
+  const df = new Map(wanted.map((w) => [w, docs.filter((d) => d.includes(w)).length]));
+  const k1 = 1.2;
+  const b = 0.75;
+  return passages
+    .map((p, i) => {
+      const doc = docs[i]!;
+      let score = 0;
+      for (const w of wanted) {
+        const tf = doc.filter((x) => x === w).length;
+        if (!tf) continue;
+        const idf = Math.log(1 + (passages.length - df.get(w)! + 0.5) / (df.get(w)! + 0.5));
+        score += (idf * tf * (k1 + 1)) / (tf + k1 * (1 - b + (b * doc.length) / avg));
+      }
+      return { ...p, score: Math.round(score * 1000) / 1000 };
+    })
+    .filter((p) => p.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit);
+}
