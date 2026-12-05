@@ -91,6 +91,10 @@ describe("providers", () => {
     const p = ollamaProvider({ baseUrl: "http://ollama", model: "gemma", fetch: fakeFetch((_u, b) => ((seen = b), { message: { content: "hi" }, eval_count: 2 }), ['{"message":{"content":"a"}}', '{"message":{"content":"b"},"done":true}']) });
     expect(await p.generate({ messages: [{ role: "user", content: "x" }] })).toMatchObject({ text: "hi", completionTokens: 2 });
     expect(seen).toMatchObject({ model: "gemma", stream: false });
+    expect(seen).not.toHaveProperty("think");
+    const quiet = ollamaProvider({ baseUrl: "http://ollama", model: "qwen3.5:4b", think: false, fetch: fakeFetch((_u, b) => ((seen = b), { message: { content: "ok" } }), []) });
+    await quiet.generate({ messages: [] });
+    expect(seen).toMatchObject({ model: "qwen3.5:4b", think: false });
     const out: string[] = [];
     for await (const c of p.stream!({ messages: [] })) out.push(c);
     expect(out).toEqual(["a", "b"]);

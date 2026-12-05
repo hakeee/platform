@@ -16,7 +16,7 @@
 import { formatDate, formatNumber } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
 import { ModuleRpcError, useCan, useNavigateHref, usePersonName, useWebHost, webModule } from "@hakeee/module-host/web";
-import { Alert, AlertDescription, Button, Checkbox, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from "@hakeee/ui";
+import { Alert, AlertDescription, Button, Checkbox, renderInline, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from "@hakeee/ui";
 import { useState, type ReactNode, type SubmitEvent } from "react";
 import { aiContract, type Answer, type AskKnowledgeProps, type DraftButtonProps, type Source } from "./contract.js";
 import { aiStrings } from "./strings.js";
@@ -314,6 +314,8 @@ function Sources({ label, sources, numbered = false }: { label: string; sources:
   );
 }
 
+const INLINE = { pages: new Map(), labels: { untitled: "", missingPage: "" } as never };
+
 /** "[2]" in an answer as a small link to that source. */
 function Cited({ text, sources }: { text: string; sources: readonly Source[] }) {
   const hrefOf = useSourceHref();
@@ -325,7 +327,8 @@ function Cited({ text, sources }: { text: string; sources: readonly Source[] }) 
         const n = part.match(/^\[(\d+)\]$/)?.[1];
         const source = n ? sources[Number(n) - 1] : undefined;
         const href = source && hrefOf(source);
-        if (!source) return part;
+        // Models write a little markdown (**bold**, *italic*, `code`): shown as such, never as HTML.
+        if (!source) return <span key={i}>{renderInline(part, INLINE)}</span>;
         return (
           <sup key={i} className="mx-0.5">
             {href ? (

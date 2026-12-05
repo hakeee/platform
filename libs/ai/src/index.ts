@@ -67,8 +67,12 @@ async function failure(response: Response, what: string): Promise<Error> {
   return new Error(`${what} failed: ${response.status}${detail ? ` ${detail}` : ""}`);
 }
 
-/** Ollama's chat API (`/api/chat`), local by default. */
-export function ollamaProvider(options: { baseUrl: string; model: string; kind?: "local" | "cloud"; fetch?: Fetch }): Provider {
+/**
+ * Ollama's chat API (`/api/chat`), local by default. `think` turns a
+ * reasoning model's thinking on or off (Qwen 3, DeepSeek R1…); off makes
+ * drafts much faster. Leave it out for models without thinking.
+ */
+export function ollamaProvider(options: { baseUrl: string; model: string; kind?: "local" | "cloud"; think?: boolean; fetch?: Fetch }): Provider {
   const f = options.fetch ?? fetch;
   const body = (r: GenerateRequest, stream: boolean) =>
     JSON.stringify({
@@ -76,6 +80,7 @@ export function ollamaProvider(options: { baseUrl: string; model: string; kind?:
       messages: r.messages,
       stream,
       format: r.jsonSchema,
+      ...(options.think === undefined ? {} : { think: options.think }),
       options: { temperature: r.temperature ?? 0.3, ...(r.maxTokens ? { num_predict: r.maxTokens } : {}) },
     });
   return {

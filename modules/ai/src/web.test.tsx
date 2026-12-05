@@ -140,7 +140,7 @@ const docsWeb = docs.define({ pages: { page: ({ params }: PageProps<typeof docsC
 
 describe("knowledge", () => {
   function setupKnowledge(path: string) {
-    const t = createTestHost([docsServer, createAiServer({ providers: [fakeProvider(() => "Na šňůře odměňte každý návrat [1].")], tasks, knowledge: [docsContract] })], {
+    const t = createTestHost([docsServer, createAiServer({ providers: [fakeProvider(() => "Na šňůře **odměňte** každý návrat [1].")], tasks, knowledge: [docsContract] })], {
       authorize: (async (caller: { userId: number }, action: string) => access(caller, action)) as never,
     });
     return mountWeb(t, { serve: [aiContract, docsContract], modules: [lessonsWeb, aiWeb, docsWeb], path, language: "cs", userId: 2, access });
@@ -151,6 +151,7 @@ describe("knowledge", () => {
     await type(await until(() => byLabel("Otázka")), "Jak učíme přivolání na šňůře?");
     await submit(byLabel("Otázka"));
     await until(() => expect(document.querySelector("[data-answer]")?.textContent).toContain("Na šňůře odměňte každý návrat"));
+    expect(document.querySelector("[data-answer] strong")!.textContent).toBe("odměňte");
     const cite = document.querySelector<HTMLAnchorElement>("[data-answer] sup a")!;
     expect(cite.textContent).toBe("[1]");
     expect(cite.getAttribute("href")).toBe("/docs/1");

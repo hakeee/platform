@@ -46,19 +46,27 @@ export const knowledgeQuery = { input: knowledgeInput, output: z.array(passage),
 /** Lowercase, no accents: "Přivolání" matches "privolani". */
 export const fold = (text: string) => text.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
 
+/** Common words that say nothing about a topic (English and Czech, folded). */
+const STOP = new Set(
+  "and the for with you your are was not but all can has have had this that from they them their what when how who why our out its into about then than also just only more most some such very will would should could does did each other there here which while where after before over under again been being were "
+    .concat("jak pro pri nebo ale jen tak kdy kde kdo jsem jste jsou byl byla bylo bude budou ten tento tato toto tyto jeho jeji jejich nas vas pak take jeste uz pod nad pred mezi bez kdyz aby protoze ktery ktera ktere jako jsme")
+    .split(/\s+/),
+);
+
 /**
  * Words of a text, cut to their first five letters: a crude stem that lets
  * inflected forms meet (Czech "přivolání", "přivoláním"; English "recall",
- * "recalling"). Short words (and so most stop words) are dropped.
+ * "recalling"). Short words and common ones ("and", "jak") are dropped.
  */
 export function terms(text: string): string[] {
-  return (fold(text).match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 3).map((w) => w.slice(0, 5));
+  return (fold(text).match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 3 && !STOP.has(w)).map((w) => w.slice(0, 5));
 }
 
 /**
  * The passages that best answer `query`, best first, by BM25 over the
  * passages given (titles and headings count twice). Passages sharing no word
- * with the query are left out.
+ * with the query are left out, and so are weak ones (under a quarter of the
+ * best score), so an AI isn't handed pages that only share a name.
  */
 export function rankPassages<P extends { title: string; heading: string | null; text: string }>(query: string, passages: readonly P[], limit = 6): (P & { score: number })[] {
   const wanted = [...new Set(terms(query))];
@@ -82,5 +90,6 @@ export function rankPassages<P extends { title: string; heading: string | null; 
     })
     .filter((p) => p.score > 0)
     .sort((a, b) => b.score - a.score)
+    .filter((p, _, all) => p.score >= all[0]!.score / 4)
     .slice(0, limit);
 }
