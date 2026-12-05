@@ -58,7 +58,7 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
     name: "@hakeee/module-notes",
     what: "Notes on any record: colleagues', private (encrypted with the author's vault) or for the client, draft or final.",
     pages: [{ page: demoContract.pages.client, label: "On a client", params: { id: 1 } }],
-    components: [{ name: "NotesPanel", what: "Notes on one record.", code: '<mod.Component of={notesContract.components.NotesPanel} target="client:4" />' }],
+    components: [{ name: "NotesPanel", what: "Notes on one record. The latest shared ones are context for AI conversations about it (its context query).", code: '<mod.Component of={notesContract.components.NotesPanel} target="client:4" />' }],
     server: "createNotesServer({ access: { client: (call, ref, mode) => mayISee(call, ref) } })",
   },
   {
@@ -118,17 +118,19 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
   {
     id: "ai",
     name: "@hakeee/module-ai",
-    what: "AI drafts for people to edit, and answers from the team's knowledge base (modules with a knowledge query, e.g. the pages) citing the pages it used. Local models by default, cloud only after the org agrees, usage logged without text; the knowledge is searched as the person asking.",
+    what: "AI drafts for people to edit, an assistant that starts from a prompt (built in, the app's tasks, or written by the org or the person), knows the records it's about (modules with a context query: clients, their notes) and refines its answers, and answers from the team's knowledge base (modules with a knowledge query, e.g. the pages) citing the pages it used. Local models by default, cloud only after the org agrees, usage logged without text; records and knowledge are read as the person asking.",
     pages: [
-      { page: aiContract.pages.ask, label: "Ask" },
+      { page: aiContract.pages.ask, label: "Assistant" },
+      { page: aiContract.pages.prompts, label: "Prompts" },
       { page: aiContract.pages.settings, label: "AI drafting" },
     ],
     components: [
       { name: "DraftButton", what: "Puts a draft into an editor; with knowledge, from the team's pages, saying which.", code: '<mod.Component of={aiContract.components.DraftButton} task="sessionNote" facts={{ client: "Anna", topic: "recall" }} knowledge onDraft={setText} />' },
+      { name: "Assistant", what: "A conversation: pick a prompt, attach records (client:1, or found by name), ask, refine (shorter, more formal…) and use the answer.", code: '<mod.Component of={aiContract.components.Assistant} context={["client:1"]} onUse={setText} />' },
       { name: "AskKnowledge", what: "A question box answered from the knowledge base, with links to the pages.", code: '<mod.Component of={aiContract.components.AskKnowledge} tags={["handbook"]} />' },
     ],
-    server: "createAiServer({ providers: [ollamaProvider({ baseUrl, model })], tasks, knowledge: [snippetsContract] })",
-    notes: ["The demo uses a fake model; start it with OLLAMA_URL=http://localhost:11434 for a real one."],
+    server: "createAiServer({ providers: [ollamaProvider({ baseUrl, model })], tasks, knowledge: [snippetsContract], context: [clientsContract, notesContract] })",
+    notes: ["The demo uses a fake model; start it with LLM_URL (an OpenAI-compatible server) or OLLAMA_URL=http://localhost:11434 for a real one.", "The demo's clients are a context source too (apps/demo/server/clients.ts): a real app's clients module declares the same context query."],
   },
 ];
 

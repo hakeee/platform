@@ -31,6 +31,9 @@ import Fastify, { type FastifyRequest } from "fastify";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { notesContract } from "@hakeee/module-notes/contract";
+import { clientsContract } from "../src/clients.js";
+import { clientsServer } from "./clients.js";
 import { PEOPLE, seed } from "./seed.js";
 
 const PORT = Number(process.env.DEMO_API_PORT ?? 5180);
@@ -126,6 +129,17 @@ const providers: Provider[] = process.env.LLM_URL
   : [
       fakeProvider(
         (request) => {
+          const system = request.messages[0]?.content ?? "";
+          // A conversation (the Assistant): instructions, records and passages are all in the system message.
+          if (/Write in \w+\.$/.test(system)) {
+            const czech = system.endsWith("Write in Czech.");
+            const about = [...system.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
+            const pages = [...system.matchAll(/^\[(\d+)\] ([^\n]+)$/gm)].slice(0, 3).map((m) => `[${m[1]}] ${m[2]}`);
+            const last = request.messages.at(-1)?.content ?? "";
+            return czech
+              ? `(Demo model) Napsal(a) jste: „${last}“.\nTýká se: ${about.join(", ") || "nic"}.\nStránky: ${pages.join("; ") || "žádné"}.\n\nSe skutečným modelem (LLM_URL nebo OLLAMA_URL) by tu byla odpověď.`
+              : `(Demo model) You wrote: “${last}”.\nAbout: ${about.join(", ") || "nothing"}.\nPages: ${pages.join("; ") || "none"}.\n\nWith a real model (LLM_URL or OLLAMA_URL) the answer would be here.`;
+          }
           const asked = request.messages[1]?.content ?? "";
           const czech = asked.includes("Write in Czech");
           // Knowledge passages ("[1] Title — Heading\ntext"): answer from the first, citing it, like a real model is asked to.
@@ -155,6 +169,7 @@ const host = createServerHost({
     iam.module,
     createOrgsServer(),
     createSnippetsServer(),
+    clientsServer,
     createNotesServer({ access: anyClient }),
     createTasksServer(),
     createFilesServer({ dir: mkdtempSync(join(tmpdir(), "platform-demo-files-")), access: anyClient, maxBytes: 5 * 1024 * 1024 }),
@@ -248,6 +263,8 @@ const host = createServerHost({
       },
       // The team's pages are the knowledge base: drafts can draw on them, and "Ask" answers from them.
       knowledge: [snippetsContract],
+      // Conversations about a client get the client's facts and their latest shared notes.
+      context: [clientsContract, notesContract],
     }),
   ],
   db: db as never,

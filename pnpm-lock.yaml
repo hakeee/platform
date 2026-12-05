@@ -83,6 +83,9 @@ importers:
       '@hakeee/module-host':
         specifier: workspace:*
         version: link:../../packages/module-host
+      '@hakeee/module-kit':
+        specifier: workspace:*
+        version: link:../../libs/module-kit
       '@hakeee/module-messaging':
         specifier: workspace:*
         version: link:../../modules/messaging

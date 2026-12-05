@@ -19,6 +19,7 @@
     "@hakeee/module-calendar": "workspace:*",
     "@hakeee/module-files": "workspace:*",
     "@hakeee/module-host": "workspace:*",
+    "@hakeee/module-kit": "workspace:*",
     "@hakeee/module-messaging": "workspace:*",
     "@hakeee/module-notes": "workspace:*",
     "@hakeee/module-orgs": "workspace:*",

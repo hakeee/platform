@@ -225,5 +225,29 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
     conditions: [{ path: "projectId", op: "eq", value: course.id }],
     actions: [{ type: "notify", params: { userId: "1", title: "A task is done", body: "Task {taskId} in the spring course" } }],
   });
-  await host.client(aiContract).commands.draft(as(3, 1), { task: "sessionNote", language: "en", facts: { client: "Anna and Rex", topic: "recall" } });
+  const ai = host.client(aiContract);
+  await ai.commands.draft(as(3, 1), { task: "sessionNote", language: "en", facts: { client: "Anna and Rex", topic: "recall" } });
+
+  // --- AI prompts: the org's, and one of Eva's own ---
+  await ai.commands.savePrompt(owner, {
+    name: "Lesson note for the client",
+    description: "After a lesson: what went well, one thing to practise, in our house style.",
+    system: "You write the note a dog trainer sends a client after a lesson. Write to the client, not about the dog. Two or three short paragraphs: what went well, one thing to practise at home with how often, and a warm sign-off. Follow the team's pages on how we write lesson notes and on the training methods.",
+    scope: "org",
+    knowledge: true,
+  });
+  await ai.commands.savePrompt(owner, {
+    name: "Reply to a client",
+    description: "A short, friendly answer to a client's message.",
+    system: "You write short, friendly replies to clients of a dog school. Use the client's first name, answer what they asked, and offer a next step. No more than five sentences.",
+    scope: "org",
+    knowledge: true,
+  });
+  await ai.commands.savePrompt(as(3, 1), {
+    name: "Plan the next lesson",
+    description: "Eva's own: a 45-minute plan from the client's goals and notes.",
+    system: "You plan a 45-minute dog training lesson as a short list: warm-up, two or three exercises with minutes, and what to watch for. Base it on the client's goals and latest notes, and on the team's methods.",
+    scope: "mine",
+    knowledge: true,
+  });
 }

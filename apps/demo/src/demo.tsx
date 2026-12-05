@@ -15,6 +15,7 @@ import { snippetsContract } from "@hakeee/module-snippets/contract";
 import { tasksContract } from "@hakeee/module-tasks/contract";
 import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Field, Tabs, TabsContent, TabsList, TabsTrigger, Textarea } from "@hakeee/ui";
 import { useState } from "react";
+import { CLIENTS } from "./clients.js";
 import { Code } from "./Code.js";
 import { demoContract } from "./contract.js";
 
@@ -28,13 +29,7 @@ export const demo = webModule({
   requires: [orgsContract, tasksContract, notesContract, filesContract, messagingContract, snippetsContract, aiContract, calendarContract, pushContract],
 });
 
-/** The app's own records; in a real app another module owns them. */
-export const CLIENTS = [
-  { id: 1, name: "Anna Malá", dog: "Rex", email: "anna@example.com", since: "2025-03-02" },
-  { id: 2, name: "Karel Veselý", dog: "Bára", email: "old.address@bounce.example", since: "2024-09-14" },
-  { id: 3, name: "Lucie Horáková", dog: "Max", email: "lucie@example.com", since: "2026-01-20" },
-  { id: 4, name: "Martin Pokorný", dog: "Luna", email: "martin@example.com", since: "2026-05-11" },
-] as const;
+export { CLIENTS } from "./clients.js";
 
 // --- home -----------------------------------------------------------------------------
 
@@ -155,15 +150,15 @@ function ClientPage({ params }: PageProps<typeof demoContract.pages.client>) {
   );
 }
 
-/** An app's editor with the snippet picker and the AI draft button beside it, drawing on the team's pages; and a question box over them. */
+/** An app's editor with the snippet picker and the AI draft button beside it, drawing on the team's pages; and the assistant, about this client. */
 function Writer({ client }: { client: (typeof CLIENTS)[number] }) {
   const [text, setText] = useState("");
+  const ref = `client:${client.id}`;
   return (
     <div className="space-y-4">
       <Code>{`<mod.Component of={snippetsContract.components.SnippetPicker} tag="topic" onInsert={(t) => setText((x) => x + t)} />
 <mod.Component of={aiContract.components.DraftButton} task="sessionNote" facts={{ client: "${client.name} and ${client.dog}", topic: "recall" }}
-  knowledge onDraft={setText} />   // draws on the team's pages and says which
-<mod.Component of={aiContract.components.AskKnowledge} title="Ask the knowledge base" />`}</Code>
+  knowledge onDraft={setText} />   // draws on the team's pages and says which`}</Code>
       <Field label={`Note for ${client.name}`} hint="The app decides what happens with the text: save it as a note, send it as an email…">
         <Textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} />
       </Field>
@@ -171,10 +166,12 @@ function Writer({ client }: { client: (typeof CLIENTS)[number] }) {
         <demo.Component of={snippetsContract.components.SnippetPicker} tag="topic" label="Insert a topic" onInsert={(t) => setText((x) => (x ? `${x}\n${t}` : t))} />
         <demo.Component of={aiContract.components.DraftButton} task="sessionNote" facts={{ client: `${client.name} and ${client.dog}`, topic: "recall" }} material={text ? [text] : []} knowledge onDraft={setText} />
       </div>
+      <Code>{`<mod.Component of={aiContract.components.Assistant} context={["${ref}"]} onUse={setText} />
+// server: createAiServer({ context: [clientsContract, notesContract], … }): the client's facts and their latest notes go along`}</Code>
       <div className="rounded-lg border p-4">
-        <demo.Component of={aiContract.components.AskKnowledge} title="Ask the knowledge base" />
+        <demo.Component of={aiContract.components.Assistant} title={`Assistant, about ${client.name}`} context={[ref]} onUse={setText} />
       </div>
-      <p className="text-xs text-muted-foreground">No AI button? AI is off for this org, or a person without ai:draft is looking. Settings are under AI drafting in the menu.</p>
+      <p className="text-xs text-muted-foreground">No AI here? AI is off for this org, or a person without ai:draft is looking. Settings are under AI drafting in the menu; prompts under Assistant → Manage prompts.</p>
     </div>
   );
 }
