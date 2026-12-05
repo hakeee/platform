@@ -1,7 +1,7 @@
 {
   "name": "@hakeee/module-snippets",
   "version": "0.1.0",
-  "description": "Text snippets (topics) in an org library and a shared one, translatable, movable between them",
+  "description": "Pages for a team's notes and reusable texts (Notion-style blocks), a knowledge source for AI, and a picker other editors insert from",
   "type": "module",
   "license": "MIT",
   "exports": {
@@ -34,6 +34,11 @@
       "types": "./src/web.tsx",
       "development": "./src/web.tsx",
       "default": "./dist/web.js"
+    },
+    "./blocks": {
+      "types": "./src/blocks.ts",
+      "development": "./src/blocks.ts",
+      "default": "./dist/blocks.js"
     }
   },
   "files": [
@@ -72,6 +77,10 @@
       "./web": {
         "types": "./dist/web.d.ts",
         "default": "./dist/web.js"
+      },
+      "./blocks": {
+        "types": "./dist/blocks.d.ts",
+        "default": "./dist/blocks.js"
       }
     }
   },
@@ -86,7 +95,8 @@
     "@hakeee/ui": "^0.2.0",
     "drizzle-orm": "^0.45.0",
     "react": "^19.0.0",
-    "zod": "^4.0.0"
+    "zod": "^4.0.0",
+    "lucide-react": ">=1.0.0"
   },
   "dependencies": {
     "@hakeee/module-kit": "workspace:*"
@@ -97,7 +107,8 @@
     "@hakeee/ui": "workspace:*",
     "@tanstack/react-query": "^5.104.2",
     "@types/react-dom": "^19.3.0",
-    "react-dom": "^19.3.0"
+    "react-dom": "^19.3.0",
+    "lucide-react": "^1.84.0"
   },
   "peerDependenciesMeta": {
     "@hakeee/i18n": {
@@ -107,6 +118,9 @@
       "optional": true
     },
     "react": {
+      "optional": true
+    },
+    "lucide-react": {
       "optional": true
     }
   }

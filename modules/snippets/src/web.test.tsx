@@ -2,7 +2,7 @@ import { button, byLabel, click, mountWeb, submit, type, unmountWeb, until } fro
 import { defineContract } from "@hakeee/module-host";
 import { createWebHost, memoryHistory, webModule } from "@hakeee/module-host/web";
 import { createTestHost } from "@hakeee/testing";
-import { useState } from "react";
+import { act, useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { snippetsContract } from "./contract.js";
@@ -36,74 +36,100 @@ function setup(userId: number, path = "/snippets") {
 }
 
 const text = () => document.body.textContent ?? "";
-const item = (id: number) => document.querySelector<HTMLElement>(`[data-snippet="${id}"]`)!;
 
-describe("snippets library", () => {
-  it("writes a snippet in the user's languages, filters by tag and search, edits and archives it", async () => {
+const page = () => document.querySelector<HTMLElement>("[data-page-view]")!;
+const tree = (id: number) => document.querySelector<HTMLElement>(`nav [data-page="${id}"]`)!;
+
+describe("pages", () => {
+  it("creates a page, saves its title and blocks as they're written, and nests pages", async () => {
     const { snippets, as, mount } = setup(2);
-    await snippets.commands.create(as(2, 1), { title: { cs: "Odpověď" }, body: { cs: "Děkujeme za zprávu." }, tags: ["reply"] });
-    mount();
-    await until(() => expect(text()).toContain("Odpověď"));
-    expect(text()).toContain("Chybí: English");
-
-    await click(button("Nový úryvek"));
-    await type(byLabel("Název (Čeština)"), "Přivolání");
-    await type(byLabel("Text (Čeština)"), "Pes přiběhne na zavolání.");
-    await type(byLabel("Název (English)"), "Recall");
-    await type(byLabel("Text (English)"), "The dog comes when called.");
-    await type(byLabel("Štítky"), "topic, recall");
-    await submit(byLabel("Nový úryvek"));
-    await until(() => expect(text()).toContain("2 úryvky"));
-    const [created] = (await snippets.queries.list(as(2, 1), { tag: "topic" }));
-    expect(created).toMatchObject({ title: { cs: "Přivolání", en: "Recall" }, tags: ["topic", "recall"], shared: false });
-    expect(item(created!.id).textContent).not.toContain("Chybí");
-
-    await click(button("topic"));
-    await until(() => expect(text()).not.toContain("Odpověď"));
-    await click(button("Vše"));
-    await type(byLabel("Hledat úryvky"), "děkujeme");
-    await until(() => expect(text()).not.toContain("Přivolání"));
-    await type(byLabel("Hledat úryvky"), "");
-
-    await click(button("Upravit", item(created!.id)));
-    await type(byLabel("Název (English)"), "");
-    await submit(byLabel("Upravit"));
-    await until(() => expect(item(created!.id).textContent).toContain("Chybí: English"));
-    expect((await snippets.queries.list(as(2, 1), { tag: "topic" }))[0]!.title).toEqual({ cs: "Přivolání" });
-
-    await click(button("Archivovat", item(created!.id)));
-    await until(() => expect(document.querySelector(`[data-snippet="${created!.id}"]`)).toBeNull());
-    await click(byLabel("Zobrazit archivované"));
-    await until(() => expect(item(created!.id).textContent).toContain("Archivovaný"));
-  });
-
-  it("refuses empty snippets before sending them", async () => {
-    const { mount } = setup(2);
-    mount();
-    await until(() => expect(text()).toContain("Zatím žádné úryvky."));
-    await click(button("Nový úryvek"));
-    await type(byLabel("Název (Čeština)"), "Jen název");
-    await submit(byLabel("Nový úryvek"));
-    expect(text()).toContain("Napište název a text alespoň v jednom jazyce.");
-  });
-
-  it("lets only managers of the shared library change and move shared snippets", async () => {
-    const { snippets, as, mount } = setup(2);
-    const shared = await snippets.commands.create(as(1, 1), { shared: true, title: { en: "Shared" }, body: { en: "For all" } });
-    const own = await snippets.commands.create(as(2, 1), { title: { en: "Own" }, body: { en: "Ours" } });
     const web = mount();
-    await until(() => expect(text()).toContain("Sdílená knihovna"));
-    expect(item(shared.id).textContent).not.toContain("Upravit");
-    expect(item(own.id).textContent).toContain("Upravit");
-    expect(text()).not.toContain("Přesunout");
+    await until(() => expect(text()).toContain("Zatím žádné stránky. Vytvořte první."));
+    await click(button("Nová stránka"));
+    await until(() => expect(page()).toBeTruthy());
+    const id = Number(page().dataset.pageView);
+    expect(web.history.entries.at(-1)).toBe(`/snippets/${id}`);
+
+    await type(byLabel("Název"), "Přivolání");
+    // The empty first block: click into it and write; "- " makes a list.
+    const field = () => page().querySelector<HTMLTextAreaElement>("textarea")!;
+    await act(async () => void byLabel("Text", page()).dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, button: 0 }) as unknown as Event));
+    await until(() => expect(field()).toBeTruthy());
+    await type(field(), "- ");
+    await type(field(), "na dlouhé šňůře");
+    await until(async () => {
+      const saved = (await snippets.queries.list(as(2, 1), {})).find((p) => p.id === id)!;
+      expect(saved.title).toEqual({ cs: "Přivolání" });
+      expect(saved.content.cs!.map((b) => [b.type, b.text])).toEqual([["bullet", "na dlouhé šňůře"]]);
+      expect(saved.body.cs).toBe("- na dlouhé šňůře");
+    }, 3000);
+    expect(text()).toContain("Uloženo");
+
+    // A page inside it, from the tree.
+    await click(await until(() => button("Nová stránka pod Přivolání")));
+    await until(() => expect(Number(page().dataset.pageView)).not.toBe(id));
+    const child = Number(page().dataset.pageView);
+    await type(byLabel("Název"), "Chyby");
+    await until(async () => expect((await snippets.queries.list(as(2, 1), {})).find((p) => p.id === child)).toMatchObject({ parentId: id, title: { cs: "Chyby" } }), 3000);
+    await until(() => expect(page().textContent).toContain("Přivolání")); // in the breadcrumbs
+  });
+
+  it("shows pages inside, pages linking here, favourites and the archive", async () => {
+    const { snippets, as, mount } = setup(2);
+    const recall = await snippets.commands.create(as(2, 1), { title: { cs: "Přivolání" }, icon: "🐕", body: { cs: "Základ." } });
+    const mistakes = await snippets.commands.create(as(2, 1), { title: { cs: "Chyby" }, parentId: recall.id });
+    await snippets.commands.create(as(2, 1), { title: { cs: "Plán lekce" }, content: { cs: [{ id: "x", type: "paragraph", text: `Nejdřív [[page:${recall.id}]].` }] } });
+    const web = mount();
+    web.open(`/snippets/${recall.id}`);
+    await until(() => expect(page()).toBeTruthy());
+    expect(page().querySelector('[aria-label="Stránky uvnitř"]')!.textContent).toContain("Chyby");
+    expect(page().querySelector('[aria-label="Odkazují sem"]')!.textContent).toContain("Plán lekce");
+    expect(tree(recall.id).textContent).toContain("Chyby"); // open: it's the current page's branch
+    expect(tree(mistakes.id)).toBeTruthy();
+
+    await click(button("Přidat do oblíbených", page()));
+    await until(() => expect(document.querySelector('nav [aria-label="Oblíbené"]')?.textContent).toContain("Přivolání"));
+    expect((await snippets.queries.list(as(2, 1), {})).find((p) => p.id === recall.id)!.favorite).toBe(true);
+
+    // Radix menus open on pointer down or Enter.
+    await act(async () => void button("Možnosti stránky", page()).dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }) as unknown as Event));
+    const archive = () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((m) => m.textContent === "Archivovat");
+    await until(() => expect(archive()).toBeTruthy());
+    await click(archive()!);
+    await until(() => expect(page().textContent).toContain("Tahle stránka je archivovaná"));
+    expect((await snippets.queries.list(as(2, 1), { includeArchived: true })).filter((p) => p.archived).map((p) => p.id).sort()).toEqual([recall.id, mistakes.id].sort());
+    expect(page().querySelector<HTMLInputElement>('input[aria-label="Název"]')!.readOnly).toBe(true);
+    await click(button("Obnovit", page()));
+    await until(() => expect(page().textContent).not.toContain("Tahle stránka je archivovaná"));
+  });
+
+  it("finds pages by their text, accents or not", async () => {
+    const { snippets, as, mount } = setup(2);
+    await snippets.commands.create(as(2, 1), { title: { cs: "Přivolání" }, body: { cs: "Odměňte každý návrat." } });
+    await snippets.commands.create(as(2, 1), { title: { cs: "Ceník" }, body: { cs: "Lekce stojí 450 Kč." } });
+    mount();
+    await until(() => expect(text()).toContain("Ceník"));
+    await type(byLabel("Hledat ve stránkách"), "navrat");
+    const results = () => document.querySelector('[aria-label="Výsledky hledání"]')!.textContent;
+    await until(() => expect(results()).toContain("Přivolání"));
+    expect(results()).not.toContain("Ceník");
+  });
+
+  it("lets only managers of the shared library change shared pages", async () => {
+    const { snippets, as, mount } = setup(2);
+    const shared = await snippets.commands.create(as(1, 1), { shared: true, title: { cs: "Sdílené" }, body: { cs: "Pro všechny" } });
+    const web = mount();
+    web.open(`/snippets/${shared.id}`);
+    await until(() => expect(page()).toBeTruthy());
+    expect(text()).toContain("Ve sdílené knihovně: měnit ji můžou jen ti, kdo ji spravují.");
+    expect(page().querySelector<HTMLInputElement>('input[aria-label="Název"]')!.readOnly).toBe(true);
+    expect(page().querySelector("textarea")).toBeNull();
+    expect(document.querySelector('[aria-label="Nová stránka ve sdílené knihovně"]')).toBeNull();
 
     web.actAs(1);
     web.remount();
-    await until(() => expect(item(own.id).textContent).toContain("Přesunout do sdílené knihovny"));
-    await click(button("Přesunout do sdílené knihovny", item(own.id)));
-    await until(async () => expect((await snippets.queries.list(as(3, 2), {})).map((s) => s.id)).toContain(own.id));
-    await click(button("Nový úryvek"));
-    expect(byLabel("Ve sdílené knihovně")).toBeTruthy();
+    await until(() => expect(document.querySelector('[aria-label="Nová stránka ve sdílené knihovně"]')).not.toBeNull());
+    await until(() => expect(page().querySelector<HTMLInputElement>('input[aria-label="Název"]')!.readOnly).toBe(false));
   });
 });
 
@@ -115,14 +141,14 @@ describe("SnippetPicker", () => {
     await snippets.commands.create(as(2, 1), { title: { cs: "Odpověď" }, body: { cs: "děkujeme" }, tags: ["reply"] });
     mount();
 
-    await click(button("Vložit úryvek"));
+    await click(button("Vložit text"));
     await until(() => expect(text()).toContain("Only English"));
     expect(text()).not.toContain("Odpověď");
     await click(byLabel("Vložit Přivolání"));
     expect(byLabel<HTMLTextAreaElement>("Poznámka").value).toBe("Dnes: přivolání");
 
-    await click(button("Vložit úryvek"));
-    await type(byLabel("Hledat úryvky"), "only");
+    await click(button("Vložit text"));
+    await type(byLabel("Hledat ve stránkách"), "only");
     await until(() => expect(text()).not.toContain("Přivolání"));
     await click(byLabel("Vložit Only English"));
     expect(byLabel<HTMLTextAreaElement>("Poznámka").value).toBe("Dnes: přivoláníheel");

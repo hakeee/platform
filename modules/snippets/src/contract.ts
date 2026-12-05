@@ -1,19 +1,38 @@
 import { component, defineContract } from "@hakeee/module-host";
 import { z } from "zod";
+import { knowledgeQuery } from "@hakeee/module-kit/knowledge";
+import { blocksSchema } from "./blocks.js";
+
+export { BLOCK_TYPES, blockSchema, type Block, type BlockType } from "./blocks.js";
 
 /** Text in several languages (`{ cs: "…", en: "…" }`); which languages is the app's choice. */
 export const translated = (max: number) =>
   z.record(z.string().regex(/^[a-z]{2,3}(-[A-Z]{2})?$/), z.string().max(max)).refine((t) => Object.values(t).some((v) => v.trim()), "needs text in at least one language");
 
+/** Text per language that may still be empty (a new page's title). */
+const languageText = (max: number) => z.record(z.string().regex(/^[a-z]{2,3}(-[A-Z]{2})?$/), z.string().max(max));
+
 export const snippetDto = z.object({
   id: z.number(),
   /** In the shared library (every org sees it) rather than this org's. */
   shared: z.boolean(),
+  /** The page it's under; null at the top. */
+  parentId: z.number().nullable(),
+  /** An emoji, or null. */
+  icon: z.string().nullable(),
   title: z.record(z.string(), z.string()),
+  /** The content as plain text per language: what the picker inserts, and what search reads. */
   body: z.record(z.string(), z.string()),
+  /** The content as blocks per language. */
+  content: z.record(z.string(), blocksSchema),
   tags: z.array(z.string()),
   sort: z.number(),
   archived: z.boolean(),
+  /** A favourite of the caller (in this org). */
+  favorite: z.boolean(),
+  createdBy: z.number().nullable(),
+  updatedBy: z.number().nullable(),
+  createdAt: z.string(),
   updatedAt: z.string(),
 });
 export type Snippet = z.infer<typeof snippetDto>;
@@ -29,17 +48,21 @@ export interface SnippetPickerProps {
 }
 
 const fields = {
-  title: translated(200),
-  body: translated(10_000),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
   sort: z.number().int().optional(),
+  icon: z.string().max(16).nullable().optional(),
+  /** Blocks per language; the plain-text `body` follows from them. */
+  content: z.record(z.string().regex(/^[a-z]{2,3}(-[A-Z]{2})?$/), blocksSchema).optional(),
 };
 
 /**
- * Reusable texts people insert while writing: the topics of a lesson note,
- * standard replies, checklist items. Each org has its own library, and there
- * is one shared by every org; snippets can move between them. Snippets are
- * archived, never deleted, and whatever was written with one keeps its text.
+ * Notes and reusable texts, kept like Notion pages: pages inside pages, with
+ * blocks (headings, lists, to-dos, toggles, callouts, code), links between
+ * pages and backlinks, favourites and tags. Each org has its own library and
+ * there's one shared by every org; pages move between them with their
+ * subpages. Other modules' editors insert a page's text with `SnippetPicker`
+ * (the topics of a lesson note, standard replies). Pages are archived, never
+ * deleted, and whatever was written with one keeps its text.
  */
 export const snippetsContract = defineContract({
   id: "snippets",
@@ -53,17 +76,36 @@ export const snippetsContract = defineContract({
       output: z.array(snippetDto),
       vault: false,
     },
+    /**
+     * The sections of the pages the caller sees that best match a query (a
+     * knowledge source for the ai module: `createAiServer({ knowledge: [snippetsContract] })`).
+     */
+    knowledge: knowledgeQuery,
   },
   commands: {
-    create: { input: z.object({ shared: z.boolean().optional(), ...fields }), output: snippetDto, vault: false },
-    update: { input: z.object({ id: z.number(), ...fields }), output: snippetDto, vault: false },
+    /** A page; under `parentId` (in its library) if given. Text as `content` blocks or plain `body` (made into blocks). */
+    create: {
+      input: z.object({ shared: z.boolean().optional(), parentId: z.number().nullable().optional(), title: languageText(200).optional(), body: translated(10_000).optional(), ...fields }),
+      output: snippetDto,
+      vault: false,
+    },
+    /** Changes what's given; pages save as people type. */
+    update: { input: z.object({ id: z.number(), title: languageText(200).optional(), body: translated(10_000).optional(), ...fields }), output: snippetDto, vault: false },
+    /** Archives (or restores) the page with its subpages. */
     setArchived: { input: z.object({ id: z.number(), archived: z.boolean() }), output: snippetDto, vault: false },
-    /** Into the shared library or back into this org's. Needs `snippets:manageShared`. */
+    /** Into the shared library or back into this org's, with its subpages. Needs `snippets:manageShared`. */
     move: { input: z.object({ id: z.number(), shared: z.boolean() }), output: snippetDto, vault: false },
+    /** Under another page (or the top, `null`) at a place among its siblings (0 = first). Not under itself or its own subpages. */
+    place: { input: z.object({ id: z.number(), parentId: z.number().nullable(), index: z.number().int().min(0) }), output: snippetDto, vault: false },
+    /** A copy next to it (without subpages). */
+    duplicate: { input: z.object({ id: z.number() }), output: snippetDto, vault: false },
+    setFavorite: { input: z.object({ id: z.number(), favorite: z.boolean() }), output: snippetDto, vault: false },
   },
   pages: {
-    /** The org's library and the shared one: write, tag, archive, move. From `@hakeee/module-snippets/web`. */
+    /** The pages: a tree of the org's and the shared library, favourites, recent and archived. From `@hakeee/module-snippets/web`. */
     library: { path: "/snippets", params: z.object({}) },
+    /** One page, edited in place. */
+    page: { path: "/snippets/:id", params: z.object({ id: z.coerce.number().int().positive() }) },
   },
   components: {
     /** A searchable list of snippets that inserts the chosen one's text. */

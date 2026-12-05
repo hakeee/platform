@@ -1,29 +1,43 @@
 import { OperationError } from "@hakeee/module-host";
-import { defineServerModule } from "@hakeee/module-host/server";
-import { iso, json, resolveOptions, type ModuleOptions } from "@hakeee/module-kit";
-import { and, eq, isNull, or } from "drizzle-orm";
+import { defineServerModule, type Caller } from "@hakeee/module-host/server";
+import { iso, json, refOf, resolveOptions, type ModuleOptions } from "@hakeee/module-kit";
+import { rankPassages } from "@hakeee/module-kit/knowledge";
+import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
+import { blocksToText, textToBlocks, type Block } from "./blocks.js";
 import { snippetsContract, type Snippet } from "./contract.js";
 import * as schema from "./schema.js";
 
-const { snippetsSnippet } = schema;
+const { snippetsSnippet, snippetsFavorite } = schema;
 type Row = typeof snippetsSnippet.$inferSelect;
+type Text = Record<string, string>;
+type Content = Record<string, Block[]>;
 
-const toDto = (r: Row): Snippet => ({
-  id: r.id,
-  shared: r.orgId === null,
-  title: json(r.title, {}),
-  body: json(r.body, {}),
-  tags: json(r.tags, []),
-  sort: r.sort,
-  archived: r.archived,
-  updatedAt: iso(r.updatedAt),
-});
+/** The page's blocks; pages saved before blocks existed are read from their text. */
+const contentOf = (r: Pick<Row, "content" | "body">): Content =>
+  r.content ? json<Content>(r.content, {}) : Object.fromEntries(Object.entries(json<Text>(r.body, {})).map(([lang, text]) => [lang, textToBlocks(text)]));
+
+/** A title in `language`, else any it has. */
+const titleIn = (title: Text, language?: string) => (language && title[language]?.trim()) || Object.values(title).find((t) => t.trim()) || "";
 
 const matches = (s: Snippet, search: string) => {
   const q = search.toLowerCase();
   return [...Object.values(s.title), ...Object.values(s.body), ...s.tags].some((t) => t.toLowerCase().includes(q));
 };
+
+/**
+ * A page's sections in one language, for the knowledge search: split at
+ * headings, each at most ~1500 characters (longer ones split between blocks).
+ */
+function sectionsOf(blocks: readonly Block[], titleOf: (id: number) => string | undefined): { heading: string | null; text: string }[] {
+  const out: { heading: string | null; blocks: Block[] }[] = [{ heading: null, blocks: [] }];
+  for (const b of blocks) {
+    if (b.type.startsWith("heading")) out.push({ heading: b.text.trim(), blocks: [] });
+    else if (out.at(-1)!.blocks.reduce((n, x) => n + x.text.length, 0) + b.text.length > 1500) out.push({ heading: out.at(-1)!.heading, blocks: [b] });
+    else out.at(-1)!.blocks.push(b);
+  }
+  return out.map((s) => ({ heading: s.heading, text: blocksToText(s.blocks, titleOf) })).filter((s) => s.text.trim() || s.heading);
+}
 
 export function createSnippetsServer(options: ModuleOptions = {}) {
   const { orgOf, now } = resolveOptions(options);
@@ -36,73 +50,238 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
       ctx.privacy.handle("user", {
         export: (_call, userId) => {
           const n = db.select({ id: snippetsSnippet.id }).from(snippetsSnippet).where(eq(snippetsSnippet.createdBy, userId)).all().length;
-          return n ? { snippetsWritten: n } : undefined;
+          const favorites = db.select({ id: snippetsFavorite.id }).from(snippetsFavorite).where(eq(snippetsFavorite.userId, userId)).all().length;
+          return n || favorites ? { pagesWritten: n, favorites } : undefined;
         },
-        // Snippets are the organization's texts; only the author link goes.
-        erase: (_call, userId) => ({ anonymized: db.update(snippetsSnippet).set({ createdBy: null }).where(eq(snippetsSnippet.createdBy, userId)).run().changes }),
+        // Pages are the organization's texts; only the links to the person go.
+        erase: (_call, userId) => {
+          let anonymized = db.update(snippetsSnippet).set({ createdBy: null }).where(eq(snippetsSnippet.createdBy, userId)).run().changes;
+          anonymized += db.update(snippetsSnippet).set({ updatedBy: null }).where(eq(snippetsSnippet.updatedBy, userId)).run().changes;
+          anonymized += db.delete(snippetsFavorite).where(eq(snippetsFavorite.userId, userId)).run().changes;
+          return { anonymized };
+        },
       });
 
-      /** A snippet the caller's org may see (its own or a shared one), or 404. */
-      const visible = (call: Parameters<typeof orgOf>[0], id: number) => {
+      /** Every page the caller's org sees: its own and the shared library's. */
+      const visibleRows = (call: Caller) =>
+        db
+          .select()
+          .from(snippetsSnippet)
+          .where(or(eq(snippetsSnippet.orgId, orgOf(call)), isNull(snippetsSnippet.orgId)))
+          .all();
+      const favoritesOf = (call: Caller) =>
+        new Set(
+          db
+            .select({ id: snippetsFavorite.snippetId })
+            .from(snippetsFavorite)
+            .where(and(eq(snippetsFavorite.orgId, orgOf(call)), eq(snippetsFavorite.userId, call.userId)))
+            .all()
+            .map((f) => f.id),
+        );
+      const toDto = (r: Row, favorites: Set<number>): Snippet => ({
+        id: r.id,
+        shared: r.orgId === null,
+        parentId: r.parentId,
+        icon: r.icon,
+        title: json(r.title, {}),
+        body: json(r.body, {}),
+        content: contentOf(r),
+        tags: json(r.tags, []),
+        sort: r.sort,
+        archived: r.archived,
+        favorite: favorites.has(r.id),
+        createdBy: r.createdBy,
+        updatedBy: r.updatedBy,
+        createdAt: iso(r.createdAt),
+        updatedAt: iso(r.updatedAt),
+      });
+      const dtoOf = (call: Caller, id: number) => toDto(db.select().from(snippetsSnippet).where(eq(snippetsSnippet.id, id)).get()!, favoritesOf(call));
+
+      /** A page the caller's org may see (its own or a shared one), or 404. */
+      const visible = (call: Caller, id: number) => {
         const row = db.select().from(snippetsSnippet).where(eq(snippetsSnippet.id, id)).get();
-        if (!row || (row.orgId !== null && row.orgId !== orgOf(call))) throw new OperationError(404, "no such snippet");
+        if (!row || (row.orgId !== null && row.orgId !== orgOf(call))) throw new OperationError(404, "no such page");
         return row;
       };
-      const mayWrite = async (call: Parameters<typeof orgOf>[0], row: Pick<Row, "orgId">) => {
+      const mayWrite = async (call: Caller, row: Pick<Row, "orgId">) => {
         if (row.orgId === null && !(await ctx.can(call, "snippets:manageShared"))) throw new OperationError(403, "only people who manage the shared library can change it");
       };
-      const changed = (call: Parameters<typeof orgOf>[0]) => ctx.emit(call, "changed", {});
+      const changed = (call: Caller) => ctx.emit(call, "changed", {});
+
+      /** Page titles (in `language` when they have it), to write `[[page:id]]` links out as text. */
+      const titles = (rows: readonly Row[], language?: string) => {
+        const byId = new Map(rows.map((r) => [r.id, json<Text>(r.title, {})]));
+        return (id: number) => {
+          const t = byId.get(id);
+          return t ? titleIn(t, language) : undefined;
+        };
+      };
+      /** Plain text per language from blocks, the other way from text. */
+      const both = (call: Caller, content: Content | undefined, body: Text | undefined): { content?: string; body?: string } => {
+        if (content) {
+          const rows = visibleRows(call);
+          return {
+            content: JSON.stringify(content),
+            body: JSON.stringify(Object.fromEntries(Object.entries(content).map(([lang, blocks]) => [lang, blocksToText(blocks, titles(rows, lang))]).filter(([, text]) => text))),
+          };
+        }
+        if (body) return { body: JSON.stringify(body), content: JSON.stringify(Object.fromEntries(Object.entries(body).map(([lang, text]) => [lang, textToBlocks(text)]))) };
+        return {};
+      };
+
+      /** A page and everything under it. */
+      const subtree = (root: Row): Row[] => {
+        const all = db.select().from(snippetsSnippet).where(root.orgId === null ? isNull(snippetsSnippet.orgId) : eq(snippetsSnippet.orgId, root.orgId)).all();
+        const out = [root];
+        for (let i = 0; i < out.length; i++) out.push(...all.filter((r) => r.parentId === out[i]!.id));
+        return out;
+      };
+      const sameLibrary = (a: Pick<Row, "orgId">, b: Pick<Row, "orgId">) => a.orgId === b.orgId;
+      const siblingsOf = (orgId: number | null, parentId: number | null) =>
+        db
+          .select()
+          .from(snippetsSnippet)
+          .where(and(orgId === null ? isNull(snippetsSnippet.orgId) : eq(snippetsSnippet.orgId, orgId), parentId === null ? isNull(snippetsSnippet.parentId) : eq(snippetsSnippet.parentId, parentId)))
+          .all()
+          .sort((a, b) => a.sort - b.sort || a.id - b.id);
+      /** Puts `id` at `index` among the pages under `parentId`, renumbering them. */
+      const placeAt = (row: Row, parentId: number | null, index: number) => {
+        const order = siblingsOf(row.orgId, parentId).filter((r) => r.id !== row.id);
+        order.splice(Math.min(index, order.length), 0, { ...row, parentId });
+        order.forEach((r, i) => db.update(snippetsSnippet).set({ sort: i, ...(r.id === row.id ? { parentId } : {}) }).where(eq(snippetsSnippet.id, r.id)).run());
+      };
+      const parentFor = (call: Caller, parentId: number | null | undefined, orgId: number | null) => {
+        if (parentId === null || parentId === undefined) return null;
+        const parent = visible(call, parentId);
+        if (!sameLibrary(parent, { orgId })) throw new OperationError(400, "a page goes under a page of the same library");
+        return parent;
+      };
 
       return {
         queries: {
-          list: (call, { includeArchived, tag, search }) =>
-            db
-              .select()
-              .from(snippetsSnippet)
-              .where(and(or(eq(snippetsSnippet.orgId, orgOf(call)), isNull(snippetsSnippet.orgId)), includeArchived ? undefined : eq(snippetsSnippet.archived, false)))
-              .all()
-              .map(toDto)
+          list: (call, { includeArchived, tag, search }) => {
+            const favorites = favoritesOf(call);
+            return visibleRows(call)
+              .filter((r) => includeArchived || !r.archived)
+              .map((r) => toDto(r, favorites))
               .filter((s) => (!tag || s.tags.includes(tag)) && (!search || matches(s, search)))
-              .sort((a, b) => Number(a.shared) - Number(b.shared) || a.sort - b.sort || a.id - b.id),
+              .sort((a, b) => Number(a.shared) - Number(b.shared) || a.sort - b.sort || a.id - b.id);
+          },
+          knowledge: (call, { query, language, limit, tags, refs }) => {
+            const rows = visibleRows(call).filter((r) => !r.archived);
+            const wanted = refs && new Set(refs);
+            const passages = rows
+              .filter((r) => (!tags?.length || json<string[]>(r.tags, []).some((t) => tags.includes(t))) && (!wanted || wanted.has(refOf("snippet", r.id))))
+              .flatMap((r) => {
+                const content = contentOf(r);
+                const lang = content[language]?.length ? language : Object.keys(content).find((l) => content[l]!.length);
+                if (!lang) return [];
+                const title = titleIn(json<Text>(r.title, {}), lang);
+                return sectionsOf(content[lang]!, titles(rows, lang)).map((s) => ({ ref: refOf("snippet", r.id), title, heading: s.heading, text: s.text, link: { module: "snippets", page: "page", params: { id: r.id } } }));
+              });
+            // Pages picked by hand come whole, in order, when there's nothing to search for.
+            if (wanted && !query.trim()) return passages.slice(0, limit ?? 6).map((p) => ({ ...p, score: 0 }));
+            return rankPassages(query, passages, limit ?? 6);
+          },
         },
         commands: {
-          create: async (call, { shared, title, body, tags, sort }) => {
+          create: async (call, { shared, parentId, title, body, content, tags, sort, icon }) => {
             const orgId = shared ? null : orgOf(call);
             await mayWrite(call, { orgId });
+            const parent = parentFor(call, parentId, orgId);
             const t = now();
             const row = db
               .insert(snippetsSnippet)
-              .values({ orgId, title: JSON.stringify(title), body: JSON.stringify(body), tags: JSON.stringify(tags ?? []), sort: sort ?? 0, createdBy: call.userId, createdAt: t, updatedAt: t })
+              .values({
+                orgId,
+                parentId: parent?.id ?? null,
+                icon: icon ?? null,
+                title: JSON.stringify(title ?? {}),
+                body: "{}",
+                ...both(call, content, body),
+                tags: JSON.stringify(tags ?? []),
+                sort: sort ?? Math.max(-1, ...siblingsOf(orgId, parent?.id ?? null).map((r) => r.sort)) + 1,
+                createdBy: call.userId,
+                updatedBy: call.userId,
+                createdAt: t,
+                updatedAt: t,
+              })
               .returning()
               .get();
             await changed(call);
-            return toDto(row);
+            return dtoOf(call, row.id);
           },
-          update: async (call, { id, title, body, tags, sort }) => {
+          update: async (call, { id, title, body, content, tags, sort, icon }) => {
             const row = visible(call, id);
             await mayWrite(call, row);
-            const updated = db
-              .update(snippetsSnippet)
-              .set({ title: JSON.stringify(title), body: JSON.stringify(body), ...(tags ? { tags: JSON.stringify(tags) } : {}), ...(sort === undefined ? {} : { sort }), updatedAt: now() })
+            db.update(snippetsSnippet)
+              .set({
+                ...(title ? { title: JSON.stringify(title) } : {}),
+                ...both(call, content, body),
+                ...(tags ? { tags: JSON.stringify(tags) } : {}),
+                ...(sort === undefined ? {} : { sort }),
+                ...(icon === undefined ? {} : { icon }),
+                updatedBy: call.userId,
+                updatedAt: now(),
+              })
               .where(eq(snippetsSnippet.id, id))
-              .returning()
-              .get();
+              .run();
             await changed(call);
-            return toDto(updated);
+            return dtoOf(call, id);
           },
           setArchived: async (call, { id, archived }) => {
             const row = visible(call, id);
             await mayWrite(call, row);
-            const updated = db.update(snippetsSnippet).set({ archived, updatedAt: now() }).where(eq(snippetsSnippet.id, id)).returning().get();
+            const ids = subtree(row).map((r) => r.id);
+            db.update(snippetsSnippet).set({ archived, updatedBy: call.userId, updatedAt: now() }).where(inArray(snippetsSnippet.id, ids)).run();
+            // Restoring a page under an archived one brings it back at the top.
+            if (!archived && row.parentId !== null && db.select().from(snippetsSnippet).where(eq(snippetsSnippet.id, row.parentId)).get()?.archived)
+              db.update(snippetsSnippet).set({ parentId: null }).where(eq(snippetsSnippet.id, id)).run();
             await changed(call);
-            return toDto(updated);
+            return dtoOf(call, id);
           },
           move: async (call, { id, shared }) => {
-            visible(call, id);
-            if (!(await ctx.can(call, "snippets:manageShared"))) throw new OperationError(403, "moving snippets needs snippets:manageShared");
-            const updated = db.update(snippetsSnippet).set({ orgId: shared ? null : orgOf(call), updatedAt: now() }).where(eq(snippetsSnippet.id, id)).returning().get();
+            const row = visible(call, id);
+            if (!(await ctx.can(call, "snippets:manageShared"))) throw new OperationError(403, "moving pages needs snippets:manageShared");
+            const orgId = shared ? null : orgOf(call);
+            const ids = subtree(row).map((r) => r.id);
+            db.update(snippetsSnippet).set({ orgId, updatedAt: now() }).where(inArray(snippetsSnippet.id, ids)).run();
+            if (!sameLibrary(row, { orgId })) db.update(snippetsSnippet).set({ parentId: null }).where(eq(snippetsSnippet.id, id)).run();
             await changed(call);
-            return toDto(updated);
+            return dtoOf(call, id);
+          },
+          place: async (call, { id, parentId, index }) => {
+            const row = visible(call, id);
+            await mayWrite(call, row);
+            const parent = parentFor(call, parentId, row.orgId);
+            if (parent && subtree(row).some((r) => r.id === parent.id)) throw new OperationError(400, "a page can't go under itself or its own subpages");
+            placeAt(row, parent?.id ?? null, index);
+            db.update(snippetsSnippet).set({ updatedAt: now() }).where(eq(snippetsSnippet.id, id)).run();
+            await changed(call);
+            return dtoOf(call, id);
+          },
+          duplicate: async (call, { id }) => {
+            const row = visible(call, id);
+            await mayWrite(call, row);
+            const t = now();
+            const { id: _, ...copy } = row;
+            const created = db
+              .insert(snippetsSnippet)
+              .values({ ...copy, archived: false, createdBy: call.userId, updatedBy: call.userId, createdAt: t, updatedAt: t })
+              .returning()
+              .get();
+            const siblings = siblingsOf(row.orgId, row.parentId);
+            placeAt(created, row.parentId, siblings.findIndex((r) => r.id === row.id) + 1);
+            await changed(call);
+            return dtoOf(call, created.id);
+          },
+          setFavorite: async (call, { id, favorite }) => {
+            visible(call, id);
+            const where = and(eq(snippetsFavorite.orgId, orgOf(call)), eq(snippetsFavorite.userId, call.userId), eq(snippetsFavorite.snippetId, id));
+            if (!favorite) db.delete(snippetsFavorite).where(where).run();
+            else if (!db.select().from(snippetsFavorite).where(where).get()) db.insert(snippetsFavorite).values({ orgId: orgOf(call), userId: call.userId, snippetId: id, createdAt: now() }).run();
+            await changed(call);
+            return dtoOf(call, id);
           },
         },
       };

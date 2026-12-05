@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 export const snippetsSnippet = sqliteTable(
   "snippets_snippet",
@@ -6,16 +6,39 @@ export const snippetsSnippet = sqliteTable(
     id: integer("id").primaryKey({ autoIncrement: true }),
     /** Null = the shared library. */
     orgId: integer("org_id"),
+    /** The page it's under (same library); null = top level. */
+    parentId: integer("parent_id"),
+    /** An emoji. */
+    icon: text("icon"),
     /** JSON `{ lang: text }`. */
     title: text("title").notNull(),
+    /** JSON `{ lang: text }`: the content as plain text (for search, and what the picker inserts). */
     body: text("body").notNull(),
+    /** JSON `{ lang: Block[] }`; null for snippets written before pages (read from `body`). */
+    content: text("content"),
     /** JSON string array. */
     tags: text("tags").notNull().default("[]"),
     sort: integer("sort").notNull().default(0),
     archived: integer("archived", { mode: "boolean" }).notNull().default(false),
     createdBy: integer("created_by"),
+    updatedBy: integer("updated_by"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
-  (t) => [index("snippets_snippet_org_idx").on(t.orgId)],
+  (t) => [index("snippets_snippet_org_idx").on(t.orgId), index("snippets_snippet_parent_idx").on(t.parentId)],
+);
+
+/** A person's favourite pages, per org (shared pages too). */
+export const snippetsFavorite = sqliteTable(
+  "snippets_favorite",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    orgId: integer("org_id").notNull(),
+    userId: integer("user_id").notNull(),
+    snippetId: integer("snippet_id")
+      .notNull()
+      .references(() => snippetsSnippet.id, { onDelete: "cascade" }),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("snippets_favorite_unique").on(t.orgId, t.userId, t.snippetId)],
 );
