@@ -17,8 +17,8 @@ packages/   the platform itself
   vault-service         users, login, sessions, per-user vault (server)
   vault-service-react   headless hooks for it
   ui                    components and platform screens (vite build; declarations from tsc); palettes (Fern & Clay, Moss,
-                        Ember) and swatch colours in its CSS; planner parts from HodyPesTracker (Timeline, AvailabilityGrid,
-                        WeekGrid, AgendaList, DateNavigator, MonthGrid)
+                        Ember) and swatch colours in its CSS; planner parts from HodyPesTracker (Timeline, editable like a
+                        calendar with onBarChange/onCreate; AvailabilityGrid, WeekGrid, AgendaList, DateNavigator, MonthGrid)
 libs/       pure libraries, no database
   i18n        typed catalogs (Czech plurals etc.), translated fields { cs, en }, languages as data, Intl formatting, React hooks (./react)
   business    money, VAT per date, IBAN, document numbering; country profiles ./cz (IČO, accounts, QR Platba), ./sk, ./se, ./eu (EPC QR)
@@ -30,7 +30,7 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
             web parts in src/web.tsx + strings.ts (./web), shown through contract components
   each with a web part (./web); pages and the components other modules show:
   orgs (orgs pages, OrgSwitcher), snippets (library, SnippetPicker), notes (NotesPanel), tasks (projects, boards
-  with a timeline view, MyTasks), files (FilesPanel), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
+  with an editable timeline by person, column or task; projects timeline; MyTasks), files (FilesPanel), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
   CalendarFeeds), push (PushToggle; ./sw for the app's service worker), rules (automation page), ai (settings, DraftButton)
 apps/demo   every ui component and module web part against a real server with seeded data (`pnpm demo`, http://localhost:5190);
             documentation and inspiration for real pages. Add new components and module parts to it (private)
@@ -111,7 +111,8 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
 
 ## Not done yet
 
-- Web parts: every module has one. Gaps: tasks has no drag-and-drop test and no column editor; files uploads are
+- Web parts: every module has one. Gaps: tasks has no drag-and-drop test for the board, no column editor and no task
+  dependencies on the timeline; files uploads are
   base64 RPCs within `maxBytes` (no streaming); ai's DraftButton waits for the whole draft (the `/ai/stream` route
   isn't used yet); membership attributes (orgs) and rule action params are plain text fields. Calendar links need
   `createWebHost({ publicUrl })`. Every module now peers on module-host `^0.3.0`, so they release after it.

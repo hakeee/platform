@@ -766,7 +766,7 @@ function TimelineSection() {
     <Section
       id="timeline"
       title="Timeline"
-      intro="Rows of bars over weeks or days, with earlier / today / later. Course terms (from HodyPesTracker's planner): sessions numbered, weeks off hatched, places taken in the tag, parallel runs on their own lane. Or tasks of projects by day, the way the tasks module's Timeline view uses it."
+      intro="Rows of bars over weeks or days, with earlier / today / later. Course terms (from HodyPesTracker's planner): sessions numbered, weeks off hatched, places taken in the tag, parallel runs on their own lane. Or tasks of projects by day, the way the tasks module's Timeline view uses it. Editing is opt-in: with onBarChange and onCreate it's a planner, like a calendar."
     >
       <Example
         title="By week: course terms"
@@ -790,7 +790,62 @@ function TimelineSection() {
       <Example title="By day: tasks of projects" code={`<Timeline unit="day" rows={[{ id, label: "New website", bars: [{ id, start, end, text: "Photos", color: swatchVar("teal"), tag: "overdue" }] }]} />`}>
         <Timeline unit="day" columns={28} rows={projects} />
       </Example>
+      <Planner />
     </Section>
+  );
+}
+
+/** The timeline as a planner: bars dragged, resized and moved between people, new ones drawn on empty space. */
+function Planner() {
+  const day = (n: number) => addDays(todayIso(), n);
+  const people = [
+    { id: "hana", label: "Hana", color: swatchVar("sage") },
+    { id: "jan", label: "Jan", color: swatchVar("rose") },
+    { id: "tereza", label: "Tereza", color: swatchVar("sky") },
+  ];
+  const [tasks, setTasks] = useState([
+    { id: 1, person: "hana", text: "Course plan", start: day(-2), end: day(3) },
+    { id: 2, person: "jan", text: "Book the hall", start: day(1), end: day(4) },
+    { id: 3, person: "jan", text: "Flyers", start: day(6), end: day(9) },
+    { id: 4, person: "tereza", text: "Photos", start: day(0), end: day(10) },
+  ]);
+  const [said, setSaid] = useState("Drag a bar, its ends, or across empty space.");
+  const rows: TimelineRow[] = [
+    { id: "project", label: "The project", locked: true, bars: [{ id: "project", start: day(-3), end: day(14), text: "Spring course", color: "var(--muted-foreground)" }] },
+    ...people.map((p) => ({
+      id: p.id,
+      label: p.label,
+      bars: tasks.filter((t) => t.person === p.id).map((t) => ({ id: t.id, start: t.start, end: t.end, text: t.text, color: p.color, editable: true })),
+    })),
+  ];
+  return (
+    <Example
+      title="Editable: a planner"
+      code={`<Timeline unit="day" rows={rows} rowChange
+  onBarChange={(bar, { start, end, rowId }) => save(bar.id, { start, end, person: rowId })}
+  onCreate={(rowId, { start, end }) => openNewTask({ person: rowId, start, end })} />
+// bars: { …, editable: true }; rows that take nothing: { …, locked: true }`}
+    >
+      <div className="space-y-2">
+        <Timeline
+          unit="day"
+          columns={21}
+          before={3}
+          rows={rows}
+          rowChange
+          onBarChange={(bar, change) => {
+            setTasks((all) => all.map((t) => (t.id === bar.id ? { ...t, start: change.start, end: change.end, person: String(change.rowId) } : t)));
+            setSaid(`Moved "${String(bar.text)}" to ${change.start} – ${change.end}, ${people.find((p) => p.id === change.rowId)?.label}.`);
+          }}
+          onCreate={(rowId, range) => {
+            setTasks((all) => [...all, { id: Math.max(0, ...all.map((t) => t.id)) + 1, person: String(rowId), text: "New task", ...range }]);
+            setSaid(`New task for ${people.find((p) => p.id === rowId)?.label}, ${range.start} – ${range.end}.`);
+          }}
+          legend={<span>Alt + arrows move a focused bar; Alt + Shift + arrows its end; Escape cancels a drag.</span>}
+        />
+        <p className="text-sm text-muted-foreground">{said}</p>
+      </div>
+    </Example>
   );
 }
 

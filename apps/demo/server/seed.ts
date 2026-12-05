@@ -66,20 +66,21 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
 
   // --- tasks ---
   const tasks = host.client(tasksContract);
-  const course = await tasks.commands.saveProject(owner, { name: "Spring course", description: "Puppy and beginners' groups, March–May.", ownerId: 1, dueDate: day(45), columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "In progress" }, { id: "done", name: "Done" }] });
-  const site = await tasks.commands.saveProject(owner, { name: "New website", ownerId: 2 });
-  const t1 = await tasks.commands.createTask(owner, { projectId: course.id, title: "Book the hall for Saturdays", priority: "high", dueDate: day(-2), assigneeIds: [2], labels: ["venue"] });
-  await tasks.commands.createTask(owner, { projectId: course.id, title: "Write the course plan", description: "Eight sessions; recall, lead walking and settling in the first four.", dueDate: day(5), assigneeIds: [3], labels: ["content"], checklist: [{ text: "Sessions 1–4", done: true }, { text: "Sessions 5–8", done: false }, { text: "Homework sheets", done: false }] });
-  const t3 = await tasks.commands.createTask(owner, { projectId: course.id, title: "Order clickers and treat pouches", dueDate: day(12), assigneeIds: [1, 3], priority: "low" });
-  await tasks.commands.createTask(owner, { projectId: course.id, title: "Announce the course", dueDate: day(1), assigneeIds: [1], priority: "urgent", labels: ["marketing"], links: ["client:1"] });
+  const course = await tasks.commands.saveProject(owner, { name: "Spring course", description: "Puppy and beginners' groups, March–May.", ownerId: 1, startDate: day(-14), dueDate: day(45), columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "In progress" }, { id: "done", name: "Done" }] });
+  const site = await tasks.commands.saveProject(owner, { name: "New website", ownerId: 2, startDate: day(-5), dueDate: day(40) });
+  const t1 = await tasks.commands.createTask(owner, { projectId: course.id, title: "Book the hall for Saturdays", priority: "high", startDate: day(-9), dueDate: day(-2), assigneeIds: [2], labels: ["venue"] });
+  await tasks.commands.createTask(owner, { projectId: course.id, title: "Write the course plan", description: "Eight sessions; recall, lead walking and settling in the first four.", startDate: day(-3), dueDate: day(5), assigneeIds: [3], labels: ["content"], checklist: [{ text: "Sessions 1–4", done: true }, { text: "Sessions 5–8", done: false }, { text: "Homework sheets", done: false }] });
+  const t3 = await tasks.commands.createTask(owner, { projectId: course.id, title: "Order clickers and treat pouches", startDate: day(6), dueDate: day(12), assigneeIds: [1, 3], priority: "low" });
+  await tasks.commands.createTask(owner, { projectId: course.id, title: "Announce the course", startDate: day(-1), dueDate: day(1), assigneeIds: [1], priority: "urgent", labels: ["marketing"], links: ["client:1"] });
   await tasks.commands.createTask(owner, { projectId: course.id, parentId: t1.id, title: "Ask the school about the gym" });
   await tasks.commands.moveTask(owner, { id: t3.id, column: "doing", position: 0 });
-  const done = await tasks.commands.createTask(owner, { projectId: course.id, title: "Set the price", assigneeIds: [2] });
+  const done = await tasks.commands.createTask(owner, { projectId: course.id, title: "Set the price", assigneeIds: [2], startDate: day(-12), dueDate: day(-6) });
   await tasks.commands.moveTask(owner, { id: done.id, column: "done", position: 0 });
   await tasks.commands.addComment(as(2, 1), { taskId: t1.id, text: "The hall is free from 9 to 12, I'm waiting for their offer." });
   await tasks.commands.addComment(as(3, 1), { taskId: t1.id, text: "Could we have 13–16 instead? The puppies are calmer after lunch." });
-  await tasks.commands.createTask(owner, { projectId: site.id, title: "Photos of the training field", assigneeIds: [3], dueDate: day(20) });
-  await tasks.commands.createTask(owner, { projectId: site.id, title: "Price list page", assigneeIds: [2] });
+  await tasks.commands.createTask(owner, { projectId: site.id, title: "Photos of the training field", assigneeIds: [3], startDate: day(8), dueDate: day(20) });
+  await tasks.commands.createTask(owner, { projectId: site.id, title: "Price list page", assigneeIds: [2], startDate: day(2), dueDate: day(16) });
+  await tasks.commands.createTask(owner, { projectId: site.id, title: "Booking form" });
   await tasks.commands.createTask(as(5, 2), { projectId: (await tasks.commands.saveProject(as(5, 2), { name: "Brno open day" })).id, title: "Print flyers", assigneeIds: [5], dueDate: day(3) });
 
   // --- notes on client 1 ---

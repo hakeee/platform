@@ -48,7 +48,7 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
   {
     id: "tasks",
     name: "@hakeee/module-tasks",
-    what: "Projects with kanban boards and a timeline view (by person, start to due date), subtasks, checklists, labels, assignees and comments.",
+    what: "Projects with kanban boards and a planning timeline (a Gantt chart by person, column or task: drag to reschedule, resize, reassign or draw new tasks), a timeline of the projects, subtasks, checklists, labels, assignees and comments.",
     pages: [{ page: tasksContract.pages.projects, label: "Projects" }],
     components: [{ name: "MyTasks", what: "The user's open tasks, soonest due first (home page).", code: "<mod.Component of={tasksContract.components.MyTasks} limit={5} />" }],
     server: "createTasksServer()",
