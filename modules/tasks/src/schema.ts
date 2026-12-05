@@ -30,6 +30,8 @@ export const tasksTask = sqliteTable(
     column: text("column").notNull(),
     position: integer("position").notNull().default(0),
     priority: text("priority", { enum: ["low", "normal", "high", "urgent"] }).notNull().default("normal"),
+    /** When work starts (ISO date); set to the creation day when not given. */
+    startDate: text("start_date"),
     dueDate: text("due_date"),
     assigneeIds: text("assignee_ids").notNull().default("[]"),
     labels: text("labels").notNull().default("[]"),

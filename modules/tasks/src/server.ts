@@ -11,6 +11,17 @@ type ProjectRow = typeof tasksProject.$inferSelect;
 type TaskRow = typeof tasksTask.$inferSelect;
 
 const today = (now: number) => new Date(now).toISOString().slice(0, 10);
+/** Dates as people type them in Czech (d.m.yyyy) or ISO; null when unreadable, undefined when empty. */
+const readDate = (text: string | undefined): string | null | undefined => {
+  const value = text?.trim() ?? "";
+  if (!value) return undefined;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const dmy = value.match(/^(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4})$/);
+  return dmy ? `${dmy[3]}-${dmy[2]!.padStart(2, "0")}-${dmy[1]!.padStart(2, "0")}` : null;
+};
+const checkDates = (start: string, due: string | null) => {
+  if (due !== null && start > due) throw new OperationError(400, "the start date is after the due date");
+};
 
 export function createTasksServer(options: ModuleOptions = {}) {
   const { orgOf, now } = resolveOptions(options);
@@ -37,6 +48,7 @@ export function createTasksServer(options: ModuleOptions = {}) {
             column: r.column,
             position: r.position,
             priority: r.priority,
+            startDate: r.startDate ?? iso(r.createdAt).slice(0, 10),
             dueDate: r.dueDate,
             assigneeIds: json(r.assigneeIds, []),
             labels: json(r.labels, []),
@@ -181,7 +193,7 @@ export function createTasksServer(options: ModuleOptions = {}) {
             await changed(call, id);
             return projectDto(row);
           },
-          createTask: async (call, { projectId, parentId, column, title, description, priority, dueDate, assigneeIds, labels, checklist, links }) => {
+          createTask: async (call, { projectId, parentId, column, title, description, priority, startDate, dueDate, assigneeIds, labels, checklist, links }) => {
             const project = projectFor(call, projectId);
             const columns = columnsOf(project);
             if (parentId) {
@@ -192,6 +204,8 @@ export function createTasksServer(options: ModuleOptions = {}) {
             const col = column ?? columns[0]!.id;
             if (!columns.some((c) => c.id === col)) throw new OperationError(400, "no such column");
             const t = now();
+            const start = startDate ?? (dueDate && dueDate < today(t) ? dueDate : today(t));
+            checkDates(start, dueDate ?? null);
             const row = db
               .insert(tasksTask)
               .values({
@@ -203,6 +217,7 @@ export function createTasksServer(options: ModuleOptions = {}) {
                 column: col,
                 position: 0,
                 priority: priority ?? "normal",
+                startDate: start,
                 dueDate: dueDate ?? null,
                 assigneeIds: JSON.stringify(assigneeIds ?? []),
                 labels: JSON.stringify(labels ?? []),
@@ -219,14 +234,20 @@ export function createTasksServer(options: ModuleOptions = {}) {
             await changed(call, projectId);
             return taskDtos([db.select().from(tasksTask).where(eq(tasksTask.id, row.id)).get()!])[0]!;
           },
-          updateTask: async (call, { id, title, description, priority, dueDate, assigneeIds, labels, checklist, links }) => {
+          updateTask: async (call, { id, title, description, priority, startDate, dueDate, assigneeIds, labels, checklist, links }) => {
             const { task, project } = taskFor(call, id);
             await mayChangeTask(call, task, project);
+            // A due date moved before the start takes the start along; a start given after the due date is refused.
+            const due = dueDate === undefined ? task.dueDate : dueDate;
+            const stored = task.startDate ?? iso(task.createdAt).slice(0, 10);
+            const start = startDate ?? (due !== null && due < stored ? due : undefined);
+            if (start !== undefined) checkDates(start, due);
             db.update(tasksTask)
               .set({
                 ...(title === undefined ? {} : { title }),
                 ...(description === undefined ? {} : { description }),
                 ...(priority === undefined ? {} : { priority }),
+                ...(start === undefined ? {} : { startDate: start }),
                 ...(dueDate === undefined ? {} : { dueDate }),
                 ...(assigneeIds === undefined ? {} : { assigneeIds: JSON.stringify(assigneeIds) }),
                 ...(labels === undefined ? {} : { labels: JSON.stringify(labels) }),
@@ -272,11 +293,13 @@ export function createTasksServer(options: ModuleOptions = {}) {
             rows.forEach((r, i) => {
               const title = r.title.trim();
               if (!title) return skipped.push({ row: i + 2, reason: "no title" });
-              const due = r.dueDate?.trim() ?? "";
               // Dates as Excel writes them in Czech (d.m.yyyy) or ISO.
-              const dmy = due.match(/^(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4})$/);
-              const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : dmy ? `${dmy[3]}-${dmy[2]!.padStart(2, "0")}-${dmy[1]!.padStart(2, "0")}` : null;
-              if (due && !dueDate) return skipped.push({ row: i + 2, reason: `unreadable date "${due}"` });
+              const dueDate = readDate(r.dueDate);
+              const startDate = readDate(r.startDate);
+              if (dueDate === null) return skipped.push({ row: i + 2, reason: `unreadable date "${r.dueDate!.trim()}"` });
+              if (startDate === null) return skipped.push({ row: i + 2, reason: `unreadable date "${r.startDate!.trim()}"` });
+              const start = startDate ?? (dueDate && dueDate < today(t) ? dueDate : today(t));
+              if (dueDate && start > dueDate) return skipped.push({ row: i + 2, reason: "starts after it's due" });
               const col = columnOf(r.column);
               db.insert(tasksTask)
                 .values({
@@ -286,7 +309,8 @@ export function createTasksServer(options: ModuleOptions = {}) {
                   description: r.description ?? "",
                   column: col,
                   position: 10_000 + i,
-                  dueDate,
+                  startDate: start,
+                  dueDate: dueDate ?? null,
                   labels: JSON.stringify((r.labels ?? "").split(/[,;]/).map((l) => l.trim()).filter(Boolean).slice(0, 20)),
                   createdBy: call.userId,
                   createdAt: t,

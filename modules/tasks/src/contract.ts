@@ -38,6 +38,8 @@ export const taskDto = z.object({
   column: z.string(),
   position: z.number(),
   priority,
+  /** When work starts: given, or the day the task was created. Never after `dueDate`. */
+  startDate: z.string(),
   dueDate: z.string().nullable(),
   assigneeIds: z.array(z.number()),
   labels: z.array(z.string()),
@@ -65,6 +67,8 @@ const taskFields = {
   title: z.string().trim().min(1).max(200),
   description: z.string().max(20_000).optional(),
   priority: priority.optional(),
+  /** Default the day it's created. With a due date, not after it (400). */
+  startDate: isoDate.optional(),
   dueDate: isoDate.nullable().optional(),
   assigneeIds: z.array(z.number()).max(20).optional(),
   labels: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
@@ -115,7 +119,7 @@ export const tasksContract = defineContract({
     importTasks: {
       input: z.object({
         projectId: z.number(),
-        rows: z.array(z.object({ title: z.string().max(200), description: z.string().max(20_000).optional(), column: z.string().max(60).optional(), dueDate: z.string().max(20).optional(), labels: z.string().max(400).optional() })).max(2000),
+        rows: z.array(z.object({ title: z.string().max(200), description: z.string().max(20_000).optional(), column: z.string().max(60).optional(), startDate: z.string().max(20).optional(), dueDate: z.string().max(20).optional(), labels: z.string().max(400).optional() })).max(2000),
       }),
       output: z.object({ created: z.number(), skipped: z.array(z.object({ row: z.number(), reason: z.string() })) }),
       vault: false,

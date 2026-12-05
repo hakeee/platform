@@ -17,13 +17,16 @@ const homeWeb = home.define({ pages: { home: () => <home.Component of={tasksCont
 // Only user 3 manages everything; users 1 and 2 change what they own, created or are assigned to.
 const authorize = async (caller: { userId: number }, action: string) => action !== "tasks:manageAll" || caller.userId === 3;
 
-afterEach(unmountWeb);
+afterEach(() => {
+  unmountWeb();
+  window.localStorage.clear(); // the chosen view and grouping are remembered per browser
+});
 
 function setup(path: string, userId = 1) {
   const t = createTestHost([createTasksServer()], { authorize: authorize as never });
   const tasks = t.host.client(tasksContract);
-  const web = mountWeb(t, { serve: [tasksContract], modules: [homeWeb, tasksWeb], path, language: "cs", userId });
-  return { ...t, tasks, history: web.history, actAs: (id: number) => web.actAs(id), open: web.open };
+  const web = mountWeb(t, { serve: [tasksContract], modules: [homeWeb, tasksWeb], path, language: "cs", userId, access: (caller, action) => action !== "tasks:manageAll" || caller.userId === 3 });
+  return { ...t, tasks, history: web.history, actAs: (id: number) => web.actAs(id), remount: () => web.remount(), open: web.open };
 }
 
 // The task sheet renders in a portal, so look in the whole body.
@@ -73,7 +76,7 @@ describe("tasks web", () => {
 
     await type(dialog.querySelector<HTMLInputElement>('input[maxlength="200"]')!, "Plakát A3");
     await click(button("Vysoká", dialog));
-    await type(dialog.querySelector<HTMLInputElement>('input[type="date"]')!, "2020-01-01");
+    await type(byLabel("Termín", dialog), "2020-01-01");
     await submit(button("Uložit", dialog));
     await until(() => expect(card(task.id)!.textContent).toContain("Plakát A3"));
     expect(card(task.id)!.textContent).toContain("Vysoká");
@@ -182,9 +185,106 @@ describe("tasks web", () => {
     expect(bar(`${late.id}-2`).textContent).toContain("po termínu");
     expect(bar(`${mine.id}-1`).textContent).toContain("Napsat plán");
     expect(bar("project").textContent).toContain("Jarní kurz");
-    expect(document.querySelector('[data-timeline-row="2"]')!.textContent).toContain("Tereza");
+    expect(document.querySelector('[data-timeline-row="person:2"]')!.textContent).toContain("Tereza");
     expect(text()).toContain("1 úkol bez termínu se nezobrazuje.");
     await click(bar(`${mine.id}-1`).querySelector("button")!);
     await until(() => expect(byLabel<HTMLInputElement>("Název").value).toBe("Napsat plán"));
+    expect(byLabel<HTMLInputElement>("Začátek").value).toBe(mine.startDate);
+  });
+
+  describe("planning on the timeline", () => {
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("sv-SE");
+    const bar = (id: string) => document.querySelector<HTMLElement>(`[data-timeline-bar="${id}"] [data-bar-body]`)!;
+    const row = (id: string | number) => document.querySelector<HTMLElement>(`[data-timeline-row="${id}"] [data-timeline-lane]`)!;
+    const key = (target: Element, init: KeyboardEventInit) => act(async () => void target.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, altKey: true, ...init }) as unknown as Event));
+    /** Drags across a row's empty space from day `from` to day `to` of the timeline (each day 20px wide). */
+    const draw = async (lane: HTMLElement, from: number, to: number) => {
+      lane.getBoundingClientRect = () => ({ left: 0, width: 42 * 20, top: 0, height: 44, right: 840, bottom: 44, x: 0, y: 0, toJSON: () => ({}) });
+      const pointer = (type: string, target: EventTarget, x: number) =>
+        act(async () => void target.dispatchEvent(Object.assign(new window.MouseEvent(type, { bubbles: true, clientX: x * 20 + 5, button: 0 }), { pointerType: "mouse" }) as unknown as Event));
+      await pointer("pointerdown", lane, from);
+
+      await pointer("pointermove", window, to);
+      await pointer("pointerup", window, to);
+    };
+    // The day timeline starts a week before today.
+    const column = (n: number) => n + 7;
+
+    async function plan() {
+      const t = setup("/", 1);
+      t.sqlite.prepare("UPDATE user SET display_name = ? WHERE id = ?").run("Tereza", 2);
+      const project = await t.tasks.commands.saveProject(t.as(1, 1), { name: "Jarní kurz" });
+      const task = await t.tasks.commands.createTask(t.as(1, 1), { projectId: project.id, title: "Napsat plán", startDate: day(1), dueDate: day(3), assigneeIds: [1] });
+      const board = async () => (await t.tasks.queries.board(t.as(1, 1), { projectId: project.id })).tasks;
+      t.open(`/tasks/projects/${project.id}`);
+      await click(await until(() => button("Časová osa")));
+      await until(() => expect(bar(`${task.id}-1`)).toBeTruthy());
+      return { ...t, project, task, board };
+    }
+
+    it("moves a task's dates and hands it to someone else", async () => {
+      const { task, board } = await plan();
+      await key(bar(`${task.id}-1`), { key: "ArrowRight" });
+      await until(async () => expect((await board())[0]).toMatchObject({ startDate: day(2), dueDate: day(4) }));
+      await key(bar(`${task.id}-1`), { key: "ArrowRight", shiftKey: true });
+      await until(async () => expect((await board())[0]).toMatchObject({ startDate: day(2), dueDate: day(5) }));
+      // Down from your row to "Nobody": the task loses you.
+      await key(bar(`${task.id}-1`), { key: "ArrowDown" });
+      await until(async () => expect((await board())[0]!.assigneeIds).toEqual([]));
+      await until(() => expect(bar(`${task.id}`)).toBeTruthy());
+    });
+
+    it("moves a task to another column when grouped by column", async () => {
+      const { task, board } = await plan();
+      await click(button("Sloupce"));
+      await until(() => expect(document.querySelector('[data-timeline-row="column:doing"]')).toBeTruthy());
+      await key(bar(`${task.id}`), { key: "ArrowDown" });
+      await until(async () => expect((await board())[0]!.column).toBe("doing"));
+      expect(window.localStorage.getItem("tasks.timeline.group")).toBe("status");
+    });
+
+    it("adds a task drawn on someone's row, and plans an undated one on its own row", async () => {
+      const { project, board, tasks, as, open } = await plan();
+      // Tereza has a task here, though without dates: she gets a row to plan on.
+      await tasks.commands.createTask(as(1, 1), { projectId: project.id, title: "Zatím nic", assigneeIds: [2] });
+      open("/tasks");
+      open(`/tasks/projects/${project.id}`);
+      await until(() => expect(row("person:2")).toBeTruthy());
+      await draw(row("person:2"), column(2), column(4));
+      await until(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Nový úkol"));
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      expect(dialog.textContent).toContain("Tereza");
+      expect(byLabel<HTMLInputElement>("Začátek", dialog).value).toBe(day(2));
+      await type(byLabel("Název", dialog), "Objednat haly");
+      await submit(byLabel("Název", dialog));
+      await until(async () => expect((await board()).find((x) => x.title === "Objednat haly")).toMatchObject({ startDate: day(2), dueDate: day(4), assigneeIds: [2], column: "todo" }));
+
+      const undated = await tasks.commands.createTask(as(1, 1), { projectId: project.id, title: "Bez termínu" });
+      open("/tasks");
+      open(`/tasks/projects/${project.id}`);
+      await click(await until(() => button("Úkoly")));
+      await until(() => expect(document.querySelector(`[data-timeline-row="${undated.id}"]`)?.textContent).toContain("Zatím bez data"));
+      await draw(row(undated.id), column(0), column(1));
+      await until(async () => expect((await board()).find((x) => x.id === undated.id)).toMatchObject({ startDate: day(0), dueDate: day(1) }));
+    });
+
+    it("leaves tasks the user can't change fixed", async () => {
+      const { tasks, as, project, actAs, remount } = await plan();
+      const theirs = await tasks.commands.createTask(as(2, 1), { projectId: project.id, title: "Cizí", startDate: day(0), dueDate: day(2), assigneeIds: [2] });
+      actAs(2);
+      remount();
+      await until(() => expect(bar(`${theirs.id}-2`)).toBeTruthy());
+      expect(bar(`${theirs.id}-2`).getAttribute("aria-keyshortcuts")).not.toBeNull();
+      expect(document.querySelector(`[data-timeline-bar$="-1"] [data-bar-body]`)!.getAttribute("aria-keyshortcuts")).toBeNull();
+    });
+  });
+
+  it("plans projects on a timeline of the projects page", async () => {
+    const { tasks, as, open } = setup("/", 1);
+    const dated = await tasks.commands.saveProject(as(1, 1), { name: "Jarní kurz", startDate: "2026-03-02", dueDate: "2026-05-29" });
+    open("/tasks");
+    await click(await until(() => button("Časová osa")));
+    await until(() => expect(document.querySelector(`[data-timeline-row="${dated.id}"]`)?.textContent).toContain("Jarní kurz"));
+    expect(text()).toContain("Každý pruh vede od začátku projektu");
   });
 });

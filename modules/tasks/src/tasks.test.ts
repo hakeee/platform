@@ -58,6 +58,25 @@ describe("tasks", () => {
     await expect(tasks.commands.saveProject(as(2, 1), { id: project.id, name: "P", columns: [{ id: "a", name: "A" }, { id: "b", name: "B" }] })).rejects.toThrow(/would disappear/);
   });
 
+  it("starts tasks on the day they're made unless told, never after they're due", async () => {
+    const { tasks, as } = setup();
+    const project = await tasks.commands.saveProject(as(2, 1), { name: "Plan" });
+    const plain = await tasks.commands.createTask(as(2, 1), { projectId: project.id, title: "Plain" });
+    expect(plain.startDate).toBe("2026-11-30");
+    const late = await tasks.commands.createTask(as(2, 1), { projectId: project.id, title: "Already late", dueDate: "2026-11-20" });
+    expect(late.startDate).toBe("2026-11-20");
+    const planned = await tasks.commands.createTask(as(2, 1), { projectId: project.id, title: "Planned", startDate: "2026-12-07", dueDate: "2026-12-11" });
+    expect([planned.startDate, planned.dueDate]).toEqual(["2026-12-07", "2026-12-11"]);
+    await expect(tasks.commands.createTask(as(2, 1), { projectId: project.id, title: "Backwards", startDate: "2026-12-12", dueDate: "2026-12-11" })).rejects.toThrow(/start date is after/);
+
+    // Dragged on a timeline: both dates move.
+    const moved = await tasks.commands.updateTask(as(2, 1), { id: planned.id, startDate: "2026-12-14", dueDate: "2026-12-18" });
+    expect([moved.startDate, moved.dueDate]).toEqual(["2026-12-14", "2026-12-18"]);
+    await expect(tasks.commands.updateTask(as(2, 1), { id: planned.id, startDate: "2026-12-19" })).rejects.toThrow(/start date is after/);
+    // A due date moved before the start takes the start along.
+    expect(await tasks.commands.updateTask(as(2, 1), { id: planned.id, dueDate: "2026-12-10" })).toMatchObject({ startDate: "2026-12-10", dueDate: "2026-12-10" });
+  });
+
   it("imports tasks from a Czech Excel CSV", async () => {
     const { tasks, as } = setup();
     const project = await tasks.commands.saveProject(as(2, 1), { name: "Import" });

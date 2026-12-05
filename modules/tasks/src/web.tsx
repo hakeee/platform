@@ -9,19 +9,28 @@
  */
 import { formatDate, formatDateTime } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
-import { Link, ModuleRpcError, PersonName, useMe, usePeople, usePersonName, webModule, type PageProps } from "@hakeee/module-host/web";
+import { Link, ModuleRpcError, PersonName, useCan, useMe, useNavigate, usePeople, usePersonName, webModule, type PageProps } from "@hakeee/module-host/web";
 import {
   Alert,
   AlertDescription,
   Badge,
   Button,
   Checkbox,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   Field,
   Input,
   SegmentedControl,
   Sheet,
   Timeline,
   TimelineLegendItem,
+  type TimelineBar,
+  type TimelineChange,
+  type TimelineRow,
   autoSwatch,
   swatchVar,
   SheetContent,
@@ -61,6 +70,7 @@ function problemText(t: T, error: unknown): string {
     if (error.status === 403) return t("error.forbidden");
     if (error.status === 404) return t("error.notFound");
     if (error.status === 409) return t("error.conflict");
+    if (error.status === 400 && /start date/.test(error.message)) return t("error.dates");
   }
   return t("error.other");
 }
@@ -125,6 +135,7 @@ function ProjectsPage() {
   const projects = tasks.queries.projects.useQuery({ includeArchived });
   const { run, problem } = useRunner();
   const columns = (["todo", "doing", "done"] as const).map((id) => ({ id, name: t(`column.${id}`) }));
+  const [view, setView] = useStored<"list" | "timeline">("tasks.projects.view", "list", ["list", "timeline"]);
 
   return (
     <main className="space-y-6">
@@ -135,12 +146,23 @@ function ProjectsPage() {
         <Checkbox aria-label={t("showArchived")} checked={includeArchived} onCheckedChange={(v) => setIncludeArchived(v === true)} />
         {t("showArchived")}
       </label>
+      <SegmentedControl
+        aria-label={t("view.label")}
+        value={view}
+        onValueChange={setView}
+        options={[
+          { value: "list", label: t("view.list") },
+          { value: "timeline", label: t("view.timeline") },
+        ]}
+      />
       {projects.isPending ? (
         <p className="text-sm text-muted-foreground">{t("loading")}</p>
       ) : projects.isError ? (
         <Problem>{problemText(t, projects.error)}</Problem>
       ) : projects.data.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("noProjects")}</p>
+      ) : view === "timeline" ? (
+        <ProjectTimeline projects={projects.data} run={run} />
       ) : (
         <ul className="divide-y rounded-lg border">
           {projects.data.map((p) => (
@@ -160,67 +182,347 @@ function ProjectsPage() {
   );
 }
 
+/**
+ * Projects over the weeks, from start to due date; a bar opens the board.
+ * Owners (and managers) drag their projects to new dates, or across an
+ * undated project's row to give it some.
+ */
+function ProjectTimeline({ projects, run }: { projects: readonly Project[]; run: Run }) {
+  const t = mod.useT();
+  const language = useLanguage();
+  const me = useMe();
+  const manager = useCan("tasks:manageAll");
+  const api = mod.useModule(tasksContract);
+  const navigate = useNavigate();
+  const mayChange = (p: Project) => manager || (me !== undefined && p.ownerId === me);
+  const rows: TimelineRow[] = projects.map((p) => {
+    const dated = !!(p.startDate || p.dueDate);
+    return {
+      id: p.id,
+      label: (
+        <Link to={tasksContract.pages.board} params={{ projectId: p.id }} className="hover:underline">
+          {p.name}
+        </Link>
+      ),
+      detail: dated ? t.plural("open", p.open) : t("timeline.noDates"),
+      locked: dated || !mayChange(p),
+      bars: dated
+        ? [
+            {
+              id: p.id,
+              start: p.startDate ?? p.dueDate!,
+              end: p.dueDate ?? p.startDate!,
+              text: p.name,
+              color: swatchVar(autoSwatch(p.id)),
+              muted: p.archived,
+              editable: mayChange(p),
+              ...(p.overdue > 0 ? { tag: t.plural("overdue", p.overdue), tagTone: "destructive" as const } : {}),
+              onClick: () => navigate(tasksContract.pages.board, { projectId: p.id }),
+            },
+          ]
+        : [],
+    };
+  });
+  const save = (p: Project, range: { start: string; end: string }) => run(() => api.commands.saveProject.call({ id: p.id, name: p.name, startDate: range.start, dueDate: range.end }));
+  return (
+    <Timeline
+      locale={language}
+      rows={rows}
+      labels={{ earlier: t("timeline.earlier"), later: t("timeline.later"), today: t("timeline.today") }}
+      onBarChange={(bar, to) => save(projects.find((p) => p.id === bar.id)!, to)}
+      onCreate={(id, range) => void save(projects.find((p) => p.id === id)!, range)}
+      legend={<span>{t("projects.legend")}</span>}
+    />
+  );
+}
+
 // --- timeline -----------------------------------------------------------------------
 
+type Grouping = "person" | "status" | "task";
+type Scale = "day" | "week";
+
+/** A choice remembered in the browser (per device), falling back to `initial`. */
+function useStored<V extends string>(key: string, initial: V, allowed: readonly V[]): [V, (value: V) => void] {
+  const [value, setValue] = useState<V>(() => {
+    try {
+      const stored = (typeof window === "undefined" ? undefined : window.localStorage)?.getItem(key) as V | null;
+      return stored && allowed.includes(stored) ? stored : initial;
+    } catch {
+      return initial;
+    }
+  });
+  const set = (next: V) => {
+    setValue(next);
+    try {
+      (typeof window === "undefined" ? undefined : window.localStorage)?.setItem(key, next);
+    } catch {
+      // Private mode: remembered for this page only.
+    }
+  };
+  return [value, set];
+}
+
+/** Whether the user may change a task (the server checks again): its creator, assignees, the project's owner or a manager. */
+function useMayChange(project: Project) {
+  const me = useMe();
+  const manager = useCan("tasks:manageAll");
+  return {
+    project: manager || (me !== undefined && project.ownerId === me),
+    task: (task: Task) => manager || (me !== undefined && (project.ownerId === me || task.createdBy === me || task.assigneeIds.includes(me))),
+  };
+}
+
+type NewTask = { start: string; end: string; column?: string; assigneeId?: number };
+
 /**
- * The project's tasks over time, a row per person: each task from the day it
- * was written to its due date, in the person's colour. Tasks without a due
- * date can't be placed and are counted instead.
+ * The project's tasks over time, from each task's start to its due date, a
+ * row per person, per column or per task (a Gantt chart). Like a calendar,
+ * bars are dragged to new dates, resized by their ends and dropped on another
+ * person or column; dragging across empty space adds a task there. Tasks
+ * without a due date are counted (or, per task, planned by dragging on their row).
  */
-function TaskTimeline({ project, tasks, onOpen }: { project: Project; tasks: readonly Task[]; onOpen: (id: number) => void }) {
+function TaskTimeline({ project, tasks, onOpen, run }: { project: Project; tasks: readonly Task[]; onOpen: (id: number) => void; run: Run }) {
   const t = mod.useT();
   const language = useLanguage();
   const people = usePeople();
+  const me = useMe();
+  const api = mod.useModule(tasksContract);
+  const may = useMayChange(project);
+  const [group, setGroup] = useStored<Grouping>("tasks.timeline.group", "person", ["person", "status", "task"]);
+  const [scale, setScale] = useStored<Scale>("tasks.timeline.scale", "day", ["day", "week"]);
+  const [creating, setCreating] = useState<NewTask | null>(null);
+
   const nameOf = (id: number) => people?.find((p) => p.id === id)?.name ?? `#${id}`;
+  const colorOf = (task: Task) => (task.assigneeIds[0] === undefined ? null : swatchVar(autoSwatch(task.assigneeIds[0])));
   const dated = tasks.filter((task) => task.dueDate !== null);
-  const startOf = (task: Task) => {
-    const written = task.createdAt.slice(0, 10);
-    return written < task.dueDate! ? written : task.dueDate!;
+  const byBar = new Map<TimelineBar["id"], Task>();
+  const bar = (task: Task, color: string | null, id: string = `${task.id}`): TimelineBar => {
+    byBar.set(id, task);
+    return {
+      id,
+      start: task.startDate,
+      end: task.dueDate!,
+      text: task.title,
+      color,
+      muted: task.completedAt !== null,
+      editable: may.task(task),
+      ...(isOverdue(task) ? { tag: t("timeline.overdue"), tagTone: "destructive" as const } : {}),
+      title: `${task.title} · ${formatDate(task.startDate, language, "short")} – ${formatDate(task.dueDate!, language, "short")}`,
+      onClick: () => onOpen(task.id),
+    };
   };
-  const bar = (task: Task, color: string | null) => ({
-    id: `${task.id}`,
-    start: startOf(task),
-    end: task.dueDate!,
-    text: task.title,
-    color,
-    muted: task.completedAt !== null,
-    ...(isOverdue(task) ? { tag: t("timeline.overdue"), tagTone: "destructive" as const } : {}),
-    title: `${task.title} · ${t("due", { date: formatDate(task.dueDate!, language) })}`,
-    onClick: () => onOpen(task.id),
-  });
-  const assignees = [...new Set(dated.flatMap((task) => task.assigneeIds))].sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
-  const nobody = dated.filter((task) => task.assigneeIds.length === 0);
-  const rows = [
-    ...(project.startDate || project.dueDate
+
+  const projectRow: TimelineRow[] =
+    project.startDate || project.dueDate
       ? [
           {
             id: "project",
             label: t("timeline.project"),
-            bars: [{ id: "project", start: project.startDate ?? project.dueDate!, end: project.dueDate ?? project.startDate!, text: project.name, color: "var(--muted-foreground)" }],
+            locked: true,
+            bars: [
+              {
+                id: "project",
+                start: project.startDate ?? project.dueDate!,
+                end: project.dueDate ?? project.startDate!,
+                text: project.name,
+                color: "var(--muted-foreground)",
+                editable: may.project,
+              },
+            ],
           },
         ]
-      : []),
-    ...assignees.map((id) => ({
-      id,
-      label: <PersonName id={id} you={t("you")} />,
-      bars: dated.filter((task) => task.assigneeIds.includes(id)).map((task) => ({ ...bar(task, swatchVar(autoSwatch(id))), id: `${task.id}-${id}` })),
-    })),
-    ...(nobody.length ? [{ id: "nobody", label: t("timeline.nobody"), bars: nobody.map((task) => bar(task, null)) }] : []),
-  ];
-  const undated = tasks.length - dated.length;
+      : [];
+
+  const grouped = (): TimelineRow[] => {
+    if (group === "status")
+      return project.columns.map((column) => ({
+        id: `column:${column.id}`,
+        label: columnName(t, column),
+        bars: dated.filter((task) => task.column === column.id).map((task) => bar(task, colorOf(task))),
+      }));
+    if (group === "task") {
+      // Each task on its own row, subtasks under their parent; undated ones get their dates by dragging on the row.
+      const top = tasks.filter((task) => task.parentId === null || !tasks.some((p) => p.id === task.parentId));
+      const ordered = top.flatMap((task) => [task, ...tasks.filter((sub) => sub.parentId === task.id)]);
+      return [
+        ...ordered.map((task) => ({
+          id: task.id,
+          label: (
+            <button type="button" className={`truncate bg-transparent p-0 text-left hover:underline ${task.parentId === null ? "" : "pl-3 font-normal"}`} onClick={() => onOpen(task.id)}>
+              {task.parentId === null ? task.title : `↳ ${task.title}`}
+            </button>
+          ),
+          detail: task.dueDate === null ? t("timeline.noDates") : columnName(t, project.columns.find((c) => c.id === task.column) ?? { id: task.column, name: task.column }),
+          locked: task.dueDate !== null || !may.task(task),
+          bars: task.dueDate === null ? [] : [bar(task, colorOf(task))],
+        })),
+        { id: "new", label: <span className="text-muted-foreground">{t("timeline.newRow")}</span>, bars: [] },
+      ];
+    }
+    // Everyone with tasks in the project, and you, so there's a row to draw each one's new tasks on.
+    const assignees = [...new Set([...tasks.flatMap((task) => task.assigneeIds), ...(me === undefined ? [] : [me])])].sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+    const nobody = dated.filter((task) => task.assigneeIds.length === 0);
+    return [
+      ...assignees.map((id) => ({
+        id: `person:${id}`,
+        label: <PersonName id={id} you={t("you")} />,
+        bars: dated.filter((task) => task.assigneeIds.includes(id)).map((task) => bar(task, swatchVar(autoSwatch(id)), `${task.id}-${id}`)),
+      })),
+      { id: "nobody", label: t("timeline.nobody"), bars: nobody.map((task) => bar(task, null)) },
+    ];
+  };
+  const rows = [...projectRow, ...grouped()];
+  const undated = group === "task" ? 0 : tasks.length - dated.length;
+
+  const personOf = (rowId: TimelineRow["id"]) => (typeof rowId === "string" && rowId.startsWith("person:") ? Number(rowId.slice(7)) : undefined);
+  const columnOf = (rowId: TimelineRow["id"]) => (typeof rowId === "string" && rowId.startsWith("column:") ? rowId.slice(7) : undefined);
+
+  const change = (moved: TimelineBar, to: TimelineChange, from: TimelineRow["id"]) => {
+    if (moved.id === "project") return run(() => api.commands.saveProject.call({ id: project.id, name: project.name, startDate: to.start, dueDate: to.end }));
+    const task = byBar.get(moved.id);
+    if (!task) return;
+    const dates = to.start !== task.startDate || to.end !== task.dueDate ? { startDate: to.start, dueDate: to.end } : {};
+    return run(async () => {
+      if (to.rowId !== from && group === "person") {
+        // From one person to another: the task changes hands; to "nobody" it loses this person.
+        const leaving = personOf(from);
+        const joining = personOf(to.rowId);
+        const kept = task.assigneeIds.filter((id) => id !== leaving);
+        await api.commands.updateTask.call({ id: task.id, ...dates, assigneeIds: joining === undefined || kept.includes(joining) ? kept : [...kept, joining] });
+        return;
+      }
+      if (Object.keys(dates).length) await api.commands.updateTask.call({ id: task.id, ...dates });
+      const column = columnOf(to.rowId);
+      if (to.rowId !== from && column) await api.commands.moveTask.call({ id: task.id, column, position: Number.MAX_SAFE_INTEGER });
+    });
+  };
+  const create = (rowId: TimelineRow["id"], range: { start: string; end: string }) => {
+    if (typeof rowId === "number") {
+      // An undated task's row: these are its dates.
+      void run(() => api.commands.updateTask.call({ id: rowId, startDate: range.start, dueDate: range.end }));
+      return;
+    }
+    if (rowId === "project") return;
+    setCreating({ ...range, column: columnOf(rowId), assigneeId: personOf(rowId) });
+  };
 
   return (
     <div className="space-y-2">
       <Timeline
-        unit="day"
+        unit={scale}
         locale={language}
-        rows={dated.length ? rows : []}
-        emptyText={t("timeline.empty")}
+        rows={rows}
         labels={{ earlier: t("timeline.earlier"), later: t("timeline.later"), today: t("timeline.today") }}
-        legend={<TimelineLegendItem sample={swatchVar(autoSwatch(assignees[0] ?? 0))}>{t("timeline.legend")}</TimelineLegendItem>}
+        onBarChange={change}
+        onCreate={create}
+        rowChange={group !== "task"}
+        actions={
+          <div className="ml-auto flex flex-wrap gap-2">
+            <SegmentedControl
+              aria-label={t("timeline.group")}
+              value={group}
+              onValueChange={setGroup}
+              options={[
+                { value: "person", label: t("group.person") },
+                { value: "status", label: t("group.status") },
+                { value: "task", label: t("group.task") },
+              ]}
+            />
+            <SegmentedControl
+              aria-label={t("scale.label")}
+              value={scale}
+              onValueChange={setScale}
+              options={[
+                { value: "day", label: t("scale.day") },
+                { value: "week", label: t("scale.week") },
+              ]}
+            />
+          </div>
+        }
+        legend={
+          <>
+            <TimelineLegendItem sample={group === "person" ? swatchVar(autoSwatch(tasks.find((x) => x.assigneeIds.length)?.assigneeIds[0] ?? 0)) : "var(--primary)"}>
+              {t("timeline.legend")}
+            </TimelineLegendItem>
+            <span>{t("timeline.editHint")}</span>
+          </>
+        }
       />
       {undated > 0 && <p className="text-xs text-muted-foreground">{t.plural("timeline.undated", undated)}</p>}
+      <NewTaskDialog project={project} draft={creating} onClose={() => setCreating(null)} run={run} />
     </div>
+  );
+}
+
+/** A task drawn on the timeline: its title, with dates, person and column from where it was drawn. */
+function NewTaskDialog({ project, draft, onClose, run }: { project: Project; draft: NewTask | null; onClose: () => void; run: Run }) {
+  const t = mod.useT();
+  const api = mod.useModule(tasksContract);
+  const [title, setTitle] = useState("");
+  const [dates, setDates] = useState({ start: "", end: "" });
+  const [seen, setSeen] = useState<NewTask | null>(null);
+  if (draft !== seen) {
+    setSeen(draft);
+    if (draft) {
+      setTitle("");
+      setDates({ start: draft.start, end: draft.end });
+    }
+  }
+  const column = project.columns.find((c) => c.id === draft?.column) ?? project.columns[0]!;
+  const backwards = !!dates.start && !!dates.end && dates.start > dates.end;
+  const submit = async (event: SubmitEvent) => {
+    event.preventDefault();
+    if (!draft || !title.trim() || backwards) return;
+    const ok = await run(() =>
+      api.commands.createTask.call({
+        projectId: project.id,
+        title: title.trim(),
+        column: column.id,
+        startDate: dates.start || undefined,
+        dueDate: dates.end || null,
+        ...(draft.assigneeId === undefined ? {} : { assigneeIds: [draft.assigneeId] }),
+      }),
+    );
+    if (ok) onClose();
+  };
+  return (
+    <Dialog open={draft !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("newTask")}</DialogTitle>
+          <DialogDescription>
+            {t("newTaskIn", { column: columnName(t, column) })}
+            {draft?.assigneeId !== undefined && (
+              <>
+                {" · "}
+                <PersonName id={draft.assigneeId} you={t("you")} />
+              </>
+            )}
+          </DialogDescription>
+        </DialogHeader>
+        <form className="space-y-3" onSubmit={(e) => void submit(e)}>
+          <Field label={t("title")}>
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} autoFocus />
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label={t("startDate")}>
+              <Input type="date" value={dates.start} onChange={(e) => setDates({ ...dates, start: e.target.value })} />
+            </Field>
+            <Field label={t("dueDate")} error={backwards ? t("error.dates") : undefined}>
+              <Input type="date" value={dates.end} onChange={(e) => setDates({ ...dates, end: e.target.value })} />
+            </Field>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={onClose}>
+              {t("cancel")}
+            </Button>
+            <Button type="submit" disabled={!title.trim() || backwards}>
+              {t("create")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -232,7 +534,7 @@ function BoardPage({ params }: PageProps<typeof tasksContract.pages.board>) {
   const board = tasks.queries.board.useQuery({ projectId: params.projectId });
   const { run, problem } = useRunner();
   const [openTask, setOpenTask] = useState<number | null>(null);
-  const [view, setView] = useState<"board" | "timeline">("board");
+  const [view, setView] = useStored<"board" | "timeline">("tasks.view", "board", ["board", "timeline"]);
 
   if (board.isPending) return <p className="text-sm text-muted-foreground">{t("loading")}</p>;
   if (board.isError) return <Problem>{problemText(t, board.error)}</Problem>;
@@ -267,7 +569,7 @@ function BoardPage({ params }: PageProps<typeof tasksContract.pages.board>) {
       />
 
       {view === "timeline" ? (
-        <TaskTimeline project={project} tasks={board.data.tasks} onOpen={setOpenTask} />
+        <TaskTimeline project={project} tasks={board.data.tasks} onOpen={setOpenTask} run={run} />
       ) : (
         <div className="flex gap-4 overflow-x-auto pb-2">
           {project.columns.map((column, index) => (
@@ -405,19 +707,33 @@ function TaskDetails({ task, project, subtasks, onRemoved }: { task: Task; proje
   const language = useLanguage();
   const tasks = mod.useModule(tasksContract);
   const { run, problem } = useRunner();
-  const [draft, setDraft] = useState({ title: task.title, description: task.description, priority: task.priority, dueDate: task.dueDate ?? "", labels: task.labels.join(", ") });
+  const [draft, setDraft] = useState({ title: task.title, description: task.description, priority: task.priority, startDate: task.startDate, dueDate: task.dueDate ?? "", labels: task.labels.join(", ") });
   const [saved, setSaved] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const first = project.columns[0]!.id;
   const done = project.columns.at(-1)!.id;
 
   const dirty =
-    draft.title !== task.title || draft.description !== task.description || draft.priority !== task.priority || draft.dueDate !== (task.dueDate ?? "") || draft.labels !== task.labels.join(", ");
+    draft.title !== task.title || draft.description !== task.description || draft.priority !== task.priority ||
+    draft.startDate !== task.startDate ||
+    draft.dueDate !== (task.dueDate ?? "") ||
+    draft.labels !== task.labels.join(", ");
+  // A due date moved before an unchanged start takes the start along (the server does that); a start moved past the due date is refused.
+  const startChanged = draft.startDate !== task.startDate && !!draft.startDate;
+  const backwards = startChanged && !!draft.dueDate && draft.startDate > draft.dueDate;
   const save = async (event: SubmitEvent) => {
     event.preventDefault();
     const labels = draft.labels.split(",").map((l) => l.trim()).filter(Boolean);
     const ok = await run(() =>
-      tasks.commands.updateTask.call({ id: task.id, title: draft.title, description: draft.description, priority: draft.priority, dueDate: draft.dueDate || null, labels }),
+      tasks.commands.updateTask.call({
+        id: task.id,
+        title: draft.title,
+        description: draft.description,
+        priority: draft.priority,
+        ...(startChanged ? { startDate: draft.startDate } : {}),
+        dueDate: draft.dueDate || null,
+        labels,
+      }),
     );
     setSaved(ok);
   };
@@ -448,15 +764,18 @@ function TaskDetails({ task, project, subtasks, onRemoved }: { task: Task; proje
           />
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label={t("dueDate")}>
+          <Field label={t("startDate")}>
+            <Input type="date" value={draft.startDate} onChange={(e) => setDraft({ ...draft, startDate: e.target.value })} />
+          </Field>
+          <Field label={t("dueDate")} error={backwards ? t("error.dates") : undefined}>
             <Input type="date" value={draft.dueDate} onChange={(e) => setDraft({ ...draft, dueDate: e.target.value })} />
           </Field>
-          <Field label={t("labels")} hint={t("labelsHint")}>
-            <Input value={draft.labels} onChange={(e) => setDraft({ ...draft, labels: e.target.value })} />
-          </Field>
         </div>
+        <Field label={t("labels")} hint={t("labelsHint")}>
+          <Input value={draft.labels} onChange={(e) => setDraft({ ...draft, labels: e.target.value })} />
+        </Field>
         <div className="flex items-center gap-2">
-          <Button type="submit" size="sm" disabled={!dirty || !draft.title.trim()}>
+          <Button type="submit" size="sm" disabled={!dirty || !draft.title.trim() || backwards}>
             {t("save")}
           </Button>
           {saved && !dirty && <span className="text-sm text-muted-foreground">{t("saved")}</span>}

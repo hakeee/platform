@@ -252,6 +252,9 @@
                     "urgent"
                   ]
                 },
+                "startDate": {
+                  "type": "string"
+                },
                 "dueDate": {
                   "type": [
                     "string",
@@ -341,6 +344,7 @@
                 "column",
                 "position",
                 "priority",
+                "startDate",
                 "dueDate",
                 "assigneeIds",
                 "labels",
@@ -411,6 +415,9 @@
                 "high",
                 "urgent"
               ]
+            },
+            "startDate": {
+              "type": "string"
             },
             "dueDate": {
               "type": [
@@ -501,6 +508,7 @@
             "column",
             "position",
             "priority",
+            "startDate",
             "dueDate",
             "assigneeIds",
             "labels",
@@ -779,6 +787,10 @@
               "urgent"
             ]
           },
+          "startDate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
           "dueDate": {
             "anyOf": [
               {
@@ -879,6 +891,9 @@
               "urgent"
             ]
           },
+          "startDate": {
+            "type": "string"
+          },
           "dueDate": {
             "type": [
               "string",
@@ -968,6 +983,7 @@
           "column",
           "position",
           "priority",
+          "startDate",
           "dueDate",
           "assigneeIds",
           "labels",
@@ -1011,6 +1027,10 @@
               "high",
               "urgent"
             ]
+          },
+          "startDate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
           },
           "dueDate": {
             "anyOf": [
@@ -1111,6 +1131,9 @@
               "urgent"
             ]
           },
+          "startDate": {
+            "type": "string"
+          },
           "dueDate": {
             "type": [
               "string",
@@ -1200,6 +1223,7 @@
           "column",
           "position",
           "priority",
+          "startDate",
           "dueDate",
           "assigneeIds",
           "labels",
@@ -1278,6 +1302,9 @@
               "urgent"
             ]
           },
+          "startDate": {
+            "type": "string"
+          },
           "dueDate": {
             "type": [
               "string",
@@ -1367,6 +1394,7 @@
           "column",
           "position",
           "priority",
+          "startDate",
           "dueDate",
           "assigneeIds",
           "labels",
@@ -1497,6 +1525,10 @@
                 "column": {
                   "type": "string",
                   "maxLength": 60
+                },
+                "startDate": {
+                  "type": "string",
+                  "maxLength": 20
                 },
                 "dueDate": {
                   "type": "string",
