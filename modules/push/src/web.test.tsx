@@ -15,7 +15,11 @@ const settings = webModule({ contract: settingsContract, requires: [pushContract
 const settingsWeb = settings.define({ pages: { home: () => <settings.Component of={pushContract.components.PushToggle} description="Připomínky lekcí." /> } });
 
 /** A browser with a service worker and push: what the page's code sees. */
-function fakeBrowser({ permission = "default" as NotificationPermission, answer = "granted" as NotificationPermission, endpoint = "https://fcm.googleapis.com/fcm/send/device-1" } = {}) {
+function fakeBrowser({
+  permission = "default" as NotificationPermission,
+  answer = "granted" as NotificationPermission,
+  endpoint = "https://fcm.googleapis.com/fcm/send/device-1",
+} = {}) {
   let current: { endpoint: string; toJSON(): object; unsubscribe(): Promise<boolean> } | null = null;
   const state = { permission, subscribedWith: undefined as Uint8Array | undefined };
   const pushManager = {
@@ -141,13 +145,19 @@ describe("handlePush (service worker)", () => {
     handlePush(scope, { icon: "/icon.png" });
     await fire("push", { data: data({ title: "Lekce zítra", body: "Agility v 18:00", url: "/lessons/4", tag: "lesson-4" }) });
     await fire("push", { data: data({ title: "Phish", body: "", url: "https://evil.example/" }) });
-    expect(shown[0]).toEqual({ title: "Lekce zítra", options: { body: "Agility v 18:00", tag: "lesson-4", icon: "/icon.png", data: { url: "https://app.example/lessons/4" } } });
+    expect(shown[0]).toEqual({
+      title: "Lekce zítra",
+      options: { body: "Agility v 18:00", tag: "lesson-4", icon: "/icon.png", data: { url: "https://app.example/lessons/4" } },
+    });
     expect(shown[1]!.options.data).toEqual({ url: "https://app.example/" });
     expect(parsePayload(data("not json"))).toEqual({ title: "", body: "not json" });
   });
 
   it("opens the link in an open tab of the app, or in a new one", async () => {
-    const tabs = [{ url: "https://other.example/", focused: false }, { url: "https://app.example/home", focused: false } as { url: string; focused: boolean; navigatedTo?: string }];
+    const tabs = [
+      { url: "https://other.example/", focused: false },
+      { url: "https://app.example/home", focused: false } as { url: string; focused: boolean; navigatedTo?: string },
+    ];
     const withTab = fakeScope(tabs);
     handlePush(withTab.scope);
     const notification = { data: { url: "https://app.example/lessons/4" }, close: () => {} };

@@ -13,7 +13,11 @@ import { calendarWeb } from "./web.js";
 const coursesContract = defineContract({ id: "courses", version: 1, pages: { detail: { path: "/courses/:id", params: z.object({ id: z.coerce.number() }) } } });
 const courses = webModule({ contract: coursesContract, requires: [calendarContract] });
 const coursesWeb = courses.define({
-  pages: { detail: ({ params }: PageProps<typeof coursesContract.pages.detail>) => <courses.Component of={calendarContract.components.CalendarFeeds} kind="course" param={String(params.id)} /> },
+  pages: {
+    detail: ({ params }: PageProps<typeof coursesContract.pages.detail>) => (
+      <courses.Component of={calendarContract.components.CalendarFeeds} kind="course" param={String(params.id)} />
+    ),
+  },
 });
 
 afterEach(unmountWeb);
@@ -23,7 +27,11 @@ async function setup(path: string) {
     createCalendarServer({
       timeZoneOf: () => "Europe/Prague",
       kinds: {
-        mine: { label: "Můj rozvrh", name: () => "Můj rozvrh", events: () => [{ uid: "a@test", date: "2026-12-01", time: "18:00", durationMinutes: 60, summary: "Agility" }] },
+        mine: {
+          label: "Můj rozvrh",
+          name: () => "Můj rozvrh",
+          events: () => [{ uid: "a@test", date: "2026-12-01", time: "18:00", durationMinutes: 60, summary: "Agility" }],
+        },
         all: { label: "Celý klub", name: () => "Celý klub", events: () => [] },
         course: { label: "Kurz", needsParam: true, allowed: (_o, param) => param === "7", name: (_o, p) => `Kurz ${p}`, events: () => [] },
       },
@@ -91,6 +99,8 @@ describe("CalendarFeeds", () => {
     const host = createWebHost({ modules: [calendarWeb], baseUrl: "/m", history: memoryHistory("/") });
     expect(host.missingStrings(["en", "cs"])).toEqual({});
     expect(host.publicUrl("/calendar/x.ics")).toBeUndefined();
-    expect(createWebHost({ modules: [], baseUrl: "/m", history: memoryHistory("/"), publicUrl: "https://app.example/p/" }).publicUrl("/calendar/x.ics")).toBe("https://app.example/p/calendar/x.ics");
+    expect(createWebHost({ modules: [], baseUrl: "/m", history: memoryHistory("/"), publicUrl: "https://app.example/p/" }).publicUrl("/calendar/x.ics")).toBe(
+      "https://app.example/p/calendar/x.ics",
+    );
   });
 });

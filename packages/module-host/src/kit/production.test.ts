@@ -49,7 +49,13 @@ describe("productionProblems", () => {
   it("refuses incomplete OIDC, no role gate, no MFA check and linking by email", () => {
     expect(productionProblems({ ...oidc, OIDC_CLIENT_ID: "" })).toEqual(["OIDC_CLIENT_ID must be set for AUTH_MODE=oidc"]);
     expect(productionProblems({ ...oidc, OIDC_REDIRECT_URL: "http://x/auth/oidc/callback" })).toEqual(["OIDC_REDIRECT_URL must be https"]);
-    const gaps = productionProblems({ ...oidc, OIDC_ROLES_CLAIM: undefined, IAM_OIDC_ROLE_MAP: undefined, OIDC_REQUIRE_MFA: undefined, OIDC_LINK_BY_EMAIL: "true" });
+    const gaps = productionProblems({
+      ...oidc,
+      OIDC_ROLES_CLAIM: undefined,
+      IAM_OIDC_ROLE_MAP: undefined,
+      OIDC_REQUIRE_MFA: undefined,
+      OIDC_LINK_BY_EMAIL: "true",
+    });
     expect(gaps.map((p) => p.split(" ")[0])).toEqual(["OIDC_ROLES_CLAIM", "IAM_OIDC_ROLE_MAP", "OIDC_REQUIRE_MFA", "OIDC_LINK_BY_EMAIL"]);
   });
 });

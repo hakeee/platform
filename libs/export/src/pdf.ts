@@ -73,7 +73,10 @@ export async function toPdf(sheets: readonly Sheet[], options: PdfOptions): Prom
       y -= ROW;
     };
     const header = () => {
-      drawRow(sheet.columns.map((c) => c.label), bold);
+      drawRow(
+        sheet.columns.map((c) => c.label),
+        bold,
+      );
       page.drawLine({ start: { x: MARGIN, y: y + 2 }, end: { x: w - MARGIN, y: y + 2 }, thickness: 0.5, color: rgb(0.6, 0.6, 0.6) });
     };
     if (y < MARGIN + ROW * 4) newPage();
@@ -87,7 +90,10 @@ export async function toPdf(sheets: readonly Sheet[], options: PdfOptions): Prom
         newPage();
         header();
       }
-      drawRow(row.cells.map((v, i) => format(v, sheet.columns[i]?.type ?? "text")), row.bold ? bold : regular);
+      drawRow(
+        row.cells.map((v, i) => format(v, sheet.columns[i]?.type ?? "text")),
+        row.bold ? bold : regular,
+      );
     }
     y -= ROW;
   }

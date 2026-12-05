@@ -30,12 +30,24 @@ afterEach(unmountWeb);
 
 let container: HTMLElement | undefined;
 function setup(options: { people?: boolean } = {}) {
-  const t = createTestHost([createNotesServer({ access: { client: (call, ref) => ref.id === "4" && call.userId !== 3 } }), coordinator], { authorize: authorize as never });
+  const t = createTestHost([createNotesServer({ access: { client: (call, ref) => ref.id === "4" && call.userId !== 3 } }), coordinator], {
+    authorize: authorize as never,
+  });
   const notes = t.host.client(notesContract);
   let web: ReturnType<typeof mountWeb> | undefined;
   let user = 1;
   const mount = (unlocked = true) => {
-    if (!web) web = mountWeb(t, { serve: [notesContract], modules: [clientsWeb, notesWeb], path: "/clients/4", language: "cs", unlocked, userId: user, access, ...options });
+    if (!web)
+      web = mountWeb(t, {
+        serve: [notesContract],
+        modules: [clientsWeb, notesWeb],
+        path: "/clients/4",
+        language: "cs",
+        unlocked,
+        userId: user,
+        access,
+        ...options,
+      });
     else web.remount({ unlocked });
     container = web.container;
   };

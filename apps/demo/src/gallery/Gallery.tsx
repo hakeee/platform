@@ -173,9 +173,10 @@ export function GalleryPage() {
       <header className="space-y-2">
         <h1 className="text-3xl font-semibold">UI components</h1>
         <p className="text-muted-foreground">
-          <code className="font-mono">@hakeee/ui</code>: shadcn-style components on Radix and Tailwind, themed with CSS variables (light and dark). An app without Tailwind of its own imports{" "}
-          <code className="font-mono">@hakeee/ui/style.css</code> once. An app with Tailwind (like this one) builds one stylesheet: ui's theme plus{" "}
-          <code className="font-mono">@source</code> for ui and the modules (see <code className="font-mono">apps/demo/src/index.css</code>); importing both gives two copies of the utilities, and the later one wins.
+          <code className="font-mono">@hakeee/ui</code>: shadcn-style components on Radix and Tailwind, themed with CSS variables (light and dark). An app
+          without Tailwind of its own imports <code className="font-mono">@hakeee/ui/style.css</code> once. An app with Tailwind (like this one) builds one
+          stylesheet: ui's theme plus <code className="font-mono">@source</code> for ui and the modules (see{" "}
+          <code className="font-mono">apps/demo/src/index.css</code>); importing both gives two copies of the utilities, and the later one wins.
         </p>
         <nav className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
           {SECTIONS.map(([id, title]) => (
@@ -251,8 +252,12 @@ function Themes() {
             <Button variant="secondary">Secondary</Button>
             <Button variant="destructive">Destructive</Button>
             <Badge>Badge</Badge>
-            <StatusBadge tone="ok" variant="pill">ok</StatusBadge>
-            <StatusBadge tone="warn" variant="pill">warn</StatusBadge>
+            <StatusBadge tone="ok" variant="pill">
+              ok
+            </StatusBadge>
+            <StatusBadge tone="warn" variant="pill">
+              warn
+            </StatusBadge>
           </div>
         </div>
       </Example>
@@ -300,7 +305,9 @@ function Swatches() {
               colorForeground: SWATCH_FOREGROUND,
             }))}
           />
-          <p className="text-xs text-muted-foreground">All {SWATCHES.length}: {SWATCHES.join(", ")}.</p>
+          <p className="text-xs text-muted-foreground">
+            All {SWATCHES.length}: {SWATCHES.join(", ")}.
+          </p>
         </div>
       </Example>
     </Section>
@@ -316,8 +323,14 @@ function FilterChipsSection() {
     { name: "Scent work", level: "intermediate" },
   ];
   return (
-    <Section id="filterchips" title="FilterChips" intro="One-tap filters for a short list of values, with “any” to clear. Hidden when there's only one value to choose.">
-      <Example code={`<FilterChips label="Level" anyLabel="Any" value={level} onChange={setLevel} options={[{ value: "beginners", label: "Beginners" }, …]} />`}>
+    <Section
+      id="filterchips"
+      title="FilterChips"
+      intro="One-tap filters for a short list of values, with “any” to clear. Hidden when there's only one value to choose."
+    >
+      <Example
+        code={`<FilterChips label="Level" anyLabel="Any" value={level} onChange={setLevel} options={[{ value: "beginners", label: "Beginners" }, …]} />`}
+      >
         <div className="space-y-3">
           <FilterChips
             label="Level"
@@ -343,7 +356,11 @@ function FilterChipsSection() {
   );
 }
 
-const MANY = Array.from({ length: 5000 }, (_, i) => ({ id: i + 1, name: `Session ${i + 1}`, note: i % 7 === 0 ? "A longer row: rows can differ in height, each is measured once drawn." : null }));
+const MANY = Array.from({ length: 5000 }, (_, i) => ({
+  id: i + 1,
+  name: `Session ${i + 1}`,
+  note: i % 7 === 0 ? "A longer row: rows can differ in height, each is measured once drawn." : null,
+}));
 
 function Virtual() {
   const [query, setQuery] = useState("");
@@ -377,7 +394,11 @@ function Virtual() {
 function Buttons() {
   const [count, setCount] = useState(0);
   return (
-    <Section id="buttons" title="Button" intro="Actions. One default (primary) button per area; secondary for the rest, ghost in lists and toolbars, destructive to delete, link inside text.">
+    <Section
+      id="buttons"
+      title="Button"
+      intro="Actions. One default (primary) button per area; secondary for the rest, ghost in lists and toolbars, destructive to delete, link inside text."
+    >
       <Example
         title="Variants"
         code={`<Button>Save</Button>
@@ -425,7 +446,11 @@ function Buttons() {
 
 function Badges() {
   return (
-    <Section id="badges" title="Badge and StatusBadge" intro="Badge labels a thing (a tag, archived). StatusBadge says how something is doing, in a tone: a dot for dense tables, a pill elsewhere.">
+    <Section
+      id="badges"
+      title="Badge and StatusBadge"
+      intro="Badge labels a thing (a tag, archived). StatusBadge says how something is doing, in a tone: a dot for dense tables, a pill elsewhere."
+    >
       <Example
         code={`<Badge>New</Badge>
 <Badge variant="secondary">recall</Badge>
@@ -467,7 +492,11 @@ function Badges() {
 
 function Alerts() {
   return (
-    <Section id="alerts" title="Alert" intro="A message about the page: an error after an action, a warning, a hint. Not for every validation message (Field has its own error).">
+    <Section
+      id="alerts"
+      title="Alert"
+      intro="A message about the page: an error after an action, a warning, a hint. Not for every validation message (Field has its own error)."
+    >
       <Example
         code={`<Alert variant="warning">
   <AlertTitle>No mail server</AlertTitle>
@@ -503,7 +532,11 @@ function Alerts() {
 
 function Cards() {
   return (
-    <Section id="cards" title="Card, StatTile, EmptyState" intro="Cards group a thing's content. StatTile shows one number for dashboards. EmptyState replaces a list with nothing in it, with the next step.">
+    <Section
+      id="cards"
+      title="Card, StatTile, EmptyState"
+      intro="Cards group a thing's content. StatTile shows one number for dashboards. EmptyState replaces a list with nothing in it, with the next step."
+    >
       <Example
         code={`<Card>
   <CardHeader><CardTitle>Spring course</CardTitle><CardDescription>…</CardDescription></CardHeader>
@@ -548,7 +581,11 @@ function Cards() {
 function Forms() {
   const [name, setName] = useState("");
   return (
-    <Section id="forms" title="Input, Textarea, Field, Label" intro="Field wires a label, a hint and an error to its control (id and aria-describedby), so forms stay accessible without juggling ids.">
+    <Section
+      id="forms"
+      title="Input, Textarea, Field, Label"
+      intro="Field wires a label, a hint and an error to its control (id and aria-describedby), so forms stay accessible without juggling ids."
+    >
       <Example
         code={`<Field label="Dog's name" hint="As the owner calls it." error={name ? undefined : "Required"}>
   <Input value={name} onChange={(e) => setName(e.target.value)} />
@@ -597,7 +634,11 @@ function Choices() {
   const [view, setView] = useState<"week" | "month" | "list">("week");
   const [plan, setPlan] = useState("group");
   return (
-    <Section id="choices" title="Checkbox, Select, SegmentedControl, ChoiceTile" intro="Checkbox for yes/no, Select for one of many, SegmentedControl for 2–4 views of the same thing, ChoiceTile for a choice that needs explaining.">
+    <Section
+      id="choices"
+      title="Checkbox, Select, SegmentedControl, ChoiceTile"
+      intro="Checkbox for yes/no, Select for one of many, SegmentedControl for 2–4 views of the same thing, ChoiceTile for a choice that needs explaining."
+    >
       <Example
         code={`<label className="flex items-center gap-2"><Checkbox checked={checked} onCheckedChange={(v) => setChecked(v === true)} /> Remind me</label>
 <Select value={size} onValueChange={setSize}>
@@ -638,10 +679,24 @@ function Choices() {
           ]}
         />
       </Example>
-      <Example code={`<ChoiceTile title="Group lessons" detail="Up to 8 dogs, 60 minutes" icon={<Users />} selected={plan === "group"} onClick={() => setPlan("group")} />`}>
+      <Example
+        code={`<ChoiceTile title="Group lessons" detail="Up to 8 dogs, 60 minutes" icon={<Users />} selected={plan === "group"} onClick={() => setPlan("group")} />`}
+      >
         <div className="grid gap-3 sm:grid-cols-2">
-          <ChoiceTile title="Group lessons" detail="Up to 8 dogs, 60 minutes" icon={<Users className="size-5" />} selected={plan === "group"} onClick={() => setPlan("group")} />
-          <ChoiceTile title="Private lessons" detail="One dog, at your place" icon={<Dog className="size-5" />} selected={plan === "private"} onClick={() => setPlan("private")} />
+          <ChoiceTile
+            title="Group lessons"
+            detail="Up to 8 dogs, 60 minutes"
+            icon={<Users className="size-5" />}
+            selected={plan === "group"}
+            onClick={() => setPlan("group")}
+          />
+          <ChoiceTile
+            title="Private lessons"
+            detail="One dog, at your place"
+            icon={<Dog className="size-5" />}
+            selected={plan === "private"}
+            onClick={() => setPlan("private")}
+          />
         </div>
       </Example>
     </Section>
@@ -662,7 +717,11 @@ function ComboboxSection() {
     [query, extra],
   );
   return (
-    <Section id="combobox" title="Combobox" intro="Search a long list as you type; the caller filters (often on the server) and can offer to create what's missing.">
+    <Section
+      id="combobox"
+      title="Combobox"
+      intro="Search a long list as you type; the caller filters (often on the server) and can offer to create what's missing."
+    >
       <Example
         code={`<Combobox aria-label="Breed" value={value} onChange={setValue} options={options} query={query} onQueryChange={setQuery}
   createLabel={(q) => \`Add “\${q}”\`} onCreate={(q) => add(q)} />`}
@@ -703,7 +762,9 @@ function Dates() {
           {range.from} – {range.to}
         </p>
       </Example>
-      <Example code={`<MonthGrid month={month} onMonthChange={setMonth} selected={selected} onSelect={setSelected} renderDay={(d) => busy.has(d) && <span className="size-1.5 rounded-full bg-primary" />} />`}>
+      <Example
+        code={`<MonthGrid month={month} onMonthChange={setMonth} selected={selected} onSelect={setSelected} renderDay={(d) => busy.has(d) && <span className="size-1.5 rounded-full bg-primary" />} />`}
+      >
         <div className="max-w-sm">
           <MonthGrid
             month={month}
@@ -725,9 +786,37 @@ function Dates() {
 function weekEvents(monday: string) {
   const trainer = { hana: swatchVar("sage"), jan: swatchVar("rose"), tereza: swatchVar("sky") };
   return [
-    { id: "a", date: monday, time: "09:00", durationMinutes: 60, title: "Puppies", subtitle: "Tereza · Hall 1", color: trainer.tereza, colorForeground: SWATCH_FOREGROUND },
-    { id: "b", date: monday, time: "17:30", durationMinutes: 90, title: "Agility A", subtitle: "Hana and Jan · Field", color: stripes([trainer.hana, trainer.jan])!, colorForeground: SWATCH_FOREGROUND },
-    { id: "c", date: addDays(monday, 2), time: "10:00", durationMinutes: 60, title: "Private: Rex", subtitle: "Jan", color: trainer.jan, colorForeground: SWATCH_FOREGROUND, warning: true },
+    {
+      id: "a",
+      date: monday,
+      time: "09:00",
+      durationMinutes: 60,
+      title: "Puppies",
+      subtitle: "Tereza · Hall 1",
+      color: trainer.tereza,
+      colorForeground: SWATCH_FOREGROUND,
+    },
+    {
+      id: "b",
+      date: monday,
+      time: "17:30",
+      durationMinutes: 90,
+      title: "Agility A",
+      subtitle: "Hana and Jan · Field",
+      color: stripes([trainer.hana, trainer.jan])!,
+      colorForeground: SWATCH_FOREGROUND,
+    },
+    {
+      id: "c",
+      date: addDays(monday, 2),
+      time: "10:00",
+      durationMinutes: 60,
+      title: "Private: Rex",
+      subtitle: "Jan",
+      color: trainer.jan,
+      colorForeground: SWATCH_FOREGROUND,
+      warning: true,
+    },
     { id: "d", date: addDays(monday, 3), time: "16:00", durationMinutes: 60, title: "Scent work", subtitle: "Cancelled", tone: "cancelled" as const },
   ];
 }
@@ -769,14 +858,52 @@ function TimelineSection() {
     return { start: week(from), end: marks.at(-1)!.date, marks };
   };
   const courses: TimelineRow[] = [
-    { id: "puppies", label: "Puppies", detail: "Mon 09:00", bars: [{ id: "p1", ...term(-6, 6), color: swatchVar("sky"), tag: "8/8", tagTone: "destructive" }, { id: "p2", ...term(3, 6), color: swatchVar("sky"), tag: "3/8" }] },
-    { id: "agility", label: "Agility A", detail: "Mon 17:30 + Sat 10:00", bars: [{ id: "a1", ...term(-2, 9), color: stripes([swatchVar("sage"), swatchVar("rose")]), tag: "10/12" }, { id: "a2", ...term(0, 6), color: swatchVar("rose"), tag: "Sat · 4/10" }] },
-    { id: "scent", label: "Scent work", detail: <span className="text-primary">Plan the next term</span>, bars: [{ id: "s1", ...term(-10, 8), color: swatchVar("amber"), tag: "6/6", muted: true }] },
+    {
+      id: "puppies",
+      label: "Puppies",
+      detail: "Mon 09:00",
+      bars: [
+        { id: "p1", ...term(-6, 6), color: swatchVar("sky"), tag: "8/8", tagTone: "destructive" },
+        { id: "p2", ...term(3, 6), color: swatchVar("sky"), tag: "3/8" },
+      ],
+    },
+    {
+      id: "agility",
+      label: "Agility A",
+      detail: "Mon 17:30 + Sat 10:00",
+      bars: [
+        { id: "a1", ...term(-2, 9), color: stripes([swatchVar("sage"), swatchVar("rose")]), tag: "10/12" },
+        { id: "a2", ...term(0, 6), color: swatchVar("rose"), tag: "Sat · 4/10" },
+      ],
+    },
+    {
+      id: "scent",
+      label: "Scent work",
+      detail: <span className="text-primary">Plan the next term</span>,
+      bars: [{ id: "s1", ...term(-10, 8), color: swatchVar("amber"), tag: "6/6", muted: true }],
+    },
   ];
   const day = (n: number) => addDays(todayIso(), n);
   const projects: TimelineRow[] = [
-    { id: "site", label: "New website", detail: "4 tasks", bars: [{ id: "w1", start: day(-6), end: day(-1), text: "Photos", color: swatchVar("teal"), tag: "overdue", tagTone: "destructive" }, { id: "w2", start: day(-2), end: day(9), text: "Price list page", color: swatchVar("plum") }, { id: "w3", start: day(3), end: day(14), text: "Booking form", color: swatchVar("teal") }] },
-    { id: "course", label: "Spring course", detail: "3 tasks", bars: [{ id: "c1", start: day(-10), end: day(-4), text: "Set the price", color: swatchVar("olive"), muted: true }, { id: "c2", start: day(-1), end: day(5), text: "Write the plan", color: swatchVar("sky") }] },
+    {
+      id: "site",
+      label: "New website",
+      detail: "4 tasks",
+      bars: [
+        { id: "w1", start: day(-6), end: day(-1), text: "Photos", color: swatchVar("teal"), tag: "overdue", tagTone: "destructive" },
+        { id: "w2", start: day(-2), end: day(9), text: "Price list page", color: swatchVar("plum") },
+        { id: "w3", start: day(3), end: day(14), text: "Booking form", color: swatchVar("teal") },
+      ],
+    },
+    {
+      id: "course",
+      label: "Spring course",
+      detail: "3 tasks",
+      bars: [
+        { id: "c1", start: day(-10), end: day(-4), text: "Set the price", color: swatchVar("olive"), muted: true },
+        { id: "c2", start: day(-1), end: day(5), text: "Write the plan", color: swatchVar("sky") },
+      ],
+    },
   ];
   return (
     <Section
@@ -803,7 +930,10 @@ function TimelineSection() {
           }
         />
       </Example>
-      <Example title="By day: tasks of projects" code={`<Timeline unit="day" rows={[{ id, label: "New website", bars: [{ id, start, end, text: "Photos", color: swatchVar("teal"), tag: "overdue" }] }]} />`}>
+      <Example
+        title="By day: tasks of projects"
+        code={`<Timeline unit="day" rows={[{ id, label: "New website", bars: [{ id, start, end, text: "Photos", color: swatchVar("teal"), tag: "overdue" }] }]} />`}
+      >
         <Timeline unit="day" columns={28} rows={projects} />
       </Example>
       <Planner />
@@ -827,7 +957,12 @@ function Planner() {
   ]);
   const [said, setSaid] = useState("Drag a bar, its ends, or across empty space.");
   const rows: TimelineRow[] = [
-    { id: "project", label: "The project", locked: true, bars: [{ id: "project", start: day(-3), end: day(14), text: "Spring course", color: "var(--muted-foreground)" }] },
+    {
+      id: "project",
+      label: "The project",
+      locked: true,
+      bars: [{ id: "project", start: day(-3), end: day(14), text: "Spring course", color: "var(--muted-foreground)" }],
+    },
     ...people.map((p) => ({
       id: p.id,
       label: p.label,
@@ -882,10 +1017,24 @@ function Availability() {
             slot={slot}
             onPick={(time) => setSlot({ ...slot, time })}
             rows={[
-              { id: "jan", label: "Jan", color: swatchVar("rose"), highlighted: true, busy: [{ id: 1, time: "10:30", durationMinutes: 60, title: "Private: Rex" }, { id: 2, time: "17:30", durationMinutes: 90, title: "Agility A" }] },
+              {
+                id: "jan",
+                label: "Jan",
+                color: swatchVar("rose"),
+                highlighted: true,
+                busy: [
+                  { id: 1, time: "10:30", durationMinutes: 60, title: "Private: Rex" },
+                  { id: 2, time: "17:30", durationMinutes: 90, title: "Agility A" },
+                ],
+              },
               { id: "tereza", label: "Tereza", color: swatchVar("sky"), busy: [{ id: 3, time: "09:00", durationMinutes: 60, title: "Puppies" }] },
               { id: "hana", label: "Hana", color: swatchVar("sage"), busy: [{ id: 4, time: "17:30", durationMinutes: 90, title: "Agility A" }] },
-              { id: "hall", label: "Hall 1", icon: <MapPin className="h-3 w-3 shrink-0 text-muted-foreground" />, busy: [{ id: 5, time: "09:00", durationMinutes: 60, title: "Puppies", color: swatchVar("sky") }] },
+              {
+                id: "hall",
+                label: "Hall 1",
+                icon: <MapPin className="h-3 w-3 shrink-0 text-muted-foreground" />,
+                busy: [{ id: 5, time: "09:00", durationMinutes: 60, title: "Puppies", color: swatchVar("sky") }],
+              },
             ]}
           />
           <p className="text-sm text-muted-foreground">Planned: {slot.time}, 60 min</p>
@@ -908,8 +1057,14 @@ function Week() {
     { id: "6", date: days[4]!, time: "13:00", durationMinutes: 120, title: "Seminar", subtitle: "Tereza", color: "var(--info)", colorForeground: "white" },
   ];
   return (
-    <Section id="week" title="WeekGrid" intro="A week of timed events: tones for mine and others', warnings for clashes, own colours per person, and clicks on events or empty slots.">
-      <Example code={`<WeekGrid days={days} events={events} startHour={8} endHour={19} onSelect={(e) => open(e.id)} onSlotClick={(date, time) => create(date, time)} />`}>
+    <Section
+      id="week"
+      title="WeekGrid"
+      intro="A week of timed events: tones for mine and others', warnings for clashes, own colours per person, and clicks on events or empty slots."
+    >
+      <Example
+        code={`<WeekGrid days={days} events={events} startHour={8} endHour={19} onSelect={(e) => open(e.id)} onSlotClick={(date, time) => create(date, time)} />`}
+      >
         <WeekGrid
           days={days}
           events={events}
@@ -1054,7 +1209,13 @@ if (await confirm({ title: "Delete Rex's file?", description: "This can't be und
         <div className="flex items-center gap-3">
           <Button
             variant="destructive"
-            onClick={async () => setAnswer((await confirm({ title: "Delete Rex's file?", description: "This can't be undone.", confirmLabel: "Delete", destructive: true })) ? "Deleted (not really)." : "Kept.")}
+            onClick={async () =>
+              setAnswer(
+                (await confirm({ title: "Delete Rex's file?", description: "This can't be undone.", confirmLabel: "Delete", destructive: true }))
+                  ? "Deleted (not really)."
+                  : "Kept.",
+              )
+            }
           >
             <Trash2 className="size-4" /> Delete…
           </Button>
@@ -1069,11 +1230,17 @@ function Saved() {
   const { saved, flash } = useSavedFlash();
   const [value, setValue] = useState("Studio Praha");
   return (
-    <Section id="saved" title="SavedBadge, CopyField" intro="SavedBadge confirms an autosave next to the field. CopyField shows a value to copy (an invite or calendar link).">
-      <Example code={`const { saved, flash } = useSavedFlash();
+    <Section
+      id="saved"
+      title="SavedBadge, CopyField"
+      intro="SavedBadge confirms an autosave next to the field. CopyField shows a value to copy (an invite or calendar link)."
+    >
+      <Example
+        code={`const { saved, flash } = useSavedFlash();
 <Field label="Business name" aside={<SavedBadge show={saved === "name"} />}>
   <Input onBlur={() => save().then(() => flash("name"))} />
-</Field>`}>
+</Field>`}
+      >
         <div className="max-w-sm">
           <Field label="Business name" aside={<SavedBadge show={saved === "name"} />}>
             <Input value={value} onChange={(e) => setValue(e.target.value)} onBlur={() => flash("name")} />
@@ -1168,7 +1335,15 @@ function DataTableSection() {
     { id: "dog", header: "Dog", value: (c) => c.dog, width: 110 },
     { id: "city", header: "City", value: (c) => c.city, filter: "select", width: 120 },
     { id: "course", header: "Course", value: (c) => c.course, filter: "select", width: 140 },
-    { id: "sessions", header: "Sessions", value: (c) => c.sessions, filter: "number", align: "end", width: 110, footer: (rows) => rows.reduce((s, c) => s + c.sessions, 0).toLocaleString("cs-CZ") },
+    {
+      id: "sessions",
+      header: "Sessions",
+      value: (c) => c.sessions,
+      filter: "number",
+      align: "end",
+      width: 110,
+      footer: (rows) => rows.reduce((s, c) => s + c.sessions, 0).toLocaleString("cs-CZ"),
+    },
     {
       id: "paid",
       header: "Paid",
@@ -1177,10 +1352,34 @@ function DataTableSection() {
       align: "end",
       width: 130,
       cell: (c) => <span className={c.paid < c.sessions * 450 ? "text-destructive" : undefined}>{formatMoney(c.paid, "CZK", "cs-CZ")}</span>,
-      footer: (rows) => formatMoney(rows.reduce((s, c) => s + c.paid, 0), "CZK", "cs-CZ"),
+      footer: (rows) =>
+        formatMoney(
+          rows.reduce((s, c) => s + c.paid, 0),
+          "CZK",
+          "cs-CZ",
+        ),
     },
-    { id: "since", header: "Client since", value: (c) => c.since, filter: "date", width: 130, cell: (c) => formatDate(c.since, { day: "numeric", month: "numeric", year: "numeric" }, "cs-CZ") },
-    { id: "tags", header: "Tags", value: (c) => c.tags, filter: "select", width: 220, cell: (c) => c.tags.map((t) => <Badge key={t} variant="secondary" className="mr-1">{t}</Badge>) },
+    {
+      id: "since",
+      header: "Client since",
+      value: (c) => c.since,
+      filter: "date",
+      width: 130,
+      cell: (c) => formatDate(c.since, { day: "numeric", month: "numeric", year: "numeric" }, "cs-CZ"),
+    },
+    {
+      id: "tags",
+      header: "Tags",
+      value: (c) => c.tags,
+      filter: "select",
+      width: 220,
+      cell: (c) =>
+        c.tags.map((t) => (
+          <Badge key={t} variant="secondary" className="mr-1">
+            {t}
+          </Badge>
+        )),
+    },
     { id: "id", header: "No.", value: (c) => c.id, align: "end", width: 80, hidden: true },
   ];
   return (
@@ -1236,7 +1435,11 @@ function DataTableSection() {
             ]}
             bulkActions={[
               { id: "email", label: "Email", onSelect: (rows) => setSaid(`Email ${rows.length} clients`) },
-              { id: "export", label: "Export CSV", onSelect: (rows) => downloadBlob(new Blob([rows.map((r) => `${r.name};${r.city};${r.paid}`).join("\n")], { type: "text/csv" }), "clients.csv") },
+              {
+                id: "export",
+                label: "Export CSV",
+                onSelect: (rows) => downloadBlob(new Blob([rows.map((r) => `${r.name};${r.city};${r.paid}`).join("\n")], { type: "text/csv" }), "clients.csv"),
+              },
             ]}
           />
           <p className="text-sm text-muted-foreground">{said}</p>
@@ -1276,7 +1479,13 @@ function Blocks() {
           <label className="flex items-center gap-2 text-sm">
             <Checkbox checked={readOnly} onCheckedChange={(v) => setReadOnly(v === true)} /> Read-only
           </label>
-          <BlockEditor value={blocks} onChange={setBlocks} readOnly={readOnly} pages={[{ id: 2, title: "Loose-lead walking", icon: "🦮" }]} onOpenPage={(id) => setOpened(`Open page ${id}`)} />
+          <BlockEditor
+            value={blocks}
+            onChange={setBlocks}
+            readOnly={readOnly}
+            pages={[{ id: 2, title: "Loose-lead walking", icon: "🦮" }]}
+            onOpenPage={(id) => setOpened(`Open page ${id}`)}
+          />
           {opened && <p className="text-sm text-muted-foreground">{opened}</p>}
           <details className="text-xs text-muted-foreground">
             <summary>The blocks (JSON)</summary>
@@ -1306,7 +1515,11 @@ function Log() {
 
 function Embed() {
   return (
-    <Section id="embed" title="EmbedFrame" intro="Another app's page in an iframe, with its address, reload and open-in-tab (for pages that refuse to be framed).">
+    <Section
+      id="embed"
+      title="EmbedFrame"
+      intro="Another app's page in an iframe, with its address, reload and open-in-tab (for pages that refuse to be framed)."
+    >
       <Example code={`<EmbedFrame src="/modules" title="Modules" height="16rem" />`}>
         <EmbedFrame src="/modules" title="The demo's module docs" height="16rem" />
       </Example>
@@ -1316,7 +1529,11 @@ function Embed() {
 
 function Formatting() {
   return (
-    <Section id="format" title="Formatting helpers" intro="Small helpers from @hakeee/ui: dates as ISO strings, accent-free search (fold, matchesSearch), downloads (downloadBlob, downloadBase64). For translated apps, @hakeee/i18n has formatDate, formatNumber and formatMoney per language.">
+    <Section
+      id="format"
+      title="Formatting helpers"
+      intro="Small helpers from @hakeee/ui: dates as ISO strings, accent-free search (fold, matchesSearch), downloads (downloadBlob, downloadBase64). For translated apps, @hakeee/i18n has formatDate, formatNumber and formatMoney per language."
+    >
       <Example code={`formatMoney(1234.5, "CZK", "cs-CZ")  formatHours(1.5)  formatDate(todayIso())  addDays(todayIso(), 7)`}>
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
           <dt className="font-mono">formatMoney(1234.5, "CZK", "cs-CZ")</dt>

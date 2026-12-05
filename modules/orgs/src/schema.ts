@@ -15,7 +15,9 @@ export const orgsDivision = sqliteTable(
   "orgs_division",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
-    orgId: integer("org_id").notNull().references(() => orgsOrg.id, { onDelete: "cascade" }),
+    orgId: integer("org_id")
+      .notNull()
+      .references(() => orgsOrg.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     color: text("color"),
     sort: integer("sort").notNull().default(0),
@@ -28,7 +30,9 @@ export const orgsMember = sqliteTable(
   "orgs_member",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
-    orgId: integer("org_id").notNull().references(() => orgsOrg.id, { onDelete: "cascade" }),
+    orgId: integer("org_id")
+      .notNull()
+      .references(() => orgsOrg.id, { onDelete: "cascade" }),
     userId: integer("user_id").notNull(),
     attributes: text("attributes").notNull().default("{}"),
     activeFrom: text("active_from"),
@@ -41,9 +45,13 @@ export const orgsMember = sqliteTable(
 export const orgsMemberDivision = sqliteTable(
   "orgs_member_division",
   {
-    memberId: integer("member_id").notNull().references(() => orgsMember.id, { onDelete: "cascade" }),
+    memberId: integer("member_id")
+      .notNull()
+      .references(() => orgsMember.id, { onDelete: "cascade" }),
     orgId: integer("org_id").notNull(),
-    divisionId: integer("division_id").notNull().references(() => orgsDivision.id, { onDelete: "cascade" }),
+    divisionId: integer("division_id")
+      .notNull()
+      .references(() => orgsDivision.id, { onDelete: "cascade" }),
   },
   (t) => [primaryKey({ columns: [t.memberId, t.divisionId] })],
 );

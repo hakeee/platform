@@ -68,6 +68,10 @@ export function addMonths(iso: string, months: number): string {
 }
 
 /** "2026-11-20" → "Friday 20 November 2026" (or the locale's equivalent); options override the parts. */
-export function formatDate(iso: string, options: Intl.DateTimeFormatOptions = { weekday: "long", day: "numeric", month: "long", year: "numeric" }, locale?: string): string {
+export function formatDate(
+  iso: string,
+  options: Intl.DateTimeFormatOptions = { weekday: "long", day: "numeric", month: "long", year: "numeric" },
+  locale?: string,
+): string {
   return fromIsoDate(iso).toLocaleDateString(locale, options);
 }

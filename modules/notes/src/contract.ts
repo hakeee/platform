@@ -3,7 +3,10 @@ import { contextQuery } from "@hakeee/module-kit/knowledge";
 import { z } from "zod";
 
 /** A record another module owns, as `type:id` (`client:4`, `entry:88`, `session:12:2026-11-30`). */
-export const target = z.string().regex(/^[a-z][a-z0-9-]*:.+$/).max(120);
+export const target = z
+  .string()
+  .regex(/^[a-z][a-z0-9-]*:.+$/)
+  .max(120);
 
 export const VISIBILITIES = ["private", "staff", "client"] as const;
 export const visibility = z.enum(VISIBILITIES);
@@ -77,14 +80,28 @@ export const notesContract = defineContract({
   },
   commands: {
     add: {
-      input: z.object({ target, visibility: z.enum(["staff", "client"]), status: noteStatus.optional(), text, authorShown: z.boolean().optional(), snippetIds: z.array(z.number()).max(50).optional() }),
+      input: z.object({
+        target,
+        visibility: z.enum(["staff", "client"]),
+        status: noteStatus.optional(),
+        text,
+        authorShown: z.boolean().optional(),
+        snippetIds: z.array(z.number()).max(50).optional(),
+      }),
       output: noteDto,
       vault: false,
     },
     addPrivate: { input: z.object({ target, text }), output: noteDto },
     /** Text, status and settings of a shared note. Private notes change their text with `setPrivateText`. */
     update: {
-      input: z.object({ id: z.number(), text: text.optional(), status: noteStatus.optional(), visibility: z.enum(["staff", "client"]).optional(), authorShown: z.boolean().optional(), snippetIds: z.array(z.number()).max(50).optional() }),
+      input: z.object({
+        id: z.number(),
+        text: text.optional(),
+        status: noteStatus.optional(),
+        visibility: z.enum(["staff", "client"]).optional(),
+        authorShown: z.boolean().optional(),
+        snippetIds: z.array(z.number()).max(50).optional(),
+      }),
       output: noteDto,
       vault: false,
     },

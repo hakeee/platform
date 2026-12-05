@@ -136,9 +136,7 @@ export function createInternalRoutes(config: InternalRoutesConfig) {
         return;
       }
 
-      const plaintexts = ciphertexts.map((ciphertext) =>
-        decryptField(session.dek, Buffer.from(ciphertext, "base64")).toString("utf8"),
-      );
+      const plaintexts = ciphertexts.map((ciphertext) => decryptField(session.dek, Buffer.from(ciphertext, "base64")).toString("utf8"));
       return { plaintexts };
     });
 

@@ -90,7 +90,8 @@ export function datesIn(rule: Recurrence, range: DateRange): string[] {
   const step = rule.everyDays;
   const start = dayNumber(rule.startDate);
   const out: string[] = [];
-  for (let day = start + Math.max(0, Math.ceil((dayNumber(range.from) - start) / step)) * step, end = dayNumber(last); day <= end; day += step) out.push(fromDayNumber(day));
+  for (let day = start + Math.max(0, Math.ceil((dayNumber(range.from) - start) / step)) * step, end = dayNumber(last); day <= end; day += step)
+    out.push(fromDayNumber(day));
   return out;
 }
 
@@ -248,7 +249,13 @@ export function findClashes<S extends Booked>(items: readonly S[]): Map<string, 
  * minutes where something `duration` long fits and overlaps none of `busy`.
  * Starts align to the window's own start; `notBefore` drops the past.
  */
-export function freeStarts(window: { from: number; to: number }, busy: readonly (readonly [number, number])[], duration: number, step = 30, notBefore = -1): number[] {
+export function freeStarts(
+  window: { from: number; to: number },
+  busy: readonly (readonly [number, number])[],
+  duration: number,
+  step = 30,
+  notBefore = -1,
+): number[] {
   const out: number[] = [];
   for (let t = window.from; t + duration <= window.to; t += step) {
     if (t < notBefore) continue;
@@ -275,7 +282,16 @@ export function mergeBusy(busy: readonly (readonly [number, number])[]): [number
 /** Offset of `timeZone` from UTC at instant `ms`, in ms. */
 function offsetAt(ms: number, timeZone: string): number {
   const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+    new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    })
       .formatToParts(new Date(ms))
       .map((p) => [p.type, p.value]),
   );

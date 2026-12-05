@@ -4,13 +4,70 @@
   "description": "Money, VAT, IBAN, document numbering and country profiles (payment QR codes, company ids)",
   "type": "module",
   "license": "MIT",
-  "exports": { ".": { "types": "./src/index.ts", "development": "./src/index.ts", "default": "./dist/index.js" }, "./cz": { "types": "./src/cz.ts", "development": "./src/cz.ts", "default": "./dist/cz.js" }, "./sk": { "types": "./src/sk.ts", "development": "./src/sk.ts", "default": "./dist/sk.js" }, "./se": { "types": "./src/se.ts", "development": "./src/se.ts", "default": "./dist/se.js" }, "./eu": { "types": "./src/eu.ts", "development": "./src/eu.ts", "default": "./dist/eu.js" } },
-  "files": ["dist", "migrations", "!dist/**/*.test.*"],
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "development": "./src/index.ts",
+      "default": "./dist/index.js"
+    },
+    "./cz": {
+      "types": "./src/cz.ts",
+      "development": "./src/cz.ts",
+      "default": "./dist/cz.js"
+    },
+    "./sk": {
+      "types": "./src/sk.ts",
+      "development": "./src/sk.ts",
+      "default": "./dist/sk.js"
+    },
+    "./se": {
+      "types": "./src/se.ts",
+      "development": "./src/se.ts",
+      "default": "./dist/se.js"
+    },
+    "./eu": {
+      "types": "./src/eu.ts",
+      "development": "./src/eu.ts",
+      "default": "./dist/eu.js"
+    }
+  },
+  "files": [
+    "dist",
+    "migrations",
+    "!dist/**/*.test.*"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
-  "publishConfig": { "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }, "./cz": { "types": "./dist/cz.d.ts", "default": "./dist/cz.js" }, "./sk": { "types": "./dist/sk.d.ts", "default": "./dist/sk.js" }, "./se": { "types": "./dist/se.d.ts", "default": "./dist/se.js" }, "./eu": { "types": "./dist/eu.d.ts", "default": "./dist/eu.js" } } },
-  "repository": { "type": "git", "url": "git+https://github.com/hakeee/platform.git", "directory": "libs/business" }
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./cz": {
+        "types": "./dist/cz.d.ts",
+        "default": "./dist/cz.js"
+      },
+      "./sk": {
+        "types": "./dist/sk.d.ts",
+        "default": "./dist/sk.js"
+      },
+      "./se": {
+        "types": "./dist/se.d.ts",
+        "default": "./dist/se.js"
+      },
+      "./eu": {
+        "types": "./dist/eu.d.ts",
+        "default": "./dist/eu.js"
+      }
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hakeee/platform.git",
+    "directory": "libs/business"
+  }
 }

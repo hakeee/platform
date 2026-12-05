@@ -1,7 +1,4 @@
-import type {
-  PublicKeyCredentialCreationOptionsJSON,
-  PublicKeyCredentialRequestOptionsJSON,
-} from "@simplewebauthn/browser";
+import type { PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/browser";
 
 export type AuthMode = "none" | "single" | "oidc";
 
@@ -26,15 +23,7 @@ export interface InviteInfo {
 }
 
 /** Why an OIDC login was refused: the `login_error` the server adds when it sends the browser back. */
-export type OidcLoginError =
-  | "failed"
-  | "not-authorized"
-  | "mfa-required"
-  | "invite-invalid"
-  | "identity-taken"
-  | "use-invite"
-  | "signup-closed"
-  | "disabled";
+export type OidcLoginError = "failed" | "not-authorized" | "mfa-required" | "invite-invalid" | "identity-taken" | "use-invite" | "signup-closed" | "disabled";
 
 export interface MfaFactor {
   id: number;

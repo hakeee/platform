@@ -17,15 +17,24 @@ export function createInviteStore(db: BetterSQLite3Database<any>, options: { day
       const now = new Date();
       const expiresAt = new Date(now.getTime() + days * 86_400_000);
       db.transaction((tx) => {
-        tx.update(userInvite).set({ revokedAt: now }).where(and(eq(userInvite.userId, userId), isNull(userInvite.acceptedAt), isNull(userInvite.revokedAt))).run();
-        tx.insert(userInvite).values({ userId, tokenHash: hashToken(token), createdAt: now, expiresAt }).run();
+        tx.update(userInvite)
+          .set({ revokedAt: now })
+          .where(and(eq(userInvite.userId, userId), isNull(userInvite.acceptedAt), isNull(userInvite.revokedAt)))
+          .run();
+        tx.insert(userInvite)
+          .values({ userId, tokenHash: hashToken(token), createdAt: now, expiresAt })
+          .run();
       });
       return { token, expiresAt };
     },
 
     /** The open invite behind a token (not used, revoked or expired), or undefined. */
     find(token: string): { id: number; userId: number; expiresAt: Date } | undefined {
-      const row = db.select().from(userInvite).where(eq(userInvite.tokenHash, hashToken(token))).get();
+      const row = db
+        .select()
+        .from(userInvite)
+        .where(eq(userInvite.tokenHash, hashToken(token)))
+        .get();
       if (!row || row.acceptedAt || row.revokedAt || row.expiresAt.getTime() <= Date.now()) return undefined;
       return { id: row.id, userId: row.userId, expiresAt: row.expiresAt };
     },
@@ -42,7 +51,10 @@ export function createInviteStore(db: BetterSQLite3Database<any>, options: { day
     },
 
     revoke(userId: number): void {
-      db.update(userInvite).set({ revokedAt: new Date() }).where(and(eq(userInvite.userId, userId), isNull(userInvite.acceptedAt), isNull(userInvite.revokedAt))).run();
+      db.update(userInvite)
+        .set({ revokedAt: new Date() })
+        .where(and(eq(userInvite.userId, userId), isNull(userInvite.acceptedAt), isNull(userInvite.revokedAt)))
+        .run();
     },
 
     /** The state of someone's latest invite, or null if they never had one. */

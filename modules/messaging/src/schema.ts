@@ -25,7 +25,11 @@ export const messagingMessage = sqliteTable(
     createdAt: integer("created_at").notNull(),
     sentAt: integer("sent_at"),
   },
-  (t) => [index("messaging_message_org_idx").on(t.orgId, t.status), index("messaging_message_subject_idx").on(t.subjectRef), index("messaging_message_ref_idx").on(t.ref)],
+  (t) => [
+    index("messaging_message_org_idx").on(t.orgId, t.status),
+    index("messaging_message_subject_idx").on(t.subjectRef),
+    index("messaging_message_ref_idx").on(t.ref),
+  ],
 );
 
 export const messagingTemplate = sqliteTable(
@@ -45,7 +49,9 @@ export const messagingAttachment = sqliteTable(
   "messaging_attachment",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
-    messageId: integer("message_id").notNull().references(() => messagingMessage.id, { onDelete: "cascade" }),
+    messageId: integer("message_id")
+      .notNull()
+      .references(() => messagingMessage.id, { onDelete: "cascade" }),
     orgId: integer("org_id").notNull(),
     filename: text("filename").notNull(),
     contentType: text("content_type").notNull(),

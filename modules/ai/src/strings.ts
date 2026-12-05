@@ -18,7 +18,8 @@ export const aiStrings = defineCatalog(
     allowCloud: "Allow cloud models",
     "allowCloud.hint": "Without this, only models on the organization's own server are used.",
     consentTitle: "Agreement for cloud models",
-    consentText: "We agree that, for drafting, text from this organization's records (such as names, notes and dates) may be sent to the cloud AI service the app uses. Drafts are checked by a person before they're used.",
+    consentText:
+      "We agree that, for drafting, text from this organization's records (such as names, notes and dates) may be sent to the cloud AI service the app uses. Drafts are checked by a person before they're used.",
     consentAgree: "I agree to this on behalf of the organization",
     consentGiven: "Agreed by {name} on {date}:",
     save: "Save",
@@ -45,12 +46,14 @@ export const aiStrings = defineCatalog(
     "ask.thinking": "Looking it up…",
     "ask.nothing": "There's nothing about that in the knowledge base yet.",
     "ask.sources": "From:",
-    "ask.check": "Answered by {model}. Points with [1], [2]… come from the pages above; anything after “In general:” is the AI's general knowledge. Check before relying on it.",
+    "ask.check":
+      "Answered by {model}. Points with [1], [2]… come from the pages above; anything after “In general:” is the AI's general knowledge. Check before relying on it.",
     "ask.general": "Not in your pages: this is the AI's general knowledge, not your team's method.",
     "ask.checkGeneral": "Answered by {model} without your pages: check it. If it's right for you, write it down as a page so the team has it.",
     "ask.noKnowledge": "This app has no knowledge base to ask.",
     "assistant.title": "Assistant",
-    "assistant.intro": "Pick the instructions, attach who or what it's about, and ask. Refine the answer with a click or in your own words, then copy or use it.",
+    "assistant.intro":
+      "Pick the instructions, attach who or what it's about, and ask. Refine the answer with a click or in your own words, then copy or use it.",
     "assistant.prompt": "Instructions",
     "assistant.managePrompts": "Manage prompts",
     "assistant.about": "About:",
@@ -123,7 +126,8 @@ export const aiStrings = defineCatalog(
       allowCloud: "Povolit cloudové modely",
       "allowCloud.hint": "Bez toho se používají jen modely na vlastním serveru organizace.",
       consentTitle: "Souhlas s cloudovými modely",
-      consentText: "Souhlasíme, že pro psaní konceptů se text ze záznamů této organizace (např. jména, poznámky a data) smí odesílat cloudové službě AI, kterou aplikace používá. Koncepty před použitím kontroluje člověk.",
+      consentText:
+        "Souhlasíme, že pro psaní konceptů se text ze záznamů této organizace (např. jména, poznámky a data) smí odesílat cloudové službě AI, kterou aplikace používá. Koncepty před použitím kontroluje člověk.",
       consentAgree: "Souhlasím jménem organizace",
       consentGiven: "Souhlas dal(a) {name} dne {date}:",
       save: "Uložit",
@@ -150,12 +154,14 @@ export const aiStrings = defineCatalog(
       "ask.thinking": "Hledám…",
       "ask.nothing": "O tom zatím ve znalostní bázi nic není.",
       "ask.sources": "Zdroje:",
-      "ask.check": "Odpověď od {model}. Body s [1], [2]… pocházejí ze stránek výše; co následuje po „Obecně:“, jsou obecné znalosti AI. Než se na ni spolehnete, ověřte ji.",
+      "ask.check":
+        "Odpověď od {model}. Body s [1], [2]… pocházejí ze stránek výše; co následuje po „Obecně:“, jsou obecné znalosti AI. Než se na ni spolehnete, ověřte ji.",
       "ask.general": "Ve vašich stránkách to není: jde o obecné znalosti AI, ne o postup vašeho týmu.",
       "ask.checkGeneral": "Odpověď od {model} bez vašich stránek: ověřte ji. Pokud pro vás platí, zapište ji jako stránku, ať ji tým má.",
       "ask.noKnowledge": "Tahle aplikace nemá znalostní bázi, které by se dalo zeptat.",
       "assistant.title": "Asistent",
-      "assistant.intro": "Vyberte pokyny, připojte, koho nebo čeho se to týká, a zeptejte se. Odpověď upravte jedním klepnutím nebo vlastními slovy, pak ji zkopírujte nebo použijte.",
+      "assistant.intro":
+        "Vyberte pokyny, připojte, koho nebo čeho se to týká, a zeptejte se. Odpověď upravte jedním klepnutím nebo vlastními slovy, pak ji zkopírujte nebo použijte.",
       "assistant.prompt": "Pokyny",
       "assistant.managePrompts": "Spravovat pokyny",
       "assistant.about": "Týká se:",

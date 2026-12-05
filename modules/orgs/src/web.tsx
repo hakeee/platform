@@ -109,7 +109,9 @@ function OrgsPage() {
               <span className="text-muted-foreground">{org.slug}</span>
               {org.archived && <Badge variant="outline">{t("archived")}</Badge>}
               {membership && <Badge variant="secondary">{t("member")}</Badge>}
-              {org.divisions.length > 0 && <span className="text-muted-foreground">{t.plural("divisionCount", org.divisions.filter((d) => !d.archived).length)}</span>}
+              {org.divisions.length > 0 && (
+                <span className="text-muted-foreground">{t.plural("divisionCount", org.divisions.filter((d) => !d.archived).length)}</span>
+              )}
             </li>
           ))}
         </ul>
@@ -220,7 +222,11 @@ function Details({ org }: { org: Org }) {
           <Button type="button" variant="ghost" onClick={() => void run(() => orgs.commands.update.call({ orgId: org.id, archived: !org.archived }))}>
             {org.archived ? t("restore") : t("archive")}
           </Button>
-          {saved && <span role="status" className="text-sm text-muted-foreground">{t("saved")}</span>}
+          {saved && (
+            <span role="status" className="text-sm text-muted-foreground">
+              {t("saved")}
+            </span>
+          )}
         </div>
       </form>
     </section>
@@ -228,7 +234,15 @@ function Details({ org }: { org: Org }) {
 }
 
 /** Division names in the user's language, its fallbacks and whatever else the name has. */
-function DivisionForm({ division, onSave, onCancel }: { division?: Division; onSave: (name: Record<string, string>) => Promise<unknown>; onCancel?: () => void }) {
+function DivisionForm({
+  division,
+  onSave,
+  onCancel,
+}: {
+  division?: Division;
+  onSave: (name: Record<string, string>) => Promise<unknown>;
+  onCancel?: () => void;
+}) {
   const t = mod.useT();
   const { language, fallbacks } = useLanguageSettings();
   const codes = [...new Set([language, ...fallbacks, ...Object.keys(division?.name ?? {})])];
@@ -279,7 +293,11 @@ function Divisions({ org }: { org: Org }) {
           {org.divisions.map((d) => (
             <li key={d.id} className="flex flex-wrap items-center gap-2 p-3 text-sm" data-division={d.id}>
               {editing === d.id ? (
-                <DivisionForm division={d} onCancel={() => setEditing(null)} onSave={(name) => run(() => orgs.commands.saveDivision.call({ orgId: org.id, id: d.id, name })).then((r) => r && setEditing(null))} />
+                <DivisionForm
+                  division={d}
+                  onCancel={() => setEditing(null)}
+                  onSave={(name) => run(() => orgs.commands.saveDivision.call({ orgId: org.id, id: d.id, name })).then((r) => r && setEditing(null))}
+                />
               ) : (
                 <>
                   <span className="font-medium">{pick(d.name, language, fallbacks)}</span>
@@ -299,7 +317,11 @@ function Divisions({ org }: { org: Org }) {
                       <Button size="sm" variant="ghost" onClick={() => setEditing(d.id)}>
                         {t("edit")}
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={() => void run(() => orgs.commands.saveDivision.call({ orgId: org.id, id: d.id, name: d.name, archived: !d.archived }))}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void run(() => orgs.commands.saveDivision.call({ orgId: org.id, id: d.id, name: d.name, archived: !d.archived }))}
+                      >
                         {d.archived ? t("restore") : t("archive")}
                       </Button>
                     </span>
@@ -371,7 +393,19 @@ function Members({ org }: { org: Org }) {
   );
 }
 
-function MemberItem({ org, member, mayEdit, mayRemove, run }: { org: Org; member: Member; mayEdit: boolean; mayRemove: boolean; run: ReturnType<typeof useRunner>["run"] }) {
+function MemberItem({
+  org,
+  member,
+  mayEdit,
+  mayRemove,
+  run,
+}: {
+  org: Org;
+  member: Member;
+  mayEdit: boolean;
+  mayRemove: boolean;
+  run: ReturnType<typeof useRunner>["run"];
+}) {
   const t = mod.useT();
   const language = useLanguage();
   const { fallbacks } = useLanguageSettings();
@@ -383,10 +417,15 @@ function MemberItem({ org, member, mayEdit, mayRemove, run }: { org: Org; member
   const [divisionIds, setDivisionIds] = useState(member.divisionIds);
   const [from, setFrom] = useState(member.activeFrom ?? "");
   const [to, setTo] = useState(member.activeTo ?? "");
-  const divisionNames = member.divisionIds.map((id) => org.divisions.find((d) => d.id === id)).filter((d): d is Division => !!d).map((d) => pick(d.name, language, fallbacks));
+  const divisionNames = member.divisionIds
+    .map((id) => org.divisions.find((d) => d.id === id))
+    .filter((d): d is Division => !!d)
+    .map((d) => pick(d.name, language, fallbacks));
   const save = async (event: SubmitEvent) => {
     event.preventDefault();
-    const saved = await run(() => orgs.commands.saveMember.call({ orgId: org.id, userId: member.userId, divisionIds, activeFrom: from || null, activeTo: to || null }));
+    const saved = await run(() =>
+      orgs.commands.saveMember.call({ orgId: org.id, userId: member.userId, divisionIds, activeFrom: from || null, activeTo: to || null }),
+    );
     if (saved) setEditing(false);
   };
 
@@ -433,7 +472,11 @@ function MemberItem({ org, member, mayEdit, mayRemove, run }: { org: Org; member
               const label = pick(d.name, language, fallbacks);
               return (
                 <label key={d.id} className="flex items-center gap-2">
-                  <Checkbox aria-label={label} checked={divisionIds.includes(d.id)} onCheckedChange={(v) => setDivisionIds(v === true ? [...divisionIds, d.id] : divisionIds.filter((x) => x !== d.id))} />
+                  <Checkbox
+                    aria-label={label}
+                    checked={divisionIds.includes(d.id)}
+                    onCheckedChange={(v) => setDivisionIds(v === true ? [...divisionIds, d.id] : divisionIds.filter((x) => x !== d.id))}
+                  />
                   {label}
                 </label>
               );

@@ -29,7 +29,13 @@ describe("people", () => {
       { id: 3, name: "Adam" },
     ];
     function Everyone() {
-      return <>{usePeople()?.map((p) => p.name).join(",")}</>;
+      return (
+        <>
+          {usePeople()
+            ?.map((p) => p.name)
+            .join(",")}
+        </>
+      );
     }
     const el = mount(
       <PeopleProvider me={1} source={{ names, list }}>

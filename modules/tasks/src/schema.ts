@@ -22,14 +22,18 @@ export const tasksTask = sqliteTable(
   "tasks_task",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
-    projectId: integer("project_id").notNull().references(() => tasksProject.id, { onDelete: "cascade" }),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => tasksProject.id, { onDelete: "cascade" }),
     orgId: integer("org_id").notNull(),
     parentId: integer("parent_id"),
     title: text("title").notNull(),
     description: text("description").notNull().default(""),
     column: text("column").notNull(),
     position: integer("position").notNull().default(0),
-    priority: text("priority", { enum: ["low", "normal", "high", "urgent"] }).notNull().default("normal"),
+    priority: text("priority", { enum: ["low", "normal", "high", "urgent"] })
+      .notNull()
+      .default("normal"),
     /** When work starts (ISO date); set to the creation day when not given. */
     startDate: text("start_date"),
     dueDate: text("due_date"),
@@ -49,7 +53,9 @@ export const tasksComment = sqliteTable(
   "tasks_comment",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
-    taskId: integer("task_id").notNull().references(() => tasksTask.id, { onDelete: "cascade" }),
+    taskId: integer("task_id")
+      .notNull()
+      .references(() => tasksTask.id, { onDelete: "cascade" }),
     orgId: integer("org_id").notNull(),
     authorId: integer("author_id"),
     text: text("text").notNull(),

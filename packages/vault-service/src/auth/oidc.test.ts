@@ -48,8 +48,7 @@ describe("handleOidcCallback", () => {
     vi.mocked(authorizationCodeGrant).mockResolvedValueOnce(fakeTokens(rawClaims));
 
     const isAuthorizedClaims = vi.fn(
-      (c: Record<string, unknown>) =>
-        typeof c["urn:zitadel:iam:org:project:42:roles"] === "object" && c["urn:zitadel:iam:org:project:42:roles"] !== null,
+      (c: Record<string, unknown>) => typeof c["urn:zitadel:iam:org:project:42:roles"] === "object" && c["urn:zitadel:iam:org:project:42:roles"] !== null,
     );
 
     const claims = await handleOidcCallback({} as never, { ...baseConfig, isAuthorizedClaims }, baseParams);
@@ -63,11 +62,7 @@ describe("handleOidcCallback", () => {
       fakeTokens({ iss: "https://idp.example.com", sub: "sub-3", email: "c@example.com", email_verified: true }),
     );
 
-    const claims = await handleOidcCallback(
-      {} as never,
-      { ...baseConfig, isAuthorizedClaims: () => false },
-      baseParams,
-    );
+    const claims = await handleOidcCallback({} as never, { ...baseConfig, isAuthorizedClaims: () => false }, baseParams);
 
     expect(claims.isAuthorized).toBe(false);
   });

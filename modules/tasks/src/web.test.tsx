@@ -25,7 +25,14 @@ afterEach(() => {
 function setup(path: string, userId = 1) {
   const t = createTestHost([createTasksServer()], { authorize: authorize as never });
   const tasks = t.host.client(tasksContract);
-  const web = mountWeb(t, { serve: [tasksContract], modules: [homeWeb, tasksWeb], path, language: "cs", userId, access: (caller, action) => action !== "tasks:manageAll" || caller.userId === 3 });
+  const web = mountWeb(t, {
+    serve: [tasksContract],
+    modules: [homeWeb, tasksWeb],
+    path,
+    language: "cs",
+    userId,
+    access: (caller, action) => action !== "tasks:manageAll" || caller.userId === 3,
+  });
   return { ...t, tasks, history: web.history, actAs: (id: number) => web.actAs(id), remount: () => web.remount(), open: web.open };
 }
 
@@ -196,12 +203,18 @@ describe("tasks web", () => {
     const day = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("sv-SE");
     const bar = (id: string) => document.querySelector<HTMLElement>(`[data-timeline-bar="${id}"] [data-bar-body]`)!;
     const row = (id: string | number) => document.querySelector<HTMLElement>(`[data-timeline-row="${id}"] [data-timeline-lane]`)!;
-    const key = (target: Element, init: KeyboardEventInit) => act(async () => void target.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, altKey: true, ...init }) as unknown as Event));
+    const key = (target: Element, init: KeyboardEventInit) =>
+      act(async () => void target.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, altKey: true, ...init }) as unknown as Event));
     /** Drags across a row's empty space from day `from` to day `to` of the timeline (each day 20px wide). */
     const draw = async (lane: HTMLElement, from: number, to: number) => {
       lane.getBoundingClientRect = () => ({ left: 0, width: 42 * 20, top: 0, height: 44, right: 840, bottom: 44, x: 0, y: 0, toJSON: () => ({}) });
       const pointer = (type: string, target: EventTarget, x: number) =>
-        act(async () => void target.dispatchEvent(Object.assign(new window.MouseEvent(type, { bubbles: true, clientX: x * 20 + 5, button: 0 }), { pointerType: "mouse" }) as unknown as Event));
+        act(
+          async () =>
+            void target.dispatchEvent(
+              Object.assign(new window.MouseEvent(type, { bubbles: true, clientX: x * 20 + 5, button: 0 }), { pointerType: "mouse" }) as unknown as Event,
+            ),
+        );
       await pointer("pointerdown", lane, from);
 
       await pointer("pointermove", window, to);
@@ -214,7 +227,13 @@ describe("tasks web", () => {
       const t = setup("/", 1);
       t.sqlite.prepare("UPDATE user SET display_name = ? WHERE id = ?").run("Tereza", 2);
       const project = await t.tasks.commands.saveProject(t.as(1, 1), { name: "Jarní kurz" });
-      const task = await t.tasks.commands.createTask(t.as(1, 1), { projectId: project.id, title: "Napsat plán", startDate: day(1), dueDate: day(3), assigneeIds: [1] });
+      const task = await t.tasks.commands.createTask(t.as(1, 1), {
+        projectId: project.id,
+        title: "Napsat plán",
+        startDate: day(1),
+        dueDate: day(3),
+        assigneeIds: [1],
+      });
       const board = async () => (await t.tasks.queries.board(t.as(1, 1), { projectId: project.id })).tasks;
       t.open(`/tasks/projects/${project.id}`);
       await click(await until(() => button("Časová osa")));
@@ -257,7 +276,14 @@ describe("tasks web", () => {
       expect(byLabel<HTMLInputElement>("Začátek", dialog).value).toBe(day(2));
       await type(byLabel("Název", dialog), "Objednat haly");
       await submit(byLabel("Název", dialog));
-      await until(async () => expect((await board()).find((x) => x.title === "Objednat haly")).toMatchObject({ startDate: day(2), dueDate: day(4), assigneeIds: [2], column: "todo" }));
+      await until(async () =>
+        expect((await board()).find((x) => x.title === "Objednat haly")).toMatchObject({
+          startDate: day(2),
+          dueDate: day(4),
+          assigneeIds: [2],
+          column: "todo",
+        }),
+      );
 
       const undated = await tasks.commands.createTask(as(1, 1), { projectId: project.id, title: "Bez termínu" });
       open("/tasks");

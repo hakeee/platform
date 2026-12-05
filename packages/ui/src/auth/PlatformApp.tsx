@@ -1,13 +1,5 @@
 import { IamAccess } from "@hakeee/module-host/iam/web";
-import {
-  LiveConnection,
-  ModuleHostProvider,
-  RouterOutlet,
-  useNav,
-  useNavigateHref,
-  useWebHost,
-  type WebHost,
-} from "@hakeee/module-host/web";
+import { LiveConnection, ModuleHostProvider, RouterOutlet, useNav, useNavigateHref, useWebHost, type WebHost } from "@hakeee/module-host/web";
 import type { PageRef } from "@hakeee/module-host";
 import { useLockVault, useLogout, useRefreshVaultState, useVaultGate, vaultServiceQueryKey } from "@hakeee/vault-service-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -115,7 +107,17 @@ export function PlatformApp({
   }
 }
 
-function Unlocking({ vault, securityPage, askForPassphrase, children }: { vault: VaultInfo; securityPage?: PageRef; askForPassphrase: boolean; children: ReactNode }) {
+function Unlocking({
+  vault,
+  securityPage,
+  askForPassphrase,
+  children,
+}: {
+  vault: VaultInfo;
+  securityPage?: PageRef;
+  askForPassphrase: boolean;
+  children: ReactNode;
+}) {
   const host = useWebHost();
   return (
     <UnlockProvider vault={vault} askForPassphrase={askForPassphrase} onRecovered={securityPage ? () => host.history.push(host.href(securityPage)) : undefined}>
@@ -205,10 +207,7 @@ function Shell({
           onLogOut={logOut}
         />
       )}
-      <RouterOutlet
-        notFound={<main className="p-6">Nothing here.</main>}
-        forbidden={<main className="p-6">You don't have access to this page.</main>}
-      />
+      <RouterOutlet notFound={<main className="p-6">Nothing here.</main>} forbidden={<main className="p-6">You don't have access to this page.</main>} />
     </div>
   );
 }

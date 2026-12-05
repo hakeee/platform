@@ -28,12 +28,18 @@ describe("BlockEditor", () => {
     write("Plan for Saturday");
     key("Enter");
     write("- ");
-    expect(shape()).toEqual([["paragraph", "Plan for Saturday", 0], ["bullet", "", 0]]);
+    expect(shape()).toEqual([
+      ["paragraph", "Plan for Saturday", 0],
+      ["bullet", "", 0],
+    ]);
     write("Recall");
     key("Enter");
     write("Lead walking");
     key("Tab");
-    expect(shape().slice(1)).toEqual([["bullet", "Recall", 0], ["bullet", "Lead walking", 1]]);
+    expect(shape().slice(1)).toEqual([
+      ["bullet", "Recall", 0],
+      ["bullet", "Lead walking", 1],
+    ]);
     key("Enter");
     // Enter on an empty item steps out a level, then ends the list.
     key("Enter");
@@ -45,7 +51,10 @@ describe("BlockEditor", () => {
     expect(latest.at(-1)).toMatchObject({ type: "todo", text: "Bring treats", checked: false });
     key("Enter");
     write("---");
-    expect(shape().slice(-2)).toEqual([["divider", "", 0], ["paragraph", "", 0]]);
+    expect(shape().slice(-2)).toEqual([
+      ["divider", "", 0],
+      ["paragraph", "", 0],
+    ]);
   });
 
   it("changes a block from the / menu, filtered by what's typed", () => {
@@ -88,7 +97,10 @@ describe("BlockEditor", () => {
     expect(latest[1]).toMatchObject({ id: "b", indent: 0 });
     field().setSelectionRange(0, 0);
     key("Backspace");
-    expect(shape()).toEqual([["toggle", "DetailsInside", 0], ["paragraph", "After", 0]]);
+    expect(shape()).toEqual([
+      ["toggle", "DetailsInside", 0],
+      ["paragraph", "After", 0],
+    ]);
     expect(field().selectionStart).toBe("Details".length);
   });
 
@@ -108,10 +120,15 @@ describe("BlockEditor", () => {
   });
 
   it("turns pasted lines into blocks", () => {
-    const parseText = (text: string): EditorBlock[] => text.split("\n").map((line, i) => ({ id: `p${i}`, type: line.startsWith("- ") ? "bullet" : "paragraph", text: line.replace(/^- /, "") }));
+    const parseText = (text: string): EditorBlock[] =>
+      text.split("\n").map((line, i) => ({ id: `p${i}`, type: line.startsWith("- ") ? "bullet" : "paragraph", text: line.replace(/^- /, "") }));
     render(<Editor autoFocus parseText={parseText} />);
     fireEvent.paste(field(), { clipboardData: { getData: () => "Intro\n- one\n- two" } });
-    expect(shape()).toEqual([["paragraph", "Intro", 0], ["bullet", "one", 0], ["bullet", "two", 0]]);
+    expect(shape()).toEqual([
+      ["paragraph", "Intro", 0],
+      ["bullet", "one", 0],
+      ["bullet", "two", 0],
+    ]);
   });
 
   it("reads without editing: toggles still open, nothing changes", () => {
@@ -136,7 +153,12 @@ describe("BlockEditor", () => {
 
   it("renders inline markdown as text, never as HTML, and only safe links", () => {
     const { container } = render(
-      <p>{renderInline("**Bold** and *it* `code` ~~gone~~ <b>raw</b> [site](https://example.com) [bad](javascript:alert(1)) https://x.cz/a.", { pages: new Map(), labels: {} as never })}</p>,
+      <p>
+        {renderInline("**Bold** and *it* `code` ~~gone~~ <b>raw</b> [site](https://example.com) [bad](javascript:alert(1)) https://x.cz/a.", {
+          pages: new Map(),
+          labels: {} as never,
+        })}
+      </p>,
     );
     expect(container.querySelector("strong")!.textContent).toBe("Bold");
     expect(container.querySelector("em")!.textContent).toBe("it");
@@ -150,6 +172,8 @@ describe("BlockEditor", () => {
   });
 
   it("numbers lists past nested blocks", () => {
-    expect(editorListNumbers([{ type: "numbered" }, { type: "bullet", indent: 1 }, { type: "numbered" }, { type: "paragraph" }, { type: "numbered" }])).toEqual([1, 0, 2, 0, 1]);
+    expect(editorListNumbers([{ type: "numbered" }, { type: "bullet", indent: 1 }, { type: "numbered" }, { type: "paragraph" }, { type: "numbered" }])).toEqual(
+      [1, 0, 2, 0, 1],
+    );
   });
 });

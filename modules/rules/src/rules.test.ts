@@ -26,7 +26,16 @@ function setup() {
   const t = createTestHost([
     docs,
     createRulesServer({
-      triggers: { "docs.attached": { label: "A document is attached", contract: docsContract, event: "attached", fields: ["ref", "name"], orgOf: (p: { orgId: number }) => p.orgId, eventId: (p: { id: number; ref: string }) => `${p.id}@${p.ref}` } },
+      triggers: {
+        "docs.attached": {
+          label: "A document is attached",
+          contract: docsContract,
+          event: "attached",
+          fields: ["ref", "name"],
+          orgOf: (p: { orgId: number }) => p.orgId,
+          eventId: (p: { id: number; ref: string }) => `${p.id}@${p.ref}`,
+        },
+      },
       actions: {
         email: {
           label: "Send an email",
@@ -47,10 +56,30 @@ function setup() {
 describe("conditions and placeholders", () => {
   it("evaluates conditions on the payload and fills params", () => {
     const p = { ref: "client:4", name: "Contract.pdf", task: { labels: ["urgent"] } };
-    expect(matches([{ path: "ref", op: "startsWith", value: "client:" }, { path: "name", op: "contains", value: "contract" }], p)).toBe(true);
-    expect(matches([{ path: "task.labels", op: "contains", value: "urgent" }, { path: "missing", op: "exists" }], p)).toBe(false);
+    expect(
+      matches(
+        [
+          { path: "ref", op: "startsWith", value: "client:" },
+          { path: "name", op: "contains", value: "contract" },
+        ],
+        p,
+      ),
+    ).toBe(true);
+    expect(
+      matches(
+        [
+          { path: "task.labels", op: "contains", value: "urgent" },
+          { path: "missing", op: "exists" },
+        ],
+        p,
+      ),
+    ).toBe(false);
     expect(matches([{ path: "ref", op: "in", value: ["client:4", "client:5"] }], p)).toBe(true);
-    expect(fill({ text: "New file {name} on {ref}", n: 3, unknown: "{nope}" }, p)).toEqual({ text: "New file Contract.pdf on client:4", n: 3, unknown: "{nope}" });
+    expect(fill({ text: "New file {name} on {ref}", n: 3, unknown: "{nope}" }, p)).toEqual({
+      text: "New file Contract.pdf on client:4",
+      n: 3,
+      unknown: "{nope}",
+    });
   });
 });
 
@@ -77,7 +106,12 @@ describe("rules", () => {
     emailed.length = 0;
     disabled.length = 0;
     const { rules, docs, as } = setup();
-    const rule = await rules.commands.save(as(1, 1), { name: "Fragile", trigger: "docs.attached", conditions: [], actions: [{ type: "email", params: { to: "x", text: "y" } }] });
+    const rule = await rules.commands.save(as(1, 1), {
+      name: "Fragile",
+      trigger: "docs.attached",
+      conditions: [],
+      actions: [{ type: "email", params: { to: "x", text: "y" } }],
+    });
     failing = true;
     for (let i = 10; i < 14; i++) await docs.commands.attach(as(2, 1), { id: i, ref: "task:1", name: "f", orgId: 1 });
     failing = false;
@@ -92,8 +126,12 @@ describe("rules", () => {
 
   it("refuses unknown triggers and actions", async () => {
     const { rules, as } = setup();
-    await expect(rules.commands.save(as(1, 1), { name: "x", trigger: "nope", conditions: [], actions: [{ type: "email", params: {} }] })).rejects.toThrow(/unknown trigger/);
-    await expect(rules.commands.save(as(1, 1), { name: "x", trigger: "docs.attached", conditions: [], actions: [{ type: "sms", params: {} }] })).rejects.toThrow(/unknown action/);
+    await expect(rules.commands.save(as(1, 1), { name: "x", trigger: "nope", conditions: [], actions: [{ type: "email", params: {} }] })).rejects.toThrow(
+      /unknown trigger/,
+    );
+    await expect(
+      rules.commands.save(as(1, 1), { name: "x", trigger: "docs.attached", conditions: [], actions: [{ type: "sms", params: {} }] }),
+    ).rejects.toThrow(/unknown action/);
     expect((await rules.queries.catalog(as(1, 1), {})).triggers[0]).toEqual({ key: "docs.attached", label: "A document is attached", fields: ["ref", "name"] });
   });
 });

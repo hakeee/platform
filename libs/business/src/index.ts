@@ -48,7 +48,12 @@ export function totals(lines: readonly Line[], vatPayer: boolean): Totals {
     return { rate, base: b, vat: Math.round((b * rate) / 100) };
   });
   const vat = byRate.reduce((s, r) => s + r.vat, 0);
-  return { base: toMajor(base), vat: toMajor(vat), total: toMajor(base + vat), byRate: byRate.map((r) => ({ rate: r.rate, base: toMajor(r.base), vat: toMajor(r.vat) })) };
+  return {
+    base: toMajor(base),
+    vat: toMajor(vat),
+    total: toMajor(base + vat),
+    byRate: byRate.map((r) => ({ rate: r.rate, base: toMajor(r.base), vat: toMajor(r.vat) })),
+  };
 }
 
 /** The base of an amount that includes VAT (e.g. a margin view for a VAT payer). */
@@ -85,8 +90,32 @@ export function seriesPeriod(format: string, date: { year: number; month: number
 
 /** IBAN lengths per country (ISO 13616 registry), for the countries most likely to appear. */
 export const IBAN_LENGTHS: Readonly<Record<string, number>> = {
-  AT: 20, BE: 16, CH: 21, CZ: 24, DE: 22, DK: 18, EE: 20, ES: 24, FI: 18, FR: 27, GB: 22, HR: 21, HU: 28, IE: 22,
-  IT: 27, LT: 20, LU: 20, LV: 21, NL: 18, NO: 15, PL: 28, PT: 25, RO: 24, SE: 24, SI: 19, SK: 24,
+  AT: 20,
+  BE: 16,
+  CH: 21,
+  CZ: 24,
+  DE: 22,
+  DK: 18,
+  EE: 20,
+  ES: 24,
+  FI: 18,
+  FR: 27,
+  GB: 22,
+  HR: 21,
+  HU: 28,
+  IE: 22,
+  IT: 27,
+  LT: 20,
+  LU: 20,
+  LV: 21,
+  NL: 18,
+  NO: 15,
+  PL: 28,
+  PT: 25,
+  RO: 24,
+  SE: 24,
+  SI: 19,
+  SK: 24,
 };
 
 export const normalizeIban = (text: string) => text.replace(/\s/g, "").toUpperCase();
@@ -120,7 +149,10 @@ export const formatIban = (iban: string) => normalizeIban(iban).replace(/(.{4})(
 
 /** Plain ASCII without diacritics, trimmed to `max`: what banking apps read most reliably. */
 export function asciiText(text: string, max: number, forbidden = ""): string {
-  let out = text.normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/[^\x20-\x7e]/g, " ");
+  let out = text
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .replace(/[^\x20-\x7e]/g, " ");
   for (const ch of forbidden) out = out.split(ch).join(" ");
   return out.replace(/\s+/g, " ").trim().slice(0, max).trim();
 }

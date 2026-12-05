@@ -13,7 +13,13 @@ async function setup() {
       timeZoneOf: () => "Europe/Prague",
       ownerActive: (id) => !disabled.has(id),
       kinds: {
-        mine: { label: "My schedule", name: (owner) => `Schedule of user ${owner.userId}`, events: (owner) => [{ uid: `s1-${owner.userId}@test`, date: "2026-12-01", time: "18:00", durationMinutes: 60, summary: "Agility, group A", location: "Hall 1" }] },
+        mine: {
+          label: "My schedule",
+          name: (owner) => `Schedule of user ${owner.userId}`,
+          events: (owner) => [
+            { uid: `s1-${owner.userId}@test`, date: "2026-12-01", time: "18:00", durationMinutes: 60, summary: "Agility, group A", location: "Hall 1" },
+          ],
+        },
         course: { label: "One course", needsParam: true, allowed: (_o, param) => param === "7", name: (_o, p) => `Course ${p}`, events: () => [] },
       },
     }),
@@ -25,11 +31,20 @@ async function setup() {
 
 describe("ics", () => {
   it("writes UTC times, escapes text and folds long lines", () => {
-    const text = buildCalendar({ name: "Test", timeZone: "Europe/Prague", now: Date.UTC(2026, 10, 30), events: [{ uid: "a", date: "2026-12-01", time: "18:00", durationMinutes: 90, summary: "Agility; beginners, group A", cancelled: true }] });
+    const text = buildCalendar({
+      name: "Test",
+      timeZone: "Europe/Prague",
+      now: Date.UTC(2026, 10, 30),
+      events: [{ uid: "a", date: "2026-12-01", time: "18:00", durationMinutes: 90, summary: "Agility; beginners, group A", cancelled: true }],
+    });
     expect(text).toContain("DTSTART:20261201T170000Z\r\nDTEND:20261201T183000Z");
     expect(text).toContain("SUMMARY:Agility\\; beginners\\, group A");
     expect(text).toContain("STATUS:CANCELLED");
-    expect(fold("x".repeat(80)).split("\r\n ").map((l) => l.length)).toEqual([75, 5]);
+    expect(
+      fold("x".repeat(80))
+        .split("\r\n ")
+        .map((l) => l.length),
+    ).toEqual([75, 5]);
   });
 });
 

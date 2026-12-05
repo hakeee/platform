@@ -70,20 +70,34 @@ export const NumberInput = forwardRef<HTMLInputElement, NumberInputProps>(
           className={cn("tabular-nums", suffix && "pr-10", steppers && "text-center", className)}
           {...props}
         />
-        {suffix && (
-          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-muted-foreground">{suffix}</span>
-        )}
+        {suffix && <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-muted-foreground">{suffix}</span>}
       </div>
     );
 
     if (!steppers) return field;
     return (
       <div className="flex items-center gap-2">
-        <Button type="button" variant="secondary" size="icon" className="h-10 w-10 shrink-0" aria-label="Decrease" disabled={disabled || value <= (min ?? -Infinity)} onClick={() => nudge(-1)}>
+        <Button
+          type="button"
+          variant="secondary"
+          size="icon"
+          className="h-10 w-10 shrink-0"
+          aria-label="Decrease"
+          disabled={disabled || value <= (min ?? -Infinity)}
+          onClick={() => nudge(-1)}
+        >
           <Minus className="h-4 w-4" />
         </Button>
         {field}
-        <Button type="button" variant="secondary" size="icon" className="h-10 w-10 shrink-0" aria-label="Increase" disabled={disabled || value >= (max ?? Infinity)} onClick={() => nudge(1)}>
+        <Button
+          type="button"
+          variant="secondary"
+          size="icon"
+          className="h-10 w-10 shrink-0"
+          aria-label="Increase"
+          disabled={disabled || value >= (max ?? Infinity)}
+          onClick={() => nudge(1)}
+        >
           <Plus className="h-4 w-4" />
         </Button>
       </div>

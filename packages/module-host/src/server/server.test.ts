@@ -39,7 +39,9 @@ const user = sqliteTable("user", { id: integer("id").primaryKey() });
 
 const peopleTable = sqliteTable("people_person", {
   id: integer("id").primaryKey({ autoIncrement: true }),
-  userId: integer("user_id").notNull().references(() => user.id),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => user.id),
   name: blob("name", { mode: "buffer" }).notNull(),
 });
 
@@ -87,7 +89,9 @@ const journalContract = defineContract({
 
 const journalMention = sqliteTable("journal_mention", {
   id: integer("id").primaryKey({ autoIncrement: true }),
-  personId: integer("person_id").notNull().references(() => peopleTable.id),
+  personId: integer("person_id")
+    .notNull()
+    .references(() => peopleTable.id),
 });
 
 const seenEvents: { module: string; id: number; scopeName: string }[] = [];
@@ -100,7 +104,11 @@ const journal = defineServerModule({
   implement: (ctx) => ({
     queries: {
       mentionLabels: async (call) => {
-        const ids = ctx.db.select().from(journalMention).all().map((m) => m.personId);
+        const ids = ctx.db
+          .select()
+          .from(journalMention)
+          .all()
+          .map((m) => m.personId);
         const labels = await ctx.use(peopleContract).queries.labels(call, { ids });
         return labels.map((l) => l.label);
       },
@@ -381,8 +389,7 @@ describe("vault: false operations", () => {
     const host = buildHost([profile], { requireCaller: requireCaller as never });
     const app = Fastify();
     await app.register(host.routes, { prefix: "/m" });
-    const rpc = (op: string, headers: Record<string, string>) =>
-      app.inject({ method: "POST", url: `/m/profile/rpc/${op}`, payload: {}, headers });
+    const rpc = (op: string, headers: Record<string, string>) => app.inject({ method: "POST", url: `/m/profile/rpc/${op}`, payload: {}, headers });
 
     expect((await rpc("greeting", {})).statusCode).toBe(401);
     const locked = await rpc("greeting", { "x-user": "7" });

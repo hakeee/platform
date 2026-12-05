@@ -45,8 +45,7 @@ function setup(options: Partial<Parameters<typeof createIam>[0]> = {}) {
   sqlite.exec("CREATE TABLE user (id INTEGER PRIMARY KEY, email TEXT NOT NULL, display_name TEXT NOT NULL)");
   const db = drizzle(sqlite);
   const accounts = {
-    list: (): IamAccount[] =>
-      (sqlite.prepare("SELECT id, email, display_name AS displayName FROM user ORDER BY id").all() as IamAccount[]),
+    list: (): IamAccount[] => sqlite.prepare("SELECT id, email, display_name AS displayName FROM user ORDER BY id").all() as IamAccount[],
     async create(input: { email: string; password: string; displayName: string }) {
       if (sqlite.prepare("SELECT 1 FROM user WHERE email = ?").get(input.email)) return { error: "email-taken" as const };
       const r = sqlite.prepare("INSERT INTO user (email, display_name) VALUES (?, ?)").run(input.email, input.displayName);
@@ -208,7 +207,10 @@ describe("IAM", () => {
   });
 
   it("takes org memberships from the app for PeopleInMyOrg, and conditions on roles", async () => {
-    const members = new Map([[3, [7]], [4, [7]]]);
+    const members = new Map([
+      [3, [7]],
+      [4, [7]],
+    ]);
     const withOrgs = setup({ people: { orgsOf: (ids) => new Map([...members].filter(([id]) => ids.includes(id))) } });
     const root = withOrgs.addUser("root@example.com");
     const a = withOrgs.addUser("a@example.com");
@@ -260,10 +262,15 @@ describe("IAM", () => {
     const iam = env.host.client(iamContract);
     expect((await iam.queries.roles(asRoot, {})).map((r) => r.name)).toEqual(["reader"]);
     const policies = await iam.queries.policies(asRoot, {});
-    expect(policies.filter((p) => p.managed).map((p) => p.name).sort()).toEqual(["AdministratorAccess", "NotesReader", "PeopleDirectory", "PeopleInMyOrg", "ReadOnlyAccess"]);
-    await expect(
-      iam.commands.putPolicy(asRoot, { name: "NotesReader", description: "", document: { version: 1, statements: [] } }),
-    ).rejects.toMatchObject({ status: 400 });
+    expect(
+      policies
+        .filter((p) => p.managed)
+        .map((p) => p.name)
+        .sort(),
+    ).toEqual(["AdministratorAccess", "NotesReader", "PeopleDirectory", "PeopleInMyOrg", "ReadOnlyAccess"]);
+    await expect(iam.commands.putPolicy(asRoot, { name: "NotesReader", description: "", document: { version: 1, statements: [] } })).rejects.toMatchObject({
+      status: 400,
+    });
     await iam.commands.setUserRoles(asRoot, { userId: reader, roles: ["reader"] });
     expect(env.iam.authorize(unlock(reader), "notes:list")).toBe(true);
     expect(env.iam.authorize(unlock(reader), "notes:create")).toBe(false);
@@ -326,8 +333,22 @@ describe("IAM", () => {
     expect(await iam.queries.settings(asRoot(), {})).toMatchObject({ canInvite: true, emailsInvites: true });
     const created = await iam.commands.createUser(asRoot(), { email: "new@example.com", displayName: "New", roles: ["member"] });
     expect(created.invite).toEqual({ link: null, expiresAt: "2030-01-01T00:00:00.000Z", emailed: true }); // nobody but the invitee sees the link
-    expect(sent).toEqual([{ userId: created.id, email: "new@example.com", displayName: "New", link: "https://app.example/invite/t2", expiresAt: "2030-01-01T00:00:00.000Z", again: false }]);
-    expect((await iam.queries.users(asRoot(), {})).find((u) => u.id === created.id)).toMatchObject({ roles: [{ name: "member", source: "manual" }], login: true, mfa: null, invite: null });
+    expect(sent).toEqual([
+      {
+        userId: created.id,
+        email: "new@example.com",
+        displayName: "New",
+        link: "https://app.example/invite/t2",
+        expiresAt: "2030-01-01T00:00:00.000Z",
+        again: false,
+      },
+    ]);
+    expect((await iam.queries.users(asRoot(), {})).find((u) => u.id === created.id)).toMatchObject({
+      roles: [{ name: "member", source: "manual" }],
+      login: true,
+      mfa: null,
+      invite: null,
+    });
 
     expect(await iam.commands.invite(asRoot(), { userId: created.id })).toMatchObject({ emailed: true, link: null });
     expect(sent).toHaveLength(2);
@@ -394,7 +415,10 @@ describe("IAM", () => {
 
     await iam.commands.setUserRoles(asRoot, { userId: id, roles: ["admin", "member"] });
     expect(pushed.at(-1)).toBe(`${id}: app-admin,app-member`);
-    expect(await rolesOf(id)).toEqual([{ name: "admin", source: "oidc" }, { name: "member", source: "oidc" }]);
+    expect(await rolesOf(id)).toEqual([
+      { name: "admin", source: "oidc" },
+      { name: "member", source: "oidc" },
+    ]);
 
     // The next login's claims stay in charge: the IdP took admin away.
     env.iam.onLogin({ userId: id, created: false, provider: "oidc", claims: { "urn:zitadel:iam:org:project:1:roles": { "app-member": {} } } });
@@ -418,7 +442,11 @@ describe("IAM", () => {
 
     env.iam.onLogin({ userId: user, created: true, provider: "oidc", claims: claims(["app-admin", "unmapped"]) });
     const asRoot = unlock(1);
-    const roles = () => env.host.client(iamContract).queries.users(asRoot, {}).then((u) => u.find((x) => x.id === user)!.roles);
+    const roles = () =>
+      env.host
+        .client(iamContract)
+        .queries.users(asRoot, {})
+        .then((u) => u.find((x) => x.id === user)!.roles);
     expect(await roles()).toEqual([
       { name: "admin", source: "oidc" },
       { name: "member", source: "manual" },
@@ -459,7 +487,12 @@ describe("IAM", () => {
     await expect(iam.commands.resetPassword(asAdmin, { userId: root, password: "temporary1" })).rejects.toMatchObject({ status: 400 });
     await expect(iam.commands.disableUser(asAdmin, { userId: admin })).rejects.toMatchObject({ status: 400 });
     await expect(iam.commands.resetPassword(asAdmin, { userId: 99, password: "temporary1" })).rejects.toMatchObject({ status: 400 });
-    expect(await iam.queries.settings(asAdmin, {})).toMatchObject({ canCreateUsers: true, canDisableUsers: true, canResetPasswords: true, canRevokeSessions: true });
+    expect(await iam.queries.settings(asAdmin, {})).toMatchObject({
+      canCreateUsers: true,
+      canDisableUsers: true,
+      canResetPasswords: true,
+      canRevokeSessions: true,
+    });
     // A member can't do any of it.
     await expect(iam.commands.revokeSessions(unlock(member), { userId: admin })).rejects.toMatchObject({ status: 403 });
   });

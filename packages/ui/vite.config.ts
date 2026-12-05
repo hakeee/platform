@@ -6,10 +6,7 @@ import { defineConfig } from "vite";
 const root = import.meta.dirname;
 
 export default defineConfig({
-  plugins: [
-    react(),
-    tailwindcss(),
-  ],
+  plugins: [react(), tailwindcss()],
   build: {
     lib: {
       // `auth` and `access` are ready-made platform screens; they're separate

@@ -39,7 +39,8 @@ export interface RulesOptions extends ModuleOptions {
   onDisabled?: (rule: Rule, orgId: number, error: string) => void | Promise<void>;
 }
 
-const at = (payload: unknown, path: string): unknown => path.split(".").reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Record<string, unknown>)[k] : undefined), payload);
+const at = (payload: unknown, path: string): unknown =>
+  path.split(".").reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Record<string, unknown>)[k] : undefined), payload);
 
 /** Whether every condition holds for the payload. */
 export function matches(conditions: readonly Condition[], payload: unknown): boolean {
@@ -64,7 +65,8 @@ export function matches(conditions: readonly Condition[], payload: unknown): boo
 
 /** `{path}` placeholders in string params, filled from the payload. */
 export function fill(params: Readonly<Record<string, unknown>>, payload: unknown): Record<string, unknown> {
-  const sub = (v: unknown): unknown => (typeof v === "string" ? v.replace(/\{([\w.]+)\}/g, (whole, path: string) => String(at(payload, path) ?? whole)) : Array.isArray(v) ? v.map(sub) : v);
+  const sub = (v: unknown): unknown =>
+    typeof v === "string" ? v.replace(/\{([\w.]+)\}/g, (whole, path: string) => String(at(payload, path) ?? whole)) : Array.isArray(v) ? v.map(sub) : v;
   return Object.fromEntries(Object.entries(params).map(([k, v]) => [k, sub(v)]));
 }
 
@@ -92,7 +94,11 @@ export function createRulesServer(options: RulesOptions) {
         updatedAt: iso(r.updatedAt),
       });
       const ruleFor = (call: Caller, id: number) => {
-        const r = db.select().from(rulesRule).where(and(eq(rulesRule.id, id), eq(rulesRule.orgId, orgOf(call)))).get();
+        const r = db
+          .select()
+          .from(rulesRule)
+          .where(and(eq(rulesRule.id, id), eq(rulesRule.orgId, orgOf(call))))
+          .get();
         if (!r) throw new OperationError(404, "no such rule");
         return r;
       };
@@ -105,13 +111,22 @@ export function createRulesServer(options: RulesOptions) {
         const trigger = options.triggers[key]!;
         const orgId = trigger.orgOf ? trigger.orgOf(payload) : orgOf(call);
         const eventId = trigger.eventId(payload);
-        const rules = db.select().from(rulesRule).where(and(eq(rulesRule.orgId, orgId), eq(rulesRule.trigger, key), eq(rulesRule.enabled, true))).all();
+        const rules = db
+          .select()
+          .from(rulesRule)
+          .where(and(eq(rulesRule.orgId, orgId), eq(rulesRule.trigger, key), eq(rulesRule.enabled, true)))
+          .all();
         if (!rules.length) return;
         const actor = await options.actorOf(orgId);
         for (const rule of rules) {
           const rule0 = toDto(rule);
           // Once per event: the unique (rule, event) row claims it before anything runs.
-          const claimed = db.insert(rulesRun).values({ ruleId: rule.id, orgId, eventId, status: "skipped", createdAt: now() }).onConflictDoNothing().returning().get();
+          const claimed = db
+            .insert(rulesRun)
+            .values({ ruleId: rule.id, orgId, eventId, status: "skipped", createdAt: now() })
+            .onConflictDoNothing()
+            .returning()
+            .get();
           if (!claimed) continue;
           if (!matches(rule0.conditions, payload)) continue;
           try {
@@ -124,7 +139,10 @@ export function createRulesServer(options: RulesOptions) {
             db.update(rulesRun).set({ status: "failed", error: message }).where(eq(rulesRun.id, claimed.id)).run();
             const failures = rule.failures + 1;
             const disable = failures >= maxFailures;
-            db.update(rulesRule).set({ failures, ...(disable ? { enabled: false } : {}) }).where(eq(rulesRule.id, rule.id)).run();
+            db.update(rulesRule)
+              .set({ failures, ...(disable ? { enabled: false } : {}) })
+              .where(eq(rulesRule.id, rule.id))
+              .run();
             if (disable) await options.onDisabled?.({ ...rule0, failures, enabled: false }, orgId, message);
           }
         }
@@ -132,7 +150,9 @@ export function createRulesServer(options: RulesOptions) {
 
       for (const [key, t] of Object.entries(options.triggers)) {
         // Trigger contracts are the app's choice, so `requires` is only known at runtime.
-        (ctx.on as (c: AnyContract, e: string, h: (call: Caller, p: unknown) => Promise<void>) => void)(t.contract, t.event, (call, payload) => run(key, call, payload));
+        (ctx.on as (c: AnyContract, e: string, h: (call: Caller, p: unknown) => Promise<void>) => void)(t.contract, t.event, (call, payload) =>
+          run(key, call, payload),
+        );
       }
 
       ctx.privacy.handle("user", {
@@ -149,10 +169,23 @@ export function createRulesServer(options: RulesOptions) {
             triggers: Object.entries(options.triggers).map(([key, t]) => ({ key, label: t.label, fields: [...(t.fields ?? [])] })),
             actions: Object.entries(options.actions).map(([key, a]) => ({ key, label: a.label, params: [...(a.params ?? [])] })),
           }),
-          list: (call) => db.select().from(rulesRule).where(eq(rulesRule.orgId, orgOf(call))).all().map(toDto),
+          list: (call) =>
+            db
+              .select()
+              .from(rulesRule)
+              .where(eq(rulesRule.orgId, orgOf(call)))
+              .all()
+              .map(toDto),
           runs: (call, { ruleId, limit = 100 }) => {
             ruleFor(call, ruleId);
-            return db.select().from(rulesRun).where(eq(rulesRun.ruleId, ruleId)).orderBy(desc(rulesRun.id)).limit(limit).all().map((r) => ({ id: r.id, ruleId: r.ruleId, eventId: r.eventId, status: r.status, error: r.error, createdAt: iso(r.createdAt) }));
+            return db
+              .select()
+              .from(rulesRun)
+              .where(eq(rulesRun.ruleId, ruleId))
+              .orderBy(desc(rulesRun.id))
+              .limit(limit)
+              .all()
+              .map((r) => ({ id: r.id, ruleId: r.ruleId, eventId: r.eventId, status: r.status, error: r.error, createdAt: iso(r.createdAt) }));
           },
         },
         commands: {
@@ -161,14 +194,23 @@ export function createRulesServer(options: RulesOptions) {
             const values = { name, trigger, conditions: JSON.stringify(conditions), actions: JSON.stringify(actions), updatedAt: now() };
             const row =
               id === undefined
-                ? db.insert(rulesRule).values({ orgId: orgOf(call), createdBy: call.userId, createdAt: now(), ...values }).returning().get()
+                ? db
+                    .insert(rulesRule)
+                    .values({ orgId: orgOf(call), createdBy: call.userId, createdAt: now(), ...values })
+                    .returning()
+                    .get()
                 : (ruleFor(call, id), db.update(rulesRule).set(values).where(eq(rulesRule.id, id)).returning().get());
             await ctx.emit(call, "changed", {});
             return toDto(row);
           },
           setEnabled: async (call, { id, enabled }) => {
             ruleFor(call, id);
-            const row = db.update(rulesRule).set({ enabled, ...(enabled ? { failures: 0 } : {}), updatedAt: now() }).where(eq(rulesRule.id, id)).returning().get();
+            const row = db
+              .update(rulesRule)
+              .set({ enabled, ...(enabled ? { failures: 0 } : {}), updatedAt: now() })
+              .where(eq(rulesRule.id, id))
+              .returning()
+              .get();
             await ctx.emit(call, "changed", {});
             return toDto(row);
           },

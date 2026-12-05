@@ -129,7 +129,14 @@ function NewNote({ target, visibilities, run }: { target: string; visibilities: 
         />
       )}
       <p className="text-xs text-muted-foreground">{blocked ? t("unlockToWrite") : t(`hint.${visibility}`)}</p>
-      <Textarea aria-label={t("placeholder")} placeholder={t("placeholder")} value={text} onChange={(e) => setText(e.target.value)} rows={3} disabled={blocked} />
+      <Textarea
+        aria-label={t("placeholder")}
+        placeholder={t("placeholder")}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        rows={3}
+        disabled={blocked}
+      />
       <div className="flex gap-2">
         {visibility === "client" ? (
           <>
@@ -166,7 +173,9 @@ function NoteItem({ note, text, run }: { note: Note; text: string | null; run: R
 
   const saveEdit = async () => {
     if (editing === null || !editing.trim()) return;
-    const ok = await run(() => (isPrivate ? notes.commands.setPrivateText.call({ id: note.id, text: editing }) : notes.commands.update.call({ id: note.id, text: editing })));
+    const ok = await run(() =>
+      isPrivate ? notes.commands.setPrivateText.call({ id: note.id, text: editing }) : notes.commands.update.call({ id: note.id, text: editing }),
+    );
     if (ok) setEditing(null);
   };
 

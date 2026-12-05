@@ -6,7 +6,8 @@ export const snippetsStrings = defineCatalog(
   {
     nav: "Pages",
     title: "Pages",
-    intro: "The team's notes and know-how, and texts to insert while writing (topics, standard replies). Pages go inside pages; type / in a page for headings, lists, to-dos, toggles and more, and [[ to link another page.",
+    intro:
+      "The team's notes and know-how, and texts to insert while writing (topics, standard replies). Pages go inside pages; type / in a page for headings, lists, to-dos, toggles and more, and [[ to link another page.",
     pages: "Pages",
     loading: "Loading pages…",
     empty: "No pages yet. Create the first one.",
@@ -95,7 +96,8 @@ export const snippetsStrings = defineCatalog(
     cs: {
       nav: "Stránky",
       title: "Stránky",
-      intro: "Poznámky a know-how týmu a texty k vkládání při psaní (témata, odpovědi). Stránky se dají vnořovat; ve stránce napište / pro nadpisy, seznamy, úkoly, rozbalovací bloky a další, a [[ pro odkaz na jinou stránku.",
+      intro:
+        "Poznámky a know-how týmu a texty k vkládání při psaní (témata, odpovědi). Stránky se dají vnořovat; ve stránce napište / pro nadpisy, seznamy, úkoly, rozbalovací bloky a další, a [[ pro odkaz na jinou stránku.",
       pages: "Stránky",
       loading: "Načítám stránky…",
       empty: "Zatím žádné stránky. Vytvořte první.",
@@ -123,7 +125,12 @@ export const snippetsStrings = defineCatalog(
       toOwn: "Přesunout do našich stránek",
       archive: "Archivovat",
       restore: "Obnovit",
-      archivedCount: { one: "{count} archivovaná stránka", few: "{count} archivované stránky", many: "{count} archivované stránky", other: "{count} archivovaných stránek" },
+      archivedCount: {
+        one: "{count} archivovaná stránka",
+        few: "{count} archivované stránky",
+        many: "{count} archivované stránky",
+        other: "{count} archivovaných stránek",
+      },
       "archive.title": "Archiv",
       archivedPage: "Tahle stránka je archivovaná (i se stránkami pod ní).",
       sharedReadOnly: "Ve sdílené knihovně: měnit ji můžou jen ti, kdo ji spravují.",

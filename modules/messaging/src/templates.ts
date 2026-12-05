@@ -25,5 +25,7 @@ export const maskSecrets = (text: string, secrets: readonly string[]) => secrets
 /** Why a template can't be saved: a secret placeholder in the subject, which everyone on the email page sees. */
 export function templateProblem(subject: string, secretPlaceholders: readonly string[] = []): string | undefined {
   const found = secretPlaceholders.filter((name) => subject.includes(`{${name}}`));
-  return found.length ? `${found.map((n) => `{${n}}`).join(", ")} can only go in the text, not the subject: everyone on the email page sees the subject` : undefined;
+  return found.length
+    ? `${found.map((n) => `{${n}}`).join(", ")} can only go in the text, not the subject: everyone on the email page sees the subject`
+    : undefined;
 }

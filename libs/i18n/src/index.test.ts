@@ -1,9 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { createTranslator, defineCatalog, formatDate, formatMoney, languages, missingKeys, negotiate, pick, translatedProblem, untranslated, weekdayNames } from "./index.js";
+import {
+  createTranslator,
+  defineCatalog,
+  formatDate,
+  formatMoney,
+  languages,
+  missingKeys,
+  negotiate,
+  pick,
+  translatedProblem,
+  untranslated,
+  weekdayNames,
+} from "./index.js";
 
-const catalog = defineCatalog("en", { hello: "Hello {name}", lessons: { one: "{count} lesson", other: "{count} lessons" }, onlyEn: "Only English" }, {
-  cs: { hello: "Dobrý den, {name}", lessons: { one: "{count} lekce", few: "{count} lekce", other: "{count} lekcí" }, onlyEn: "Jen anglicky" },
-});
+const catalog = defineCatalog(
+  "en",
+  { hello: "Hello {name}", lessons: { one: "{count} lesson", other: "{count} lessons" }, onlyEn: "Only English" },
+  {
+    cs: { hello: "Dobrý den, {name}", lessons: { one: "{count} lekce", few: "{count} lekce", other: "{count} lekcí" }, onlyEn: "Jen anglicky" },
+  },
+);
 
 describe("catalogs", () => {
   it("translates with placeholders and falls back to the base language and then the key", () => {

@@ -63,9 +63,7 @@ describe("vault scopes", () => {
     expect(keys.encryptionKey).toEqual(hkdf("vault-service:scope:notes:enc:v1"));
     expect(keys.indexKey).toEqual(hkdf("vault-service:scope:notes:blind-index:v1"));
 
-    const expectedIndex = createHmac("sha256", hkdf("vault-service:scope:notes:blind-index:v1"))
-      .update("note.title\0hello")
-      .digest("hex");
+    const expectedIndex = createHmac("sha256", hkdf("vault-service:scope:notes:blind-index:v1")).update("note.title\0hello").digest("hex");
     expect(scopeFor(dek, "notes").blindIndex("note.title", "hello")).toBe(expectedIndex);
   });
 

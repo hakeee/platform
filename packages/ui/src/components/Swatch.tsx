@@ -71,13 +71,24 @@ export function SwatchPicker({
 }
 
 /** Who's which colour: a row of dots and names. Items with `onClick` are buttons (e.g. to change the colour). */
-export function SwatchLegend({ items, className }: { items: readonly { key: string | number; label: string; color: SwatchColor; onClick?: () => void }[]; className?: string }) {
+export function SwatchLegend({
+  items,
+  className,
+}: {
+  items: readonly { key: string | number; label: string; color: SwatchColor; onClick?: () => void }[];
+  className?: string;
+}) {
   if (!items.length) return null;
   return (
     <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground", className)}>
       {items.map((item) =>
         item.onClick ? (
-          <button key={item.key} type="button" onClick={item.onClick} className="inline-flex items-center gap-1.5 rounded-md bg-transparent px-1 py-0.5 hover:bg-accent hover:text-foreground">
+          <button
+            key={item.key}
+            type="button"
+            onClick={item.onClick}
+            className="inline-flex items-center gap-1.5 rounded-md bg-transparent px-1 py-0.5 hover:bg-accent hover:text-foreground"
+          >
             <Swatch color={item.color} />
             {item.label}
           </button>

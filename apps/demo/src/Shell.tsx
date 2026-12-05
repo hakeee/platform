@@ -13,7 +13,11 @@ export interface DemoPerson {
   orgs: number[];
 }
 
-const readCookie = (name: string) => document.cookie.split("; ").find((c) => c.startsWith(`${name}=`))?.split("=")[1];
+const readCookie = (name: string) =>
+  document.cookie
+    .split("; ")
+    .find((c) => c.startsWith(`${name}=`))
+    ?.split("=")[1];
 const writeCookie = (name: string, value: string | number) => (document.cookie = `${name}=${value}; path=/; SameSite=Lax`);
 
 export function usePeopleOfDemo() {
@@ -120,7 +124,10 @@ export function Shell({ language, languages, onLanguage }: { language: string; l
         </nav>
         <div className="min-w-0 flex-1 p-4 md:p-8">
           <div className="mx-auto max-w-5xl">
-            <RouterOutlet notFound={<p>This page doesn't exist in the demo.</p>} forbidden={<p className="text-muted-foreground">You (as this person) may not open this page. Switch person at the top.</p>} />
+            <RouterOutlet
+              notFound={<p>This page doesn't exist in the demo.</p>}
+              forbidden={<p className="text-muted-foreground">You (as this person) may not open this page. Switch person at the top.</p>}
+            />
           </div>
         </div>
       </div>

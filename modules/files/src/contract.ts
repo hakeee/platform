@@ -1,7 +1,10 @@
 import { component, defineContract } from "@hakeee/module-host";
 import { z } from "zod";
 
-export const ref = z.string().regex(/^[a-z][a-z0-9-]*:.+$/).max(120);
+export const ref = z
+  .string()
+  .regex(/^[a-z][a-z0-9-]*:.+$/)
+  .max(120);
 
 export const fileDto = z.object({
   id: z.number(),
@@ -43,12 +46,21 @@ export const filesContract = defineContract({
     list: { input: z.object({ ref, includeArchived: z.boolean().optional() }), output: z.array(fileDto), vault: false },
     get: { input: z.object({ id: z.number() }), output: fileDto, vault: false },
     /** The bytes, base64, for other modules (e.g. attaching a file to an email). */
-    content: { input: z.object({ id: z.number() }), output: z.object({ name: z.string(), mimeType: z.string(), base64: z.string() }), vault: false, serverOnly: true },
+    content: {
+      input: z.object({ id: z.number() }),
+      output: z.object({ name: z.string(), mimeType: z.string(), base64: z.string() }),
+      vault: false,
+      serverOnly: true,
+    },
     usage: { input: z.object({}), output: z.object({ bytes: z.number(), files: z.number(), quota: z.number().nullable() }), vault: false },
   },
   commands: {
     /** Uploads (base64; the size cap applies) and attaches the file to `ref`. The same bytes uploaded twice are stored once. */
-    upload: { input: z.object({ ref, name: z.string().trim().min(1).max(200), mimeType: z.string().max(100), base64: z.string() }), output: fileDto, vault: false },
+    upload: {
+      input: z.object({ ref, name: z.string().trim().min(1).max(200), mimeType: z.string().max(100), base64: z.string() }),
+      output: fileDto,
+      vault: false,
+    },
     link: { input: z.object({ id: z.number(), ref }), output: fileDto, vault: false },
     unlink: { input: z.object({ id: z.number(), ref }), output: fileDto, vault: false },
     setArchived: { input: z.object({ id: z.number(), archived: z.boolean() }), output: fileDto, vault: false },

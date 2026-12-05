@@ -56,9 +56,7 @@ export function resolveModules<M extends ComposableModule>(
     if (module.contract) {
       const other = providers.get(module.contract.id);
       if (other) {
-        throw new ModuleCompositionError(
-          `${side}: contract "${module.contract.id}" is implemented by both "${other.id}" and "${module.id}"`,
-        );
+        throw new ModuleCompositionError(`${side}: contract "${module.contract.id}" is implemented by both "${other.id}" and "${module.id}"`);
       }
       providers.set(module.contract.id, module);
     }
@@ -80,9 +78,7 @@ export function resolveModules<M extends ComposableModule>(
           continue;
         }
         if (!options.requireProviders) continue;
-        throw new ModuleCompositionError(
-          `${side}: "${module.id}" requires contract "${contract.id}", but no module implements it`,
-        );
+        throw new ModuleCompositionError(`${side}: "${module.id}" requires contract "${contract.id}", but no module implements it`);
       }
       if (provider.contract!.version !== contract.version) {
         throw new ModuleCompositionError(

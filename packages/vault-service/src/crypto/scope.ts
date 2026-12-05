@@ -42,8 +42,7 @@ export interface ScopeKeys {
  */
 export function deriveScopeKeys(dek: Buffer, scope: string): ScopeKeys {
   assertScopeName(scope);
-  const derive = (purpose: string) =>
-    Buffer.from(hkdfSync("sha256", dek, Buffer.alloc(0), `vault-service:scope:${scope}:${purpose}:v1`, 32));
+  const derive = (purpose: string) => Buffer.from(hkdfSync("sha256", dek, Buffer.alloc(0), `vault-service:scope:${scope}:${purpose}:v1`, 32));
   return { encryptionKey: derive("enc"), indexKey: derive("blind-index") };
 }
 

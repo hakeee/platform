@@ -37,9 +37,14 @@ export function sessionStatus(db: BetterSQLite3Database<any>, session: TypedSess
 /** Ends one session for good (logout), so a copy of its cookie stops working too. */
 export function revokeSession(db: BetterSQLite3Database<any>, sessionId: string): void {
   const now = Date.now();
-  db.insert(revokedSession).values({ sessionId, revokedAt: new Date(now) }).onConflictDoNothing().run();
+  db.insert(revokedSession)
+    .values({ sessionId, revokedAt: new Date(now) })
+    .onConflictDoNothing()
+    .run();
   // Older rows can't match a live session any more (MAX_SESSION_AGE_MS).
-  db.delete(revokedSession).where(lt(revokedSession.revokedAt, new Date(now - MAX_SESSION_AGE_MS - 60 * 60_000))).run();
+  db.delete(revokedSession)
+    .where(lt(revokedSession.revokedAt, new Date(now - MAX_SESSION_AGE_MS - 60 * 60_000)))
+    .run();
 }
 
 /**
@@ -49,7 +54,10 @@ export function revokeSession(db: BetterSQLite3Database<any>, sessionId: string)
  */
 export function endOtherSessions(db: BetterSQLite3Database<any>, session: TypedSession, userId: number): void {
   const now = Date.now();
-  db.update(user).set({ sessionsValidAfter: new Date(now) }).where(eq(user.id, userId)).run();
+  db.update(user)
+    .set({ sessionsValidAfter: new Date(now) })
+    .where(eq(user.id, userId))
+    .run();
   if (session.get("authUserId") === String(userId)) session.set("loginAt", String(now));
 }
 

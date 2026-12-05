@@ -33,7 +33,9 @@ export function FilterChips<T extends string | number>({
           onClick={() => onChange(o.value)}
           className={cn(
             "rounded-full border px-3 py-1 text-sm transition-colors",
-            value === o.value ? "border-primary bg-primary/10 font-medium text-foreground" : "border-border bg-transparent text-muted-foreground hover:bg-accent",
+            value === o.value
+              ? "border-primary bg-primary/10 font-medium text-foreground"
+              : "border-border bg-transparent text-muted-foreground hover:bg-accent",
           )}
         >
           {o.label}

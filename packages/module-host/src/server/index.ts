@@ -58,7 +58,6 @@ export type ModuleDb = Register extends { db: infer D } ? D : BetterSQLite3Datab
 
 // --- call contexts -------------------------------------------------------
 
-
 /** What a module's handler gets: the caller, plus *its own* vault scope (named after the module id). */
 export interface CallContext extends Caller {
   readonly vault: VaultScope;
@@ -102,10 +101,7 @@ type ContractOf<R> = R extends AnyContract ? R : R extends { readonly contract: 
 /** `vault: false` operations get only the caller - there's no vault scope to hand them. */
 type CallFor<O extends OperationDef, L extends boolean> = O extends { readonly vault: false } ? Caller : CallContextFor<L>;
 
-type Handler<O extends OperationDef, L extends boolean> = (
-  call: CallFor<O, L>,
-  input: Output<O["input"]>,
-) => Promise<Input<O["output"]>> | Input<O["output"]>;
+type Handler<O extends OperationDef, L extends boolean> = (call: CallFor<O, L>, input: Output<O["input"]>) => Promise<Input<O["output"]>> | Input<O["output"]>;
 
 type HandlerMap<Ops, L extends boolean> = { readonly [K in keyof Ops]: Ops[K] extends OperationDef ? Handler<Ops[K], L> : never };
 
@@ -113,15 +109,9 @@ type SectionImpl<Name extends string, Ops, L extends boolean> = keyof Ops extend
   ? { readonly [P in Name]?: Record<string, never> }
   : { readonly [P in Name]: HandlerMap<Ops, L> };
 
-export type Implementation<C extends AnyContract, L extends boolean> = SectionImpl<"queries", C["queries"], L> &
-  SectionImpl<"commands", C["commands"], L>;
+export type Implementation<C extends AnyContract, L extends boolean> = SectionImpl<"queries", C["queries"], L> & SectionImpl<"commands", C["commands"], L>;
 
-
-type EventPayload<C extends AnyContract, E extends keyof C["events"]> = C["events"][E] extends { payload: infer S }
-  ? S extends Schema
-    ? S
-    : never
-  : never;
+type EventPayload<C extends AnyContract, E extends keyof C["events"]> = C["events"][E] extends { payload: infer S } ? (S extends Schema ? S : never) : never;
 
 /** A module's job types: name -> payload schema. Private to the module (others trigger work via commands/events). */
 export type JobDefs = Readonly<Record<string, Schema>>;
@@ -180,19 +170,14 @@ export interface PrivacyResult<T> {
   readonly result: T;
 }
 
-export interface ServerContext<
-  C extends AnyContract | undefined,
-  R extends readonly Requirement[],
-  L extends boolean,
-  J extends JobDefs = {},
-> {
+export interface ServerContext<C extends AnyContract | undefined, R extends readonly Requirement[], L extends boolean, J extends JobDefs = {}> {
   readonly id: string;
   /** The shared database (typed via `Register`). Touch only your own tables; reach others' data through contracts. */
   readonly db: ModuleDb;
   /** A client for a contract this module implements or requires. Anything else is a type error. */
   use<U extends ContractOf<R[number]>>(contract: U): Client<U>;
   /** Publishes one of this module's own events. Subscribers run before this resolves; their errors are logged, not thrown. */
-  emit<E extends C extends AnyContract ? keyof C["events"] & string : never>(
+  emit<E extends (C extends AnyContract ? keyof C["events"] & string : never)>(
     caller: Caller,
     event: E,
     payload: C extends AnyContract ? Input<EventPayload<C, E>> : never,
@@ -247,12 +232,7 @@ export interface ServerContext<
   readonly jobs: ModuleJobs<J, L>;
 }
 
-export interface ServerModuleDef<
-  C extends AnyContract | undefined,
-  R extends readonly Requirement[],
-  L extends boolean,
-  J extends JobDefs = {},
-> {
+export interface ServerModuleDef<C extends AnyContract | undefined, R extends readonly Requirement[], L extends boolean, J extends JobDefs = {}> {
   /** Defaults to the contract's id. Required for modules without a contract. */
   readonly id?: string;
   readonly contract?: C;
@@ -521,7 +501,10 @@ function migrateResolved(db: ModuleDb, modules: readonly AnyServerModule[]): voi
   for (const module of modules) {
     if (!module.def.migrationsFolder) continue;
     // The app's drizzle copy, not necessarily ours - same runtime shape.
-    drizzleMigrate(db as unknown as BetterSQLite3Database<any>, { migrationsFolder: module.def.migrationsFolder, migrationsTable: migrationsTableFor(module.id) });
+    drizzleMigrate(db as unknown as BetterSQLite3Database<any>, {
+      migrationsFolder: module.def.migrationsFolder,
+      migrationsTable: migrationsTableFor(module.id),
+    });
   }
 }
 
@@ -551,9 +534,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
   const providerOf = new Map<string, Runtime>();
   const subscribers = new Map<string, Subscriber[]>();
   const live: LiveHub | undefined =
-    options.live === false
-      ? undefined
-      : createLiveHub({ vaultFor: options.vaultFor, heartbeatMs: options.live?.heartbeatMs, origins: options.live?.origins });
+    options.live === false ? undefined : createLiveHub({ vaultFor: options.vaultFor, heartbeatMs: options.live?.heartbeatMs, origins: options.live?.origins });
   const jobModules = modules.filter((m) => Object.keys(m.def.jobs ?? {}).length > 0).map((m) => m.id);
   let jobStore: JobStore | undefined;
   const jobs = () => (jobStore ??= createJobStore(rawSqlite(options.db)));
@@ -670,10 +651,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
     if (!provider) throw new ModuleCompositionError(`no module implements contract "${contract.id}"`);
     const section = (ops: Record<string, OperationRef>) =>
       Object.fromEntries(
-        Object.entries(ops).map(([name, op]) => [
-          name,
-          async (caller: Caller, input: unknown) => invoke(provider, op, callForOp(provider, op, caller), input),
-        ]),
+        Object.entries(ops).map(([name, op]) => [name, async (caller: Caller, input: unknown) => invoke(provider, op, callForOp(provider, op, caller), input)]),
       );
     return { queries: section(contract.queries), commands: section(contract.commands) } as unknown as Client<AnyContract>;
   };
@@ -718,21 +696,29 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
     for (const module of modules) {
       const locked = Object.values(module.contract ? operationsOf(module.contract) : {}).find(runsLocked);
       if (locked) {
-        throw new ModuleCompositionError(
-          `${locked.contractId}.${locked.name} has vault: false, which needs the host's requireCaller option`,
-        );
+        throw new ModuleCompositionError(`${locked.contractId}.${locked.name} has vault: false, which needs the host's requireCaller option`);
       }
     }
   }
 
-  const allActions: ActionInfo[] = modules.flatMap((m) => [
-    ...(m.contract ? actionsOf(m.contract) : []),
-    ...Object.keys(m.def.jobs ?? {}).map((name) => ({ action: `${m.id}:${name}`, kind: "job" as const })),
-  ]).concat(options.extraActions ?? []);
+  const allActions: ActionInfo[] = modules
+    .flatMap((m) => [
+      ...(m.contract ? actionsOf(m.contract) : []),
+      ...Object.keys(m.def.jobs ?? {}).map((name) => ({ action: `${m.id}:${name}`, kind: "job" as const })),
+    ])
+    .concat(options.extraActions ?? []);
   const allResources: ResourceInfo[] = modules.flatMap((m) => (m.contract ? resourcesOf(m.contract) : []));
 
   for (const module of modules) {
-    const runtime: Runtime = { module, visible: visibleContracts(module), routePlugins: [], publicRoutePlugins: [], privacy: new Map(), handlers: {}, jobHandlers: {} };
+    const runtime: Runtime = {
+      module,
+      visible: visibleContracts(module),
+      routePlugins: [],
+      publicRoutePlugins: [],
+      privacy: new Map(),
+      handlers: {},
+      jobHandlers: {},
+    };
     runtimes.set(module.id, runtime);
     if (module.contract) providerOf.set(module.contract.id, runtime);
   }
@@ -803,8 +789,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
           jobs().ensureTable();
           const row = rawSqlite(options.db)
             .prepare(
-              `SELECT count(*) AS n FROM ${JOBS_TABLE} WHERE module = ? AND user_id = ? AND status IN ('queued', 'running')` +
-                (name ? " AND name = ?" : ""),
+              `SELECT count(*) AS n FROM ${JOBS_TABLE} WHERE module = ? AND user_id = ? AND status IN ('queued', 'running')` + (name ? " AND name = ?" : ""),
             )
             .get(...(name ? [module.id, userId, name] : [module.id, userId])) as { n: number };
           return row.n;
@@ -863,10 +848,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
     for (const runtime of ordered) {
       const hook = runtime.privacy.get(subject)?.[kind];
       if (!hook) continue;
-      const call: PrivacyCall =
-        vault && vault.userId === caller.userId
-          ? { ...callerOf(caller), vault: vault.scope(runtime.module.id) }
-          : callerOf(caller);
+      const call: PrivacyCall = vault && vault.userId === caller.userId ? { ...callerOf(caller), vault: vault.scope(runtime.module.id) } : callerOf(caller);
       const result = await hook(call, subjectId, full);
       if (result !== undefined) results.push({ module: runtime.module.id, result });
     }
@@ -1126,7 +1108,11 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
         const key = ipBucket(request.ip);
         const bucket = hits.get(key);
         if (!bucket || bucket.resetAt <= now) hits.set(key, { count: 1, resetAt: now + windowMs });
-        else if (++bucket.count > max) return reply.code(429).header("retry-after", Math.ceil((bucket.resetAt - now) / 1000)).send({ error: "too many requests" });
+        else if (++bucket.count > max)
+          return reply
+            .code(429)
+            .header("retry-after", Math.ceil((bucket.resetAt - now) / 1000))
+            .send({ error: "too many requests" });
       });
       app.setErrorHandler((error, _request, reply) => {
         if (error instanceof OperationError) return reply.code(error.status).send({ error: error.message });

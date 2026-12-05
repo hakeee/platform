@@ -27,9 +27,7 @@ export function callerOf(caller: Caller): Caller {
 }
 
 type ClientOps<Ops> = {
-  readonly [K in keyof Ops]: Ops[K] extends OperationDef
-    ? (caller: Caller, input: Input<Ops[K]["input"]>) => Promise<Output<Ops[K]["output"]>>
-    : never;
+  readonly [K in keyof Ops]: Ops[K] extends OperationDef ? (caller: Caller, input: Input<Ops[K]["input"]>) => Promise<Output<Ops[K]["output"]>> : never;
 };
 
 /** A typed, validated client for one contract (in-process, or remote over the internal channel). */

@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { AiTimeoutError, AiUnavailableError, buildChatMessages, buildMessages, createAssistant, fakeProvider, ollamaProvider, openAiCompatibleProvider, redactContacts, type UsageEvent } from "./index.js";
+import {
+  AiTimeoutError,
+  AiUnavailableError,
+  buildChatMessages,
+  buildMessages,
+  createAssistant,
+  fakeProvider,
+  ollamaProvider,
+  openAiCompatibleProvider,
+  redactContacts,
+  type UsageEvent,
+} from "./index.js";
 
 const note = { id: "lesson-note", system: { en: "You write lesson notes.", cs: "Píšeš poznámky z lekcí." }, facts: ["lesson", "dog"], maxChars: 40 } as const;
 
@@ -63,7 +74,10 @@ describe("chat", () => {
 describe("assistant", () => {
   it("drafts with the local provider, cuts long output and reports usage without text", async () => {
     const events: UsageEvent[] = [];
-    const ai = createAssistant({ providers: [fakeProvider(() => "Rex did very well today, keep practising the weave poles.")], onUsage: (e) => events.push(e) });
+    const ai = createAssistant({
+      providers: [fakeProvider(() => "Rex did very well today, keep practising the weave poles.")],
+      onUsage: (e) => events.push(e),
+    });
     const draft = await ai.draft(note, { language: "en", facts: { dog: "Rex" } }, { context: { org: 1, user: 7 } });
     expect(draft).toMatchObject({ text: "Rex did very well today, keep practising", draft: true, kind: "local" });
     expect(events).toHaveLength(1);
@@ -116,11 +130,23 @@ describe("providers", () => {
 
   it("speaks Ollama's chat API", async () => {
     let seen: Record<string, unknown> = {};
-    const p = ollamaProvider({ baseUrl: "http://ollama", model: "gemma", fetch: fakeFetch((_u, b) => ((seen = b), { message: { content: "hi" }, eval_count: 2 }), ['{"message":{"content":"a"}}', '{"message":{"content":"b"},"done":true}']) });
+    const p = ollamaProvider({
+      baseUrl: "http://ollama",
+      model: "gemma",
+      fetch: fakeFetch(
+        (_u, b) => ((seen = b), { message: { content: "hi" }, eval_count: 2 }),
+        ['{"message":{"content":"a"}}', '{"message":{"content":"b"},"done":true}'],
+      ),
+    });
     expect(await p.generate({ messages: [{ role: "user", content: "x" }] })).toMatchObject({ text: "hi", completionTokens: 2 });
     expect(seen).toMatchObject({ model: "gemma", stream: false });
     expect(seen).not.toHaveProperty("think");
-    const quiet = ollamaProvider({ baseUrl: "http://ollama", model: "qwen3.5:4b", think: false, fetch: fakeFetch((_u, b) => ((seen = b), { message: { content: "ok" } }), []) });
+    const quiet = ollamaProvider({
+      baseUrl: "http://ollama",
+      model: "qwen3.5:4b",
+      think: false,
+      fetch: fakeFetch((_u, b) => ((seen = b), { message: { content: "ok" } }), []),
+    });
     await quiet.generate({ messages: [] });
     expect(seen).toMatchObject({ model: "qwen3.5:4b", think: false });
     const out: string[] = [];
@@ -129,7 +155,13 @@ describe("providers", () => {
   });
 
   it("speaks the OpenAI chat completions API", async () => {
-    const p = openAiCompatibleProvider({ baseUrl: "http://llm", model: "m", kind: "cloud", apiKey: "k", fetch: fakeFetch(() => ({ choices: [{ message: { content: "ok" } }] }), ['data: {"choices":[{"delta":{"content":"x"}}]}', "data: [DONE]"]) });
+    const p = openAiCompatibleProvider({
+      baseUrl: "http://llm",
+      model: "m",
+      kind: "cloud",
+      apiKey: "k",
+      fetch: fakeFetch(() => ({ choices: [{ message: { content: "ok" } }] }), ['data: {"choices":[{"delta":{"content":"x"}}]}', "data: [DONE]"]),
+    });
     expect((await p.generate({ messages: [] })).text).toBe("ok");
     const out: string[] = [];
     for await (const c of p.stream!({ messages: [] })) out.push(c);

@@ -17,7 +17,14 @@ describe("swatches", () => {
     expect(autoSwatch(1)).not.toBe(autoSwatch(2));
     expect(swatchVar("sky")).toBe("var(--swatch-sky)");
     const change = vi.fn();
-    render(<SwatchLegend items={[{ key: 1, label: "Hana", color: "sage", onClick: change }, { key: 2, label: "Jan", color: "rose" }]} />);
+    render(
+      <SwatchLegend
+        items={[
+          { key: 1, label: "Hana", color: "sage", onClick: change },
+          { key: 2, label: "Jan", color: "rose" },
+        ]}
+      />,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Hana" }));
     expect(change).toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Jan" })).toBeNull();

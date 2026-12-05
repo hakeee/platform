@@ -135,9 +135,17 @@ function subscribe(listener: () => void) {
 
 /** The user's light / dark / system choice, remembered per browser. `resolved` is what's actually showing. */
 export function useTheme() {
-  const pref = useSyncExternalStore(subscribe, () => preference, () => "system" as ThemePreference);
+  const pref = useSyncExternalStore(
+    subscribe,
+    () => preference,
+    () => "system" as ThemePreference,
+  );
   // Re-render on OS changes too, when following the system.
-  const resolved = useSyncExternalStore(subscribe, () => resolve(preference), () => "light" as ResolvedTheme);
+  const resolved = useSyncExternalStore(
+    subscribe,
+    () => resolve(preference),
+    () => "light" as ResolvedTheme,
+  );
   return { preference: pref, resolved, setPreference: setThemePreference };
 }
 

@@ -10,7 +10,11 @@ import type { FastifyBaseLogger, FastifyInstance, FastifyRequest, FastifyServerO
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-const list = (value: string | undefined) => (value ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+const list = (value: string | undefined) =>
+  (value ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
 
 /** The web app's origins (`WEB_ORIGIN`, comma-separated; the first is the one links point at). */
 export function webOrigins(env: Env, fallback: readonly string[] = []): string[] {
@@ -48,7 +52,12 @@ export const redactUrl = (url: string) => url.replace(/[A-Za-z0-9_-]{20,}/g, "[t
 export function requestLogger(): Exclude<FastifyServerOptions["logger"], FastifyBaseLogger | undefined> {
   return {
     serializers: {
-      req: (req: { method: string; url: string; hostname?: string; ip?: string }) => ({ method: req.method, url: redactUrl(req.url), host: req.hostname, remoteAddress: req.ip }),
+      req: (req: { method: string; url: string; hostname?: string; ip?: string }) => ({
+        method: req.method,
+        url: redactUrl(req.url),
+        host: req.hostname,
+        remoteAddress: req.ip,
+      }),
     },
   };
 }
@@ -169,7 +178,9 @@ export function productionProblems(env: Env, options: ProductionOptions = {}): s
   if (env.COOKIE_SECURE === "false") problems.push("COOKIE_SECURE must not be false: the session cookie goes over https only");
 
   const proxy = env.TRUST_PROXY?.trim();
-  if (!proxy || proxy === "false") problems.push("TRUST_PROXY must be set (a hop count like 1, or the proxy's address): otherwise every client shares the proxy's rate limits");
-  else if (proxy === "true") problems.push("TRUST_PROXY must be a hop count or the proxy's address, not true: true lets clients fake their address in X-Forwarded-For");
+  if (!proxy || proxy === "false")
+    problems.push("TRUST_PROXY must be set (a hop count like 1, or the proxy's address): otherwise every client shares the proxy's rate limits");
+  else if (proxy === "true")
+    problems.push("TRUST_PROXY must be a hop count or the proxy's address, not true: true lets clients fake their address in X-Forwarded-For");
   return [...problems, ...(options.extra?.(env) ?? [])];
 }

@@ -57,8 +57,13 @@ export function createNotesServer(options: NotesOptions) {
       };
       /** A note in the caller's org, on a target they may see; others' private notes don't exist for them. */
       const noteFor = async (call: Caller, id: number) => {
-        const row = db.select().from(notesNote).where(and(eq(notesNote.id, id), eq(notesNote.orgId, orgOf(call)))).get();
-        if (!row || (row.visibility === "private" && row.authorId !== call.userId) || !(await allowed(call, row.target, "read"))) throw new OperationError(404, "no such note");
+        const row = db
+          .select()
+          .from(notesNote)
+          .where(and(eq(notesNote.id, id), eq(notesNote.orgId, orgOf(call))))
+          .get();
+        if (!row || (row.visibility === "private" && row.authorId !== call.userId) || !(await allowed(call, row.target, "read")))
+          throw new OperationError(404, "no such note");
         return row;
       };
       const mayChange = async (call: Caller, row: Row) => {
@@ -68,14 +73,27 @@ export function createNotesServer(options: NotesOptions) {
 
       ctx.privacy.handle("client", {
         export: (call, clientId) => {
-          const rows = db.select().from(notesNote).where(eq(notesNote.target, `${clientTarget}:${clientId}`)).all();
+          const rows = db
+            .select()
+            .from(notesNote)
+            .where(eq(notesNote.target, `${clientTarget}:${clientId}`))
+            .all();
           const visible = rows.filter((r) => r.visibility !== "private");
           // Private notes can only be read by their author; the export says they exist and the author must release them.
-          const own = call.vault ? rows.filter((r) => r.visibility === "private" && r.authorId === call.userId).map((r) => ({ ...toDto(r, call.vault!.decryptString(CONTEXT, r.ciphertext!)) })) : [];
+          const own = call.vault
+            ? rows
+                .filter((r) => r.visibility === "private" && r.authorId === call.userId)
+                .map((r) => ({ ...toDto(r, call.vault!.decryptString(CONTEXT, r.ciphertext!)) }))
+            : [];
           const lockedPrivate = rows.filter((r) => r.visibility === "private").length - own.length;
           return rows.length ? { notes: [...visible.map(shared), ...own], privateNotesOtherAuthors: lockedPrivate } : undefined;
         },
-        erase: (_call, clientId) => ({ removed: db.delete(notesNote).where(eq(notesNote.target, `${clientTarget}:${clientId}`)).run().changes }),
+        erase: (_call, clientId) => ({
+          removed: db
+            .delete(notesNote)
+            .where(eq(notesNote.target, `${clientTarget}:${clientId}`))
+            .run().changes,
+        }),
       });
       ctx.privacy.handle("user", {
         export: (_call, userId) => {
@@ -84,7 +102,10 @@ export function createNotesServer(options: NotesOptions) {
         },
         // Private notes are unreadable without the author: they go. Shared ones stay with the record, without the author.
         erase: (_call, userId) => {
-          const removed = db.delete(notesNote).where(and(eq(notesNote.authorId, userId), eq(notesNote.visibility, "private"))).run().changes;
+          const removed = db
+            .delete(notesNote)
+            .where(and(eq(notesNote.authorId, userId), eq(notesNote.visibility, "private")))
+            .run().changes;
           const anonymized = db.update(notesNote).set({ authorId: null, authorShown: false }).where(eq(notesNote.authorId, userId)).run().changes;
           return { removed, anonymized };
         },
@@ -124,7 +145,9 @@ export function createNotesServer(options: NotesOptions) {
                 .limit(options.contextNotes ?? 5)
                 .all();
               if (!rows.length) continue;
-              const text = rows.map((r) => `${iso(r.createdAt).slice(0, 10)}${r.status === "draft" ? " (draft)" : ""}: ${(r.text ?? "").slice(0, 800)}`).join("\n");
+              const text = rows
+                .map((r) => `${iso(r.createdAt).slice(0, 10)}${r.status === "draft" ? " (draft)" : ""}: ${(r.text ?? "").slice(0, 800)}`)
+                .join("\n");
               items.push({ ref: target, title: language === "cs" ? "Poznámky" : "Notes", facts: {}, text, link: null });
             }
             return items;
@@ -133,7 +156,13 @@ export function createNotesServer(options: NotesOptions) {
             const unique = [...new Set(targets)];
             const readable: string[] = [];
             for (const t of unique) if (await allowed(call, t, "read")) readable.push(t);
-            const rows = readable.length ? db.select().from(notesNote).where(and(eq(notesNote.orgId, orgOf(call)), inArray(notesNote.target, readable))).all() : [];
+            const rows = readable.length
+              ? db
+                  .select()
+                  .from(notesNote)
+                  .where(and(eq(notesNote.orgId, orgOf(call)), inArray(notesNote.target, readable)))
+                  .all()
+              : [];
             return readable.map((t): TargetSummary => {
               const mine = rows.filter((r) => r.target === t && (r.visibility !== "private" || r.authorId === call.userId));
               return {
@@ -152,7 +181,18 @@ export function createNotesServer(options: NotesOptions) {
             const t = now();
             const row = db
               .insert(notesNote)
-              .values({ orgId: orgOf(call), target, authorId: call.userId, visibility, status: status ?? "final", authorShown: authorShown ?? true, text, snippetIds: JSON.stringify(snippetIds ?? []), createdAt: t, updatedAt: t })
+              .values({
+                orgId: orgOf(call),
+                target,
+                authorId: call.userId,
+                visibility,
+                status: status ?? "final",
+                authorShown: authorShown ?? true,
+                text,
+                snippetIds: JSON.stringify(snippetIds ?? []),
+                createdAt: t,
+                updatedAt: t,
+              })
               .returning()
               .get();
             await changed(call, target);
@@ -163,7 +203,17 @@ export function createNotesServer(options: NotesOptions) {
             const t = now();
             const row = db
               .insert(notesNote)
-              .values({ orgId: orgOf(call), target, authorId: call.userId, visibility: "private", status: "final", authorShown: false, ciphertext: call.vault.encryptString(CONTEXT, text), createdAt: t, updatedAt: t })
+              .values({
+                orgId: orgOf(call),
+                target,
+                authorId: call.userId,
+                visibility: "private",
+                status: "final",
+                authorShown: false,
+                ciphertext: call.vault.encryptString(CONTEXT, text),
+                createdAt: t,
+                updatedAt: t,
+              })
               .returning()
               .get();
             await changed(call, target);
@@ -193,7 +243,12 @@ export function createNotesServer(options: NotesOptions) {
           setPrivateText: async (call: CallContext, { id, text }) => {
             const row = await noteFor(call, id);
             if (row.visibility !== "private") throw new OperationError(400, "not a private note");
-            const updated = db.update(notesNote).set({ ciphertext: call.vault.encryptString(CONTEXT, text), updatedAt: now() }).where(eq(notesNote.id, id)).returning().get();
+            const updated = db
+              .update(notesNote)
+              .set({ ciphertext: call.vault.encryptString(CONTEXT, text), updatedAt: now() })
+              .where(eq(notesNote.id, id))
+              .returning()
+              .get();
             await changed(call, row.target);
             return toDto(updated, text);
           },

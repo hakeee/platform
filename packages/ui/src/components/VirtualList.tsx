@@ -32,14 +32,7 @@ export type VirtualListProps<T> = {
   children(item: T): ReactNode;
 };
 
-function Virtual<T>({
-  items,
-  rowKey,
-  estimate = 60,
-  className,
-  "aria-label": label,
-  children,
-}: VirtualListProps<T>) {
+function Virtual<T>({ items, rowKey, estimate = 60, className, "aria-label": label, children }: VirtualListProps<T>) {
   const ref = useRef<HTMLUListElement>(null);
   // Where the list starts on the page: the virtualizer counts window scroll from there.
   const [offset, setOffset] = useState(0);

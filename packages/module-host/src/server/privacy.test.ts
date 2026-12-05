@@ -83,7 +83,11 @@ describe("privacy hooks", () => {
     const silent = defineServerModule({ id: "silent", schema: { t: sqliteTable("silent_t", { id: integer("id").primaryKey() }) } });
     expect(() => setup({ requirePrivacy: true, modules: [silent] })).toThrow(ModuleCompositionError);
     expect(() => setup({ requirePrivacy: false, modules: [silent] })).not.toThrow();
-    const declared = defineServerModule({ id: "silent", schema: { t: sqliteTable("silent_t", { id: integer("id").primaryKey() }) }, setup: (ctx) => ctx.privacy.none("counters only") });
+    const declared = defineServerModule({
+      id: "silent",
+      schema: { t: sqliteTable("silent_t", { id: integer("id").primaryKey() }) },
+      setup: (ctx) => ctx.privacy.none("counters only"),
+    });
     expect(() => setup({ requirePrivacy: true, modules: [declared] })).not.toThrow();
   });
 });

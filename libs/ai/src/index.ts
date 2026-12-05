@@ -88,13 +88,29 @@ export function ollamaProvider(options: { baseUrl: string; model: string; kind?:
     kind: options.kind ?? "local",
     model: options.model,
     async generate(r) {
-      const res = await f(`${options.baseUrl}/api/chat`, { method: "POST", headers: { "content-type": "application/json" }, body: body(r, false), signal: r.signal });
+      const res = await f(`${options.baseUrl}/api/chat`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: body(r, false),
+        signal: r.signal,
+      });
       if (!res.ok) throw await failure(res, "Ollama request");
       const data = (await res.json()) as { message?: { content?: string }; prompt_eval_count?: number; eval_count?: number };
-      return { text: data.message?.content ?? "", provider: "ollama", model: options.model, promptTokens: data.prompt_eval_count, completionTokens: data.eval_count };
+      return {
+        text: data.message?.content ?? "",
+        provider: "ollama",
+        model: options.model,
+        promptTokens: data.prompt_eval_count,
+        completionTokens: data.eval_count,
+      };
     },
     async *stream(r) {
-      const res = await f(`${options.baseUrl}/api/chat`, { method: "POST", headers: { "content-type": "application/json" }, body: body(r, true), signal: r.signal });
+      const res = await f(`${options.baseUrl}/api/chat`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: body(r, true),
+        signal: r.signal,
+      });
       if (!res.ok || !res.body) throw await failure(res, "Ollama request");
       for await (const line of lines(res.body)) {
         const data = JSON.parse(line) as { message?: { content?: string }; done?: boolean };
@@ -110,7 +126,14 @@ export function ollamaProvider(options: { baseUrl: string; model: string; kind?:
  * llama.cpp's server, vLLM, LM Studio locally, or a cloud API. `kind` says
  * which; a cloud provider needs consent before the assistant uses it.
  */
-export function openAiCompatibleProvider(options: { id?: string; baseUrl: string; model: string; apiKey?: string; kind: "local" | "cloud"; fetch?: Fetch }): Provider {
+export function openAiCompatibleProvider(options: {
+  id?: string;
+  baseUrl: string;
+  model: string;
+  apiKey?: string;
+  kind: "local" | "cloud";
+  fetch?: Fetch;
+}): Provider {
   const f = options.fetch ?? fetch;
   const id = options.id ?? "openai-compatible";
   const headers = { "content-type": "application/json", ...(options.apiKey ? { authorization: `Bearer ${options.apiKey}` } : {}) };
@@ -131,7 +154,13 @@ export function openAiCompatibleProvider(options: { id?: string; baseUrl: string
       const res = await f(`${options.baseUrl}/v1/chat/completions`, { method: "POST", headers, body: body(r, false), signal: r.signal });
       if (!res.ok) throw await failure(res, `${id} request`);
       const data = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
-      return { text: data.choices?.[0]?.message?.content ?? "", provider: id, model: options.model, promptTokens: data.usage?.prompt_tokens, completionTokens: data.usage?.completion_tokens };
+      return {
+        text: data.choices?.[0]?.message?.content ?? "",
+        provider: id,
+        model: options.model,
+        promptTokens: data.usage?.prompt_tokens,
+        completionTokens: data.usage?.completion_tokens,
+      };
     },
     async *stream(r) {
       const res = await f(`${options.baseUrl}/v1/chat/completions`, { method: "POST", headers, body: body(r, true), signal: r.signal });
@@ -148,7 +177,10 @@ export function openAiCompatibleProvider(options: { id?: string; baseUrl: string
 }
 
 /** A provider that answers with a function: for tests, demos without a model, and offline development. */
-export function fakeProvider(answer: (request: GenerateRequest) => string | Promise<string>, options: { kind?: "local" | "cloud"; delayMs?: number } = {}): Provider {
+export function fakeProvider(
+  answer: (request: GenerateRequest) => string | Promise<string>,
+  options: { kind?: "local" | "cloud"; delayMs?: number } = {},
+): Provider {
   const wait = (signal?: AbortSignal) =>
     new Promise<void>((resolve, reject) => {
       if (!options.delayMs) return resolve();
@@ -262,7 +294,9 @@ export function buildChatMessages(task: Task, input: ChatInput): ChatMessage[] {
   const system = typeof task.system === "string" ? task.system : (task.system[input.language] ?? task.system.en ?? Object.values(task.system)[0] ?? "");
   const context = (input.context ?? []).map((c) => {
     const facts = Object.entries(c.facts ?? {}).filter(([, v]) => v !== null && v !== undefined && String(v).trim());
-    return [`## ${redactContacts(c.title)}`, ...facts.map(([k, v]) => `- ${k}: ${redactContacts(String(v))}`), c.text ? redactContacts(c.text) : ""].filter(Boolean).join("\n");
+    return [`## ${redactContacts(c.title)}`, ...facts.map(([k, v]) => `- ${k}: ${redactContacts(String(v))}`), c.text ? redactContacts(c.text) : ""]
+      .filter(Boolean)
+      .join("\n");
   });
   const parts = [
     system,
@@ -272,7 +306,10 @@ export function buildChatMessages(task: Task, input: ChatInput): ChatMessage[] {
       : "",
     `Write in ${LANGUAGE_NAMES[input.language] ?? input.language}.`,
   ].filter(Boolean);
-  return [{ role: "system", content: parts.join("\n\n") }, ...input.messages.map((m) => ({ role: m.role, content: m.role === "user" ? redactContacts(m.content) : m.content }))];
+  return [
+    { role: "system", content: parts.join("\n\n") },
+    ...input.messages.map((m) => ({ role: m.role, content: m.role === "user" ? redactContacts(m.content) : m.content })),
+  ];
 }
 
 // --- The assistant -------------------------------------------------------------
@@ -391,7 +428,12 @@ export function createAssistant(options: AssistantOptions) {
     },
 
     /** Output that must match a JSON Schema; `parse` validates it (e.g. a zod schema's `parse`). One retry on invalid output. */
-    async structured<T>(task: Task, input: DraftInput, schema: { jsonSchema: Record<string, unknown>; parse: (value: unknown) => T }, call: CallOptions = {}): Promise<T> {
+    async structured<T>(
+      task: Task,
+      input: DraftInput,
+      schema: { jsonSchema: Record<string, unknown>; parse: (value: unknown) => T },
+      call: CallOptions = {},
+    ): Promise<T> {
       const p = pick(!!call.allowCloud);
       const messages = buildMessages(task, input);
       const started = Date.now();
@@ -399,7 +441,13 @@ export function createAssistant(options: AssistantOptions) {
       for (let attempt = 0; attempt < 2; attempt++) {
         const t = withTimeout(call.signal);
         try {
-          const result = await p.generate({ messages, temperature: task.temperature ?? 0.1, maxTokens: task.maxTokens, jsonSchema: schema.jsonSchema, signal: t.signal });
+          const result = await p.generate({
+            messages,
+            temperature: task.temperature ?? 0.1,
+            maxTokens: task.maxTokens,
+            jsonSchema: schema.jsonSchema,
+            signal: t.signal,
+          });
           const value = schema.parse(JSON.parse(result.text));
           report(task, p, started, messages, result.text, call);
           return value;
@@ -439,9 +487,11 @@ export function createAssistant(options: AssistantOptions) {
     const t = withTimeout(call.signal);
     let out = "";
     try {
-      const source = p.stream ? p.stream({ messages, temperature: task.temperature, maxTokens: task.maxTokens, signal: t.signal }) : (async function* () {
-        yield (await p.generate({ messages, temperature: task.temperature, maxTokens: task.maxTokens, signal: t.signal })).text;
-      })();
+      const source = p.stream
+        ? p.stream({ messages, temperature: task.temperature, maxTokens: task.maxTokens, signal: t.signal })
+        : (async function* () {
+            yield (await p.generate({ messages, temperature: task.temperature, maxTokens: task.maxTokens, signal: t.signal })).text;
+          })();
       for await (const chunk of source) {
         const room = task.maxChars ? task.maxChars - out.length : Infinity;
         if (room <= 0) break;

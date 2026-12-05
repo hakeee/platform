@@ -14,7 +14,11 @@ const templates = {
       en: { subject: "Invite to {business}", body: "Hello {name},\n\nlink: {link}\n\n{business}" },
     },
   },
-  note: { label: "Lesson note", placeholders: ["name", "note"], defaults: { cs: { subject: "Poznámky pro {name}", body: "{note}" }, en: { subject: "Notes for {name}", body: "{note}" } } },
+  note: {
+    label: "Lesson note",
+    placeholders: ["name", "note"],
+    defaults: { cs: { subject: "Poznámky pro {name}", body: "{note}" }, en: { subject: "Notes for {name}", body: "{note}" } },
+  },
 };
 
 let privacy: ServerContext<any, any, any>["privacy"];
@@ -55,7 +59,13 @@ describe("messaging", () => {
   it("renders per org and language, hides secrets from the subject and wipes them once sent", async () => {
     const { sent, transport } = recorder();
     const { messaging, as } = setup(transport);
-    const { status } = await messaging.commands.send(as(1, 2), { to: "jana@example.com", toName: "Jana", template: "invite", language: "cs", vars: { name: "Jana", link: "https://x/invite/SECRET" } });
+    const { status } = await messaging.commands.send(as(1, 2), {
+      to: "jana@example.com",
+      toName: "Jana",
+      template: "invite",
+      language: "cs",
+      vars: { name: "Jana", link: "https://x/invite/SECRET" },
+    });
     expect(status).toBe("queued");
     const [queued] = await messaging.queries.messages(as(1, 2), {});
     expect(queued).toMatchObject({ subject: "Pozvánka do B Events", status: "queued" });
@@ -71,7 +81,9 @@ describe("messaging", () => {
 
   it("holds email without a mail server and retries failures with backoff", async () => {
     const held = setup(null);
-    expect((await held.messaging.commands.send(held.as(1, 1), { to: "a@example.com", template: "note", language: "en", vars: { name: "A", note: "x" } })).status).toBe("held");
+    expect(
+      (await held.messaging.commands.send(held.as(1, 1), { to: "a@example.com", template: "note", language: "en", vars: { name: "A", note: "x" } })).status,
+    ).toBe("held");
     await expect(held.messaging.commands.retry(held.as(1, 1), { id: 1 })).rejects.toThrow(/no mail server/);
 
     const r = recorder();
@@ -88,7 +100,9 @@ describe("messaging", () => {
 
   it("lets each org override templates, but never with a secret in the subject", async () => {
     const { messaging, as } = setup(null);
-    await expect(messaging.commands.saveTemplate(as(1, 1), { key: "invite", language: "en", subject: "Join: {link}", body: "x" })).rejects.toThrow(/only go in the text/);
+    await expect(messaging.commands.saveTemplate(as(1, 1), { key: "invite", language: "en", subject: "Join: {link}", body: "x" })).rejects.toThrow(
+      /only go in the text/,
+    );
     await messaging.commands.saveTemplate(as(1, 1), { key: "note", language: "en", subject: "Your notes, {name}", body: "{note}" });
     const one = (await messaging.queries.templates(as(1, 1), {})).find((t) => t.key === "note" && t.language === "en");
     const two = (await messaging.queries.templates(as(1, 2), {})).find((t) => t.key === "note" && t.language === "en");
@@ -99,7 +113,14 @@ describe("messaging", () => {
 
   it("links emails to a person, keeps attachments and erases by subject", async () => {
     const { messaging, as } = setup(null);
-    await messaging.commands.send(as(1, 1), { to: "b@example.com", template: "note", language: "en", vars: { name: "Bára", note: "Hi" }, ref: "booking:7", attachments: [{ filename: "a.pdf", contentType: "application/pdf", base64: "JVBERg==" }] });
+    await messaging.commands.send(as(1, 1), {
+      to: "b@example.com",
+      template: "note",
+      language: "en",
+      vars: { name: "Bára", note: "Hi" },
+      ref: "booking:7",
+      attachments: [{ filename: "a.pdf", contentType: "application/pdf", base64: "JVBERg==" }],
+    });
     await messaging.commands.send(as(1, 1), { to: "c@example.com", template: "note", language: "en", vars: { name: "Other", note: "About Bára" } });
     expect(await messaging.commands.link(as(1, 1), { ref: "booking:7", about: "client:4" })).toEqual({ linked: 1 });
     expect((await messaging.queries.messages(as(1, 1), { about: "client:4" }))[0]?.attachments).toEqual(["a.pdf"]);

@@ -277,7 +277,11 @@ describe("jobs", () => {
     const now = Date.now();
     expect(await host.jobs.runDue({ now })).toBe(1);
     expect(onJob).toHaveBeenLastCalledWith(expect.objectContaining({ type: "waiting-for-vault", id }));
-    const row = db.$client.prepare(`SELECT status, attempts, run_at FROM ${JOBS_TABLE} WHERE id = ?`).get(id) as { status: string; attempts: number; run_at: number };
+    const row = db.$client.prepare(`SELECT status, attempts, run_at FROM ${JOBS_TABLE} WHERE id = ?`).get(id) as {
+      status: string;
+      attempts: number;
+      run_at: number;
+    };
     expect(row).toMatchObject({ status: "queued", attempts: 0 });
     expect(row.run_at).toBeGreaterThan(now);
 

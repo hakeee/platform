@@ -78,7 +78,10 @@ export const ASSISTANT_TASK: Task = {
   maxChars: 6000,
 };
 const ASSISTANT_NAME = { en: "Assistant", cs: "Asistent" };
-const ASSISTANT_DESCRIPTION = { en: "Answers, drafts and rewrites, using the records and pages you attach.", cs: "Odpovídá, píše a přepisuje podle připojených záznamů a stránek." };
+const ASSISTANT_DESCRIPTION = {
+  en: "Answers, drafts and rewrites, using the records and pages you attach.",
+  cs: "Odpovídá, píše a přepisuje podle připojených záznamů a stránek.",
+};
 const pick = (texts: Readonly<Record<string, string>>, language: string) => texts[language] ?? texts.en ?? Object.values(texts)[0] ?? "";
 
 const toSource = (p: Passage): Source => ({ ref: p.ref, title: p.title, heading: p.heading, link: p.link ?? null });
@@ -86,12 +89,18 @@ const toSource = (p: Passage): Source => ({ ref: p.ref, title: p.title, heading:
 export function createAiServer(options: AiOptions) {
   const { orgOf, now } = resolveOptions(options);
   const sources = options.knowledge ?? [];
-  for (const c of sources) if (!("knowledge" in ((c as { queries?: object }).queries ?? {}))) throw new Error(`knowledge source "${c.id}" has no knowledge query`);
+  for (const c of sources)
+    if (!("knowledge" in ((c as { queries?: object }).queries ?? {}))) throw new Error(`knowledge source "${c.id}" has no knowledge query`);
   const answerTask = { ...ANSWER_TASK, ...options.answerTask };
   const generalTask = { ...GENERAL_TASK, ...options.generalTask };
   const contextSources = options.context ?? [];
-  for (const c of contextSources) if (!("context" in ((c as { queries?: object }).queries ?? {}))) throw new Error(`context source "${c.id}" has no context query`);
-  const { name: assistantName = ASSISTANT_NAME, description: assistantDescription = ASSISTANT_DESCRIPTION, ...assistantOverrides } = options.assistantTask ?? {};
+  for (const c of contextSources)
+    if (!("context" in ((c as { queries?: object }).queries ?? {}))) throw new Error(`context source "${c.id}" has no context query`);
+  const {
+    name: assistantName = ASSISTANT_NAME,
+    description: assistantDescription = ASSISTANT_DESCRIPTION,
+    ...assistantOverrides
+  } = options.assistantTask ?? {};
   const assistantTask: Task = { ...ASSISTANT_TASK, ...assistantOverrides };
   return defineServerModule({
     contract: aiContract,
@@ -101,7 +110,8 @@ export function createAiServer(options: AiOptions) {
     implement: (ctx) => {
       const { db } = ctx;
       const record = (e: UsageEvent) =>
-        db.insert(aiUsage)
+        db
+          .insert(aiUsage)
           .values({
             orgId: Number(e.context?.org ?? 0),
             userId: e.context?.user === undefined ? null : Number(e.context.user),
@@ -121,7 +131,13 @@ export function createAiServer(options: AiOptions) {
 
       const settingsOf = (orgId: number) => {
         const row = db.select().from(aiSetting).where(eq(aiSetting.orgId, orgId)).get();
-        return { enabled: row?.enabled ?? true, allowCloud: row?.allowCloud ?? false, consentBy: row?.consentBy ?? null, consentAt: isoOrNull(row?.consentAt), consentText: row?.consentText ?? null };
+        return {
+          enabled: row?.enabled ?? true,
+          allowCloud: row?.allowCloud ?? false,
+          consentBy: row?.consentBy ?? null,
+          consentAt: isoOrNull(row?.consentAt),
+          consentText: row?.consentText ?? null,
+        };
       };
       const taskOf = (key: string) => {
         const t = options.tasks[key];
@@ -138,7 +154,13 @@ export function createAiServer(options: AiOptions) {
       const gather = async (call: Caller, input: Omit<KnowledgeInput, "limit">, limit = 6): Promise<Passage[]> => {
         if (!sources.length) return [];
         const use = ctx.use as unknown as (c: AnyContract) => { queries: { knowledge(call: Caller, input: KnowledgeInput): Promise<Passage[]> } };
-        const lists = await Promise.all(sources.map((c) => use(c).queries.knowledge(call, { ...input, limit }).catch(() => [] as Passage[])));
+        const lists = await Promise.all(
+          sources.map((c) =>
+            use(c)
+              .queries.knowledge(call, { ...input, limit })
+              .catch(() => [] as Passage[]),
+          ),
+        );
         return lists
           .flat()
           .sort((a, b) => b.score - a.score)
@@ -155,7 +177,13 @@ export function createAiServer(options: AiOptions) {
       const contextOf = async (call: Caller, input: ContextInput): Promise<ContextItem[]> => {
         if (!contextSources.length) return [];
         const use = ctx.use as unknown as (c: AnyContract) => { queries: { context(call: Caller, input: ContextInput): Promise<ContextItem[]> } };
-        const lists = await Promise.all(contextSources.map((c) => use(c).queries.context(call, input).catch(() => [] as ContextItem[])));
+        const lists = await Promise.all(
+          contextSources.map((c) =>
+            use(c)
+              .queries.context(call, input)
+              .catch(() => [] as ContextItem[]),
+          ),
+        );
         return lists.flat();
       };
       const toContextRef = (item: ContextItem): ContextRef => ({ ref: item.ref, title: item.title, link: item.link ?? null });
@@ -165,7 +193,12 @@ export function createAiServer(options: AiOptions) {
         for (const item of items) {
           const first = byRef.get(item.ref);
           if (!first) byRef.set(item.ref, { ...item, facts: { ...item.facts } });
-          else byRef.set(item.ref, { ...first, facts: { ...item.facts, ...first.facts }, text: [first.text, item.text && `${item.title}:\n${item.text}`].filter(Boolean).join("\n\n") });
+          else
+            byRef.set(item.ref, {
+              ...first,
+              facts: { ...item.facts, ...first.facts },
+              text: [first.text, item.text && `${item.title}:\n${item.text}`].filter(Boolean).join("\n\n"),
+            });
         }
         return [...byRef.values()];
       };
@@ -183,7 +216,9 @@ export function createAiServer(options: AiOptions) {
       });
       /** A prompt row the caller can see: the org's, or their own. */
       const visiblePrompt = (call: Caller, id: number) =>
-        db.select().from(aiPrompt)
+        db
+          .select()
+          .from(aiPrompt)
           .where(and(eq(aiPrompt.id, id), eq(aiPrompt.orgId, orgOf(call)), or(isNull(aiPrompt.ownerId), eq(aiPrompt.ownerId, call.userId))))
           .get();
       /** The task behind a prompt key, and its default knowledge setting. */
@@ -192,11 +227,19 @@ export function createAiServer(options: AiOptions) {
         if (key.startsWith("task:")) return { task: taskOf(key.slice(5)), knowledge: false, tags: [] };
         const row = key.startsWith("prompt:") ? visiblePrompt(call, Number(key.slice(7))) : undefined;
         if (!row) throw new OperationError(404, `unknown prompt "${key}"`);
-        return { task: { id: "custom", system: row.system, temperature: 0.4, maxChars: 6000 }, knowledge: row.knowledge, tags: json<string[]>(row.knowledgeTags, []) };
+        return {
+          task: { id: "custom", system: row.system, temperature: 0.4, maxChars: 6000 },
+          knowledge: row.knowledge,
+          tags: json<string[]>(row.knowledgeTags, []),
+        };
       };
 
       const asOperationError = (error: unknown) =>
-        error instanceof AiUnavailableError ? new OperationError(503, error.message) : error instanceof AiTimeoutError ? new OperationError(504, error.message) : error;
+        error instanceof AiUnavailableError
+          ? new OperationError(503, error.message)
+          : error instanceof AiTimeoutError
+            ? new OperationError(504, error.message)
+            : error;
       const manager = async (call: Caller) => {
         if (!(await ctx.can(call, "ai:manage"))) throw new OperationError(403, "changing AI settings needs ai:manage");
       };
@@ -210,7 +253,9 @@ export function createAiServer(options: AiOptions) {
         erase: (_call, userId) => {
           // Someone's own prompts are theirs: they go with them. The org's prompts they wrote stay, without their name.
           const deleted = db.delete(aiPrompt).where(eq(aiPrompt.ownerId, userId)).run().changes;
-          const anonymized = db.update(aiUsage).set({ userId: null }).where(eq(aiUsage.userId, userId)).run().changes + db.update(aiPrompt).set({ createdBy: null }).where(eq(aiPrompt.createdBy, userId)).run().changes;
+          const anonymized =
+            db.update(aiUsage).set({ userId: null }).where(eq(aiUsage.userId, userId)).run().changes +
+            db.update(aiPrompt).set({ createdBy: null }).where(eq(aiPrompt.createdBy, userId)).run().changes;
           return { anonymized, deleted };
         },
       });
@@ -244,16 +289,43 @@ export function createAiServer(options: AiOptions) {
         queries: {
           status: (call) => {
             const s = settingsOf(orgOf(call));
-            return { enabled: s.enabled, allowCloud: s.allowCloud, provider: s.enabled ? assistant.providerFor({ allowCloud: s.allowCloud }) : null, tasks: Object.entries(options.tasks).map(([key, t]) => ({ key, label: t.label })), knowledge: sources.length > 0, context: contextSources.length > 0 };
+            return {
+              enabled: s.enabled,
+              allowCloud: s.allowCloud,
+              provider: s.enabled ? assistant.providerFor({ allowCloud: s.allowCloud }) : null,
+              tasks: Object.entries(options.tasks).map(([key, t]) => ({ key, label: t.label })),
+              knowledge: sources.length > 0,
+              context: contextSources.length > 0,
+            };
           },
           prompts: async (call, { language }) => {
             const manager = await ctx.can(call, "ai:manage");
-            const rows = db.select().from(aiPrompt)
+            const rows = db
+              .select()
+              .from(aiPrompt)
               .where(and(eq(aiPrompt.orgId, orgOf(call)), or(isNull(aiPrompt.ownerId), eq(aiPrompt.ownerId, call.userId))))
               .orderBy(asc(aiPrompt.name))
               .all();
-            const builtin: Prompt = { key: "assistant", name: pick(assistantName, language), description: pick(assistantDescription, language), system: null, scope: "builtin", editable: false, knowledge: sources.length > 0, tags: [] };
-            const app = Object.entries(options.tasks).map(([key, t]): Prompt => ({ key: `task:${key}`, name: t.label, description: "", system: null, scope: "app", editable: false, knowledge: false, tags: [] }));
+            const builtin: Prompt = {
+              key: "assistant",
+              name: pick(assistantName, language),
+              description: pick(assistantDescription, language),
+              system: null,
+              scope: "builtin",
+              editable: false,
+              knowledge: sources.length > 0,
+              tags: [],
+            };
+            const app = Object.entries(options.tasks).map(([key, t]): Prompt => ({
+              key: `task:${key}`,
+              name: t.label,
+              description: "",
+              system: null,
+              scope: "app",
+              editable: false,
+              knowledge: false,
+              tags: [],
+            }));
             const own = rows.map((r) => promptOf(r, call.userId, manager));
             return [builtin, ...app, ...own.filter((p) => p.scope === "org"), ...own.filter((p) => p.scope === "mine")];
           },
@@ -265,7 +337,11 @@ export function createAiServer(options: AiOptions) {
           settings: (call) => settingsOf(orgOf(call)),
           usage: async (call, { days = 30 }) => {
             await manager(call);
-            const rows = db.select().from(aiUsage).where(and(eq(aiUsage.orgId, orgOf(call)), gte(aiUsage.createdAt, now() - days * 86_400_000))).all();
+            const rows = db
+              .select()
+              .from(aiUsage)
+              .where(and(eq(aiUsage.orgId, orgOf(call)), gte(aiUsage.createdAt, now() - days * 86_400_000)))
+              .all();
             const groups = new Map<string, typeof rows>();
             for (const r of rows) groups.set(`${r.task}|${r.provider}|${r.kind}`, [...(groups.get(`${r.task}|${r.provider}|${r.kind}`) ?? []), r]);
             return [...groups.values()].map((g) => ({
@@ -310,7 +386,11 @@ export function createAiServer(options: AiOptions) {
             const useKnowledge = (wanted?.enabled ?? byDefault) && sources.length > 0;
             const tags = wanted?.tags ?? (promptTags.length ? promptTags : undefined);
             // Searched with everything the person wrote: "shorter, please" alone finds nothing, the question before it does.
-            const query = messages.filter((m) => m.role === "user").map((m) => m.content).join("\n").slice(-2000);
+            const query = messages
+              .filter((m) => m.role === "user")
+              .map((m) => m.content)
+              .join("\n")
+              .slice(-2000);
             const [knowledge, context] = await Promise.all([
               useKnowledge ? gather(call, { query, language, ...(tags ? { tags } : {}), ...(wanted?.refs ? { refs: wanted.refs } : {}) }) : Promise.resolve([]),
               refs?.length ? contextOf(call, { refs, language }).then(merged) : Promise.resolve([]),
@@ -318,7 +398,16 @@ export function createAiServer(options: AiOptions) {
             const { t, allowCloud, context: usage } = prepare(call, task);
             try {
               const d = await assistant.chat(t, { language, messages, context, knowledge }, { allowCloud, context: usage });
-              return { text: d.text, provider: d.provider, model: d.model, kind: d.kind, ms: d.ms, sources: knowledge.map(toSource), general: useKnowledge && !knowledge.length, context: context.map(toContextRef) };
+              return {
+                text: d.text,
+                provider: d.provider,
+                model: d.model,
+                kind: d.kind,
+                ms: d.ms,
+                sources: knowledge.map(toSource),
+                general: useKnowledge && !knowledge.length,
+                context: context.map(toContextRef),
+              };
             } catch (error) {
               throw asOperationError(error);
             }
@@ -326,10 +415,23 @@ export function createAiServer(options: AiOptions) {
           savePrompt: async (call, { id, name, description = "", system, scope, knowledge = false, tags = [] }) => {
             if (scope === "org") await manager(call);
             const orgId = orgOf(call);
-            const values = { name, description, system, ownerId: scope === "org" ? null : call.userId, knowledge, knowledgeTags: JSON.stringify(tags), updatedAt: now() };
+            const values = {
+              name,
+              description,
+              system,
+              ownerId: scope === "org" ? null : call.userId,
+              knowledge,
+              knowledgeTags: JSON.stringify(tags),
+              updatedAt: now(),
+            };
             let rowId = id;
             if (id === undefined) {
-              rowId = Number(db.insert(aiPrompt).values({ ...values, orgId, createdBy: call.userId, createdAt: now() }).run().lastInsertRowid);
+              rowId = Number(
+                db
+                  .insert(aiPrompt)
+                  .values({ ...values, orgId, createdBy: call.userId, createdAt: now() })
+                  .run().lastInsertRowid,
+              );
             } else {
               const row = visiblePrompt(call, id);
               if (!row) throw new OperationError(404, "no such prompt");
@@ -350,9 +452,14 @@ export function createAiServer(options: AiOptions) {
             await manager(call);
             const orgId = orgOf(call);
             const before = settingsOf(orgId);
-            if (allowCloud && !before.allowCloud && !consentText?.trim()) throw new OperationError(400, "allowing a cloud model needs the consent text that was agreed to");
+            if (allowCloud && !before.allowCloud && !consentText?.trim())
+              throw new OperationError(400, "allowing a cloud model needs the consent text that was agreed to");
             // Consent is recorded when it's given, and cleared when it's withdrawn.
-            const consent = allowCloud ? (before.allowCloud ? {} : { consentBy: call.userId, consentAt: now(), consentText: consentText!.trim() }) : { consentBy: null, consentAt: null, consentText: null };
+            const consent = allowCloud
+              ? before.allowCloud
+                ? {}
+                : { consentBy: call.userId, consentAt: now(), consentText: consentText!.trim() }
+              : { consentBy: null, consentAt: null, consentText: null };
             db.insert(aiSetting)
               .values({ orgId, enabled, allowCloud, ...consent })
               .onConflictDoUpdate({ target: aiSetting.orgId, set: { enabled, allowCloud, ...consent } })

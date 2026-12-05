@@ -97,7 +97,11 @@ export const messagingContract = defineContract({
     },
     /** Ties earlier emails about `ref` (a booking request) to the person they turned out to be. */
     link: { input: z.object({ ref, about: ref }), output: z.object({ linked: z.number() }), vault: false, serverOnly: true },
-    saveTemplate: { input: z.object({ key: z.string().max(60), language, subject: z.string().trim().min(1).max(200), body: z.string().trim().min(1).max(10_000) }), output: templateDto, vault: false },
+    saveTemplate: {
+      input: z.object({ key: z.string().max(60), language, subject: z.string().trim().min(1).max(200), body: z.string().trim().min(1).max(10_000) }),
+      output: templateDto,
+      vault: false,
+    },
     resetTemplate: { input: z.object({ key: z.string().max(60), language }), output: templateDto, vault: false },
     /** A held or failed message, again now. */
     retry: { input: z.object({ id: z.number() }), output: messageDto, vault: false },

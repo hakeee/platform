@@ -63,7 +63,11 @@ export function createTasksServer(options: ModuleOptions = {}) {
         });
       };
       const projectDto = (p: ProjectRow): Project => {
-        const tasks = db.select().from(tasksTask).where(and(eq(tasksTask.projectId, p.id), isNull(tasksTask.completedAt))).all();
+        const tasks = db
+          .select()
+          .from(tasksTask)
+          .where(and(eq(tasksTask.projectId, p.id), isNull(tasksTask.completedAt)))
+          .all();
         return {
           id: p.id,
           divisionId: p.divisionId,
@@ -79,7 +83,11 @@ export function createTasksServer(options: ModuleOptions = {}) {
         };
       };
       const projectFor = (call: Caller, id: number) => {
-        const p = db.select().from(tasksProject).where(and(eq(tasksProject.id, id), eq(tasksProject.orgId, orgOf(call)))).get();
+        const p = db
+          .select()
+          .from(tasksProject)
+          .where(and(eq(tasksProject.id, id), eq(tasksProject.orgId, orgOf(call))))
+          .get();
         if (!p) throw new OperationError(404, "no such project");
         return p;
       };
@@ -93,21 +101,31 @@ export function createTasksServer(options: ModuleOptions = {}) {
         if (p.ownerId !== call.userId && !(await manager(call))) throw new OperationError(403, "only the project's owner can change it");
       };
       const mayChangeTask = async (call: Caller, t: TaskRow, p: ProjectRow) => {
-        if (t.createdBy === call.userId || json<number[]>(t.assigneeIds, []).includes(call.userId) || p.ownerId === call.userId || (await manager(call))) return;
+        if (t.createdBy === call.userId || json<number[]>(t.assigneeIds, []).includes(call.userId) || p.ownerId === call.userId || (await manager(call)))
+          return;
         throw new OperationError(403, "only its creator, assignees or the project's owner can change this task");
       };
       const changed = (call: Caller, projectId: number) => ctx.emit(call, "changed", { projectId });
 
       /** Puts `id` at `position` in `column`, renumbering the column. */
       const place = (projectId: number, id: number, column: string, position: number) => {
-        const others = db.select().from(tasksTask).where(and(eq(tasksTask.projectId, projectId), eq(tasksTask.column, column), isNull(tasksTask.parentId))).all().filter((t) => t.id !== id).sort((a, b) => a.position - b.position);
+        const others = db
+          .select()
+          .from(tasksTask)
+          .where(and(eq(tasksTask.projectId, projectId), eq(tasksTask.column, column), isNull(tasksTask.parentId)))
+          .all()
+          .filter((t) => t.id !== id)
+          .sort((a, b) => a.position - b.position);
         const order = [...others.map((t) => t.id)];
         order.splice(Math.min(position, order.length), 0, id);
         order.forEach((taskId, i) => db.update(tasksTask).set({ position: i }).where(eq(tasksTask.id, taskId)).run());
       };
       const setColumn = async (call: Caller, task: TaskRow, project: ProjectRow, column: string) => {
         const done = column === doneColumn(project);
-        db.update(tasksTask).set({ column, completedAt: done ? (task.completedAt ?? now()) : null, updatedAt: now() }).where(eq(tasksTask.id, task.id)).run();
+        db.update(tasksTask)
+          .set({ column, completedAt: done ? (task.completedAt ?? now()) : null, updatedAt: now() })
+          .where(eq(tasksTask.id, task.id))
+          .run();
         if (done && task.completedAt === null) await ctx.emit(call, "completed", { taskId: task.id, projectId: project.id, orgId: project.orgId });
       };
 
@@ -124,7 +142,10 @@ export function createTasksServer(options: ModuleOptions = {}) {
           for (const t of db.select().from(tasksTask).all()) {
             const ids = json<number[]>(t.assigneeIds, []);
             if (ids.includes(userId)) {
-              db.update(tasksTask).set({ assigneeIds: JSON.stringify(ids.filter((i) => i !== userId)) }).where(eq(tasksTask.id, t.id)).run();
+              db.update(tasksTask)
+                .set({ assigneeIds: JSON.stringify(ids.filter((i) => i !== userId)) })
+                .where(eq(tasksTask.id, t.id))
+                .run();
               anonymized++;
             }
           }
@@ -138,22 +159,45 @@ export function createTasksServer(options: ModuleOptions = {}) {
             db
               .select()
               .from(tasksProject)
-              .where(and(eq(tasksProject.orgId, orgOf(call)), includeArchived ? undefined : eq(tasksProject.archived, false), divisionId === undefined ? undefined : eq(tasksProject.divisionId, divisionId)))
+              .where(
+                and(
+                  eq(tasksProject.orgId, orgOf(call)),
+                  includeArchived ? undefined : eq(tasksProject.archived, false),
+                  divisionId === undefined ? undefined : eq(tasksProject.divisionId, divisionId),
+                ),
+              )
               .all()
               .sort((a, b) => a.name.localeCompare(b.name))
               .map(projectDto),
           board: (call, { projectId }) => {
             const project = projectFor(call, projectId);
-            const rows = db.select().from(tasksTask).where(eq(tasksTask.projectId, projectId)).all().sort((a, b) => a.position - b.position || a.id - b.id);
+            const rows = db
+              .select()
+              .from(tasksTask)
+              .where(eq(tasksTask.projectId, projectId))
+              .all()
+              .sort((a, b) => a.position - b.position || a.id - b.id);
             return { project: projectDto(project), tasks: taskDtos(rows) };
           },
           mine: (call) => {
-            const projects = db.select().from(tasksProject).where(and(eq(tasksProject.orgId, orgOf(call)), eq(tasksProject.archived, false))).all();
+            const projects = db
+              .select()
+              .from(tasksProject)
+              .where(and(eq(tasksProject.orgId, orgOf(call)), eq(tasksProject.archived, false)))
+              .all();
             if (!projects.length) return [];
             const rows = db
               .select()
               .from(tasksTask)
-              .where(and(inArray(tasksTask.projectId, projects.map((p) => p.id)), isNull(tasksTask.completedAt)))
+              .where(
+                and(
+                  inArray(
+                    tasksTask.projectId,
+                    projects.map((p) => p.id),
+                  ),
+                  isNull(tasksTask.completedAt),
+                ),
+              )
               .all()
               .filter((t) => json<number[]>(t.assigneeIds, []).includes(call.userId))
               .sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || a.id - b.id);
@@ -161,7 +205,12 @@ export function createTasksServer(options: ModuleOptions = {}) {
           },
           comments: (call, { taskId }) => {
             taskFor(call, taskId);
-            return db.select().from(tasksComment).where(eq(tasksComment.taskId, taskId)).all().map((c) => ({ id: c.id, taskId: c.taskId, authorId: c.authorId, text: c.text, createdAt: iso(c.createdAt) }));
+            return db
+              .select()
+              .from(tasksComment)
+              .where(eq(tasksComment.taskId, taskId))
+              .all()
+              .map((c) => ({ id: c.id, taskId: c.taskId, authorId: c.authorId, text: c.text, createdAt: iso(c.createdAt) }));
           },
         },
         commands: {
@@ -178,7 +227,11 @@ export function createTasksServer(options: ModuleOptions = {}) {
               ...(archived === undefined ? {} : { archived }),
             };
             if (id === undefined) {
-              const row = db.insert(tasksProject).values({ orgId: orgOf(call), ownerId: call.userId, columns: JSON.stringify(columns ?? DEFAULT_COLUMNS), createdAt: now(), ...values }).returning().get();
+              const row = db
+                .insert(tasksProject)
+                .values({ orgId: orgOf(call), ownerId: call.userId, columns: JSON.stringify(columns ?? DEFAULT_COLUMNS), createdAt: now(), ...values })
+                .returning()
+                .get();
               await changed(call, row.id);
               return projectDto(row);
             }
@@ -186,14 +239,22 @@ export function createTasksServer(options: ModuleOptions = {}) {
             await mayChangeProject(call, p);
             if (columns) {
               const kept = new Set(columns.map((c) => c.id));
-              const stranded = db.select().from(tasksTask).where(eq(tasksTask.projectId, id)).all().filter((t) => !kept.has(t.column));
+              const stranded = db
+                .select()
+                .from(tasksTask)
+                .where(eq(tasksTask.projectId, id))
+                .all()
+                .filter((t) => !kept.has(t.column));
               if (stranded.length) throw new OperationError(409, `${stranded.length} tasks are in a column that would disappear; move them first`);
             }
             const row = db.update(tasksProject).set(values).where(eq(tasksProject.id, id)).returning().get();
             await changed(call, id);
             return projectDto(row);
           },
-          createTask: async (call, { projectId, parentId, column, title, description, priority, startDate, dueDate, assigneeIds, labels, checklist, links }) => {
+          createTask: async (
+            call,
+            { projectId, parentId, column, title, description, priority, startDate, dueDate, assigneeIds, labels, checklist, links },
+          ) => {
             const project = projectFor(call, projectId);
             const columns = columnsOf(project);
             if (parentId) {
@@ -272,7 +333,8 @@ export function createTasksServer(options: ModuleOptions = {}) {
           removeTask: async (call, { id }) => {
             const { task, project } = taskFor(call, id);
             await mayChangeTask(call, task, project);
-            const removed = db.delete(tasksTask).where(eq(tasksTask.parentId, id)).run().changes + db.delete(tasksTask).where(eq(tasksTask.id, id)).run().changes;
+            const removed =
+              db.delete(tasksTask).where(eq(tasksTask.parentId, id)).run().changes + db.delete(tasksTask).where(eq(tasksTask.id, id)).run().changes;
             await changed(call, project.id);
             return { removed };
           },
@@ -286,7 +348,8 @@ export function createTasksServer(options: ModuleOptions = {}) {
             const project = projectFor(call, projectId);
             await mayChangeProject(call, project);
             const columns = columnsOf(project);
-            const columnOf = (name?: string) => columns.find((c) => c.id === name?.trim().toLowerCase() || c.name.toLowerCase() === name?.trim().toLowerCase())?.id ?? columns[0]!.id;
+            const columnOf = (name?: string) =>
+              columns.find((c) => c.id === name?.trim().toLowerCase() || c.name.toLowerCase() === name?.trim().toLowerCase())?.id ?? columns[0]!.id;
             const skipped: { row: number; reason: string }[] = [];
             let created = 0;
             const t = now();
@@ -311,7 +374,13 @@ export function createTasksServer(options: ModuleOptions = {}) {
                   position: 10_000 + i,
                   startDate: start,
                   dueDate: dueDate ?? null,
-                  labels: JSON.stringify((r.labels ?? "").split(/[,;]/).map((l) => l.trim()).filter(Boolean).slice(0, 20)),
+                  labels: JSON.stringify(
+                    (r.labels ?? "")
+                      .split(/[,;]/)
+                      .map((l) => l.trim())
+                      .filter(Boolean)
+                      .slice(0, 20),
+                  ),
                   createdBy: call.userId,
                   createdAt: t,
                   updatedAt: t,
@@ -321,7 +390,12 @@ export function createTasksServer(options: ModuleOptions = {}) {
               created++;
             });
             for (const c of columns) {
-              const inCol = db.select().from(tasksTask).where(and(eq(tasksTask.projectId, projectId), eq(tasksTask.column, c.id), isNull(tasksTask.parentId))).all().sort((a, b) => a.position - b.position);
+              const inCol = db
+                .select()
+                .from(tasksTask)
+                .where(and(eq(tasksTask.projectId, projectId), eq(tasksTask.column, c.id), isNull(tasksTask.parentId)))
+                .all()
+                .sort((a, b) => a.position - b.position);
               inCol.forEach((task, i) => db.update(tasksTask).set({ position: i }).where(eq(tasksTask.id, task.id)).run());
             }
             await changed(call, projectId);

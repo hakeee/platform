@@ -41,7 +41,17 @@ function Tab({ action, active, children }: { action: string; active: boolean; ch
 }
 
 /** Checkboxes for a set of names (roles, policies). */
-export function Checklist({ options, value, onChange, disabled }: { options: { name: string; hint?: string }[]; value: string[]; onChange: (next: string[]) => void; disabled?: boolean }) {
+export function Checklist({
+  options,
+  value,
+  onChange,
+  disabled,
+}: {
+  options: { name: string; hint?: string }[];
+  value: string[];
+  onChange: (next: string[]) => void;
+  disabled?: boolean;
+}) {
   return (
     <div className="flex flex-col gap-2">
       {options.map((o) => (

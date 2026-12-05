@@ -27,16 +27,19 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
   /** The person's subject at the provisioning IdP, if they have one there. */
   const idpSubject = (userId: number) =>
     provisioner
-      ? db
+      ? (db
           .select({ subject: userIdentity.subject })
           .from(userIdentity)
           .where(and(eq(userIdentity.userId, userId), eq(userIdentity.provider, "oidc"), eq(userIdentity.issuer, provisioner.issuer)))
-          .get()?.subject ?? undefined
+          .get()?.subject ?? undefined)
       : undefined;
 
   /** Ends every session of the user: cookies from before now stop counting, and unlocked vaults lock. */
   const endSessions = (userId: number, extra: Partial<typeof user.$inferInsert> = {}) => {
-    db.update(user).set({ sessionsValidAfter: new Date(), ...extra }).where(eq(user.id, userId)).run();
+    db.update(user)
+      .set({ sessionsValidAfter: new Date(), ...extra })
+      .where(eq(user.id, userId))
+      .run();
     options.sessionCache?.dropUser(userId);
   };
 
@@ -46,15 +49,36 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
      * to log in (a password or an IdP identity). `invite`: their latest
      * invite, if they ever had one.
      */
-    async list(): Promise<{ id: number; email: string; displayName: string; disabled: boolean; mfa: boolean; login: boolean; invite: { state: InviteState; expiresAt: string } | null }[]> {
+    async list(): Promise<
+      {
+        id: number;
+        email: string;
+        displayName: string;
+        disabled: boolean;
+        mfa: boolean;
+        login: boolean;
+        invite: { state: InviteState; expiresAt: string } | null;
+      }[]
+    > {
       const rows = await db
         .select({ id: user.id, email: user.email, displayName: user.displayName, disabledAt: user.disabledAt })
         .from(user)
         .orderBy(asc(user.id));
       const withMfa = new Set(
-        db.select({ userId: userMfaFactor.userId }).from(userMfaFactor).where(ne(userMfaFactor.kind, "recovery")).all().map((r) => r.userId),
+        db
+          .select({ userId: userMfaFactor.userId })
+          .from(userMfaFactor)
+          .where(ne(userMfaFactor.kind, "recovery"))
+          .all()
+          .map((r) => r.userId),
       );
-      const withLogin = new Set(db.select({ userId: userIdentity.userId }).from(userIdentity).all().map((r) => r.userId));
+      const withLogin = new Set(
+        db
+          .select({ userId: userIdentity.userId })
+          .from(userIdentity)
+          .all()
+          .map((r) => r.userId),
+      );
       return rows.map(({ disabledAt, ...rest }) => ({
         ...rest,
         disabled: disabledAt !== null,
@@ -124,14 +148,21 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
      * unreadable for good. Only for a disabled account, as a deliberate
      * second step after offboarding.
      */
-    async erase(userId: number, options: { displayName?: string } = {}): Promise<{ ok: true; idp?: "removed" | "failed" } | { error: "not-found" | "not-disabled" }> {
+    async erase(
+      userId: number,
+      options: { displayName?: string } = {},
+    ): Promise<{ ok: true; idp?: "removed" | "failed" } | { error: "not-found" | "not-disabled" }> {
       const [row] = await db.select({ disabledAt: user.disabledAt }).from(user).where(eq(user.id, userId));
       if (!row) return { error: "not-found" };
       if (!row.disabledAt) return { error: "not-disabled" };
       // The IdP holds their name and email too. Best effort: erasure here goes ahead either way, and says if it didn't work there.
       const subject = idpSubject(userId);
       let idp: "removed" | "failed" | undefined;
-      if (subject && provisioner) idp = await provisioner.removeUser(subject).then(() => "removed" as const, () => "failed" as const);
+      if (subject && provisioner)
+        idp = await provisioner.removeUser(subject).then(
+          () => "removed" as const,
+          () => "failed" as const,
+        );
       db.transaction((tx) => {
         tx.delete(userIdentity).where(eq(userIdentity.userId, userId)).run();
         tx.delete(vaultUnlockMethod).where(eq(vaultUnlockMethod.userId, userId)).run();
@@ -153,7 +184,11 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
      * provisioner, they're created at the IdP too, and `idpInvite` has the
      * IdP email them how to set up their sign-in.
      */
-    async invite(input: { email: string; displayName: string; idpInvite?: boolean }): Promise<{ id: number; token: string; expiresAt: Date } | { error: "email-taken" } | { error: "idp"; message: string }> {
+    async invite(input: {
+      email: string;
+      displayName: string;
+      idpInvite?: boolean;
+    }): Promise<{ id: number; token: string; expiresAt: Date } | { error: "email-taken" } | { error: "idp"; message: string }> {
       const [existing] = await db.select({ id: user.id }).from(user).where(eq(user.email, input.email));
       if (existing) return { error: "email-taken" };
       let subject: string | undefined;
@@ -180,7 +215,10 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
     },
 
     /** A new link for someone who hasn't accepted yet; the old one stops working. With `idpInvite`, the IdP emails them again too. */
-    async reinvite(userId: number, opts: { idpInvite?: boolean } = {}): Promise<{ token: string; expiresAt: Date } | { error: "not-found" | "accepted" } | { error: "idp"; message: string }> {
+    async reinvite(
+      userId: number,
+      opts: { idpInvite?: boolean } = {},
+    ): Promise<{ token: string; expiresAt: Date } | { error: "not-found" | "accepted" } | { error: "idp"; message: string }> {
       const [row] = await db.select({ id: user.id }).from(user).where(eq(user.id, userId));
       if (!row) return { error: "not-found" };
       if (invites.state(userId)?.state === "accepted") return { error: "accepted" };

@@ -8,7 +8,8 @@ import { asciiText, normalizeIban, type PaymentRequest } from "./index.js";
 export function epcQr(request: PaymentRequest): string {
   if (request.currency !== "EUR") throw new Error("EPC QR codes are for euro payments only");
   if (request.amount < 0.01 || request.amount > 999_999_999.99) throw new Error("amount out of range for an EPC QR code");
-  const structured = request.reference && /^RF\d{2}[A-Z0-9]{1,21}$/i.test(request.reference.replace(/\s/g, "")) ? request.reference.replace(/\s/g, "").toUpperCase() : "";
+  const structured =
+    request.reference && /^RF\d{2}[A-Z0-9]{1,21}$/i.test(request.reference.replace(/\s/g, "")) ? request.reference.replace(/\s/g, "").toUpperCase() : "";
   const text = structured ? "" : asciiText([request.reference, request.message].filter(Boolean).join(" "), 140);
   return [
     "BCD",
@@ -22,5 +23,7 @@ export function epcQr(request: PaymentRequest): string {
     "",
     structured,
     text,
-  ].join("\n").replace(/\n+$/, "");
+  ]
+    .join("\n")
+    .replace(/\n+$/, "");
 }

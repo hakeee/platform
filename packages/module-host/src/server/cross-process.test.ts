@@ -150,9 +150,7 @@ describe("remote providers and the live relay", () => {
   it("carries expected failures, locked vaults and validation across", async () => {
     const alice = unlock("a1", 7);
     await expect(api.client(aiContract).commands.complete(alice, { prompt: "boom" })).rejects.toMatchObject({ status: 503, message: "model busy" });
-    await expect(api.client(aiContract).commands.complete({ userId: 7, sessionId: "gone" }, { prompt: "x" })).rejects.toBeInstanceOf(
-      ModuleVaultLockedError,
-    );
+    await expect(api.client(aiContract).commands.complete({ userId: 7, sessionId: "gone" }, { prompt: "x" })).rejects.toBeInstanceOf(ModuleVaultLockedError);
     await expect(api.client(aiContract).commands.complete(alice, { prompt: "" })).rejects.toThrow(/ai\.complete input/);
   });
 

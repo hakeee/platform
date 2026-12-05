@@ -28,7 +28,9 @@ describe("IAM privacy hooks", () => {
     // (setUserRoles needs an unlocked vault; the row is what matters here.)
     sqlite.prepare("INSERT INTO iam_user_role (user_id, role, source) VALUES (2, 'member', 'manual')").run();
 
-    expect(await privacy!.run("export", root, "user", 2)).toEqual([{ module: "iam", result: { root: false, roles: [{ role: "member", source: "manual" }], orgRoles: [] } }]);
+    expect(await privacy!.run("export", root, "user", 2)).toEqual([
+      { module: "iam", result: { root: false, roles: [{ role: "member", source: "manual" }], orgRoles: [] } },
+    ]);
     expect(await privacy!.run("erase", root, "user", 2)).toEqual([{ module: "iam", result: { removed: 1 } }]);
     expect(iam.authorize({ userId: 2, sessionId: "s2" }, "notes:list")).toBe(false);
     await expect(privacy!.run("erase", root, "user", 1)).rejects.toMatchObject({ status: 400 });

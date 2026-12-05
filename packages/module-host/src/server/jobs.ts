@@ -63,7 +63,16 @@ export function createJobStore(sqlite: RawSqlite) {
       if (!columns.some((c) => c.name === "org_id")) sqlite.exec(`ALTER TABLE ${JOBS_TABLE} ADD COLUMN org_id INTEGER`);
     },
 
-    insert(row: { module: string; name: string; userId: number; sessionId: string; orgId: number | null; payload: Buffer; maxAttempts: number; runAt: number }): number {
+    insert(row: {
+      module: string;
+      name: string;
+      userId: number;
+      sessionId: string;
+      orgId: number | null;
+      payload: Buffer;
+      maxAttempts: number;
+      runAt: number;
+    }): number {
       const now = Date.now();
       const result = sqlite
         .prepare(
@@ -85,9 +94,7 @@ export function createJobStore(sqlite: RawSqlite) {
           )
           .get(now, ...modules) as JobRow | undefined;
         if (!next) return undefined;
-        const claimed = sqlite
-          .prepare(`UPDATE ${JOBS_TABLE} SET status = 'running', updated_at = ? WHERE id = ? AND status = 'queued'`)
-          .run(now, next.id);
+        const claimed = sqlite.prepare(`UPDATE ${JOBS_TABLE} SET status = 'running', updated_at = ? WHERE id = ? AND status = 'queued'`).run(now, next.id);
         if (claimed.changes === 1) return { ...next, status: "running" };
         // Someone else claimed it between the two statements - try the next one.
       }

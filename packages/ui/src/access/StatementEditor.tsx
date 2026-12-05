@@ -79,7 +79,12 @@ export function StatementEditor({
           {statement.actions.map((action) => (
             <Badge key={action} variant="secondary" className="gap-1 font-mono">
               {action}
-              <button type="button" aria-label={`Remove ${action}`} className="bg-transparent" onClick={() => set({ actions: statement.actions.filter((a) => a !== action) })}>
+              <button
+                type="button"
+                aria-label={`Remove ${action}`}
+                className="bg-transparent"
+                onClick={() => set({ actions: statement.actions.filter((a) => a !== action) })}
+              >
                 <X className="h-3 w-3" />
               </button>
             </Badge>
@@ -166,7 +171,12 @@ export function StatementEditor({
               })}
               {conditions.map(([key, value]) => (
                 <div key={key} className="flex items-center gap-2">
-                  <Input aria-label="Attribute" className="font-mono text-xs" value={key} onChange={(e) => setCondition(e.target.value, Array.isArray(value) ? value.join(",") : value, key)} />
+                  <Input
+                    aria-label="Attribute"
+                    className="font-mono text-xs"
+                    value={key}
+                    onChange={(e) => setCondition(e.target.value, Array.isArray(value) ? value.join(",") : value, key)}
+                  />
                   <span className="text-sm text-muted-foreground">is</span>
                   <Input
                     aria-label="Value"
@@ -180,8 +190,8 @@ export function StatementEditor({
                 </div>
               ))}
               <p className="text-xs text-muted-foreground">
-                <code>{ME}</code> is the person asking, <code>{MY_ORG}</code> the organization they act in. Records can also be named in <code>resources</code> (Advanced), e.g.{" "}
-                <code>{types[0] ?? "module:type"}/42</code>.
+                <code>{ME}</code> is the person asking, <code>{MY_ORG}</code> the organization they act in. Records can also be named in <code>resources</code>{" "}
+                (Advanced), e.g. <code>{types[0] ?? "module:type"}/42</code>.
               </p>
             </>
           )}

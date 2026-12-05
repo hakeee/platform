@@ -20,18 +20,10 @@ export function AddPasskey() {
 
   return (
     <div className="flex flex-col items-start gap-2">
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        disabled={register.isPending}
-        onClick={() => register.mutate(deviceLabel())}
-      >
+      <Button type="button" variant="secondary" size="sm" disabled={register.isPending} onClick={() => register.mutate(deviceLabel())}>
         {register.isPending ? "Waiting for passkey…" : "Add passkey"}
       </Button>
-      {message && (
-        <p className={register.isSuccess ? "text-sm text-muted-foreground" : "text-sm text-destructive"}>{message}</p>
-      )}
+      {message && <p className={register.isSuccess ? "text-sm text-muted-foreground" : "text-sm text-destructive"}>{message}</p>}
     </div>
   );
 }
@@ -40,6 +32,16 @@ export function AddPasskey() {
 export function deviceLabel(): string {
   const ua = navigator.userAgent;
   const browser = /Firefox\//.test(ua) ? "Firefox" : /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
-  const os = /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iOS" : /Mac OS X/.test(ua) ? "macOS" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "";
+  const os = /Android/.test(ua)
+    ? "Android"
+    : /iPhone|iPad/.test(ua)
+      ? "iOS"
+      : /Mac OS X/.test(ua)
+        ? "macOS"
+        : /Windows/.test(ua)
+          ? "Windows"
+          : /Linux/.test(ua)
+            ? "Linux"
+            : "";
   return os ? `${browser} on ${os}` : browser;
 }

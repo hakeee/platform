@@ -24,7 +24,15 @@ import { cn } from "../lib/cn.js";
 import { matchesSearch } from "../lib/text.js";
 import { Button } from "./Button.js";
 import { Checkbox } from "./Checkbox.js";
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./DropdownMenu.js";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "./DropdownMenu.js";
 import { Input } from "./Input.js";
 import { Popover, PopoverContent, PopoverTrigger } from "./Popover.js";
 
@@ -214,7 +222,11 @@ export function passesFilter(kind: DataFilter, value: unknown, filter: unknown):
 }
 
 const filterEmpty = (kind: DataFilter, filter: unknown) =>
-  kind === "text" ? !String(filter ?? "").trim() : kind === "select" ? !(filter as string[] | undefined)?.length : !(filter as unknown[] | undefined)?.some((v) => v !== undefined && v !== "");
+  kind === "text"
+    ? !String(filter ?? "").trim()
+    : kind === "select"
+      ? !(filter as string[] | undefined)?.length
+      : !(filter as unknown[] | undefined)?.some((v) => v !== undefined && v !== "");
 
 function readStored(key: string | undefined): Partial<DataTableView> {
   if (!key || typeof window === "undefined") return {};
@@ -308,7 +320,17 @@ export function DataTable<T extends RowData>({
 
   const defs = useMemo<ColumnDef<Features, T, unknown>[]>(() => {
     const out: ColumnDef<Features, T, unknown>[] = [];
-    if (selectable) out.push({ id: SELECT, header: labels.selectAll, size: 40, enableSorting: false, enableColumnFilter: false, enableHiding: false, enableResizing: false, enablePinning: false });
+    if (selectable)
+      out.push({
+        id: SELECT,
+        header: labels.selectAll,
+        size: 40,
+        enableSorting: false,
+        enableColumnFilter: false,
+        enableHiding: false,
+        enableResizing: false,
+        enablePinning: false,
+      });
     for (const c of columns) {
       const kind = c.filter ?? (c.value ? "text" : false);
       out.push({
@@ -332,7 +354,17 @@ export function DataTable<T extends RowData>({
           : {}),
       } as ColumnDef<Features, T, unknown>);
     }
-    if (hasActions) out.push({ id: ACTIONS, header: labels.actions, size: actionsWidth, enableSorting: false, enableColumnFilter: false, enableHiding: false, enableResizing: false, enablePinning: false });
+    if (hasActions)
+      out.push({
+        id: ACTIONS,
+        header: labels.actions,
+        size: actionsWidth,
+        enableSorting: false,
+        enableColumnFilter: false,
+        enableHiding: false,
+        enableResizing: false,
+        enablePinning: false,
+      });
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [columns, selectable, hasActions, actionsWidth, compare]);
@@ -476,7 +508,10 @@ export function DataTable<T extends RowData>({
     return { width };
   };
   const edge = (column: TColumn<T>) =>
-    cn(column.getIsPinned() === "start" && column.getIsLastColumn("start") && "shadow-[inset_-1px_0_0_var(--border)]", column.getIsPinned() === "end" && column.getIsFirstColumn("end") && "shadow-[inset_1px_0_0_var(--border)]");
+    cn(
+      column.getIsPinned() === "start" && column.getIsLastColumn("start") && "shadow-[inset_-1px_0_0_var(--border)]",
+      column.getIsPinned() === "end" && column.getIsFirstColumn("end") && "shadow-[inset_1px_0_0_var(--border)]",
+    );
   const alignOf = (id: string) => {
     const a = byId.get(id)?.align;
     return a === "end" ? "justify-end text-right" : a === "center" ? "justify-center text-center" : "";
@@ -487,7 +522,14 @@ export function DataTable<T extends RowData>({
 
   const renderCell = (row: TRow<T>, column: TColumn<T>): ReactNode => {
     if (column.id === SELECT)
-      return <Checkbox aria-label={labels.selectRow} checked={row.getIsSelected()} disabled={!row.getCanSelect()} onCheckedChange={(v) => row.toggleSelected(v === true)} />;
+      return (
+        <Checkbox
+          aria-label={labels.selectRow}
+          checked={row.getIsSelected()}
+          disabled={!row.getCanSelect()}
+          onCheckedChange={(v) => row.toggleSelected(v === true)}
+        />
+      );
     if (column.id === ACTIONS) return <RowActions row={row} actions={rowActions} quick={quick} pinnable={pinnableRows} labels={labels} />;
     const def = byId.get(column.id)!;
     if (def.cell) return def.cell(row.original);
@@ -502,7 +544,8 @@ export function DataTable<T extends RowData>({
   const rowClasses = (row: TRow<T>) =>
     cn(
       "group/row flex w-full border-b border-border [--row-bg:var(--card)] hover:[--row-bg:color-mix(in_oklch,var(--muted)_70%,var(--card))]",
-      row.getIsSelected() && "[--row-bg:color-mix(in_oklch,var(--primary)_10%,var(--card))] hover:[--row-bg:color-mix(in_oklch,var(--primary)_14%,var(--card))]",
+      row.getIsSelected() &&
+        "[--row-bg:color-mix(in_oklch,var(--primary)_10%,var(--card))] hover:[--row-bg:color-mix(in_oklch,var(--primary)_14%,var(--card))]",
       onRowClick && "cursor-pointer",
     );
   const click = (row: TRow<T>) => (event: { target: EventTarget }) => {
@@ -530,7 +573,12 @@ export function DataTable<T extends RowData>({
         ) : (
           <td
             key={cell.id}
-            className={cn("flex min-w-0 shrink-0 items-center bg-[var(--row-bg)] px-3 py-2 text-sm", alignOf(cell.column.id), edge(cell.column), special(cell.column.id) && "px-2")}
+            className={cn(
+              "flex min-w-0 shrink-0 items-center bg-[var(--row-bg)] px-3 py-2 text-sm",
+              alignOf(cell.column.id),
+              edge(cell.column),
+              special(cell.column.id) && "px-2",
+            )}
             style={pinStyle(cell.column)}
           >
             <div className="min-w-0 truncate">{renderCell(row, cell.column)}</div>
@@ -674,7 +722,16 @@ export function DataTable<T extends RowData>({
             </Button>
           </div>
         ) : (
-          search && <Input type="search" aria-label={labels.search} placeholder={labels.search} value={query} onChange={(e) => setQuery(e.target.value)} className="h-9 w-56" />
+          search && (
+            <Input
+              type="search"
+              aria-label={labels.search}
+              placeholder={labels.search}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              className="h-9 w-56"
+            />
+          )
         )}
         {filters > 0 && (
           <Button size="sm" variant="ghost" onClick={() => table.resetColumnFilters(true)}>
@@ -700,7 +757,12 @@ export function DataTable<T extends RowData>({
                 .map((id) => table.getColumn(id)!)
                 .filter((c) => !special(c.id) && c.getCanHide())
                 .map((c) => (
-                  <DropdownMenuCheckboxItem key={c.id} checked={c.getIsVisible()} onCheckedChange={(v) => c.toggleVisibility(v === true)} onSelect={(e) => e.preventDefault()}>
+                  <DropdownMenuCheckboxItem
+                    key={c.id}
+                    checked={c.getIsVisible()}
+                    onCheckedChange={(v) => c.toggleVisibility(v === true)}
+                    onSelect={(e) => e.preventDefault()}
+                  >
                     {byId.get(c.id)!.header}
                   </DropdownMenuCheckboxItem>
                 ))}
@@ -739,7 +801,11 @@ export function DataTable<T extends RowData>({
                     column === null ? (
                       <td key="_rest" aria-hidden className="flex-1 bg-muted" />
                     ) : (
-                      <td key={column.id} className={cn("flex shrink-0 items-center bg-muted px-3 py-2", alignOf(column.id), edge(column))} style={pinStyle(column)}>
+                      <td
+                        key={column.id}
+                        className={cn("flex shrink-0 items-center bg-muted px-3 py-2", alignOf(column.id), edge(column))}
+                        style={pinStyle(column)}
+                      >
                         {byId.get(column.id)?.footer?.(shown)}
                       </td>
                     ),
@@ -754,7 +820,19 @@ export function DataTable<T extends RowData>({
   );
 }
 
-function RowActions<T extends RowData>({ row, actions, quick, pinnable, labels }: { row: TRow<T>; actions: readonly RowAction<T>[]; quick: readonly RowAction<T>[]; pinnable: boolean; labels: DataTableLabels }) {
+function RowActions<T extends RowData>({
+  row,
+  actions,
+  quick,
+  pinnable,
+  labels,
+}: {
+  row: TRow<T>;
+  actions: readonly RowAction<T>[];
+  quick: readonly RowAction<T>[];
+  pinnable: boolean;
+  labels: DataTableLabels;
+}) {
   const visible = actions.filter((a) => !a.hidden?.(row.original));
   const pinned = row.getIsPinned();
   return (
@@ -826,7 +904,8 @@ function ColumnMenu<T extends RowData>({
   const kind = column.getCanFilter() ? (def.filter ?? "text") : false;
   const sorted = column.getIsSorted();
   const pinned = column.getIsPinned();
-  const item = "flex w-full items-center gap-2 rounded-sm bg-transparent px-2 py-1.5 text-left text-sm text-foreground hover:bg-accent disabled:opacity-50 [&_svg]:h-4 [&_svg]:w-4";
+  const item =
+    "flex w-full items-center gap-2 rounded-sm bg-transparent px-2 py-1.5 text-left text-sm text-foreground hover:bg-accent disabled:opacity-50 [&_svg]:h-4 [&_svg]:w-4";
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -929,14 +1008,26 @@ function FilterEditor<T extends RowData>({
 }) {
   const value = column.getFilterValue();
   if (kind === "text")
-    return <Input autoFocus aria-label={`${labels.filter}: ${def.header}`} className="h-8" value={String(value ?? "")} onChange={(e) => column.setFilterValue(e.target.value)} />;
+    return (
+      <Input
+        autoFocus
+        aria-label={`${labels.filter}: ${def.header}`}
+        className="h-8"
+        value={String(value ?? "")}
+        onChange={(e) => column.setFilterValue(e.target.value)}
+      />
+    );
   if (kind === "select") {
     const options =
       def.options ??
-      [...new Set(data.flatMap((row) => {
-        const v = def.value!(row);
-        return (Array.isArray(v) ? v : [v]).filter((x) => !empty(x)).map(textOf);
-      }))]
+      [
+        ...new Set(
+          data.flatMap((row) => {
+            const v = def.value!(row);
+            return (Array.isArray(v) ? v : [v]).filter((x) => !empty(x)).map(textOf);
+          }),
+        ),
+      ]
         .sort(collator.compare)
         .slice(0, 200)
         .map((v) => ({ value: v, label: v }));
@@ -960,8 +1051,22 @@ function FilterEditor<T extends RowData>({
   const type = kind === "number" ? "number" : "date";
   return (
     <div className="grid grid-cols-2 gap-2">
-      <Input type={type} aria-label={`${def.header}: ${labels.from}`} placeholder={labels.from} className="h-8" value={from ?? ""} onChange={(e) => column.setFilterValue([e.target.value || undefined, to])} />
-      <Input type={type} aria-label={`${def.header}: ${labels.to}`} placeholder={labels.to} className="h-8" value={to ?? ""} onChange={(e) => column.setFilterValue([from, e.target.value || undefined])} />
+      <Input
+        type={type}
+        aria-label={`${def.header}: ${labels.from}`}
+        placeholder={labels.from}
+        className="h-8"
+        value={from ?? ""}
+        onChange={(e) => column.setFilterValue([e.target.value || undefined, to])}
+      />
+      <Input
+        type={type}
+        aria-label={`${def.header}: ${labels.to}`}
+        placeholder={labels.to}
+        className="h-8"
+        value={to ?? ""}
+        onChange={(e) => column.setFilterValue([from, e.target.value || undefined])}
+      />
     </div>
   );
 }

@@ -3,7 +3,10 @@ import { z } from "zod";
 
 export const condition = z.object({
   /** A dotted path into the event payload, e.g. `ref` or `task.labels`. */
-  path: z.string().regex(/^[A-Za-z_][\w.]*$/).max(80),
+  path: z
+    .string()
+    .regex(/^[A-Za-z_][\w.]*$/)
+    .max(80),
   op: z.enum(["eq", "neq", "in", "contains", "startsWith", "exists"]),
   value: z.union([z.string(), z.number(), z.boolean(), z.array(z.union([z.string(), z.number()]))]).optional(),
 });
@@ -31,9 +34,21 @@ export const ruleDto = z.object({
 });
 export type Rule = z.infer<typeof ruleDto>;
 
-export const runDto = z.object({ id: z.number(), ruleId: z.number(), eventId: z.string(), status: z.enum(["ok", "failed", "skipped"]), error: z.string().nullable(), createdAt: z.string() });
+export const runDto = z.object({
+  id: z.number(),
+  ruleId: z.number(),
+  eventId: z.string(),
+  status: z.enum(["ok", "failed", "skipped"]),
+  error: z.string().nullable(),
+  createdAt: z.string(),
+});
 
-const ruleInput = { name: z.string().trim().min(1).max(120), trigger: z.string().max(60), conditions: z.array(condition).max(20), actions: z.array(action).min(1).max(10) };
+const ruleInput = {
+  name: z.string().trim().min(1).max(120),
+  trigger: z.string().max(60),
+  conditions: z.array(condition).max(20),
+  actions: z.array(action).min(1).max(10),
+};
 
 /**
  * Automation: "when a file is attached to a client, email the client". The app
@@ -48,7 +63,10 @@ export const rulesContract = defineContract({
   queries: {
     catalog: {
       input: z.object({}),
-      output: z.object({ triggers: z.array(z.object({ key: z.string(), label: z.string(), fields: z.array(z.string()) })), actions: z.array(z.object({ key: z.string(), label: z.string(), params: z.array(z.string()) })) }),
+      output: z.object({
+        triggers: z.array(z.object({ key: z.string(), label: z.string(), fields: z.array(z.string()) })),
+        actions: z.array(z.object({ key: z.string(), label: z.string(), params: z.array(z.string()) })),
+      }),
       vault: false,
     },
     list: { input: z.object({}), output: z.array(ruleDto), vault: false },

@@ -30,7 +30,7 @@ const overlaps = (a: { time: string; durationMinutes: number }, b: { time: strin
 
 /** The time a click at `fraction` (0–1) of a row's width means, rounded to `step` minutes and kept inside the day. */
 export function pickedTime(fraction: number, firstMinute: number, lastMinute: number, step = 15): string {
-  const at = firstMinute + Math.round(((fraction * (lastMinute - firstMinute)) / step)) * step;
+  const at = firstMinute + Math.round((fraction * (lastMinute - firstMinute)) / step) * step;
   return timeOf(Math.max(firstMinute, Math.min(at, lastMinute - step)));
 }
 
@@ -94,7 +94,11 @@ export function AvailabilityGrid({
           </div>
         </div>
         {sorted.map((row) => (
-          <div key={row.id} className={cn("grid border-b border-border last:border-b-0", grid, row.highlighted && "bg-primary/5")} data-availability-row={row.id}>
+          <div
+            key={row.id}
+            className={cn("grid border-b border-border last:border-b-0", grid, row.highlighted && "bg-primary/5")}
+            data-availability-row={row.id}
+          >
             <span className={cn("flex min-w-0 items-center gap-1.5 px-2 py-1.5", compact ? "text-xs" : "text-sm", row.highlighted && "font-medium")}>
               {row.icon ?? <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: row.color ?? "var(--muted-foreground)" }} />}
               <span className="truncate">{row.label}</span>
@@ -126,7 +130,10 @@ export function AvailabilityGrid({
               ))}
               {slot && (
                 <span
-                  className={cn("pointer-events-none absolute inset-y-0 rounded-sm border-2", row.highlighted && clash(row) ? "border-warning" : "border-primary")}
+                  className={cn(
+                    "pointer-events-none absolute inset-y-0 rounded-sm border-2",
+                    row.highlighted && clash(row) ? "border-warning" : "border-primary",
+                  )}
                   style={{ left: pct(minutesOf(slot.time)), width: `${(slot.durationMinutes / span) * 100}%` }}
                 />
               )}

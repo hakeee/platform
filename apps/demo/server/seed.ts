@@ -64,8 +64,14 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
     title: { en: "Training handbook", cs: "Příručka výcviku" },
     icon: "📚",
     content: {
-      en: [b("paragraph", "How we train: the methods every trainer uses, so clients hear the same thing from all of us."), b("callout", "Reward what you want to see; never punish a dog for coming to you.", { icon: "💡" })],
-      cs: [b("paragraph", "Jak trénujeme: metody, které používá každý trenér, aby klienti slyšeli od všech totéž."), b("callout", "Odměňujte to, co chcete vidět; psa nikdy netrestejte za to, že k vám přišel.", { icon: "💡" })],
+      en: [
+        b("paragraph", "How we train: the methods every trainer uses, so clients hear the same thing from all of us."),
+        b("callout", "Reward what you want to see; never punish a dog for coming to you.", { icon: "💡" }),
+      ],
+      cs: [
+        b("paragraph", "Jak trénujeme: metody, které používá každý trenér, aby klienti slyšeli od všech totéž."),
+        b("callout", "Odměňujte to, co chcete vidět; psa nikdy netrestejte za to, že k vám přišel.", { icon: "💡" }),
+      ],
     },
   });
   const recall = await page({
@@ -106,8 +112,18 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
     icon: "🦮",
     tags: ["topic"],
     content: {
-      en: [b("paragraph", "Walks beside you without pulling."), b("bullet", "Stop the moment the lead goes tight; go on when it's loose."), b("bullet", "Reward at your knee, so that's where the dog wants to be."), b("paragraph", `Builds on [[page:${recall.id}]]: a dog that comes back pulls less.`)],
-      cs: [b("paragraph", "Jde vedle vás a netahá."), b("bullet", "Zastavte se, jakmile se vodítko napne; pokračujte, když povolí."), b("bullet", "Odměňujte u kolena, aby tam pes chtěl být."), b("paragraph", `Navazuje na [[page:${recall.id}]]: pes, který se vrací, méně táhne.`)],
+      en: [
+        b("paragraph", "Walks beside you without pulling."),
+        b("bullet", "Stop the moment the lead goes tight; go on when it's loose."),
+        b("bullet", "Reward at your knee, so that's where the dog wants to be."),
+        b("paragraph", `Builds on [[page:${recall.id}]]: a dog that comes back pulls less.`),
+      ],
+      cs: [
+        b("paragraph", "Jde vedle vás a netahá."),
+        b("bullet", "Zastavte se, jakmile se vodítko napne; pokračujte, když povolí."),
+        b("bullet", "Odměňujte u kolena, aby tam pes chtěl být."),
+        b("paragraph", `Navazuje na [[page:${recall.id}]]: pes, který se vrací, méně táhne.`),
+      ],
     },
   });
   await page({
@@ -116,8 +132,16 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
     icon: "🧘",
     tags: ["topic"],
     content: {
-      en: [b("paragraph", "Lies down and relaxes on the mat while you talk."), b("todo", "Bring the dog's own mat to class", { checked: true }), b("todo", "Practise during meals at home")],
-      cs: [b("paragraph", "Lehne si a uvolní se na podložce, zatímco mluvíte."), b("todo", "Přineste na lekci vlastní podložku psa", { checked: true }), b("todo", "Trénujte doma během jídla")],
+      en: [
+        b("paragraph", "Lies down and relaxes on the mat while you talk."),
+        b("todo", "Bring the dog's own mat to class", { checked: true }),
+        b("todo", "Practise during meals at home"),
+      ],
+      cs: [
+        b("paragraph", "Lehne si a uvolní se na podložce, zatímco mluvíte."),
+        b("todo", "Přineste na lekci vlastní podložku psa", { checked: true }),
+        b("todo", "Trénujte doma během jídla"),
+      ],
     },
   });
   await page({
@@ -158,14 +182,28 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
       ],
     },
   });
-  await page({ title: { en: "Thanks for your message", cs: "Děkujeme za zprávu" }, body: { en: "Thank you for your message, we'll get back to you within a day.", cs: "Děkujeme za zprávu, ozveme se do druhého dne." }, tags: ["reply"] });
-  await snippets.commands.create(owner, { shared: true, title: { en: "Opening hours", cs: "Otevírací doba" }, icon: "🕘", body: { en: "We're open Monday to Friday, 9–18.", cs: "Máme otevřeno v pondělí až pátek, 9–18." }, tags: ["reply"] });
+  await page({
+    title: { en: "Thanks for your message", cs: "Děkujeme za zprávu" },
+    body: { en: "Thank you for your message, we'll get back to you within a day.", cs: "Děkujeme za zprávu, ozveme se do druhého dne." },
+    tags: ["reply"],
+  });
+  await snippets.commands.create(owner, {
+    shared: true,
+    title: { en: "Opening hours", cs: "Otevírací doba" },
+    icon: "🕘",
+    body: { en: "We're open Monday to Friday, 9–18.", cs: "Máme otevřeno v pondělí až pátek, 9–18." },
+    tags: ["reply"],
+  });
   await snippets.commands.create(owner, {
     shared: true,
     title: { en: "Safety rules", cs: "Bezpečnostní pravidla" },
     icon: "⚠️",
     content: {
-      en: [b("bullet", "Dogs on lead in the car park."), b("bullet", "Water and shade at every outdoor lesson."), b("bullet", "Stop a lesson when it's above 28 °C.")],
+      en: [
+        b("bullet", "Dogs on lead in the car park."),
+        b("bullet", "Water and shade at every outdoor lesson."),
+        b("bullet", "Stop a lesson when it's above 28 °C."),
+      ],
       cs: [b("bullet", "Na parkovišti psi na vodítku."), b("bullet", "Voda a stín na každé venkovní lekci."), b("bullet", "Nad 28 °C lekci přerušte.")],
     },
   });
@@ -173,42 +211,141 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
 
   // --- tasks ---
   const tasks = host.client(tasksContract);
-  const course = await tasks.commands.saveProject(owner, { name: "Spring course", description: "Puppy and beginners' groups, March–May.", ownerId: 1, startDate: day(-14), dueDate: day(45), columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "In progress" }, { id: "done", name: "Done" }] });
+  const course = await tasks.commands.saveProject(owner, {
+    name: "Spring course",
+    description: "Puppy and beginners' groups, March–May.",
+    ownerId: 1,
+    startDate: day(-14),
+    dueDate: day(45),
+    columns: [
+      { id: "todo", name: "To do" },
+      { id: "doing", name: "In progress" },
+      { id: "done", name: "Done" },
+    ],
+  });
   const site = await tasks.commands.saveProject(owner, { name: "New website", ownerId: 2, startDate: day(-5), dueDate: day(40) });
-  const t1 = await tasks.commands.createTask(owner, { projectId: course.id, title: "Book the hall for Saturdays", priority: "high", startDate: day(-9), dueDate: day(-2), assigneeIds: [2], labels: ["venue"] });
-  await tasks.commands.createTask(owner, { projectId: course.id, title: "Write the course plan", description: "Eight sessions; recall, lead walking and settling in the first four.", startDate: day(-3), dueDate: day(5), assigneeIds: [3], labels: ["content"], checklist: [{ text: "Sessions 1–4", done: true }, { text: "Sessions 5–8", done: false }, { text: "Homework sheets", done: false }] });
-  const t3 = await tasks.commands.createTask(owner, { projectId: course.id, title: "Order clickers and treat pouches", startDate: day(6), dueDate: day(12), assigneeIds: [1, 3], priority: "low" });
-  await tasks.commands.createTask(owner, { projectId: course.id, title: "Announce the course", startDate: day(-1), dueDate: day(1), assigneeIds: [1], priority: "urgent", labels: ["marketing"], links: ["client:1"] });
+  const t1 = await tasks.commands.createTask(owner, {
+    projectId: course.id,
+    title: "Book the hall for Saturdays",
+    priority: "high",
+    startDate: day(-9),
+    dueDate: day(-2),
+    assigneeIds: [2],
+    labels: ["venue"],
+  });
+  await tasks.commands.createTask(owner, {
+    projectId: course.id,
+    title: "Write the course plan",
+    description: "Eight sessions; recall, lead walking and settling in the first four.",
+    startDate: day(-3),
+    dueDate: day(5),
+    assigneeIds: [3],
+    labels: ["content"],
+    checklist: [
+      { text: "Sessions 1–4", done: true },
+      { text: "Sessions 5–8", done: false },
+      { text: "Homework sheets", done: false },
+    ],
+  });
+  const t3 = await tasks.commands.createTask(owner, {
+    projectId: course.id,
+    title: "Order clickers and treat pouches",
+    startDate: day(6),
+    dueDate: day(12),
+    assigneeIds: [1, 3],
+    priority: "low",
+  });
+  await tasks.commands.createTask(owner, {
+    projectId: course.id,
+    title: "Announce the course",
+    startDate: day(-1),
+    dueDate: day(1),
+    assigneeIds: [1],
+    priority: "urgent",
+    labels: ["marketing"],
+    links: ["client:1"],
+  });
   await tasks.commands.createTask(owner, { projectId: course.id, parentId: t1.id, title: "Ask the school about the gym" });
   await tasks.commands.moveTask(owner, { id: t3.id, column: "doing", position: 0 });
-  const done = await tasks.commands.createTask(owner, { projectId: course.id, title: "Set the price", assigneeIds: [2], startDate: day(-12), dueDate: day(-6) });
+  const done = await tasks.commands.createTask(owner, {
+    projectId: course.id,
+    title: "Set the price",
+    assigneeIds: [2],
+    startDate: day(-12),
+    dueDate: day(-6),
+  });
   await tasks.commands.moveTask(owner, { id: done.id, column: "done", position: 0 });
   await tasks.commands.addComment(as(2, 1), { taskId: t1.id, text: "The hall is free from 9 to 12, I'm waiting for their offer." });
   await tasks.commands.addComment(as(3, 1), { taskId: t1.id, text: "Could we have 13–16 instead? The puppies are calmer after lunch." });
   await tasks.commands.createTask(owner, { projectId: site.id, title: "Photos of the training field", assigneeIds: [3], startDate: day(8), dueDate: day(20) });
   await tasks.commands.createTask(owner, { projectId: site.id, title: "Price list page", assigneeIds: [2], startDate: day(2), dueDate: day(16) });
   await tasks.commands.createTask(owner, { projectId: site.id, title: "Booking form" });
-  await tasks.commands.createTask(as(5, 2), { projectId: (await tasks.commands.saveProject(as(5, 2), { name: "Brno open day" })).id, title: "Print flyers", assigneeIds: [5], dueDate: day(3) });
+  await tasks.commands.createTask(as(5, 2), {
+    projectId: (await tasks.commands.saveProject(as(5, 2), { name: "Brno open day" })).id,
+    title: "Print flyers",
+    assigneeIds: [5],
+    dueDate: day(3),
+  });
 
   // --- notes on client 1 ---
   const notes = host.client(notesContract);
-  await notes.commands.add(as(3, 1), { target: "client:1", visibility: "staff", text: "Rex is nervous around bikes; keep distance at the start of each session." });
+  await notes.commands.add(as(3, 1), {
+    target: "client:1",
+    visibility: "staff",
+    text: "Rex is nervous around bikes; keep distance at the start of each session.",
+  });
   await notes.commands.add(as(2, 1), { target: "client:1", visibility: "staff", text: "Paid for the spring course on the 3rd." });
-  await notes.commands.add(as(3, 1), { target: "client:1", visibility: "client", status: "draft", text: "Great progress today! Practise recall twice a day, five minutes each, on the long line." });
+  await notes.commands.add(as(3, 1), {
+    target: "client:1",
+    visibility: "client",
+    status: "draft",
+    text: "Great progress today! Practise recall twice a day, five minutes each, on the long line.",
+  });
   await notes.commands.addPrivate(owner, { target: "client:1", text: "Ask about the second dog before offering the family discount." });
 
   // --- files on client 1 ---
   const files = host.client(filesContract);
-  await files.commands.upload(as(3, 1), { ref: "client:1", name: "training-plan.txt", mimeType: "text/plain", base64: b64("Week 1: name game, hand target\nWeek 2: recall on a long line\n") });
+  await files.commands.upload(as(3, 1), {
+    ref: "client:1",
+    name: "training-plan.txt",
+    mimeType: "text/plain",
+    base64: b64("Week 1: name game, hand target\nWeek 2: recall on a long line\n"),
+  });
   await files.commands.upload(as(2, 1), { ref: "client:1", name: "contract.pdf", mimeType: "application/pdf", base64: PDF });
   await files.commands.upload(as(3, 1), { ref: "client:1", name: "rex.png", mimeType: "image/png", base64: PNG });
 
   // --- emails ---
   const messaging = host.client(messagingContract);
-  await messaging.commands.send(as(2, 1), { to: "anna@example.com", toName: "Anna Malá", template: "welcome", language: "cs", vars: { name: "Anna", link: "https://praha.example/invite/s3cret-token" }, about: "client:1" });
-  await messaging.commands.send(as(3, 1), { to: "anna@example.com", toName: "Anna Malá", template: "note", language: "cs", vars: { name: "Anna", note: "Skvělý pokrok! Trénujte přivolání dvakrát denně." }, about: "client:1" });
-  await messaging.commands.send(as(3, 1), { to: "old.address@bounce.example", toName: "Karel Veselý", template: "note", language: "en", vars: { name: "Karel", note: "See you next week." }, about: "client:2" });
-  await messaging.commands.saveTemplate(owner, { key: "note", language: "en", subject: "Your notes from today, {name}", body: "Hi {name},\n\n{note}\n\nSee you soon,\n{business}" });
+  await messaging.commands.send(as(2, 1), {
+    to: "anna@example.com",
+    toName: "Anna Malá",
+    template: "welcome",
+    language: "cs",
+    vars: { name: "Anna", link: "https://praha.example/invite/s3cret-token" },
+    about: "client:1",
+  });
+  await messaging.commands.send(as(3, 1), {
+    to: "anna@example.com",
+    toName: "Anna Malá",
+    template: "note",
+    language: "cs",
+    vars: { name: "Anna", note: "Skvělý pokrok! Trénujte přivolání dvakrát denně." },
+    about: "client:1",
+  });
+  await messaging.commands.send(as(3, 1), {
+    to: "old.address@bounce.example",
+    toName: "Karel Veselý",
+    template: "note",
+    language: "en",
+    vars: { name: "Karel", note: "See you next week." },
+    about: "client:2",
+  });
+  await messaging.commands.saveTemplate(owner, {
+    key: "note",
+    language: "en",
+    subject: "Your notes from today, {name}",
+    body: "Hi {name},\n\n{note}\n\nSee you soon,\n{business}",
+  });
 
   // --- calendar, rules, AI ---
   await host.client(calendarContract).commands.create(owner, { kind: "tasks" });
@@ -232,21 +369,24 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
   await ai.commands.savePrompt(owner, {
     name: "Lesson note for the client",
     description: "After a lesson: what went well, one thing to practise, in our house style.",
-    system: "You write the note a dog trainer sends a client after a lesson. Write to the client, not about the dog. Two or three short paragraphs: what went well, one thing to practise at home with how often, and a warm sign-off. Follow the team's pages on how we write lesson notes and on the training methods.",
+    system:
+      "You write the note a dog trainer sends a client after a lesson. Write to the client, not about the dog. Two or three short paragraphs: what went well, one thing to practise at home with how often, and a warm sign-off. Follow the team's pages on how we write lesson notes and on the training methods.",
     scope: "org",
     knowledge: true,
   });
   await ai.commands.savePrompt(owner, {
     name: "Reply to a client",
     description: "A short, friendly answer to a client's message.",
-    system: "You write short, friendly replies to clients of a dog school. Use the client's first name, answer what they asked, and offer a next step. No more than five sentences.",
+    system:
+      "You write short, friendly replies to clients of a dog school. Use the client's first name, answer what they asked, and offer a next step. No more than five sentences.",
     scope: "org",
     knowledge: true,
   });
   await ai.commands.savePrompt(as(3, 1), {
     name: "Plan the next lesson",
     description: "Eva's own: a 45-minute plan from the client's goals and notes.",
-    system: "You plan a 45-minute dog training lesson as a short list: warm-up, two or three exercises with minutes, and what to watch for. Base it on the client's goals and latest notes, and on the team's methods.",
+    system:
+      "You plan a 45-minute dog training lesson as a short list: warm-up, two or three exercises with minutes, and what to watch for. Base it on the client's goals and latest notes, and on the team's methods.",
     scope: "mine",
     knowledge: true,
   });

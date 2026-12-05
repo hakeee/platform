@@ -26,7 +26,14 @@ export const sourceDto = z.object({
 });
 export type Source = z.infer<typeof sourceDto>;
 
-export const draftDto = z.object({ text: z.string(), provider: z.string(), model: z.string(), kind: z.enum(["local", "cloud"]), ms: z.number(), sources: z.array(sourceDto) });
+export const draftDto = z.object({
+  text: z.string(),
+  provider: z.string(),
+  model: z.string(),
+  kind: z.enum(["local", "cloud"]),
+  ms: z.number(),
+  sources: z.array(sourceDto),
+});
 
 export const answerDto = z.object({
   /** Empty only when the knowledge base has nothing on it and the app answers from it only (`answerFallback: "none"`). */
@@ -199,13 +206,28 @@ export const aiContract = defineContract({
     prompts: { input: z.object({ language: z.string().regex(/^[a-z]{2,3}$/) }), output: z.array(promptDto), vault: false },
     /** Records to attach to a conversation, found by name in the context sources, or named by `refs` (for their titles). */
     findContext: {
-      input: z.object({ query: z.string().trim().max(200).optional(), refs: z.array(z.string().max(80)).max(20).optional(), language: z.string().regex(/^[a-z]{2,3}$/) }),
+      input: z.object({
+        query: z.string().trim().max(200).optional(),
+        refs: z.array(z.string().max(80)).max(20).optional(),
+        language: z.string().regex(/^[a-z]{2,3}$/),
+      }),
       output: z.array(contextRefDto),
       vault: false,
     },
     usage: {
       input: z.object({ days: z.number().int().min(1).max(366).optional() }),
-      output: z.array(z.object({ task: z.string(), provider: z.string(), kind: z.string(), calls: z.number(), failed: z.number(), avgMs: z.number(), inputChars: z.number(), outputChars: z.number() })),
+      output: z.array(
+        z.object({
+          task: z.string(),
+          provider: z.string(),
+          kind: z.string(),
+          calls: z.number(),
+          failed: z.number(),
+          avgMs: z.number(),
+          inputChars: z.number(),
+          outputChars: z.number(),
+        }),
+      ),
       vault: false,
     },
   },
@@ -250,6 +272,10 @@ export const aiContract = defineContract({
     chat: { input: chatInput, output: chatDto, vault: false },
     savePrompt: { input: savePromptInput, output: promptDto, vault: false },
     removePrompt: { input: z.object({ id: z.number().int() }), output: z.object({ ok: z.literal(true) }), vault: false },
-    saveSettings: { input: z.object({ enabled: z.boolean(), allowCloud: z.boolean(), consentText: z.string().max(2000).optional() }), output: settingsDto, vault: false },
+    saveSettings: {
+      input: z.object({ enabled: z.boolean(), allowCloud: z.boolean(), consentText: z.string().max(2000).optional() }),
+      output: settingsDto,
+      vault: false,
+    },
   },
 });

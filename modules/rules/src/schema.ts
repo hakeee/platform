@@ -22,7 +22,9 @@ export const rulesRun = sqliteTable(
   "rules_run",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
-    ruleId: integer("rule_id").notNull().references(() => rulesRule.id, { onDelete: "cascade" }),
+    ruleId: integer("rule_id")
+      .notNull()
+      .references(() => rulesRule.id, { onDelete: "cascade" }),
     orgId: integer("org_id").notNull(),
     eventId: text("event_id").notNull(),
     status: text("status", { enum: ["ok", "failed", "skipped"] }).notNull(),

@@ -31,7 +31,11 @@ export function InviteScreen({
     return (
       <Frame title={gone ? "This invite link doesn't work" : "Couldn't open the invite"}>
         <p className="text-sm text-muted-foreground">
-          {gone ? "It has expired or was already used. Ask whoever invited you for a new one." : invite.error instanceof ApiError && invite.error.status === 429 ? "Too many tries. Wait a few minutes." : "Can't reach the server - try again."}
+          {gone
+            ? "It has expired or was already used. Ask whoever invited you for a new one."
+            : invite.error instanceof ApiError && invite.error.status === 429
+              ? "Too many tries. Wait a few minutes."
+              : "Can't reach the server - try again."}
         </p>
         <Button type="button" variant="secondary" onClick={onDone}>
           Go to the login page
@@ -79,7 +83,9 @@ function OidcAccept({ token, provider }: { token: string; provider: string }) {
   const url = useInviteStartUrl(token);
   return (
     <>
-      <p className="text-sm text-muted-foreground">Log in with {provider} to finish. If you don't have a login there yet, check your email for how to set one up.</p>
+      <p className="text-sm text-muted-foreground">
+        Log in with {provider} to finish. If you don't have a login there yet, check your email for how to set one up.
+      </p>
       <Button type="button" onClick={() => window.location.assign(url)}>
         Continue with {provider}
       </Button>
@@ -113,7 +119,14 @@ function PasswordAccept({ token, email, onDone }: { token: string; email: string
     <form onSubmit={submit} className="flex flex-col gap-3">
       {/* The username field lets password managers save the new login under the right email. */}
       <input type="email" value={email} autoComplete="username" readOnly hidden />
-      <Input type="password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Choose a password (at least 8 characters)" autoComplete="new-password" />
+      <Input
+        type="password"
+        autoFocus
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        placeholder="Choose a password (at least 8 characters)"
+        autoComplete="new-password"
+      />
       <Input type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} placeholder="Repeat it" autoComplete="new-password" />
       {mismatch && <p className="text-sm text-destructive">The passwords don't match.</p>}
       {error && (

@@ -7,7 +7,9 @@ export { BLOCK_TYPES, blockSchema, type Block, type BlockType } from "./blocks.j
 
 /** Text in several languages (`{ cs: "…", en: "…" }`); which languages is the app's choice. */
 export const translated = (max: number) =>
-  z.record(z.string().regex(/^[a-z]{2,3}(-[A-Z]{2})?$/), z.string().max(max)).refine((t) => Object.values(t).some((v) => v.trim()), "needs text in at least one language");
+  z
+    .record(z.string().regex(/^[a-z]{2,3}(-[A-Z]{2})?$/), z.string().max(max))
+    .refine((t) => Object.values(t).some((v) => v.trim()), "needs text in at least one language");
 
 /** Text per language that may still be empty (a new page's title). */
 const languageText = (max: number) => z.record(z.string().regex(/^[a-z]{2,3}(-[A-Z]{2})?$/), z.string().max(max));
@@ -85,12 +87,22 @@ export const snippetsContract = defineContract({
   commands: {
     /** A page; under `parentId` (in its library) if given. Text as `content` blocks or plain `body` (made into blocks). */
     create: {
-      input: z.object({ shared: z.boolean().optional(), parentId: z.number().nullable().optional(), title: languageText(200).optional(), body: translated(10_000).optional(), ...fields }),
+      input: z.object({
+        shared: z.boolean().optional(),
+        parentId: z.number().nullable().optional(),
+        title: languageText(200).optional(),
+        body: translated(10_000).optional(),
+        ...fields,
+      }),
       output: snippetDto,
       vault: false,
     },
     /** Changes what's given; pages save as people type. */
-    update: { input: z.object({ id: z.number(), title: languageText(200).optional(), body: translated(10_000).optional(), ...fields }), output: snippetDto, vault: false },
+    update: {
+      input: z.object({ id: z.number(), title: languageText(200).optional(), body: translated(10_000).optional(), ...fields }),
+      output: snippetDto,
+      vault: false,
+    },
     /** Archives (or restores) the page with its subpages. */
     setArchived: { input: z.object({ id: z.number(), archived: z.boolean() }), output: snippetDto, vault: false },
     /** Into the shared library or back into this org's, with its subpages. Needs `snippets:manageShared`. */

@@ -68,14 +68,20 @@ const userOf = (request: FastifyRequest) => {
 const memberOf = (userId: number, orgId: number) => !!sqlite.prepare("SELECT 1 FROM orgs_member WHERE user_id = ? AND org_id = ?").get(userId, orgId);
 const orgsOf = (userIds: readonly number[]) => {
   const out = new Map<number, number[]>();
-  for (const id of userIds) out.set(id, (sqlite.prepare("SELECT org_id AS orgId FROM orgs_member WHERE user_id = ?").all(id) as { orgId: number }[]).map((r) => r.orgId));
+  for (const id of userIds)
+    out.set(
+      id,
+      (sqlite.prepare("SELECT org_id AS orgId FROM orgs_member WHERE user_id = ?").all(id) as { orgId: number }[]).map((r) => r.orgId),
+    );
   return out;
 };
 
 // --- modules ------------------------------------------------------------------------------
 
 const iam = createIam({
-  accounts: { list: () => (sqlite.prepare("SELECT id, email, display_name AS displayName FROM user").all() as { id: number; email: string; displayName: string }[]) },
+  accounts: {
+    list: () => sqlite.prepare("SELECT id, email, display_name AS displayName FROM user").all() as { id: number; email: string; displayName: string }[],
+  },
   rootEmail: PEOPLE[0]!.email,
   policies: {
     // Everyday work: everything except administration.
@@ -87,7 +93,21 @@ const iam = createIam({
           {
             effect: "allow",
             actions: ["*"],
-            notActions: ["iam:*", "*:manage*", "orgs:create", "orgs:update", "orgs:saveDivision", "orgs:saveMember", "orgs:removeMember", "rules:save", "rules:setEnabled", "rules:remove", "messaging:saveTemplate", "messaging:resetTemplate", "ai:saveSettings"],
+            notActions: [
+              "iam:*",
+              "*:manage*",
+              "orgs:create",
+              "orgs:update",
+              "orgs:saveDivision",
+              "orgs:saveMember",
+              "orgs:removeMember",
+              "rules:save",
+              "rules:setEnabled",
+              "rules:remove",
+              "messaging:saveTemplate",
+              "messaging:resetTemplate",
+              "ai:saveSettings",
+            ],
           },
         ],
       },
@@ -118,49 +138,49 @@ const transport: Transport = {
 const providers: Provider[] = process.env.LLM_URL
   ? [openAiCompatibleProvider({ id: "local", baseUrl: process.env.LLM_URL, model: process.env.LLM_MODEL ?? "default", kind: "local" })]
   : process.env.OLLAMA_URL
-  ? [
-      ollamaProvider({
-        baseUrl: process.env.OLLAMA_URL,
-        model: process.env.OLLAMA_MODEL ?? "qwen3.5:4b",
-        // Reasoning models think first; OLLAMA_THINK=1 keeps it, otherwise drafts come much faster.
-        ...(process.env.OLLAMA_THINK === undefined ? { think: false } : { think: process.env.OLLAMA_THINK === "1" }),
-      }),
-    ]
-  : [
-      fakeProvider(
-        (request) => {
-          const system = request.messages[0]?.content ?? "";
-          // A conversation (the Assistant): instructions, records and passages are all in the system message.
-          if (/Write in \w+\.$/.test(system)) {
-            const czech = system.endsWith("Write in Czech.");
-            const about = [...system.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
-            const pages = [...system.matchAll(/^\[(\d+)\] ([^\n]+)$/gm)].slice(0, 3).map((m) => `[${m[1]}] ${m[2]}`);
-            const last = request.messages.at(-1)?.content ?? "";
+    ? [
+        ollamaProvider({
+          baseUrl: process.env.OLLAMA_URL,
+          model: process.env.OLLAMA_MODEL ?? "qwen3.5:4b",
+          // Reasoning models think first; OLLAMA_THINK=1 keeps it, otherwise drafts come much faster.
+          ...(process.env.OLLAMA_THINK === undefined ? { think: false } : { think: process.env.OLLAMA_THINK === "1" }),
+        }),
+      ]
+    : [
+        fakeProvider(
+          (request) => {
+            const system = request.messages[0]?.content ?? "";
+            // A conversation (the Assistant): instructions, records and passages are all in the system message.
+            if (/Write in \w+\.$/.test(system)) {
+              const czech = system.endsWith("Write in Czech.");
+              const about = [...system.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
+              const pages = [...system.matchAll(/^\[(\d+)\] ([^\n]+)$/gm)].slice(0, 3).map((m) => `[${m[1]}] ${m[2]}`);
+              const last = request.messages.at(-1)?.content ?? "";
+              return czech
+                ? `(Demo model) Napsal(a) jste: „${last}“.\nTýká se: ${about.join(", ") || "nic"}.\nStránky: ${pages.join("; ") || "žádné"}.\n\nSe skutečným modelem (LLM_URL nebo OLLAMA_URL) by tu byla odpověď.`
+                : `(Demo model) You wrote: “${last}”.\nAbout: ${about.join(", ") || "nothing"}.\nPages: ${pages.join("; ") || "none"}.\n\nWith a real model (LLM_URL or OLLAMA_URL) the answer would be here.`;
+            }
+            const asked = request.messages[1]?.content ?? "";
+            const czech = asked.includes("Write in Czech");
+            // Knowledge passages ("[1] Title — Heading\ntext"): answer from the first, citing it, like a real model is asked to.
+            const passages = [...asked.matchAll(/^\[(\d+)\] ([^\n]+)\n([^\n]+)/gm)].map((m) => ({ n: m[1]!, title: m[2]!, text: m[3]! }));
+            if (passages.length && request.messages[0]?.content.includes("[1]")) {
+              const lines = passages.slice(0, 3).map((p) => `- ${p.text} [${p.n}]`);
+              return `${czech ? "Podle znalostní báze:" : "From the knowledge base:"}\n${lines.join("\n")}\n\n${czech ? "(Demo model: jen cituje úryvky. Pro skutečnou odpověď spusťte demo s LLM_URL nebo OLLAMA_URL.)" : "(The demo model only quotes the passages. Start the demo with LLM_URL or OLLAMA_URL for a real answer.)"}`;
+            }
+            if (/general knowledge|obecných znalostí/.test(request.messages[0]?.content ?? ""))
+              return czech
+                ? "(Demo model: ve stránkách o tom nic není a obecné znalosti nemá. Se skutečným modelem, LLM_URL nebo OLLAMA_URL, by tu byla obecná odpověď.)"
+                : "(Demo model: there's nothing on this in your pages, and it has no general knowledge. A real model, LLM_URL or OLLAMA_URL, would answer here.)";
+            const tip = passages[0] ? (czech ? `\n\nNa doma: ${passages[0].text}` : `\n\nTo practise at home: ${passages[0].text}`) : "";
+            const fact = /- (?:client|topic|subject): (.+)/.exec(asked)?.[1] ?? (czech ? "dnešní lekce" : "today's session");
             return czech
-              ? `(Demo model) Napsal(a) jste: „${last}“.\nTýká se: ${about.join(", ") || "nic"}.\nStránky: ${pages.join("; ") || "žádné"}.\n\nSe skutečným modelem (LLM_URL nebo OLLAMA_URL) by tu byla odpověď.`
-              : `(Demo model) You wrote: “${last}”.\nAbout: ${about.join(", ") || "nothing"}.\nPages: ${pages.join("; ") || "none"}.\n\nWith a real model (LLM_URL or OLLAMA_URL) the answer would be here.`;
-          }
-          const asked = request.messages[1]?.content ?? "";
-          const czech = asked.includes("Write in Czech");
-          // Knowledge passages ("[1] Title — Heading\ntext"): answer from the first, citing it, like a real model is asked to.
-          const passages = [...asked.matchAll(/^\[(\d+)\] ([^\n]+)\n([^\n]+)/gm)].map((m) => ({ n: m[1]!, title: m[2]!, text: m[3]! }));
-          if (passages.length && request.messages[0]?.content.includes("[1]")) {
-            const lines = passages.slice(0, 3).map((p) => `- ${p.text} [${p.n}]`);
-            return `${czech ? "Podle znalostní báze:" : "From the knowledge base:"}\n${lines.join("\n")}\n\n${czech ? "(Demo model: jen cituje úryvky. Pro skutečnou odpověď spusťte demo s LLM_URL nebo OLLAMA_URL.)" : "(The demo model only quotes the passages. Start the demo with LLM_URL or OLLAMA_URL for a real answer.)"}`;
-          }
-          if (/general knowledge|obecných znalostí/.test(request.messages[0]?.content ?? ""))
-            return czech
-              ? "(Demo model: ve stránkách o tom nic není a obecné znalosti nemá. Se skutečným modelem, LLM_URL nebo OLLAMA_URL, by tu byla obecná odpověď.)"
-              : "(Demo model: there's nothing on this in your pages, and it has no general knowledge. A real model, LLM_URL or OLLAMA_URL, would answer here.)";
-          const tip = passages[0] ? (czech ? `\n\nNa doma: ${passages[0].text}` : `\n\nTo practise at home: ${passages[0].text}`) : "";
-          const fact = /- (?:client|topic|subject): (.+)/.exec(asked)?.[1] ?? (czech ? "dnešní lekce" : "today's session");
-          return czech
-            ? `Dobrý den,\n\nděkujeme za ${fact}. Šlo to skvěle a příště navážeme tam, kde jsme skončili.${tip}\n\n(Koncept od demo modelu: spusťte demo s LLM_URL nebo OLLAMA_URL pro skutečný model.)`
-            : `Hello,\n\nthank you for ${fact}. It went well, and next time we'll pick up where we left off.${tip}\n\n(A draft from the demo model: start the demo with LLM_URL or OLLAMA_URL for a real one.)`;
-        },
-        { delayMs: 600 },
-      ),
-    ];
+              ? `Dobrý den,\n\nděkujeme za ${fact}. Šlo to skvěle a příště navážeme tam, kde jsme skončili.${tip}\n\n(Koncept od demo modelu: spusťte demo s LLM_URL nebo OLLAMA_URL pro skutečný model.)`
+              : `Hello,\n\nthank you for ${fact}. It went well, and next time we'll pick up where we left off.${tip}\n\n(A draft from the demo model: start the demo with LLM_URL or OLLAMA_URL for a real one.)`;
+          },
+          { delayMs: 600 },
+        ),
+      ];
 
 const push = createPushServer({ subject: "mailto:demo@example.com" });
 
@@ -203,7 +223,10 @@ const host = createServerHost({
       },
       languages: ["en", "cs"],
       transport,
-      senderOf: (orgId) => ({ from: orgId === 2 ? "hello@brno.example" : "hello@praha.example", vars: { business: orgId === 2 ? "Studio Brno" : "Studio Praha" } }),
+      senderOf: (orgId) => ({
+        from: orgId === 2 ? "hello@brno.example" : "hello@praha.example",
+        vars: { business: orgId === 2 ? "Studio Brno" : "Studio Praha" },
+      }),
     }),
     createCalendarServer({
       timeZoneOf: () => "Europe/Prague",
@@ -219,8 +242,10 @@ const host = createServerHost({
         project: {
           label: "One project's due dates",
           needsParam: true,
-          allowed: async (owner, param, orgId) => (await host.client(tasksContract).queries.projects({ ...owner, orgId }, {})).some((p) => String(p.id) === param),
-          name: async (owner, param, orgId) => (await host.client(tasksContract).queries.projects({ ...owner, orgId }, {})).find((p) => String(p.id) === param)?.name ?? "Project",
+          allowed: async (owner, param, orgId) =>
+            (await host.client(tasksContract).queries.projects({ ...owner, orgId }, {})).some((p) => String(p.id) === param),
+          name: async (owner, param, orgId) =>
+            (await host.client(tasksContract).queries.projects({ ...owner, orgId }, {})).find((p) => String(p.id) === param)?.name ?? "Project",
           events: async (owner, param, orgId) =>
             (await host.client(tasksContract).queries.board({ ...owner, orgId }, { projectId: Number(param) })).tasks
               .filter((t) => t.dueDate)
@@ -231,22 +256,40 @@ const host = createServerHost({
     push,
     createRulesServer({
       triggers: {
-        "files.attached": { label: "A file is attached to a record", contract: filesContract, event: "attached", fields: ["ref", "name"], orgOf: (p: { orgId: number }) => p.orgId, eventId: (p: { fileId: number; ref: string }) => `${p.fileId}@${p.ref}` },
-        "tasks.completed": { label: "A task is completed", contract: tasksContract, event: "completed", fields: ["taskId", "projectId"], orgOf: (p: { orgId: number }) => p.orgId, eventId: (p: { taskId: number }) => `task-${p.taskId}` },
+        "files.attached": {
+          label: "A file is attached to a record",
+          contract: filesContract,
+          event: "attached",
+          fields: ["ref", "name"],
+          orgOf: (p: { orgId: number }) => p.orgId,
+          eventId: (p: { fileId: number; ref: string }) => `${p.fileId}@${p.ref}`,
+        },
+        "tasks.completed": {
+          label: "A task is completed",
+          contract: tasksContract,
+          event: "completed",
+          fields: ["taskId", "projectId"],
+          orgOf: (p: { orgId: number }) => p.orgId,
+          eventId: (p: { taskId: number }) => `task-${p.taskId}`,
+        },
       },
       actions: {
         email: {
           label: "Send an email",
           params: ["to", "file"],
           run: async (actor, params) => {
-            await host.client(messagingContract).commands.send(actor, { to: String(params.to), template: "fileAdded", language: "en", vars: { file: String(params.file ?? ""), name: "" } });
+            await host
+              .client(messagingContract)
+              .commands.send(actor, { to: String(params.to), template: "fileAdded", language: "en", vars: { file: String(params.file ?? ""), name: "" } });
           },
         },
         notify: {
           label: "Notify a person's browsers",
           params: ["userId", "title", "body"],
           run: async (actor, params) => {
-            await host.client(pushContract).commands.notify(actor, { userIds: [Number(params.userId)], title: String(params.title), body: String(params.body ?? "") });
+            await host
+              .client(pushContract)
+              .commands.notify(actor, { userIds: [Number(params.userId)], title: String(params.title), body: String(params.body ?? "") });
           },
         },
       },
@@ -258,7 +301,12 @@ const host = createServerHost({
       // A local model on a CPU can take a while.
       timeoutMs: process.env.LLM_URL || process.env.OLLAMA_URL ? 120_000 : undefined,
       tasks: {
-        sessionNote: { id: "session-note", label: "Session note for a client", system: "Write a short, warm note to a client about today's session. Plain text, no headings.", facts: ["client", "topic"] },
+        sessionNote: {
+          id: "session-note",
+          label: "Session note for a client",
+          system: "Write a short, warm note to a client about today's session. Plain text, no headings.",
+          facts: ["client", "topic"],
+        },
         reply: { id: "reply", label: "Reply to a message", system: "Write a short, polite reply. Plain text.", facts: ["subject"] },
       },
       // The team's pages are the knowledge base: drafts can draw on them, and "Ask" answers from them.
@@ -302,7 +350,9 @@ app.get("/demo/people", async () => PEOPLE.map(({ id, name, title }) => ({ id, n
 app.post("/demo/notify-me", async (request) => {
   const userId = userOf(request);
   const caller: Caller = { userId, sessionId: sessionOf(userId) };
-  return host.client(pushContract).commands.notify(caller, { userIds: [userId], title: "Hello from the demo", body: "Push notifications work in this browser.", url: "/demo/settings" });
+  return host
+    .client(pushContract)
+    .commands.notify(caller, { userIds: [userId], title: "Hello from the demo", body: "Push notifications work in this browser.", url: "/demo/settings" });
 });
 
 host.jobs.start({ pollMs: 1000 });

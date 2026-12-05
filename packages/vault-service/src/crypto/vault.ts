@@ -28,11 +28,7 @@ export async function createPasswordUnlockMethod(
  * KEK - every method is an independent slot on one DEK, not a
  * re-encryption of the data.
  */
-export async function wrapDekForPassword(
-  dek: Buffer,
-  password: string,
-  params: KdfParams = DEFAULT_PASSWORD_KDF_PARAMS,
-): Promise<PasswordUnlockMethod> {
+export async function wrapDekForPassword(dek: Buffer, password: string, params: KdfParams = DEFAULT_PASSWORD_KDF_PARAMS): Promise<PasswordUnlockMethod> {
   const kdfSalt = generateSalt();
   const kek = await derivePasswordKek(password, kdfSalt, params);
   return { wrappedDek: wrapDek(dek, kek), kdfSalt, kdfParams: params };
@@ -42,10 +38,7 @@ export async function wrapDekForPassword(
  * Unlock: re-derive the KEK from the stored salt/params, then unwrap the
  * DEK. Throws if the password is wrong (GCM auth tag fails).
  */
-export async function unlockWithPassword(
-  password: string,
-  method: PasswordUnlockMethod,
-): Promise<Buffer> {
+export async function unlockWithPassword(password: string, method: PasswordUnlockMethod): Promise<Buffer> {
   const kek = await derivePasswordKek(password, method.kdfSalt, method.kdfParams);
   return unwrapDek(method.wrappedDek, kek);
 }

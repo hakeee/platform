@@ -37,7 +37,8 @@ async function setup(events: OperationEvent[]) {
     db: drizzle(new Database(":memory:")),
     vaultFor: () => undefined,
     requireVault: (_request, reply) => void reply.code(423).send({ error: "vault locked" }),
-    requireCaller: (request, reply) => (request.headers["x-user"] ? { userId: Number(request.headers["x-user"]), sessionId: "s" } : void reply.code(401).send({ error: "login required" })),
+    requireCaller: (request, reply) =>
+      request.headers["x-user"] ? { userId: Number(request.headers["x-user"]), sessionId: "s" } : void reply.code(401).send({ error: "login required" }),
     authorize: (_caller, action) => action !== "things:secret",
     onOperation: (e) => void events.push(e),
     logError: () => {},
@@ -52,7 +53,8 @@ describe("onOperation", () => {
   it("reports each browser call with its outcome, and nothing for calls refused before the operation", async () => {
     const events: OperationEvent[] = [];
     const app = await setup(events);
-    const call = (op: string, payload: object, user = "7") => app.inject({ method: "POST", url: `/m/things/rpc/${op}`, headers: user ? { "x-user": user } : {}, payload, remoteAddress: "10.0.0.5" });
+    const call = (op: string, payload: object, user = "7") =>
+      app.inject({ method: "POST", url: `/m/things/rpc/${op}`, headers: user ? { "x-user": user } : {}, payload, remoteAddress: "10.0.0.5" });
     await call("get", { id: 1 });
     await call("remove", { id: 2 });
     await call("secret", {});

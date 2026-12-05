@@ -23,7 +23,19 @@ const w = window as unknown as Record<string, unknown>;
 const define = (name: string, value: unknown) => Object.defineProperty(g, name, { value, configurable: true, writable: true });
 
 // Node has its own Event, EventTarget and friends, but React dispatches on happy-dom's nodes, so these must be happy-dom's.
-for (const name of ["document", "navigator", "location", "history", "Event", "EventTarget", "CustomEvent", "MessageEvent", "AbortController", "AbortSignal", "DOMException"]) {
+for (const name of [
+  "document",
+  "navigator",
+  "location",
+  "history",
+  "Event",
+  "EventTarget",
+  "CustomEvent",
+  "MessageEvent",
+  "AbortController",
+  "AbortSignal",
+  "DOMException",
+]) {
   define(name, w[name]);
 }
 for (const name of ["getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame", "matchMedia", "scrollTo"]) {

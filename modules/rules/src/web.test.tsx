@@ -17,7 +17,10 @@ const docsContract = defineContract({
   commands: { attach: { input: z.object({ id: z.number(), ref: z.string(), name: z.string(), orgId: z.number() }), output: z.object({}), vault: false } },
   events: { attached: z.object({ id: z.number(), ref: z.string(), name: z.string(), orgId: z.number() }) },
 });
-const docs = defineServerModule({ contract: docsContract, implement: (ctx) => ({ commands: { attach: async (call, p) => (await ctx.emit(call, "attached", p), {}) } }) });
+const docs = defineServerModule({
+  contract: docsContract,
+  implement: (ctx) => ({ commands: { attach: async (call, p) => (await ctx.emit(call, "attached", p), {}) } }),
+});
 
 let emailed: { to: string; text: string }[] = [];
 let failing = false;
@@ -31,7 +34,16 @@ function setup(access?: (caller: { userId: number }, action: string) => boolean)
     [
       docs,
       createRulesServer({
-        triggers: { "docs.attached": { label: "Připojen dokument", contract: docsContract, event: "attached", fields: ["ref", "name"], orgOf: (p: { orgId: number }) => p.orgId, eventId: (p: { id: number; ref: string }) => `${p.id}@${p.ref}` } },
+        triggers: {
+          "docs.attached": {
+            label: "Připojen dokument",
+            contract: docsContract,
+            event: "attached",
+            fields: ["ref", "name"],
+            orgOf: (p: { orgId: number }) => p.orgId,
+            eventId: (p: { id: number; ref: string }) => `${p.id}@${p.ref}`,
+          },
+        },
         actions: {
           email: {
             label: "Poslat e-mail",
@@ -110,7 +122,12 @@ describe("rules page", () => {
 
   it("shows a rule that switched itself off, and switches it back on", async () => {
     const { rules, documents, as, web } = setup();
-    const saved = await rules.commands.save(as(2, 1), { name: "Vše", trigger: "docs.attached", conditions: [], actions: [{ type: "email", params: { to: "x", text: "y" } }] });
+    const saved = await rules.commands.save(as(2, 1), {
+      name: "Vše",
+      trigger: "docs.attached",
+      conditions: [],
+      actions: [{ type: "email", params: { to: "x", text: "y" } }],
+    });
     failing = true;
     await documents.commands.attach(as(2, 1), { id: 1, ref: "a", name: "a", orgId: 1 });
     await documents.commands.attach(as(2, 1), { id: 2, ref: "a", name: "a", orgId: 1 });
@@ -127,7 +144,12 @@ describe("rules page", () => {
 
   it("edits and deletes rules", async () => {
     const { rules, as, web } = setup();
-    const saved = await rules.commands.save(as(2, 1), { name: "Staré", trigger: "docs.attached", conditions: [{ path: "ref", op: "in", value: ["client:4", 5] }], actions: [{ type: "email", params: { to: "x", text: "y" } }] });
+    const saved = await rules.commands.save(as(2, 1), {
+      name: "Staré",
+      trigger: "docs.attached",
+      conditions: [{ path: "ref", op: "in", value: ["client:4", 5] }],
+      actions: [{ type: "email", params: { to: "x", text: "y" } }],
+    });
     web.remount();
     await click(await until(() => button("Upravit", rule(saved.id))));
     expect(byLabel<HTMLInputElement>("Hodnota").value).toBe("client:4, 5");
@@ -145,7 +167,12 @@ describe("rules page", () => {
 
   it("shows rules read-only to people who may not change them", async () => {
     const { rules, as, web } = setup((caller, action) => caller.userId === 1 || action !== "rules:save");
-    await rules.commands.save(as(1, 1), { name: "Vše", trigger: "docs.attached", conditions: [], actions: [{ type: "email", params: { to: "x", text: "y" } }] });
+    await rules.commands.save(as(1, 1), {
+      name: "Vše",
+      trigger: "docs.attached",
+      conditions: [],
+      actions: [{ type: "email", params: { to: "x", text: "y" } }],
+    });
     web.remount();
     await until(() => expect(text()).toContain("Vše"));
     expect(text()).not.toContain("Nové pravidlo");

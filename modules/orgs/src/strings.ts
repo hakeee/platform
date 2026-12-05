@@ -27,7 +27,8 @@ export const orgsStrings = defineCatalog(
     back: "All organizations",
     details: "Details",
     divisions: "Divisions",
-    "divisions.hint": "Parts of the organization, like a training centre and a seminar team. Each member works in some of them, or in the whole organization. Apps use them to split lists and pickers (one division's projects, people or schedule); with one active division or none, they don't show them at all.",
+    "divisions.hint":
+      "Parts of the organization, like a training centre and a seminar team. Each member works in some of them, or in the whole organization. Apps use them to split lists and pickers (one division's projects, people or schedule); with one active division or none, they don't show them at all.",
     noOneHere: "Nobody yet: give members this division under Members.",
     worksIn: "Works in {divisions}",
     noDivisions: "No divisions.",
@@ -80,7 +81,8 @@ export const orgsStrings = defineCatalog(
       back: "Všechny organizace",
       details: "Údaje",
       divisions: "Pobočky",
-      "divisions.hint": "Části organizace, např. výcvikové centrum a tým seminářů. Každý člen pracuje v některých z nich, nebo v celé organizaci. Aplikace podle nich dělí seznamy a výběry (projekty, lidi či rozvrh jedné pobočky); s jednou aktivní pobočkou nebo žádnou je vůbec nezobrazují.",
+      "divisions.hint":
+        "Části organizace, např. výcvikové centrum a tým seminářů. Každý člen pracuje v některých z nich, nebo v celé organizaci. Aplikace podle nich dělí seznamy a výběry (projekty, lidi či rozvrh jedné pobočky); s jednou aktivní pobočkou nebo žádnou je vůbec nezobrazují.",
       noOneHere: "Zatím nikdo: pobočku členům přidělíte v části Členové.",
       worksIn: "Pracuje v: {divisions}",
       noDivisions: "Žádné pobočky.",

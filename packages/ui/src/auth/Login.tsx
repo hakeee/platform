@@ -69,8 +69,8 @@ function PasswordLogin() {
         : login.error instanceof ApiError && login.error.status === 400
           ? `${login.error.message[0]?.toUpperCase() ?? ""}${login.error.message.slice(1)}.`
           : login.isError
-        ? "Couldn't reach the server - try again."
-        : null;
+            ? "Couldn't reach the server - try again."
+            : null;
 
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center p-6">

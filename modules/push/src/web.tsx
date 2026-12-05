@@ -25,13 +25,22 @@ interface BrowserSubscription {
   unsubscribe(): Promise<boolean>;
 }
 interface Browser {
-  registration(): Promise<{ pushManager: { getSubscription(): Promise<BrowserSubscription | null>; subscribe(options: { userVisibleOnly: true; applicationServerKey: Uint8Array<ArrayBuffer> }): Promise<BrowserSubscription> } }>;
+  registration(): Promise<{
+    pushManager: {
+      getSubscription(): Promise<BrowserSubscription | null>;
+      subscribe(options: { userVisibleOnly: true; applicationServerKey: Uint8Array<ArrayBuffer> }): Promise<BrowserSubscription>;
+    };
+  }>;
   permission(): NotificationPermission;
   requestPermission(): Promise<NotificationPermission>;
 }
 
 function browser(): Browser | null {
-  const g = globalThis as { navigator?: { serviceWorker?: { ready: Promise<unknown> } }; PushManager?: unknown; Notification?: { permission: NotificationPermission; requestPermission(): Promise<NotificationPermission> } };
+  const g = globalThis as {
+    navigator?: { serviceWorker?: { ready: Promise<unknown> } };
+    PushManager?: unknown;
+    Notification?: { permission: NotificationPermission; requestPermission(): Promise<NotificationPermission> };
+  };
   const worker = g.navigator?.serviceWorker;
   const notification = g.Notification;
   if (!worker || !g.PushManager || !notification) return null;
@@ -44,7 +53,10 @@ function browser(): Browser | null {
 
 /** A VAPID key (base64url) as the bytes `pushManager.subscribe` wants. */
 export function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {
-  const base64 = base64url.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(base64url.length / 4) * 4, "=");
+  const base64 = base64url
+    .replace(/-/g, "+")
+    .replace(/_/g, "/")
+    .padEnd(Math.ceil(base64url.length / 4) * 4, "=");
   return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 }
 

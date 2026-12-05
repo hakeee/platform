@@ -52,10 +52,20 @@ type SentInvite = { link: string | null; expiresAt: string; emailed: boolean };
 /** Badges for where someone's login stands: an open or lapsed invite, or no second factor yet. */
 function loginBadges(u: User) {
   if (u.invite && !u.login) {
-    if (u.invite.state === "pending") return <Badge variant="outline" title={`Link works until ${formatDate(u.invite.expiresAt)}`}>invited</Badge>;
+    if (u.invite.state === "pending")
+      return (
+        <Badge variant="outline" title={`Link works until ${formatDate(u.invite.expiresAt)}`}>
+          invited
+        </Badge>
+      );
     return <Badge variant="destructive">{u.invite.state === "expired" ? "invite expired" : "invite revoked"}</Badge>;
   }
-  if (u.login && u.mfa === false) return <Badge variant="outline" title="Asked to set up two-step login at the next login, where it's required">no two-step login</Badge>;
+  if (u.login && u.mfa === false)
+    return (
+      <Badge variant="outline" title="Asked to set up two-step login at the next login, where it's required">
+        no two-step login
+      </Badge>
+    );
   return null;
 }
 
@@ -111,7 +121,11 @@ export function UsersPage() {
                   {u.disabled && <Badge variant="destructive">disabled</Badge>}
                   {loginBadges(u)}
                   {u.roles.map((r) => (
-                    <Badge key={`${r.name}-${r.source}`} variant={r.source === "oidc" ? "outline" : "secondary"} title={r.source === "oidc" ? "From the identity provider" : undefined}>
+                    <Badge
+                      key={`${r.name}-${r.source}`}
+                      variant={r.source === "oidc" ? "outline" : "secondary"}
+                      title={r.source === "oidc" ? "From the identity provider" : undefined}
+                    >
                       {r.name}
                       {r.source === "oidc" && " (IdP)"}
                     </Badge>
@@ -241,7 +255,13 @@ function ManageUserDialog({
                   </Button>
                 )}
                 {canRevokeInvite && (
-                  <Button type="button" variant="secondary" size="sm" disabled={revokeInvite.isPending} onClick={() => revokeInvite.mutate({ userId: user.id })}>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={revokeInvite.isPending}
+                    onClick={() => revokeInvite.mutate({ userId: user.id })}
+                  >
                     Revoke invite
                   </Button>
                 )}
@@ -264,7 +284,10 @@ function ManageUserDialog({
                     variant="secondary"
                     size="sm"
                     disabled={resetMfa.isPending}
-                    onClick={() => confirm(`Reset ${user.displayName}'s two-step login? Their authenticator apps, passkeys and recovery codes stop working.`) && resetMfa.mutate({ userId: user.id })}
+                    onClick={() =>
+                      confirm(`Reset ${user.displayName}'s two-step login? Their authenticator apps, passkeys and recovery codes stop working.`) &&
+                      resetMfa.mutate({ userId: user.id })
+                    }
                   >
                     Reset two-step login
                   </Button>
@@ -320,7 +343,10 @@ function ManageUserDialog({
                     variant="destructive"
                     size="sm"
                     disabled={disable.isPending}
-                    onClick={() => confirm(`Disable ${user.displayName}? They're logged out everywhere and can't log in until enabled.`) && disable.mutate({ userId: user.id })}
+                    onClick={() =>
+                      confirm(`Disable ${user.displayName}? They're logged out everywhere and can't log in until enabled.`) &&
+                      disable.mutate({ userId: user.id })
+                    }
                   >
                     Disable account
                   </Button>
@@ -347,7 +373,12 @@ function ManageUserDialog({
 
 /** What an admin sees after inviting: sent, or the link to pass on (shown once). */
 function InviteSent({ invite, email }: { invite: SentInvite; email: string }) {
-  if (invite.emailed) return <p className="text-sm text-muted-foreground">Invite emailed to {email}. The link works once, until {formatDate(invite.expiresAt)}.</p>;
+  if (invite.emailed)
+    return (
+      <p className="text-sm text-muted-foreground">
+        Invite emailed to {email}. The link works once, until {formatDate(invite.expiresAt)}.
+      </p>
+    );
   return (
     <div className="flex flex-col gap-2">
       <p className="text-sm text-muted-foreground">
@@ -383,8 +414,8 @@ function CreateUserDialog({ roleOptions, settings, onClose }: { roleOptions: { n
               <DialogTitle>{create.data.invite ? "Invited" : "Account created"}</DialogTitle>
               {!create.data.invite && (
                 <DialogDescription>
-                  Give {email} this temporary password. They can change it on the Security page, and they'll choose their own vault passphrase -
-                  you can't read their data.
+                  Give {email} this temporary password. They can change it on the Security page, and they'll choose their own vault passphrase - you can't read
+                  their data.
                 </DialogDescription>
               )}
             </DialogHeader>

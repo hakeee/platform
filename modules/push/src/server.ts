@@ -58,14 +58,19 @@ export function createPushServer(options: PushOptions) {
           if (row) keys = { publicKey: row.publicKey, privateKey: row.privateKey };
           else {
             keys = generateVAPIDKeys();
-            db.insert(pushVapid).values({ id: 1, ...keys }).run();
+            db.insert(pushVapid)
+              .values({ id: 1, ...keys })
+              .run();
           }
         }
         sender ??= options.sender
           ? options.sender(keys)
           : {
               send: async (sub, payload) => {
-                await sendNotification(sub, payload, { TTL: 3600, vapidDetails: { subject: options.subject, publicKey: keys!.publicKey, privateKey: keys!.privateKey } });
+                await sendNotification(sub, payload, {
+                  TTL: 3600,
+                  vapidDetails: { subject: options.subject, publicKey: keys!.publicKey, privateKey: keys!.privateKey },
+                });
               },
             };
         return { keys, sender };
@@ -93,7 +98,9 @@ export function createPushServer(options: PushOptions) {
             return { devices: devices(call.userId) };
           },
           unsubscribe: (call, { endpoint }) => {
-            db.delete(pushSubscription).where(and(eq(pushSubscription.endpoint, endpoint), eq(pushSubscription.userId, call.userId))).run();
+            db.delete(pushSubscription)
+              .where(and(eq(pushSubscription.endpoint, endpoint), eq(pushSubscription.userId, call.userId)))
+              .run();
             return { devices: devices(call.userId) };
           },
           notify: async (_call, { userIds, title, body, url, tag }) => {

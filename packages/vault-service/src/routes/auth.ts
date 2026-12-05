@@ -6,12 +6,7 @@ import { z } from "zod";
 import { createAttemptLimiter, ipBucket, MIN_SECRET_LENGTH, type AttemptLimit } from "../attemptLimiter.js";
 import { createDeviceCookies, deriveDeviceKey } from "../auth/device.js";
 import { auditor, securityNotifier, type AuditHandler, type AuthAuditEvent, type SecurityEventHandler } from "../securityEvents.js";
-import {
-  buildAuthorizationRequest,
-  createOidcClient,
-  handleOidcCallback,
-  type OidcConfig,
-} from "../auth/oidc.js";
+import { buildAuthorizationRequest, createOidcClient, handleOidcCallback, type OidcConfig } from "../auth/oidc.js";
 import { hashPassword, verifyPasswordHash } from "../auth/password.js";
 import { resolveOidcAccount, type OidcLoginError } from "../auth/accountResolution.js";
 import type { AuthMode } from "../auth/mode.js";
@@ -37,7 +32,10 @@ const claimedName = (claims: Record<string, unknown> | undefined) => {
 
 const loginBodySchema = z.object({ email: z.email(), password: z.string().min(1) });
 const acceptInviteBodySchema = z.object({ password: z.string().min(MIN_SECRET_LENGTH, `choose a password of at least ${MIN_SECRET_LENGTH} characters`) });
-const changePasswordBodySchema = z.object({ currentPassword: z.string().min(1), newPassword: z.string().min(MIN_SECRET_LENGTH, `at least ${MIN_SECRET_LENGTH} characters`) });
+const changePasswordBodySchema = z.object({
+  currentPassword: z.string().min(1),
+  newPassword: z.string().min(MIN_SECRET_LENGTH, `at least ${MIN_SECRET_LENGTH} characters`),
+});
 
 /** Handed to `onLogin` after every successful login. */
 export interface LoginEvent {
@@ -148,8 +146,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
   const invites = createInviteStore(db);
   // Invite tokens are unguessable; this only keeps someone from hammering the lookup.
   const inviteMisses = createAttemptLimiter({ max: 20, windowMs: 15 * 60_000 });
-  const mayLinkByEmail = async (userId: number) =>
-    typeof config.linkByEmail === "function" ? await config.linkByEmail(userId) : config.linkByEmail !== false;
+  const mayLinkByEmail = async (userId: number) => (typeof config.linkByEmail === "function" ? await config.linkByEmail(userId) : config.linkByEmail !== false);
   const oidcMfaOk = (claims: Record<string, unknown>) =>
     !config.oidcRequireMfa || (typeof config.oidcRequireMfa === "function" ? config.oidcRequireMfa(claims) : amrShowsMfa(claims));
   const windowMs = config.loginLimits?.windowMs ?? 15 * 60_000;
@@ -168,8 +165,12 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
   const notify = securityNotifier(config.onSecurityEvent, (error) => logError(error));
   const record = auditor(config.onAudit, (error) => logError(error));
   /** An audit event from this request. */
-  const audit = (request: FastifyRequest, action: AuthAuditEvent["action"], outcome: AuthAuditEvent["outcome"], extra: Partial<Omit<AuthAuditEvent, "action" | "outcome" | "ip">> = {}) =>
-    record({ action, outcome, ip: request.ip, ...extra });
+  const audit = (
+    request: FastifyRequest,
+    action: AuthAuditEvent["action"],
+    outcome: AuthAuditEvent["outcome"],
+    extra: Partial<Omit<AuthAuditEvent, "action" | "outcome" | "ip">> = {},
+  ) => record({ action, outcome, ip: request.ip, ...extra });
   const bootstrapEmail = config.bootstrapEmail?.trim().toLowerCase() || undefined;
   /** Whether a login for an unknown account may create it. `verified`: the email is known to be the person's (OIDC). */
   const signupOpen = async (email: string | undefined, verified: boolean) => {
@@ -214,7 +215,14 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
   }
 
   /** A real login: fresh session id, a known-device cookie for password logins, then the app's onLogin. */
-  async function completeLogin(request: FastifyRequest, reply: FastifyReply, userId: number, created: boolean, provider: "local" | "oidc", claims?: Record<string, unknown>) {
+  async function completeLogin(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    userId: number,
+    created: boolean,
+    provider: "local" | "oidc",
+    claims?: Record<string, unknown>,
+  ) {
     const session = typedSession(request);
     unsetSessionKeys(session, MFA_SESSION_KEYS);
     startLogin(session, userId);
@@ -252,8 +260,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
   }
 
   /** Disabled accounts can't log in. Checked after the credentials, so it doesn't reveal which accounts exist. */
-  const isDisabled = async (userId: number) =>
-    Boolean((await db.select({ disabledAt: user.disabledAt }).from(user).where(eq(user.id, userId)))[0]?.disabledAt);
+  const isDisabled = async (userId: number) => Boolean((await db.select({ disabledAt: user.disabledAt }).from(user).where(eq(user.id, userId)))[0]?.disabledAt);
 
   return async function authRoutes(app: FastifyInstance) {
     app.setErrorHandler(routeErrorHandler);
@@ -282,7 +289,11 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       const ipKey = ipBucket(request.ip);
       const pairKey = `${accountKey} ${ipKey}`;
       // Any case: people type their address however they like.
-      const [existingUser] = await db.select().from(user).where(sql`lower(${user.email}) = ${accountKey}`).limit(1);
+      const [existingUser] = await db
+        .select()
+        .from(user)
+        .where(sql`lower(${user.email}) = ${accountKey}`)
+        .limit(1);
       // A browser this account logged in from before has its own count, untouched by guessing elsewhere.
       const device = existingUser ? devices.read(request, existingUser.id) : undefined;
       const wait = device
@@ -387,7 +398,10 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         reply.code(401).send({ error: "wrong password" });
         return;
       }
-      await db.update(userIdentity).set({ passwordHash: await hashPassword(newPassword) }).where(eq(userIdentity.id, identity.id));
+      await db
+        .update(userIdentity)
+        .set({ passwordHash: await hashPassword(newPassword) })
+        .where(eq(userIdentity.id, identity.id));
       // Whoever else is logged in with the old password is out; this session carries on.
       endOtherSessions(db, session, userId);
       sessionCache?.dropUser(userId, sessionId);
@@ -441,7 +455,11 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     app.get<{ Params: { token: string } }>("/invites/:token", async (request, reply) => {
       const invite = openInvite(request, reply, request.params.token);
       if (!invite) return;
-      const row = db.select({ email: user.email, displayName: user.displayName, disabledAt: user.disabledAt }).from(user).where(eq(user.id, invite.userId)).get();
+      const row = db
+        .select({ email: user.email, displayName: user.displayName, disabledAt: user.disabledAt })
+        .from(user)
+        .where(eq(user.id, invite.userId))
+        .get();
       if (!row || row.disabledAt) return reply.code(404).send({ error: "this invite link has expired or was already used - ask for a new one" });
       return { mode, email: row.email, displayName: row.displayName, expiresAt: invite.expiresAt.toISOString() };
     });
@@ -524,23 +542,19 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
 
       // Before anything else, on every login: the IdP still lets this person in, and (if required) with a second factor.
       if (!claims.isAuthorized) return refuseOidc(request, reply, 403, "not-authorized", "not authorized");
-      if (!oidcMfaOk(claims.raw ?? {})) return refuseOidc(request, reply, 403, "mfa-required", "this app needs two-step login - set it up at your identity provider");
+      if (!oidcMfaOk(claims.raw ?? {}))
+        return refuseOidc(request, reply, 403, "mfa-required", "this app needs two-step login - set it up at your identity provider");
 
       const inviteToken = session.get("inviteToken");
       unsetSessionKeys(session, ["inviteToken"]);
       const invite = inviteToken ? invites.find(inviteToken) : undefined;
-      if (inviteToken && !invite) return refuseOidc(request, reply, 404, "invite-invalid", "this invite link has expired or was already used - ask for a new one");
+      if (inviteToken && !invite)
+        return refuseOidc(request, reply, 404, "invite-invalid", "this invite link has expired or was already used - ask for a new one");
 
       const [existingIdentity] = await db
         .select()
         .from(userIdentity)
-        .where(
-          and(
-            eq(userIdentity.provider, "oidc"),
-            eq(userIdentity.issuer, claims.issuer),
-            eq(userIdentity.subject, claims.subject),
-          ),
-        );
+        .where(and(eq(userIdentity.provider, "oidc"), eq(userIdentity.issuer, claims.issuer), eq(userIdentity.subject, claims.subject)));
 
       // user.email is unique, so a match here is unambiguously "the same
       // person" regardless of which provider created that row - switching

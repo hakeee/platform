@@ -31,11 +31,7 @@ export function tablesOf(schema: Readonly<Record<string, unknown>> | undefined):
  *    the module or the host lists it as global: forgetting it would leak
  *    one org's rows to another.
  */
-export function checkTables(
-  modules: readonly TableOwner[],
-  sharedTables: readonly string[],
-  orgs?: { readonly globalTables: readonly string[] },
-): void {
+export function checkTables(modules: readonly TableOwner[], sharedTables: readonly string[], orgs?: { readonly globalTables: readonly string[] }): void {
   const ownerOf = new Map<string, string>();
   for (const module of modules) {
     for (const table of tablesOf(module.schema)) {
@@ -57,9 +53,7 @@ export function checkTables(
 
       const prefix = `${module.id.replaceAll("-", "_")}_`;
       if (!name.startsWith(prefix) && !module.legacyTableNames?.includes(name)) {
-        throw new ModuleCompositionError(
-          `"${module.id}" table "${name}" must be named "${prefix}..." (or listed in legacyTableNames)`,
-        );
+        throw new ModuleCompositionError(`"${module.id}" table "${name}" must be named "${prefix}..." (or listed in legacyTableNames)`);
       }
     }
   }
@@ -77,9 +71,7 @@ export function checkTables(
         if (sharedTables.includes(target)) continue;
         const targetOwner = ownerOf.get(target);
         if (targetOwner && allowedOwners.has(targetOwner)) continue;
-        const why = targetOwner
-          ? byId.get(targetOwner) && `"${module.id}" doesn't require module "${targetOwner}"`
-          : `no module owns "${target}"`;
+        const why = targetOwner ? byId.get(targetOwner) && `"${module.id}" doesn't require module "${targetOwner}"` : `no module owns "${target}"`;
         throw new ModuleCompositionError(`"${module.id}" table "${config.name}" has a foreign key to "${target}": ${why}`);
       }
     }

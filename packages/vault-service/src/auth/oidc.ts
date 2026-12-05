@@ -39,10 +39,7 @@ export async function createOidcClient(config: OidcConfig): Promise<client.Confi
   return client.discovery(new URL(config.issuerUrl), config.clientId, config.clientSecret);
 }
 
-export async function buildAuthorizationRequest(
-  oidcClient: client.Configuration,
-  config: OidcConfig,
-): Promise<OidcAuthorizationRequest> {
+export async function buildAuthorizationRequest(oidcClient: client.Configuration, config: OidcConfig): Promise<OidcAuthorizationRequest> {
   const codeVerifier = client.randomPKCECodeVerifier();
   const codeChallenge = await client.calculatePKCECodeChallenge(codeVerifier);
   const state = client.randomState();
@@ -67,11 +64,7 @@ export async function buildAuthorizationRequest(
  * this function itself has no opinion on what "authorized" means for any
  * particular identity provider.
  */
-export async function handleOidcCallback(
-  oidcClient: client.Configuration,
-  config: OidcConfig,
-  params: OidcCallbackParams,
-): Promise<OidcClaims> {
+export async function handleOidcCallback(oidcClient: client.Configuration, config: OidcConfig, params: OidcCallbackParams): Promise<OidcClaims> {
   const tokens = await client.authorizationCodeGrant(oidcClient, params.currentUrl, {
     pkceCodeVerifier: params.codeVerifier,
     expectedState: params.expectedState,

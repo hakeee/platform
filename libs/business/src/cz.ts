@@ -25,14 +25,24 @@ export function czechAccountToIban(text: string): string | null {
 }
 
 /** The variable symbol: a document number's digits, at most 10 (the last ones), no leading zeros. */
-export const variableSymbolOf = (number: string) => number.replace(/\D/g, "").slice(-10).replace(/^0+(?=\d)/, "");
+export const variableSymbolOf = (number: string) =>
+  number
+    .replace(/\D/g, "")
+    .slice(-10)
+    .replace(/^0+(?=\d)/, "");
 
 /**
  * QR Platba (Short Payment Descriptor, SPAYD 1.0): `SPD*1.0*ACC:CZ…*AM:1950.00*CC:CZK*X-VS:…`.
  * Every Czech banking app reads it; Slovak apps don't (they use PAY by square).
  */
 export function spayd(request: PaymentRequest): string {
-  const fields = ["SPD", "1.0", `ACC:${normalizeIban(request.iban)}${request.bic ? `+${request.bic.replace(/\s/g, "").toUpperCase()}` : ""}`, `AM:${request.amount.toFixed(2)}`, `CC:${request.currency}`];
+  const fields = [
+    "SPD",
+    "1.0",
+    `ACC:${normalizeIban(request.iban)}${request.bic ? `+${request.bic.replace(/\s/g, "").toUpperCase()}` : ""}`,
+    `AM:${request.amount.toFixed(2)}`,
+    `CC:${request.currency}`,
+  ];
   if (request.dueDate) fields.push(`DT:${request.dueDate.replaceAll("-", "")}`);
   const message = request.message && asciiText(request.message, 60, "*");
   if (message) fields.push(`MSG:${message}`);

@@ -31,8 +31,7 @@ export function useLogin(): UseMutationResult<LoginResult, Error, { email: strin
   const client = useVaultServiceClient();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ email, password }) =>
-      client.request("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+    mutationFn: ({ email, password }) => client.request("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["vaultService", "authStatus"] });
     },
@@ -111,8 +110,7 @@ export function useUnlockWithRecoveryKey(): UseMutationResult<{ status: string }
   const client = useVaultServiceClient();
   const invalidate = useInvalidateVaultStatus();
   return useMutation({
-    mutationFn: (recoveryKey: string) =>
-      client.request("/vault/unlock-with-recovery", { method: "POST", body: JSON.stringify({ recoveryKey }) }),
+    mutationFn: (recoveryKey: string) => client.request("/vault/unlock-with-recovery", { method: "POST", body: JSON.stringify({ recoveryKey }) }),
     onSuccess: invalidate,
   });
 }
@@ -132,8 +130,7 @@ export function useRegisterRecoveryKey(): UseMutationResult<{ status: string }, 
   const client = useVaultServiceClient();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (recoveryKey: string) =>
-      client.request("/vault/methods/recovery", { method: "POST", body: JSON.stringify({ recoveryKey }) }),
+    mutationFn: (recoveryKey: string) => client.request("/vault/methods/recovery", { method: "POST", body: JSON.stringify({ recoveryKey }) }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["vaultService"] });
     },
@@ -165,8 +162,7 @@ export function useRevokeVaultMethod(): UseMutationResult<{ status: string }, Er
 export function useChangePassword(): UseMutationResult<{ status: string }, Error, string> {
   const client = useVaultServiceClient();
   return useMutation({
-    mutationFn: (newPassword: string) =>
-      client.request("/vault/methods/password", { method: "PUT", body: JSON.stringify({ newPassword }) }),
+    mutationFn: (newPassword: string) => client.request("/vault/methods/password", { method: "PUT", body: JSON.stringify({ newPassword }) }),
   });
 }
 
@@ -201,7 +197,10 @@ export function useVerifyTotp(): UseMutationResult<{ status: string }, Error, st
 export function useVerifyRecoveryCode(): UseMutationResult<{ status: string; recoveryCodesLeft: number }, Error, string> {
   const client = useVaultServiceClient();
   const done = useAfterMfaStep();
-  return useMutation({ mutationFn: (code) => client.request("/auth/mfa/verify/recovery", { method: "POST", body: JSON.stringify({ code }) }), onSuccess: done });
+  return useMutation({
+    mutationFn: (code) => client.request("/auth/mfa/verify/recovery", { method: "POST", body: JSON.stringify({ code }) }),
+    onSuccess: done,
+  });
 }
 
 /** The second step with a login passkey (any authenticator; no PRF needed). */

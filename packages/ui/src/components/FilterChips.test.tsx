@@ -5,7 +5,18 @@ import { FilterChips } from "./FilterChips.js";
 describe("FilterChips", () => {
   it("filters to a chip and back to any", () => {
     const onChange = vi.fn();
-    render(<FilterChips label="Level" anyLabel="Any level" value="beginners" options={[{ value: "beginners", label: "Beginners" }, { value: "advanced", label: "Advanced" }]} onChange={onChange} />);
+    render(
+      <FilterChips
+        label="Level"
+        anyLabel="Any level"
+        value="beginners"
+        options={[
+          { value: "beginners", label: "Beginners" },
+          { value: "advanced", label: "Advanced" },
+        ]}
+        onChange={onChange}
+      />,
+    );
     expect(screen.getByRole("radio", { name: "Beginners" })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(screen.getByRole("radio", { name: "Advanced" }));
     fireEvent.click(screen.getByRole("radio", { name: "Any level" }));

@@ -30,7 +30,9 @@ describe("policy statements in words", () => {
     expect(conditionPresets({ type: "iam:person", attributes: ["iam:orgs", "iam:roles"] })).toEqual([
       { label: "orgs includes my organization", key: "iam:orgs", value: MY_ORG },
     ]);
-    expect(describeStatement({ effect: "allow", actions: ["iam:people"], conditions: { "iam:orgs": MY_ORG } })).toBe("Allow iam:people where orgs is your organization");
+    expect(describeStatement({ effect: "allow", actions: ["iam:people"], conditions: { "iam:orgs": MY_ORG } })).toBe(
+      "Allow iam:people where orgs is your organization",
+    );
   });
 });
 

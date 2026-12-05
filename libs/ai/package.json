@@ -4,13 +4,34 @@
   "description": "Provider-agnostic AI drafting with consent, timeouts, redaction and audit hooks",
   "type": "module",
   "license": "MIT",
-  "exports": { ".": { "types": "./src/index.ts", "development": "./src/index.ts", "default": "./dist/index.js" } },
-  "files": ["dist", "migrations", "!dist/**/*.test.*"],
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "development": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "migrations",
+    "!dist/**/*.test.*"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
-  "publishConfig": { "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } } },
-  "repository": { "type": "git", "url": "git+https://github.com/hakeee/platform.git", "directory": "libs/ai" }
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hakeee/platform.git",
+    "directory": "libs/ai"
+  }
 }

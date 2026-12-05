@@ -96,7 +96,10 @@ export function WeekGrid<E extends WeekGridEvent>({
       <div className="grid min-w-[44rem]" style={{ gridTemplateColumns: `3rem repeat(${days.length}, minmax(0, 1fr))` }}>
         <div className="border-b border-border" />
         {days.map((day) => (
-          <div key={day} className={cn("border-b border-l border-border px-2 py-2 text-center text-sm", day === today && "bg-primary/10 font-semibold text-primary")}>
+          <div
+            key={day}
+            className={cn("border-b border-l border-border px-2 py-2 text-center text-sm", day === today && "bg-primary/10 font-semibold text-primary")}
+          >
             {formatDate(day, { weekday: "short", day: "numeric" }, locale)}
           </div>
         ))}
@@ -121,14 +124,19 @@ export function WeekGrid<E extends WeekGridEvent>({
                   // Events are buttons on top; only the empty background counts.
                   if (e.target !== e.currentTarget && !(e.target as HTMLElement).dataset.slot) return;
                   const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
-                  const minutes = Math.floor(((first * 60 + (y / hourHeight) * 60) / slotMinutes)) * slotMinutes;
+                  const minutes = Math.floor((first * 60 + (y / hourHeight) * 60) / slotMinutes) * slotMinutes;
                   const clamped = Math.max(0, Math.min(minutes, 24 * 60 - slotMinutes));
                   onSlotClick(day, `${String(Math.floor(clamped / 60)).padStart(2, "0")}:${String(clamped % 60).padStart(2, "0")}`);
                 })
               }
             >
               {hours.map((h) => (
-                <div key={h} data-slot="1" className="pointer-events-none absolute inset-x-0 border-t border-border/60" style={{ top: (h - first) * hourHeight }} />
+                <div
+                  key={h}
+                  data-slot="1"
+                  className="pointer-events-none absolute inset-x-0 border-t border-border/60"
+                  style={{ top: (h - first) * hourHeight }}
+                />
               ))}
               {dayEvents.map((event) => {
                 const place = lanes.get(event.id) ?? { lane: 0, lanes: 1 };

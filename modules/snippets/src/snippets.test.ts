@@ -19,7 +19,10 @@ describe("snippets", () => {
     await snippets.commands.create(as(2, 2), { title: { en: "Other org" }, body: { en: "x" } });
     await snippets.commands.create(as(1, 1), { shared: true, title: { en: "Shared" }, body: { en: "For all" } });
 
-    expect((await snippets.queries.list(as(3, 1), {})).map((s) => [s.title.cs ?? s.title.en, s.shared])).toEqual([["Přivolání", false], ["Shared", true]]);
+    expect((await snippets.queries.list(as(3, 1), {})).map((s) => [s.title.cs ?? s.title.en, s.shared])).toEqual([
+      ["Přivolání", false],
+      ["Shared", true],
+    ]);
     expect((await snippets.queries.list(as(3, 2), {})).map((s) => s.title.en)).toEqual(["Other org", "Shared"]);
     expect(await snippets.queries.list(as(3, 1), { tag: "recall" })).toHaveLength(1);
     expect(await snippets.queries.list(as(3, 1), { search: "zavolání" })).toHaveLength(1);
@@ -53,7 +56,11 @@ describe("snippets", () => {
   it("keeps pages as blocks with their text alongside, and old snippets as blocks too", async () => {
     const { snippets, as } = setup();
     const old = await snippets.commands.create(as(2, 1), { title: { en: "Reply" }, body: { en: "Thanks!\nWe'll call.\n\n- one\n- two" } });
-    expect(old.content.en!.map((b) => [b.type, b.text])).toEqual([["paragraph", "Thanks!\nWe'll call."], ["bullet", "one"], ["bullet", "two"]]);
+    expect(old.content.en!.map((b) => [b.type, b.text])).toEqual([
+      ["paragraph", "Thanks!\nWe'll call."],
+      ["bullet", "one"],
+      ["bullet", "two"],
+    ]);
 
     const content: Block[] = [
       { id: "a", type: "heading1", text: "Recall" },
@@ -80,8 +87,13 @@ describe("snippets", () => {
     expect([a.sort, b.sort, c.sort]).toEqual([0, 1, 0]);
 
     await snippets.commands.place(as(2, 1), { id: b.id, parentId: a.id, index: 0 });
-    const tree = async () => (await snippets.queries.list(as(2, 1), {})).map((s) => [s.title.en, s.parentId === null ? null : (s.parentId === a.id ? "A" : s.parentId), s.sort]);
-    expect(await tree()).toEqual([["A", null, 0], ["B", "A", 0], ["C", "A", 1]]);
+    const tree = async () =>
+      (await snippets.queries.list(as(2, 1), {})).map((s) => [s.title.en, s.parentId === null ? null : s.parentId === a.id ? "A" : s.parentId, s.sort]);
+    expect(await tree()).toEqual([
+      ["A", null, 0],
+      ["B", "A", 0],
+      ["C", "A", 1],
+    ]);
     await expect(snippets.commands.place(as(2, 1), { id: a.id, parentId: b.id, index: 0 })).rejects.toThrow(/under itself/);
     const shared = await snippets.commands.create(as(1, 1), { shared: true, title: { en: "S" } });
     await expect(snippets.commands.place(as(2, 1), { id: b.id, parentId: shared.id, index: 0 })).rejects.toThrow(/same library/);
@@ -143,7 +155,14 @@ describe("blocks", () => {
       ["code", "code()", 0],
     ]);
     expect(blocksToText(blocks)).toBe("Plan\n\nIntro line\nsecond line\n☐ buy treats\n  - nested\n1. one\n2. two\n> quote\n\n———\n\ncode()");
-    expect(listNumbers([{ type: "numbered" }, { type: "bullet", indent: 1 }, { type: "numbered" }, { type: "paragraph" }, { type: "numbered" }])).toEqual([1, 0, 2, 0, 1]);
-    expect(linkedPages([{ id: "x", type: "paragraph", text: "see [[page:4]] and [[page:9]]" }, { id: "y", type: "page", text: "", pageId: 7 }]).sort()).toEqual([4, 7, 9]);
+    expect(listNumbers([{ type: "numbered" }, { type: "bullet", indent: 1 }, { type: "numbered" }, { type: "paragraph" }, { type: "numbered" }])).toEqual([
+      1, 0, 2, 0, 1,
+    ]);
+    expect(
+      linkedPages([
+        { id: "x", type: "paragraph", text: "see [[page:4]] and [[page:9]]" },
+        { id: "y", type: "page", text: "", pageId: 7 },
+      ]).sort(),
+    ).toEqual([4, 7, 9]);
   });
 });

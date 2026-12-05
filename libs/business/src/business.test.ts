@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { allowedVatRates, country, formatDocumentNumber, formatIban, ibanFromBban, isValidIban, numberFormatProblem, registeredCountries, seriesPeriod, totals, vatRatesOn, withoutVat } from "./index.js";
+import {
+  allowedVatRates,
+  country,
+  formatDocumentNumber,
+  formatIban,
+  ibanFromBban,
+  isValidIban,
+  numberFormatProblem,
+  registeredCountries,
+  seriesPeriod,
+  totals,
+  vatRatesOn,
+  withoutVat,
+} from "./index.js";
 import { czechAccountToIban, isValidIco, spayd, variableSymbolOf } from "./cz.js";
 import { epcQr } from "./eu.js";
 import { isValidOrgNumber, ocrReference } from "./se.js";
@@ -7,8 +20,22 @@ import { isValidSlovakIco } from "./sk.js";
 
 describe("money and VAT", () => {
   it("computes VAT per rate from each rate's base", () => {
-    const t = totals([{ quantity: 3, unitPrice: 333.33, vatRate: 21 }, { quantity: 1, unitPrice: 100, vatRate: 12 }], true);
-    expect(t).toEqual({ base: 1099.99, vat: 222, total: 1321.99, byRate: [{ rate: 21, base: 999.99, vat: 210 }, { rate: 12, base: 100, vat: 12 }] });
+    const t = totals(
+      [
+        { quantity: 3, unitPrice: 333.33, vatRate: 21 },
+        { quantity: 1, unitPrice: 100, vatRate: 12 },
+      ],
+      true,
+    );
+    expect(t).toEqual({
+      base: 1099.99,
+      vat: 222,
+      total: 1321.99,
+      byRate: [
+        { rate: 21, base: 999.99, vat: 210 },
+        { rate: 12, base: 100, vat: 12 },
+      ],
+    });
     expect(totals([{ quantity: 1, unitPrice: 500, vatRate: 21 }], false)).toEqual({ base: 500, vat: 0, total: 500, byRate: [] });
     expect(withoutVat(1210, 21)).toBe(1000);
   });
@@ -55,9 +82,9 @@ describe("Czech Republic", () => {
   });
 
   it("writes QR Platba", () => {
-    expect(spayd({ iban: "CZ6508000000192000145399", amount: 1950, currency: "CZK", reference: "20260007", message: "Faktura č. 20260007*", dueDate: "2026-12-14" })).toBe(
-      "SPD*1.0*ACC:CZ6508000000192000145399*AM:1950.00*CC:CZK*DT:20261214*MSG:Faktura c. 20260007*X-VS:20260007",
-    );
+    expect(
+      spayd({ iban: "CZ6508000000192000145399", amount: 1950, currency: "CZK", reference: "20260007", message: "Faktura č. 20260007*", dueDate: "2026-12-14" }),
+    ).toBe("SPD*1.0*ACC:CZ6508000000192000145399*AM:1950.00*CC:CZK*DT:20261214*MSG:Faktura c. 20260007*X-VS:20260007");
   });
 });
 
@@ -71,8 +98,23 @@ describe("other countries", () => {
 
   it("writes EPC QR codes with a structured reference or free text", () => {
     const base = { iban: "DE89 3704 0044 0532 0130 00", amount: 12.5, currency: "EUR", recipient: "Hundeschule Müller" };
-    expect(epcQr({ ...base, reference: "RF18 5390 0754 7034" }).split("\n")).toEqual(["BCD", "002", "1", "SCT", "", "Hundeschule Muller", "DE89370400440532013000", "EUR12.50", "", "RF18539007547034"]);
-    expect(epcQr({ ...base, message: "Invoice 7" }).split("\n").at(-1)).toBe("Invoice 7");
+    expect(epcQr({ ...base, reference: "RF18 5390 0754 7034" }).split("\n")).toEqual([
+      "BCD",
+      "002",
+      "1",
+      "SCT",
+      "",
+      "Hundeschule Muller",
+      "DE89370400440532013000",
+      "EUR12.50",
+      "",
+      "RF18539007547034",
+    ]);
+    expect(
+      epcQr({ ...base, message: "Invoice 7" })
+        .split("\n")
+        .at(-1),
+    ).toBe("Invoice 7");
     expect(() => epcQr({ ...base, currency: "CZK" })).toThrow(/euro/);
   });
 });

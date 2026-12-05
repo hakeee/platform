@@ -23,7 +23,11 @@ describe("fetchJson", () => {
   });
 
   it("turns problem details into a ProblemError with field errors", async () => {
-    respond(400, JSON.stringify({ title: "Invalid topology", status: 400, errors: [{ path: "$.nodes.a.kind", message: "unknown kind" }] }), "application/problem+json");
+    respond(
+      400,
+      JSON.stringify({ title: "Invalid topology", status: 400, errors: [{ path: "$.nodes.a.kind", message: "unknown kind" }] }),
+      "application/problem+json",
+    );
     const error = await fetchJson("/api/runs").catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ProblemError);
     const p = error as ProblemError;
@@ -34,7 +38,10 @@ describe("fetchJson", () => {
 
   it("reads ASP.NET's validation dictionary", () => {
     const p = new ProblemError(400, { title: "One or more validation errors occurred.", errors: { Name: ["Required", "Too short"] } });
-    expect(p.fieldErrors).toEqual([{ path: "Name", message: "Required" }, { path: "Name", message: "Too short" }]);
+    expect(p.fieldErrors).toEqual([
+      { path: "Name", message: "Required" },
+      { path: "Name", message: "Too short" },
+    ]);
   });
 
   it("falls back to the status line for non-JSON errors", async () => {

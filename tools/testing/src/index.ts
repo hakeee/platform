@@ -15,7 +15,10 @@ export interface TestCaller {
   orgId?: number;
 }
 
-export function createTestHost(modules: readonly AnyServerModule[], options: { users?: number; authorize?: Parameters<typeof createServerHost>[0]["authorize"] } = {}) {
+export function createTestHost(
+  modules: readonly AnyServerModule[],
+  options: { users?: number; authorize?: Parameters<typeof createServerHost>[0]["authorize"] } = {},
+) {
   const sqlite = new Database(":memory:");
   sqlite.exec("CREATE TABLE user (id INTEGER PRIMARY KEY, display_name TEXT NOT NULL, email TEXT NOT NULL, created_at INTEGER NOT NULL)");
   for (let i = 1; i <= (options.users ?? 3); i++) sqlite.prepare("INSERT INTO user VALUES (?, ?, ?, 0)").run(i, `User ${i}`, `u${i}@example.com`);

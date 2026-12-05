@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
-  addDays, datesIn, findClashes, freeStarts, indexOf, inWeek, mergeBusy, occurrences, onTurn, parseOccurrenceKey, rangeProblem, rotateRota, share, termDates, timeOf, todayIn, weekdayOf, zonedToUtc,
+  addDays,
+  datesIn,
+  findClashes,
+  freeStarts,
+  indexOf,
+  inWeek,
+  mergeBusy,
+  occurrences,
+  onTurn,
+  parseOccurrenceKey,
+  rangeProblem,
+  rotateRota,
+  share,
+  termDates,
+  timeOf,
+  todayIn,
+  weekdayOf,
+  zonedToUtc,
 } from "./index.js";
 
 describe("dates", () => {
@@ -68,7 +85,16 @@ describe("clashes and free time", () => {
 
   it("finds free starts and merges busy time", () => {
     expect(freeStarts({ from: 540, to: 720 }, [[600, 660]], 60).map(timeOf)).toEqual(["09:00", "11:00"]);
-    expect(mergeBusy([[600, 660], [540, 610], [700, 720]])).toEqual([[540, 660], [700, 720]]);
+    expect(
+      mergeBusy([
+        [600, 660],
+        [540, 610],
+        [700, 720],
+      ]),
+    ).toEqual([
+      [540, 660],
+      [700, 720],
+    ]);
   });
 
   it("converts wall-clock time in a zone to UTC, also across DST", () => {

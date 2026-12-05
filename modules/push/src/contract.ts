@@ -35,7 +35,13 @@ export const pushContract = defineContract({
     unsubscribe: { input: z.object({ endpoint: z.string().max(1000) }), output: z.object({ devices: z.number() }), vault: false },
     /** Sends to every browser of these users; gone subscriptions are removed. */
     notify: {
-      input: z.object({ userIds: z.array(z.number()).min(1).max(1000), title: z.string().max(120), body: z.string().max(500), url: z.string().max(500).optional(), tag: z.string().max(60).optional() }),
+      input: z.object({
+        userIds: z.array(z.number()).min(1).max(1000),
+        title: z.string().max(120),
+        body: z.string().max(500),
+        url: z.string().max(500).optional(),
+        tag: z.string().max(60).optional(),
+      }),
       output: z.object({ sent: z.number(), removed: z.number(), failed: z.number() }),
       vault: false,
       serverOnly: true,

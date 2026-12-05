@@ -27,7 +27,9 @@ export const user = sqliteTable("user", {
 
 export const userIdentity = sqliteTable("user_identity", {
   id: integer("id").primaryKey({ autoIncrement: true }),
-  userId: integer("user_id").notNull().references(() => user.id),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => user.id),
   provider: text("provider", { enum: ["local", "oidc"] }).notNull(),
   issuer: text("issuer"),
   subject: text("subject"),
@@ -36,7 +38,9 @@ export const userIdentity = sqliteTable("user_identity", {
 
 export const vaultUnlockMethod = sqliteTable("vault_unlock_method", {
   id: integer("id").primaryKey({ autoIncrement: true }),
-  userId: integer("user_id").notNull().references(() => user.id),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => user.id),
   method: text("method", { enum: ["password", "passkey", "recovery"] }).notNull(),
   label: blob("label", { mode: "buffer" }), // encrypted
   wrappedDek: blob("wrapped_dek", { mode: "buffer" }).notNull(),
@@ -58,7 +62,9 @@ export const vaultUnlockMethod = sqliteTable("vault_unlock_method", {
  */
 export const userMfaFactor = sqliteTable("user_mfa_factor", {
   id: integer("id").primaryKey({ autoIncrement: true }),
-  userId: integer("user_id").notNull().references(() => user.id),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => user.id),
   kind: text("kind", { enum: ["totp", "passkey", "recovery"] }).notNull(),
   label: text("label"),
   secret: blob("secret", { mode: "buffer" }), // totp only, encrypted
@@ -79,7 +85,9 @@ export const userMfaFactor = sqliteTable("user_mfa_factor", {
  */
 export const userInvite = sqliteTable("user_invite", {
   id: integer("id").primaryKey({ autoIncrement: true }),
-  userId: integer("user_id").notNull().references(() => user.id),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => user.id),
   tokenHash: text("token_hash").notNull().unique(),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),

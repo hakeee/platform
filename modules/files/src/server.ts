@@ -64,7 +64,10 @@ export function createFilesServer(options: FilesOptions) {
         sha256: r.sha256,
         uploadedBy: r.uploadedBy,
         createdAt: iso(r.createdAt),
-        links: links.filter((l) => l.fileId === r.id).map((l) => l.ref).sort(),
+        links: links
+          .filter((l) => l.fileId === r.id)
+          .map((l) => l.ref)
+          .sort(),
         archived: r.archived,
       });
       const mayAccess = async (call: Caller, ref: string, mode: "read" | "write") => {
@@ -77,7 +80,11 @@ export function createFilesServer(options: FilesOptions) {
       };
       /** A file in the caller's org they may read: uploader, manager, or access to any record it's attached to. */
       const fileFor = async (call: Caller, id: number) => {
-        const row = db.select().from(filesFile).where(and(eq(filesFile.id, id), eq(filesFile.orgId, orgOf(call)))).get();
+        const row = db
+          .select()
+          .from(filesFile)
+          .where(and(eq(filesFile.id, id), eq(filesFile.orgId, orgOf(call))))
+          .get();
         if (row) {
           if (row.uploadedBy === call.userId || (await ctx.can(call, "files:manageAll"))) return row;
           for (const l of linksOf([id])) if (await mayAccess(call, l.ref, "read")) return row;
@@ -91,20 +98,44 @@ export function createFilesServer(options: FilesOptions) {
       };
       /** Deletes bytes no row points at any more. */
       const collect = (orgId: number, sha: string) => {
-        if (!db.select().from(filesFile).where(and(eq(filesFile.orgId, orgId), eq(filesFile.sha256, sha))).get()) rmSync(pathOf(orgId, sha), { force: true });
+        if (
+          !db
+            .select()
+            .from(filesFile)
+            .where(and(eq(filesFile.orgId, orgId), eq(filesFile.sha256, sha)))
+            .get()
+        )
+          rmSync(pathOf(orgId, sha), { force: true });
       };
       const changed = (call: Caller, ref: string) => ctx.emit(call, "changed", { ref });
 
       ctx.privacy.handle("client", {
         export: (_call, clientId) => {
-          const ids = db.select().from(filesLink).where(eq(filesLink.ref, `${clientRef}:${clientId}`)).all().map((l) => l.fileId);
+          const ids = db
+            .select()
+            .from(filesLink)
+            .where(eq(filesLink.ref, `${clientRef}:${clientId}`))
+            .all()
+            .map((l) => l.fileId);
           const rows = ids.length ? db.select().from(filesFile).where(inArray(filesFile.id, ids)).all() : [];
-          return rows.length ? { files: rows.map((r) => ({ ...toDto(r), base64: existsSync(pathOf(r.orgId, r.sha256)) ? readFileSync(pathOf(r.orgId, r.sha256)).toString("base64") : null })) } : undefined;
+          return rows.length
+            ? {
+                files: rows.map((r) => ({
+                  ...toDto(r),
+                  base64: existsSync(pathOf(r.orgId, r.sha256)) ? readFileSync(pathOf(r.orgId, r.sha256)).toString("base64") : null,
+                })),
+              }
+            : undefined;
         },
         // Files attached only to the client go; files also attached elsewhere (e.g. an invoice) lose the client link.
         erase: (_call, clientId) => {
           const ref = `${clientRef}:${clientId}`;
-          const ids = db.select().from(filesLink).where(eq(filesLink.ref, ref)).all().map((l) => l.fileId);
+          const ids = db
+            .select()
+            .from(filesLink)
+            .where(eq(filesLink.ref, ref))
+            .all()
+            .map((l) => l.fileId);
           db.delete(filesLink).where(eq(filesLink.ref, ref)).run();
           let removed = 0;
           for (const r of ids.length ? db.select().from(filesFile).where(inArray(filesFile.id, ids)).all() : []) {
@@ -147,9 +178,19 @@ export function createFilesServer(options: FilesOptions) {
         queries: {
           list: async (call, { ref, includeArchived }) => {
             await requireRef(call, ref, "read");
-            const ids = db.select().from(filesLink).where(eq(filesLink.ref, ref)).all().map((l) => l.fileId);
+            const ids = db
+              .select()
+              .from(filesLink)
+              .where(eq(filesLink.ref, ref))
+              .all()
+              .map((l) => l.fileId);
             if (!ids.length) return [];
-            const rows = db.select().from(filesFile).where(and(inArray(filesFile.id, ids), eq(filesFile.orgId, orgOf(call)))).all().filter((r) => includeArchived || !r.archived);
+            const rows = db
+              .select()
+              .from(filesFile)
+              .where(and(inArray(filesFile.id, ids), eq(filesFile.orgId, orgOf(call))))
+              .all()
+              .filter((r) => includeArchived || !r.archived);
             const links = linksOf(rows.map((r) => r.id));
             return rows.sort((a, b) => b.createdAt - a.createdAt).map((r) => toDto(r, links));
           },
@@ -181,7 +222,11 @@ export function createFilesServer(options: FilesOptions) {
               writeFileSync(`${target}.part`, data);
               renameSync(`${target}.part`, target);
             }
-            const row = db.insert(filesFile).values({ orgId, name: name.replace(/[/\\\0]/g, "_"), mimeType: type, size: data.length, sha256: sha, uploadedBy: call.userId, createdAt: now() }).returning().get();
+            const row = db
+              .insert(filesFile)
+              .values({ orgId, name: name.replace(/[/\\\0]/g, "_"), mimeType: type, size: data.length, sha256: sha, uploadedBy: call.userId, createdAt: now() })
+              .returning()
+              .get();
             db.insert(filesLink).values({ fileId: row.id, orgId, ref }).run();
             await ctx.emit(call, "attached", { fileId: row.id, ref, orgId, name: row.name });
             await changed(call, ref);
@@ -198,13 +243,16 @@ export function createFilesServer(options: FilesOptions) {
           unlink: async (call, { id, ref }) => {
             const row = await fileFor(call, id);
             await requireRef(call, ref, "write");
-            db.delete(filesLink).where(and(eq(filesLink.fileId, id), eq(filesLink.ref, ref))).run();
+            db.delete(filesLink)
+              .where(and(eq(filesLink.fileId, id), eq(filesLink.ref, ref)))
+              .run();
             await changed(call, ref);
             return toDto(row);
           },
           setArchived: async (call, { id, archived }) => {
             const row = await fileFor(call, id);
-            if (row.uploadedBy !== call.userId && !(await ctx.can(call, "files:manageAll"))) throw new OperationError(403, "only the uploader can archive this file");
+            if (row.uploadedBy !== call.userId && !(await ctx.can(call, "files:manageAll")))
+              throw new OperationError(403, "only the uploader can archive this file");
             const updated = db.update(filesFile).set({ archived }).where(eq(filesFile.id, id)).returning().get();
             for (const l of linksOf([id])) await changed(call, l.ref);
             return toDto(updated);

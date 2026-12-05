@@ -26,9 +26,7 @@ export const vaultServiceMigrationsFolder = fileURLToPath(new URL("../migrations
  * A database that already has these tables from before this package
  * shipped migrations is adopted as-is: the baseline is idempotent.
  */
-export function migrateVaultService<TSchema extends Record<string, unknown>>(
-  db: BetterSQLite3Database<TSchema>,
-): void {
+export function migrateVaultService<TSchema extends Record<string, unknown>>(db: BetterSQLite3Database<TSchema>): void {
   migrate(db, {
     migrationsFolder: vaultServiceMigrationsFolder,
     migrationsTable: VAULT_SERVICE_MIGRATIONS_TABLE,

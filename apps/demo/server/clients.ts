@@ -8,7 +8,9 @@ export const clientsServer = defineServerModule({
     queries: {
       context: (_call, { refs, query, language, limit = 10 }) => {
         const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-        const found = refs ? CLIENTS.filter((c) => refs.includes(`client:${c.id}`)) : CLIENTS.filter((c) => fold(`${c.name} ${c.dog}`).includes(fold(query ?? "")));
+        const found = refs
+          ? CLIENTS.filter((c) => refs.includes(`client:${c.id}`))
+          : CLIENTS.filter((c) => fold(`${c.name} ${c.dog}`).includes(fold(query ?? "")));
         return found.slice(0, limit).map((c) => ({
           ref: `client:${c.id}`,
           title: `${language === "cs" ? "Klient" : "Client"} ${c.name}`,

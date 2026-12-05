@@ -213,7 +213,11 @@ function LoginStepFrame({ title, description, children }: { title: string; descr
           {description && <p className="text-sm text-muted-foreground">{description}</p>}
         </div>
         {children}
-        <button type="button" className="self-start bg-transparent text-sm text-muted-foreground underline-offset-4 hover:underline" onClick={() => logout.mutate()}>
+        <button
+          type="button"
+          className="self-start bg-transparent text-sm text-muted-foreground underline-offset-4 hover:underline"
+          onClick={() => logout.mutate()}
+        >
           Cancel and log out
         </button>
       </div>
@@ -306,7 +310,15 @@ function VerifyRecovery() {
       }}
     >
       <p className="text-sm text-muted-foreground">Each recovery code works once. Afterwards, check your two-step login on the Security page.</p>
-      <Input autoFocus autoComplete="off" placeholder="xxxxx-xxxxx" className="font-mono" value={code} onChange={(e) => setCode(e.target.value)} aria-label="Recovery code" />
+      <Input
+        autoFocus
+        autoComplete="off"
+        placeholder="xxxxx-xxxxx"
+        className="font-mono"
+        value={code}
+        onChange={(e) => setCode(e.target.value)}
+        aria-label="Recovery code"
+      />
       <ErrorNote error={verify.error} />
       <Button type="submit" disabled={verify.isPending || code.replace(/[\s-]/g, "").length < 10}>
         {verify.isPending ? "Checking…" : "Continue"}
@@ -331,10 +343,25 @@ export function MfaSetupScreen() {
     );
   }
   return (
-    <LoginStepFrame title="Set up two-step login" description="This account needs a second step when you log in, besides your password. Pick one; you can add more later.">
+    <LoginStepFrame
+      title="Set up two-step login"
+      description="This account needs a second step when you log in, besides your password. Pick one; you can add more later."
+    >
       <div className="flex flex-col gap-2">
-        <ChoiceTile icon={<Smartphone className="h-5 w-5" />} title="Authenticator app" detail="A 6-digit code from an app on your phone" selected={method === "totp"} onClick={() => setMethod("totp")} />
-        <ChoiceTile icon={<KeyRound className="h-5 w-5" />} title="Passkey" detail="Your device, a security key or a password manager" selected={method === "passkey"} onClick={() => setMethod("passkey")} />
+        <ChoiceTile
+          icon={<Smartphone className="h-5 w-5" />}
+          title="Authenticator app"
+          detail="A 6-digit code from an app on your phone"
+          selected={method === "totp"}
+          onClick={() => setMethod("totp")}
+        />
+        <ChoiceTile
+          icon={<KeyRound className="h-5 w-5" />}
+          title="Passkey"
+          detail="Your device, a security key or a password manager"
+          selected={method === "passkey"}
+          onClick={() => setMethod("passkey")}
+        />
       </div>
       {method === "totp" && <TotpEnrol onEnrolled={enrolled} />}
       {method === "passkey" && <PasskeyEnrol onEnrolled={enrolled} />}
@@ -360,9 +387,7 @@ export function TwoStepLoginCard() {
   return (
     <Card className="w-full max-w-xl">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          Two-step login {status.data?.required && <Badge variant="secondary">required</Badge>}
-        </CardTitle>
+        <CardTitle className="flex items-center gap-2">Two-step login {status.data?.required && <Badge variant="secondary">required</Badge>}</CardTitle>
         <CardDescription>After your password, a code from your phone or a passkey. Someone who learns your password still can't log in.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -375,7 +400,8 @@ export function TwoStepLoginCard() {
             <div className="flex flex-col">
               <span className="text-sm font-medium">{f.label ?? kindLabel(f)}</span>
               <span className="text-xs text-muted-foreground">
-                {f.label && f.label !== kindLabel(f) ? `${kindLabel(f)} · ` : ""}added {formatDate(f.createdAt)} · {f.lastUsedAt ? `last used ${formatDate(f.lastUsedAt)}` : "never used"}
+                {f.label && f.label !== kindLabel(f) ? `${kindLabel(f)} · ` : ""}added {formatDate(f.createdAt)} ·{" "}
+                {f.lastUsedAt ? `last used ${formatDate(f.lastUsedAt)}` : "never used"}
               </span>
             </div>
             <Button type="button" variant="secondary" size="sm" onClick={() => setAction({ kind: "remove", factor: f })}>
@@ -387,7 +413,9 @@ export function TwoStepLoginCard() {
           <div className="flex items-center justify-between gap-3 border-b border-border pb-3">
             <div className="flex flex-col">
               <span className="text-sm font-medium">Recovery codes</span>
-              <span className={(recovery.remaining ?? 0) <= 2 ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>{recovery.remaining ?? 0} of 10 left</span>
+              <span className={(recovery.remaining ?? 0) <= 2 ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+                {recovery.remaining ?? 0} of 10 left
+              </span>
             </div>
             <Button type="button" variant="secondary" size="sm" onClick={() => setAction({ kind: "recovery" })}>
               New codes
@@ -446,7 +474,14 @@ function TwoStepDialog({ action, onClose }: { action: CardAction; onClose: () =>
           </>
         ) : (
           <>
-            <Input type="password" autoFocus placeholder="Login password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <Input
+              type="password"
+              autoFocus
+              placeholder="Login password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
             {action.kind === "totp" && password && <TotpEnrol password={password} onEnrolled={enrolled} />}
             {action.kind === "passkey" && password && <PasskeyEnrol password={password} onEnrolled={enrolled} />}
             {action.kind === "recovery" && (
@@ -456,7 +491,11 @@ function TwoStepDialog({ action, onClose }: { action: CardAction; onClose: () =>
                   <Button type="button" variant="secondary" onClick={onClose}>
                     Cancel
                   </Button>
-                  <Button type="button" disabled={!password || newCodes.isPending} onClick={() => newCodes.mutate({ password }, { onSuccess: (r) => setCodes(r.recoveryCodes) })}>
+                  <Button
+                    type="button"
+                    disabled={!password || newCodes.isPending}
+                    onClick={() => newCodes.mutate({ password }, { onSuccess: (r) => setCodes(r.recoveryCodes) })}
+                  >
                     Create new codes
                   </Button>
                 </DialogFooter>
@@ -469,7 +508,12 @@ function TwoStepDialog({ action, onClose }: { action: CardAction; onClose: () =>
                   <Button type="button" variant="secondary" onClick={onClose}>
                     Cancel
                   </Button>
-                  <Button type="button" variant="destructive" disabled={!password || remove.isPending} onClick={() => remove.mutate({ id: action.factor.id, password }, { onSuccess: onClose })}>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    disabled={!password || remove.isPending}
+                    onClick={() => remove.mutate({ id: action.factor.id, password }, { onSuccess: onClose })}
+                  >
                     Remove
                   </Button>
                 </DialogFooter>

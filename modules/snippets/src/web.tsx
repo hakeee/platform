@@ -47,7 +47,38 @@ type T = ReturnType<typeof mod.useT>;
 type Text = Record<string, string>;
 type Content = Record<string, Block[]>;
 
-const ICONS = ["📄", "📝", "📚", "📌", "💡", "✅", "⭐", "🐕", "🐾", "🦴", "🎾", "🏃", "🎯", "🧠", "❤️", "⚠️", "📅", "🗂️", "🔖", "🧩", "🛠️", "🎓", "📣", "💬", "🏠", "🌳", "☀️", "🔥", "💰", "📦"];
+const ICONS = [
+  "📄",
+  "📝",
+  "📚",
+  "📌",
+  "💡",
+  "✅",
+  "⭐",
+  "🐕",
+  "🐾",
+  "🦴",
+  "🎾",
+  "🏃",
+  "🎯",
+  "🧠",
+  "❤️",
+  "⚠️",
+  "📅",
+  "🗂️",
+  "🔖",
+  "🧩",
+  "🛠️",
+  "🎓",
+  "📣",
+  "💬",
+  "🏠",
+  "🌳",
+  "☀️",
+  "🔥",
+  "💰",
+  "📦",
+];
 
 function problemText(t: T, error: unknown): string {
   if (error instanceof ModuleRpcError) {
@@ -110,7 +141,7 @@ function childrenOf(pages: readonly Snippet[]) {
 function trail(pages: readonly Snippet[], page: Snippet): Snippet[] {
   const byId = new Map(pages.map((p) => [p.id, p]));
   const out = [page];
-  for (let p = page; p.parentId !== null && byId.has(p.parentId) && out.length < 20; ) out.unshift((p = byId.get(p.parentId)!));
+  for (let p = page; p.parentId !== null && byId.has(p.parentId) && out.length < 20;) out.unshift((p = byId.get(p.parentId)!));
   return out;
 }
 
@@ -122,7 +153,9 @@ function Sidebar({ pages, current, run, manageShared }: { pages: readonly Snippe
   const [search, setSearch] = useState("");
   const kids = childrenOf(pages.filter((p) => !p.archived));
   const favorites = pages.filter((p) => p.favorite && !p.archived);
-  const found = search.trim() ? pages.filter((p) => !p.archived && matchesSearch(search, ...Object.values(p.title), ...Object.values(p.body), ...p.tags)).slice(0, 30) : null;
+  const found = search.trim()
+    ? pages.filter((p) => !p.archived && matchesSearch(search, ...Object.values(p.title), ...Object.values(p.body), ...p.tags)).slice(0, 30)
+    : null;
   const create = async (shared: boolean, parentId: number | null = null) => {
     const page = await run(() => snippets.commands.create.call({ ...(shared ? { shared } : {}), parentId }));
     if (page) navigate(snippetsContract.pages.page, { id: page.id });
@@ -133,7 +166,14 @@ function Sidebar({ pages, current, run, manageShared }: { pages: readonly Snippe
     <nav aria-label={t("pages")} className="flex flex-col gap-4 text-sm">
       <div className="relative">
         <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-        <Input type="search" aria-label={t("search")} placeholder={t("search")} value={search} onChange={(e) => setSearch(e.target.value)} className="h-9 pl-8" />
+        <Input
+          type="search"
+          aria-label={t("search")}
+          placeholder={t("search")}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="h-9 pl-8"
+        />
       </div>
       {found ? (
         <ul className="space-y-0.5" aria-label={t("results")}>
@@ -153,7 +193,11 @@ function Sidebar({ pages, current, run, manageShared }: { pages: readonly Snippe
             <Group title={t("favorites")}>
               {favorites.map((p) => (
                 <li key={p.id}>
-                  <Link to={snippetsContract.pages.page} params={{ id: p.id }} className={`flex items-center gap-1.5 rounded px-2 py-1 hover:bg-accent ${p.id === current ? "bg-accent font-medium" : ""}`}>
+                  <Link
+                    to={snippetsContract.pages.page}
+                    params={{ id: p.id }}
+                    className={`flex items-center gap-1.5 rounded px-2 py-1 hover:bg-accent ${p.id === current ? "bg-accent font-medium" : ""}`}
+                  >
                     <span>{p.icon ?? "📄"}</span>
                     <span className="truncate">{titleOf(p)}</span>
                   </Link>
@@ -168,7 +212,13 @@ function Sidebar({ pages, current, run, manageShared }: { pages: readonly Snippe
               hint={shared ? t("sharedHint") : undefined}
               action={
                 (!shared || manageShared) && (
-                  <button type="button" aria-label={shared ? t("newShared") : t("new")} title={shared ? t("newShared") : t("new")} className="rounded bg-transparent p-0.5 text-muted-foreground hover:bg-accent" onClick={() => void create(shared)}>
+                  <button
+                    type="button"
+                    aria-label={shared ? t("newShared") : t("new")}
+                    title={shared ? t("newShared") : t("new")}
+                    className="rounded bg-transparent p-0.5 text-muted-foreground hover:bg-accent"
+                    onClick={() => void create(shared)}
+                  >
                     <Plus className="h-4 w-4" />
                   </button>
                 )
@@ -176,7 +226,17 @@ function Sidebar({ pages, current, run, manageShared }: { pages: readonly Snippe
             >
               {kids(shared, "top").length === 0 && <li className="px-2 text-muted-foreground">{t("noPages")}</li>}
               {kids(shared, "top").map((p) => (
-                <TreeItem key={p.id} page={p} depth={0} kids={kids} current={current} run={run} mayWrite={!shared || manageShared} manageShared={manageShared} onCreate={create} />
+                <TreeItem
+                  key={p.id}
+                  page={p}
+                  depth={0}
+                  kids={kids}
+                  current={current}
+                  run={run}
+                  mayWrite={!shared || manageShared}
+                  manageShared={manageShared}
+                  onCreate={create}
+                />
               ))}
             </Group>
           ))}
@@ -282,7 +342,13 @@ function TreeItem({
         </Link>
         {mayWrite && (
           <span className="flex opacity-0 focus-within:opacity-100 group-hover/item:opacity-100">
-            <button type="button" aria-label={t("newSubpage", { title: titleOf(page) })} title={t("newSubpageShort")} className="rounded bg-transparent p-0.5 text-muted-foreground hover:bg-background" onClick={() => (setOpen(true), void onCreate(page.shared, page.id))}>
+            <button
+              type="button"
+              aria-label={t("newSubpage", { title: titleOf(page) })}
+              title={t("newSubpageShort")}
+              className="rounded bg-transparent p-0.5 text-muted-foreground hover:bg-background"
+              onClick={() => (setOpen(true), void onCreate(page.shared, page.id))}
+            >
               <Plus className="h-3.5 w-3.5" />
             </button>
             <PageMenu page={page} run={run} manageShared={manageShared} small />
@@ -292,7 +358,17 @@ function TreeItem({
       {isOpen && children.length > 0 && (
         <ul className="space-y-0.5">
           {children.map((c) => (
-            <TreeItem key={c.id} page={c} depth={depth + 1} kids={kids} current={current} run={run} mayWrite={mayWrite} manageShared={manageShared} onCreate={onCreate} />
+            <TreeItem
+              key={c.id}
+              page={c}
+              depth={depth + 1}
+              kids={kids}
+              current={current}
+              run={run}
+              mayWrite={mayWrite}
+              manageShared={manageShared}
+              onCreate={onCreate}
+            />
           ))}
         </ul>
       )}
@@ -313,7 +389,12 @@ function PageMenu({ page, run, manageShared, small = false }: { page: Snippet; r
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button type="button" aria-label={t("pageMenu")} title={t("pageMenu")} className={`rounded bg-transparent p-0.5 text-muted-foreground hover:bg-accent ${small ? "" : "h-8 w-8"}`}>
+        <button
+          type="button"
+          aria-label={t("pageMenu")}
+          title={t("pageMenu")}
+          className={`rounded bg-transparent p-0.5 text-muted-foreground hover:bg-accent ${small ? "" : "h-8 w-8"}`}
+        >
           <Ellipsis className={small ? "h-3.5 w-3.5" : "mx-auto h-4 w-4"} />
         </button>
       </DropdownMenuTrigger>
@@ -331,11 +412,18 @@ function PageMenu({ page, run, manageShared, small = false }: { page: Snippet; r
             {t("duplicate")}
           </DropdownMenuItem>
         )}
-        {manageShared && <DropdownMenuItem onSelect={() => void run(() => snippets.commands.move.call({ id: page.id, shared: !page.shared }))}>{page.shared ? t("toOwn") : t("toShared")}</DropdownMenuItem>}
+        {manageShared && (
+          <DropdownMenuItem onSelect={() => void run(() => snippets.commands.move.call({ id: page.id, shared: !page.shared }))}>
+            {page.shared ? t("toOwn") : t("toShared")}
+          </DropdownMenuItem>
+        )}
         {mayWrite && (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem destructive={!page.archived} onSelect={() => void run(() => snippets.commands.setArchived.call({ id: page.id, archived: !page.archived }))}>
+            <DropdownMenuItem
+              destructive={!page.archived}
+              onSelect={() => void run(() => snippets.commands.setArchived.call({ id: page.id, archived: !page.archived }))}
+            >
               {page.archived ? t("restore") : t("archive")}
             </DropdownMenuItem>
           </>
@@ -356,7 +444,11 @@ function Layout({ current, children }: { current?: number; children(pages: reado
   return (
     <div className="grid gap-6 md:grid-cols-[15rem_minmax(0,1fr)]">
       <aside className={current === undefined ? "" : "max-md:hidden"}>
-        {list.data ? <Sidebar pages={list.data} current={current} run={run} manageShared={manageShared} /> : <p className="text-sm text-muted-foreground">{t("loading")}</p>}
+        {list.data ? (
+          <Sidebar pages={list.data} current={current} run={run} manageShared={manageShared} />
+        ) : (
+          <p className="text-sm text-muted-foreground">{t("loading")}</p>
+        )}
       </aside>
       <div className="min-w-0 space-y-4">
         <Problem>{problem}</Problem>
@@ -402,7 +494,11 @@ function Home({ pages, run }: { pages: readonly Snippet[]; run: Run }) {
           <ul className="grid gap-2 sm:grid-cols-2">
             {recent.map((p) => (
               <li key={p.id}>
-                <Link to={snippetsContract.pages.page} params={{ id: p.id }} className="block h-full space-y-1 rounded-lg border bg-card p-3 hover:bg-accent/50">
+                <Link
+                  to={snippetsContract.pages.page}
+                  params={{ id: p.id }}
+                  className="block h-full space-y-1 rounded-lg border bg-card p-3 hover:bg-accent/50"
+                >
                   <span className="flex items-center gap-1.5 font-medium">
                     <span>{p.icon ?? "📄"}</span>
                     {titleOf(p)}
@@ -550,7 +646,9 @@ function PageView({ page, pages, run, manageShared }: { page: Snippet; pages: re
   const navigate = useNavigate();
   const host = useWebHost();
   const editLanguages = useEditLanguages(page);
-  const [language, setLanguage] = useState(() => (page.content[userLanguage]?.length || page.title[userLanguage] || !Object.keys(page.title).length ? userLanguage : Object.keys(page.title)[0]!));
+  const [language, setLanguage] = useState(() =>
+    page.content[userLanguage]?.length || page.title[userLanguage] || !Object.keys(page.title).length ? userLanguage : Object.keys(page.title)[0]!,
+  );
   const { draft, change, status, flush } = useAutosave(page, run);
   const editor = useRef<HTMLDivElement>(null);
   const readOnly = page.archived || (page.shared && !manageShared);
@@ -650,14 +748,25 @@ function PageView({ page, pages, run, manageShared }: { page: Snippet; pages: re
       <div className="space-y-2">
         <Popover>
           <PopoverTrigger asChild>
-            <button type="button" aria-label={t("changeIcon")} disabled={readOnly} className="rounded bg-transparent p-1 text-5xl leading-none hover:bg-accent disabled:hover:bg-transparent">
+            <button
+              type="button"
+              aria-label={t("changeIcon")}
+              disabled={readOnly}
+              className="rounded bg-transparent p-1 text-5xl leading-none hover:bg-accent disabled:hover:bg-transparent"
+            >
               {draft.icon ?? "📄"}
             </button>
           </PopoverTrigger>
           <PopoverContent className="w-auto">
             <div className="grid grid-cols-6 gap-1" role="group" aria-label={t("changeIcon")}>
               {ICONS.map((icon) => (
-                <button key={icon} type="button" aria-label={icon} className="rounded bg-transparent p-1 text-2xl hover:bg-accent" onClick={() => change("icon", icon)}>
+                <button
+                  key={icon}
+                  type="button"
+                  aria-label={icon}
+                  className="rounded bg-transparent p-1 text-2xl hover:bg-accent"
+                  onClick={() => change("icon", icon)}
+                >
                   {icon}
                 </button>
               ))}
@@ -712,7 +821,11 @@ function PageView({ page, pages, run, manageShared }: { page: Snippet; pages: re
       {!blocks.length && other && !readOnly && (
         <p className="text-sm text-muted-foreground">
           {t("emptyLanguage", { language: languageNames.get(language) ?? language })}{" "}
-          <button type="button" className="bg-transparent p-0 text-primary underline-offset-4 hover:underline" onClick={() => change("content", { ...draft.content, [language]: draft.content[other]!.map((b) => ({ ...b })) })}>
+          <button
+            type="button"
+            className="bg-transparent p-0 text-primary underline-offset-4 hover:underline"
+            onClick={() => change("content", { ...draft.content, [language]: draft.content[other]!.map((b) => ({ ...b })) })}
+          >
             {t("copyFrom", { language: languageNames.get(other) ?? other })}
           </button>
         </p>
@@ -731,7 +844,13 @@ function PageView({ page, pages, run, manageShared }: { page: Snippet; pages: re
             navigate(snippetsContract.pages.page, { id });
           }}
           onCreatePage={async (title) => {
-            const created = await run(() => snippets.commands.create.call({ parentId: page.id, ...(page.shared ? { shared: true } : {}), ...(title ? { title: { [language]: title } } : {}) }));
+            const created = await run(() =>
+              snippets.commands.create.call({
+                parentId: page.id,
+                ...(page.shared ? { shared: true } : {}),
+                ...(title ? { title: { [language]: title } } : {}),
+              }),
+            );
             return created?.id;
           }}
           parseText={(text) => textToBlocks(text) as EditorBlock[]}
@@ -787,7 +906,12 @@ function Tags({ tags, readOnly, onChange }: { tags: readonly string[]; readOnly:
         <Badge key={tag} variant="secondary" className="gap-1">
           {tag}
           {!readOnly && (
-            <button type="button" aria-label={t("removeTag", { tag })} className="bg-transparent p-0 leading-none" onClick={() => onChange(tags.filter((x) => x !== tag))}>
+            <button
+              type="button"
+              aria-label={t("removeTag", { tag })}
+              className="bg-transparent p-0 leading-none"
+              onClick={() => onChange(tags.filter((x) => x !== tag))}
+            >
               ×
             </button>
           )}
@@ -823,7 +947,10 @@ export function SnippetPicker({ onInsert, tag, label }: SnippetPickerProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const list = snippets.queries.list.useQuery({ ...(tag ? { tag } : {}) }, { enabled: open });
-  const shown = (list.data ?? []).filter((s) => pick(s.body, language, fallbacks).trim() && (!search.trim() || matchesSearch(search, ...Object.values(s.title), ...Object.values(s.body), ...s.tags)));
+  const shown = (list.data ?? []).filter(
+    (s) =>
+      pick(s.body, language, fallbacks).trim() && (!search.trim() || matchesSearch(search, ...Object.values(s.title), ...Object.values(s.body), ...s.tags)),
+  );
 
   if (!open)
     return (

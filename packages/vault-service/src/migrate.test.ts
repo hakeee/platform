@@ -38,9 +38,7 @@ describe("migrateVaultService", () => {
 
     for (const table of tables) {
       const config = getTableConfig(table);
-      const expected = config.columns
-        .map((c) => ({ name: c.name, notNull: c.notNull, primaryKey: c.primary }))
-        .sort((a, b) => a.name.localeCompare(b.name));
+      const expected = config.columns.map((c) => ({ name: c.name, notNull: c.notNull, primaryKey: c.primary })).sort((a, b) => a.name.localeCompare(b.name));
       expect(columnsOf(sqlite, config.name), config.name).toEqual(expected);
 
       const uniqueColumns = config.columns.filter((c) => c.isUnique).map((c) => c.name);
@@ -105,9 +103,11 @@ describe("migrateVaultService", () => {
     expect(trackedCount(sqlite, VAULT_SERVICE_MIGRATIONS_TABLE)).toBeGreaterThan(0);
     for (const table of tables) {
       const config = getTableConfig(table);
-      expect(columnsOf(sqlite, config.name).map((c) => c.name).sort()).toEqual(
-        config.columns.map((c) => c.name).sort(),
-      );
+      expect(
+        columnsOf(sqlite, config.name)
+          .map((c) => c.name)
+          .sort(),
+      ).toEqual(config.columns.map((c) => c.name).sort());
     }
   });
 
@@ -124,10 +124,7 @@ describe("migrateVaultService", () => {
         entries: [{ idx: 0, version: "6", when: 1, tag: "0000_app", breakpoints: true }],
       }),
     );
-    writeFileSync(
-      join(folder, "0000_app.sql"),
-      "CREATE TABLE `note` (`id` integer PRIMARY KEY, `user_id` integer NOT NULL REFERENCES `user`(`id`));",
-    );
+    writeFileSync(join(folder, "0000_app.sql"), "CREATE TABLE `note` (`id` integer PRIMARY KEY, `user_id` integer NOT NULL REFERENCES `user`(`id`));");
 
     const { sqlite, db } = openMemoryDb();
     migrateVaultService(db);

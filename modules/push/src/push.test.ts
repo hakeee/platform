@@ -46,7 +46,11 @@ describe("push", () => {
     expect(await push.queries.mine(as(1), {})).toEqual({ devices: 1 });
 
     gone.add("https://fcm.googleapis.com/a");
-    expect(await push.commands.notify(as(1), { userIds: [1, 2], title: "Not logged", body: "2 lessons today", url: "/" })).toEqual({ sent: 1, removed: 1, failed: 0 });
+    expect(await push.commands.notify(as(1), { userIds: [1, 2], title: "Not logged", body: "2 lessons today", url: "/" })).toEqual({
+      sent: 1,
+      removed: 1,
+      failed: 0,
+    });
     expect(JSON.parse(sent[0]!.payload)).toEqual({ title: "Not logged", body: "2 lessons today", url: "/" });
     expect(await push.queries.mine(as(1), {})).toEqual({ devices: 0 });
   });

@@ -41,7 +41,9 @@ const authVerifyPasskeyBodySchema = z.object({
   prfOutput: z.string().min(1), // base64url
 });
 const recoveryKeyBodySchema = z.object({ recoveryKey: z.string().min(1) });
-const changePasswordBodySchema = z.object({ newPassword: z.string().min(MIN_SECRET_LENGTH, `choose a passphrase of at least ${MIN_SECRET_LENGTH} characters`) });
+const changePasswordBodySchema = z.object({
+  newPassword: z.string().min(MIN_SECRET_LENGTH, `choose a passphrase of at least ${MIN_SECRET_LENGTH} characters`),
+});
 
 /** The frontend displays the key chunked with dashes for readability - cosmetic only, stripped before decoding. */
 function decodeRecoveryKey(value: string): Buffer {
@@ -186,12 +188,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
   }
 
   /** Every later unlock: verify the password against the stored method, or bootstrap if there isn't one yet. */
-  async function unlockOrBootstrapVault(
-    userId: number,
-    password: string,
-    request: FastifyRequest,
-    reply: FastifyReply,
-  ): Promise<UnlockedVault | undefined> {
+  async function unlockOrBootstrapVault(userId: number, password: string, request: FastifyRequest, reply: FastifyReply): Promise<UnlockedVault | undefined> {
     const [methodRow] = await db
       .select()
       .from(vaultUnlockMethod)
@@ -463,10 +460,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
         return;
       }
 
-      await db
-        .update(vaultUnlockMethod)
-        .set({ counter: verified.newCounter, lastUsedAt: new Date() })
-        .where(eq(vaultUnlockMethod.id, methodRow.id));
+      await db.update(vaultUnlockMethod).set({ counter: verified.newCounter, lastUsedAt: new Date() }).where(eq(vaultUnlockMethod.id, methodRow.id));
 
       typed.set("passkeyChallenge", "");
       startSession(request, { userId: methodRow.userId, dek }, "passkey");
@@ -483,9 +477,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
 
       // Only one recovery key per user by convention - generating a new
       // one replaces any existing row rather than accumulating.
-      await db
-        .delete(vaultUnlockMethod)
-        .where(and(eq(vaultUnlockMethod.userId, session.userId), eq(vaultUnlockMethod.method, "recovery")));
+      await db.delete(vaultUnlockMethod).where(and(eq(vaultUnlockMethod.userId, session.userId), eq(vaultUnlockMethod.method, "recovery")));
 
       await db.insert(vaultUnlockMethod).values({
         userId: session.userId,

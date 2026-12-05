@@ -96,48 +96,48 @@ export function PassphraseCard() {
     <Card className="w-full max-w-xl">
       <CardHeader>
         <CardTitle>Passphrase</CardTitle>
-        <CardDescription>
-          Always works, on any device. If you forget it, only your recovery key gets you back in.
-        </CardDescription>
+        <CardDescription>Always works, on any device. If you forget it, only your recovery key gets you back in.</CardDescription>
       </CardHeader>
       <CardContent>
         <PolicyGate action="vault:changePassphrase">
-        <form onSubmit={submit} className="flex flex-col gap-3">
-          {recovered && !change.isSuccess && (
-            <Alert variant="destructive">
-              <AlertDescription>You unlocked with your recovery key. Choose a new passphrase now.</AlertDescription>
-            </Alert>
-          )}
-          <Input
-            type="password"
-            autoFocus={recovered}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="New passphrase (at least 8 characters)"
-            autoComplete="new-password"
-          />
-          <Input
-            type="password"
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-            placeholder="Repeat new passphrase"
-            autoComplete="new-password"
-          />
-          {mismatch && <p className="text-sm text-destructive">The passphrases don't match.</p>}
-          {change.isError && (
-            <Alert variant="destructive">
-              <AlertDescription>
-                {change.error instanceof ApiError && change.error.status === 400 ? "Choose a passphrase of at least 8 characters." : "Couldn't change it - try again."}
-              </AlertDescription>
-            </Alert>
-          )}
-          {change.isSuccess && <p className="text-sm text-muted-foreground">Passphrase changed. The old one no longer works.</p>}
-          <div>
-            <Button type="submit" variant="secondary" disabled={change.isPending || password.length < 8 || password !== confirm}>
-              {change.isPending ? "Changing…" : "Change passphrase"}
-            </Button>
-          </div>
-        </form>
+          <form onSubmit={submit} className="flex flex-col gap-3">
+            {recovered && !change.isSuccess && (
+              <Alert variant="destructive">
+                <AlertDescription>You unlocked with your recovery key. Choose a new passphrase now.</AlertDescription>
+              </Alert>
+            )}
+            <Input
+              type="password"
+              autoFocus={recovered}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="New passphrase (at least 8 characters)"
+              autoComplete="new-password"
+            />
+            <Input
+              type="password"
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              placeholder="Repeat new passphrase"
+              autoComplete="new-password"
+            />
+            {mismatch && <p className="text-sm text-destructive">The passphrases don't match.</p>}
+            {change.isError && (
+              <Alert variant="destructive">
+                <AlertDescription>
+                  {change.error instanceof ApiError && change.error.status === 400
+                    ? "Choose a passphrase of at least 8 characters."
+                    : "Couldn't change it - try again."}
+                </AlertDescription>
+              </Alert>
+            )}
+            {change.isSuccess && <p className="text-sm text-muted-foreground">Passphrase changed. The old one no longer works.</p>}
+            <div>
+              <Button type="submit" variant="secondary" disabled={change.isPending || password.length < 8 || password !== confirm}>
+                {change.isPending ? "Changing…" : "Change passphrase"}
+              </Button>
+            </div>
+          </form>
         </PolicyGate>
       </CardContent>
     </Card>
@@ -152,9 +152,7 @@ export function PasskeysCard({ passkeys, loading }: { passkeys: VaultMethod[]; l
     <Card className="w-full max-w-xl">
       <CardHeader>
         <CardTitle>Passkeys</CardTitle>
-        <CardDescription>
-          Unlock with this device's fingerprint, face or PIN instead of typing the passphrase. Add one per device.
-        </CardDescription>
+        <CardDescription>Unlock with this device's fingerprint, face or PIN instead of typing the passphrase. Add one per device.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {!loading && passkeys.length === 0 && <p className="text-sm text-muted-foreground">No passkeys yet.</p>}
@@ -180,9 +178,7 @@ export function PasskeysCard({ passkeys, loading }: { passkeys: VaultMethod[]; l
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Remove passkey?</DialogTitle>
-            <DialogDescription>
-              “{removing?.label ?? "Passkey"}” will no longer unlock your vault. Your data isn't affected.
-            </DialogDescription>
+            <DialogDescription>“{removing?.label ?? "Passkey"}” will no longer unlock your vault. Your data isn't affected.</DialogDescription>
           </DialogHeader>
           {revoke.isError && (
             <Alert variant="destructive">
@@ -243,16 +239,12 @@ export function RecoveryKeyCard({ existing, loading }: { existing: VaultMethod |
     <Card className="w-full max-w-xl">
       <CardHeader>
         <CardTitle>Recovery key</CardTitle>
-        <CardDescription>
-          Unlocks your vault if you forget the passphrase. Store it offline: printed, or in a password manager.
-        </CardDescription>
+        <CardDescription>Unlocks your vault if you forget the passphrase. Store it offline: printed, or in a password manager.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {!loading && !existing && recoveryAllowed && (
           <Alert variant="destructive">
-            <AlertDescription>
-              You don't have one. If you forget your passphrase, your data can't be recovered.
-            </AlertDescription>
+            <AlertDescription>You don't have one. If you forget your passphrase, your data can't be recovered.</AlertDescription>
           </Alert>
         )}
         {existing && <p className="text-sm text-muted-foreground">Created {formatDate(existing.createdAt)}.</p>}
@@ -274,9 +266,7 @@ export function RecoveryKeyCard({ existing, loading }: { existing: VaultMethod |
               {existing && " Saving it replaces your current recovery key, which stops working."}
             </DialogDescription>
           </DialogHeader>
-          <code className="select-all break-all rounded-md border border-border bg-muted p-3 text-center font-mono text-sm">
-            {key}
-          </code>
+          <code className="select-all break-all rounded-md border border-border bg-muted p-3 text-center font-mono text-sm">{key}</code>
           <div className="flex items-center gap-3">
             <Button type="button" variant="secondary" size="sm" onClick={copy}>
               {copied ? "Copied" : "Copy"}
@@ -295,11 +285,7 @@ export function RecoveryKeyCard({ existing, loading }: { existing: VaultMethod |
             <Button type="button" variant="secondary" onClick={close}>
               Cancel
             </Button>
-            <Button
-              type="button"
-              disabled={!saved || register.isPending}
-              onClick={() => key && register.mutate(key, { onSuccess: close })}
-            >
+            <Button type="button" disabled={!saved || register.isPending} onClick={() => key && register.mutate(key, { onSuccess: close })}>
               {register.isPending ? "Saving…" : "Save recovery key"}
             </Button>
           </DialogFooter>
@@ -330,23 +316,35 @@ export function LoginPasswordCard() {
       </CardHeader>
       <CardContent>
         <PolicyGate action="auth:changePassword">
-        <form onSubmit={submit} className="flex flex-col gap-3">
-          <Input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} placeholder="Current password" autoComplete="current-password" />
-          <Input type="password" value={next} onChange={(e) => setNext(e.target.value)} placeholder="New password (at least 8 characters)" autoComplete="new-password" />
-          {change.isError && (
-            <Alert variant="destructive">
-              <AlertDescription>
-                {change.error instanceof ApiError && change.error.status === 401 ? "That's not your current password." : "Couldn't change it - try again."}
-              </AlertDescription>
-            </Alert>
-          )}
-          {change.isSuccess && <p className="text-sm text-muted-foreground">Login password changed.</p>}
-          <div>
-            <Button type="submit" variant="secondary" disabled={change.isPending || !current || next.length < 8}>
-              Change login password
-            </Button>
-          </div>
-        </form>
+          <form onSubmit={submit} className="flex flex-col gap-3">
+            <Input
+              type="password"
+              value={current}
+              onChange={(e) => setCurrent(e.target.value)}
+              placeholder="Current password"
+              autoComplete="current-password"
+            />
+            <Input
+              type="password"
+              value={next}
+              onChange={(e) => setNext(e.target.value)}
+              placeholder="New password (at least 8 characters)"
+              autoComplete="new-password"
+            />
+            {change.isError && (
+              <Alert variant="destructive">
+                <AlertDescription>
+                  {change.error instanceof ApiError && change.error.status === 401 ? "That's not your current password." : "Couldn't change it - try again."}
+                </AlertDescription>
+              </Alert>
+            )}
+            {change.isSuccess && <p className="text-sm text-muted-foreground">Login password changed.</p>}
+            <div>
+              <Button type="submit" variant="secondary" disabled={change.isPending || !current || next.length < 8}>
+                Change login password
+              </Button>
+            </div>
+          </form>
         </PolicyGate>
       </CardContent>
     </Card>

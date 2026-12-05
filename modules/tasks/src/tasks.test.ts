@@ -7,7 +7,11 @@ import { createTasksServer } from "./server.js";
 
 const authorize = async (caller: { userId: number }, action: string) => action !== "tasks:manageAll" || caller.userId === 1;
 const completed: number[] = [];
-const listener = defineServerModule({ id: "listener", requires: [tasksContract], setup: (ctx) => ctx.on(tasksContract, "completed", (_call, p) => void completed.push(p.taskId)) });
+const listener = defineServerModule({
+  id: "listener",
+  requires: [tasksContract],
+  setup: (ctx) => ctx.on(tasksContract, "completed", (_call, p) => void completed.push(p.taskId)),
+});
 
 function setup() {
   const now = Date.UTC(2026, 10, 30);
@@ -25,7 +29,10 @@ describe("tasks", () => {
     const b = await tasks.commands.createTask(as(2, 1), { projectId: project.id, title: "Print flyers" });
     await tasks.commands.moveTask(as(2, 1), { id: b.id, column: "todo", position: 0 });
     let board = await tasks.queries.board(as(3, 1), { projectId: project.id });
-    expect(board.tasks.map((t) => [t.title, t.position])).toEqual([["Print flyers", 0], ["Book the hall", 1]]);
+    expect(board.tasks.map((t) => [t.title, t.position])).toEqual([
+      ["Print flyers", 0],
+      ["Book the hall", 1],
+    ]);
     expect(board.project).toMatchObject({ open: 2, overdue: 1 });
 
     expect((await tasks.queries.mine(as(3, 1), {})).map((t) => t.title)).toEqual(["Book the hall"]);
@@ -55,7 +62,16 @@ describe("tasks", () => {
     await expect(tasks.commands.saveProject(as(3, 1), { id: project.id, name: "X" })).rejects.toThrow(/owner/);
     expect((await tasks.commands.updateTask(as(1, 1), { id: t.id, title: "By a manager" })).title).toBe("By a manager");
     await expect(tasks.queries.board(as(2, 2), { projectId: project.id })).rejects.toThrow(/no such project/);
-    await expect(tasks.commands.saveProject(as(2, 1), { id: project.id, name: "P", columns: [{ id: "a", name: "A" }, { id: "b", name: "B" }] })).rejects.toThrow(/would disappear/);
+    await expect(
+      tasks.commands.saveProject(as(2, 1), {
+        id: project.id,
+        name: "P",
+        columns: [
+          { id: "a", name: "A" },
+          { id: "b", name: "B" },
+        ],
+      }),
+    ).rejects.toThrow(/would disappear/);
   });
 
   it("starts tasks on the day they're made unless told, never after they're due", async () => {
@@ -67,23 +83,40 @@ describe("tasks", () => {
     expect(late.startDate).toBe("2026-11-20");
     const planned = await tasks.commands.createTask(as(2, 1), { projectId: project.id, title: "Planned", startDate: "2026-12-07", dueDate: "2026-12-11" });
     expect([planned.startDate, planned.dueDate]).toEqual(["2026-12-07", "2026-12-11"]);
-    await expect(tasks.commands.createTask(as(2, 1), { projectId: project.id, title: "Backwards", startDate: "2026-12-12", dueDate: "2026-12-11" })).rejects.toThrow(/start date is after/);
+    await expect(
+      tasks.commands.createTask(as(2, 1), { projectId: project.id, title: "Backwards", startDate: "2026-12-12", dueDate: "2026-12-11" }),
+    ).rejects.toThrow(/start date is after/);
 
     // Dragged on a timeline: both dates move.
     const moved = await tasks.commands.updateTask(as(2, 1), { id: planned.id, startDate: "2026-12-14", dueDate: "2026-12-18" });
     expect([moved.startDate, moved.dueDate]).toEqual(["2026-12-14", "2026-12-18"]);
     await expect(tasks.commands.updateTask(as(2, 1), { id: planned.id, startDate: "2026-12-19" })).rejects.toThrow(/start date is after/);
     // A due date moved before the start takes the start along.
-    expect(await tasks.commands.updateTask(as(2, 1), { id: planned.id, dueDate: "2026-12-10" })).toMatchObject({ startDate: "2026-12-10", dueDate: "2026-12-10" });
+    expect(await tasks.commands.updateTask(as(2, 1), { id: planned.id, dueDate: "2026-12-10" })).toMatchObject({
+      startDate: "2026-12-10",
+      dueDate: "2026-12-10",
+    });
   });
 
   it("imports tasks from a Czech Excel CSV", async () => {
     const { tasks, as } = setup();
     const project = await tasks.commands.saveProject(as(2, 1), { name: "Import" });
-    const csv = "Název;Stav;Termín;Štítky\r\nObjednat kužely;In progress;1.12.2026;nákup, hala\r\n;todo;;\r\nZaplatit nájem;Done;31. 12. 2026;\r\nŠpatné datum;;zítra;\r\n";
-    const { records } = recordsFrom(parseCsv(csv), { title: ["název", "title"], column: ["stav", "status"], dueDate: ["termín", "due"], labels: ["štítky", "labels"] });
+    const csv =
+      "Název;Stav;Termín;Štítky\r\nObjednat kužely;In progress;1.12.2026;nákup, hala\r\n;todo;;\r\nZaplatit nájem;Done;31. 12. 2026;\r\nŠpatné datum;;zítra;\r\n";
+    const { records } = recordsFrom(parseCsv(csv), {
+      title: ["název", "title"],
+      column: ["stav", "status"],
+      dueDate: ["termín", "due"],
+      labels: ["štítky", "labels"],
+    });
     const result = await tasks.commands.importTasks(as(2, 1), { projectId: project.id, rows: records });
-    expect(result).toEqual({ created: 2, skipped: [{ row: 3, reason: "no title" }, { row: 5, reason: 'unreadable date "zítra"' }] });
+    expect(result).toEqual({
+      created: 2,
+      skipped: [
+        { row: 3, reason: "no title" },
+        { row: 5, reason: 'unreadable date "zítra"' },
+      ],
+    });
     const board = await tasks.queries.board(as(2, 1), { projectId: project.id });
     expect(board.tasks.map((t) => [t.title, t.column, t.dueDate, t.labels])).toEqual([
       ["Objednat kužely", "doing", "2026-12-01", ["nákup", "hala"]],

@@ -88,7 +88,13 @@ export function Combobox({
         >
           {value.label}
         </button>
-        <button type="button" disabled={disabled} className="bg-transparent text-muted-foreground hover:text-foreground" aria-label={`Clear ${value.label}`} onClick={() => onChange(null)}>
+        <button
+          type="button"
+          disabled={disabled}
+          className="bg-transparent text-muted-foreground hover:text-foreground"
+          aria-label={`Clear ${value.label}`}
+          onClick={() => onChange(null)}
+        >
           <X className="h-4 w-4" />
         </button>
       </div>
@@ -121,7 +127,11 @@ export function Combobox({
         onKeyDown={onKeyDown}
       />
       {open && (
-        <ul id={listId} role="listbox" className="absolute z-50 mt-1 max-h-60 w-full overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
+        <ul
+          id={listId}
+          role="listbox"
+          className="absolute z-50 mt-1 max-h-60 w-full overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md"
+        >
           {options.map((option, i) => (
             <li
               key={option.value}

@@ -73,7 +73,15 @@ const taskFields = {
   assigneeIds: z.array(z.number()).max(20).optional(),
   labels: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
   checklist: z.array(checklistItem).max(100).optional(),
-  links: z.array(z.string().regex(/^[a-z][a-z0-9-]*:.+$/).max(120)).max(20).optional(),
+  links: z
+    .array(
+      z
+        .string()
+        .regex(/^[a-z][a-z0-9-]*:.+$/)
+        .max(120),
+    )
+    .max(20)
+    .optional(),
 };
 
 /**
@@ -109,7 +117,11 @@ export const tasksContract = defineContract({
       output: projectDto,
       vault: false,
     },
-    createTask: { input: z.object({ projectId: z.number(), parentId: z.number().nullable().optional(), column: z.string().optional(), ...taskFields }), output: taskDto, vault: false },
+    createTask: {
+      input: z.object({ projectId: z.number(), parentId: z.number().nullable().optional(), column: z.string().optional(), ...taskFields }),
+      output: taskDto,
+      vault: false,
+    },
     updateTask: { input: z.object({ id: z.number(), ...taskFields, title: taskFields.title.optional() }), output: taskDto, vault: false },
     /** To a column and a place in it (0 = top). Moving into the last column completes the task. */
     moveTask: { input: z.object({ id: z.number(), column: z.string(), position: z.number().int().min(0) }), output: taskDto, vault: false },
@@ -119,7 +131,18 @@ export const tasksContract = defineContract({
     importTasks: {
       input: z.object({
         projectId: z.number(),
-        rows: z.array(z.object({ title: z.string().max(200), description: z.string().max(20_000).optional(), column: z.string().max(60).optional(), startDate: z.string().max(20).optional(), dueDate: z.string().max(20).optional(), labels: z.string().max(400).optional() })).max(2000),
+        rows: z
+          .array(
+            z.object({
+              title: z.string().max(200),
+              description: z.string().max(20_000).optional(),
+              column: z.string().max(60).optional(),
+              startDate: z.string().max(20).optional(),
+              dueDate: z.string().max(20).optional(),
+              labels: z.string().max(400).optional(),
+            }),
+          )
+          .max(2000),
       }),
       output: z.object({ created: z.number(), skipped: z.array(z.object({ row: z.number(), reason: z.string() })) }),
       vault: false,

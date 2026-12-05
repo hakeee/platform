@@ -77,9 +77,15 @@ describe("audit", () => {
     const events = host.client(auditContract).queries.events;
     expect((await events({ userId: 2, sessionId: "s", orgId: 1 }, {})).map((e) => e.orgId)).toEqual([1]);
     await expect(events({ userId: 2, sessionId: "s", orgId: 1 }, { allOrgs: true })).rejects.toThrow(/audit:allOrgs/);
-    expect((await events({ userId: 1, sessionId: "s", orgId: 1 }, { allOrgs: true })).map((e) => e.action)).toEqual(["login.password", "things:save", "things:save"]);
+    expect((await events({ userId: 1, sessionId: "s", orgId: 1 }, { allOrgs: true })).map((e) => e.action)).toEqual([
+      "login.password",
+      "things:save",
+      "things:save",
+    ]);
     // Apps without orgs see everything, as before.
-    expect(await events({ userId: 2, sessionId: "s" }, { problems: true })).toMatchObject([{ action: "login.password", email: "who@example.com", orgId: null }]);
+    expect(await events({ userId: 2, sessionId: "s" }, { problems: true })).toMatchObject([
+      { action: "login.password", email: "who@example.com", orgId: null },
+    ]);
   });
 
   it("prunes after the retention, and exports and anonymizes what it holds about a person", async () => {
@@ -89,7 +95,9 @@ describe("audit", () => {
     audit.record({ action: "things:save", outcome: "ok", actorId: 1, targetUserId: 3, ip: "10.0.0.1" });
     expect(audit.prune()).toBe(1);
     const privacy = privacyOf();
-    expect(await privacy.run("export", { userId: 1, sessionId: "s" }, "user", 3)).toMatchObject([{ module: "audit", result: { events: [{ action: "things:save" }] } }]);
+    expect(await privacy.run("export", { userId: 1, sessionId: "s" }, "user", 3)).toMatchObject([
+      { module: "audit", result: { events: [{ action: "things:save" }] } },
+    ]);
     await privacy.run("erase", { userId: 1, sessionId: "s" }, "user", 3);
     expect(sqlite.prepare("SELECT ip, email FROM audit_event").all()).toEqual([{ ip: null, email: null }]);
   });
@@ -113,7 +121,15 @@ describe("audit", () => {
     rmSync(folder, { recursive: true });
 
     const audit = createAudit();
-    const host = createServerHost({ modules: [audit.module], db: drizzle(sqlite), sharedTables: ["user"], vaultFor: () => undefined, requireVault: () => undefined, requireCaller: () => undefined, live: false });
+    const host = createServerHost({
+      modules: [audit.module],
+      db: drizzle(sqlite),
+      sharedTables: ["user"],
+      vaultFor: () => undefined,
+      requireVault: () => undefined,
+      requireCaller: () => undefined,
+      live: false,
+    });
     host.migrate();
     expect(sqlite.prepare("SELECT action, org_id FROM audit_event").all()).toEqual([{ action: "login", org_id: null }]);
   });

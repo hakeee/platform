@@ -49,7 +49,9 @@ describe("files", () => {
 
   it("refuses risky types, empty and oversized files, and full storage", async () => {
     const { files, as } = setup({ quotaBytes: 10 });
-    await expect(files.commands.upload(as(2, 1), { ref: "task:1", name: "x.svg", mimeType: "image/svg+xml", base64: b64("<svg/>") })).rejects.toThrow(/aren't accepted/);
+    await expect(files.commands.upload(as(2, 1), { ref: "task:1", name: "x.svg", mimeType: "image/svg+xml", base64: b64("<svg/>") })).rejects.toThrow(
+      /aren't accepted/,
+    );
     await expect(files.commands.upload(as(2, 1), { ref: "task:1", name: "x.txt", mimeType: "text/plain", base64: "" })).rejects.toThrow(/empty/);
     await files.commands.upload(as(2, 1), { ref: "task:1", name: "a.txt", mimeType: "text/plain", base64: b64("12345678") });
     await expect(files.commands.upload(as(2, 1), { ref: "task:1", name: "b.txt", mimeType: "text/plain", base64: b64("abcdefgh") })).rejects.toThrow(/full/);
@@ -62,7 +64,11 @@ describe("files", () => {
     await files.commands.link(as(2, 1), { id: shared.id, ref: "task:9" });
     const result = await privacy.run("erase", as(1, 1), "client", 4);
     expect(result).toEqual([{ module: "files", result: { removed: 1, kept: [{ count: 1, why: "also attached to other records" }] } }]);
-    expect(readdirSync(join(dir, "1"), { recursive: true }).map(String).some((p) => p.endsWith(only.sha256))).toBe(false);
+    expect(
+      readdirSync(join(dir, "1"), { recursive: true })
+        .map(String)
+        .some((p) => p.endsWith(only.sha256)),
+    ).toBe(false);
     expect((await files.queries.get(as(1, 1), { id: shared.id })).links).toEqual(["task:9"]);
   });
 });

@@ -21,7 +21,18 @@ import { rulesContract } from "../modules/rules/src/contract.js";
 import { snippetsContract } from "../modules/snippets/src/contract.js";
 import { tasksContract } from "../modules/tasks/src/contract.js";
 
-const contracts: AnyContract[] = [aiContract, calendarContract, filesContract, messagingContract, notesContract, orgsContract, pushContract, rulesContract, snippetsContract, tasksContract];
+const contracts: AnyContract[] = [
+  aiContract,
+  calendarContract,
+  filesContract,
+  messagingContract,
+  notesContract,
+  orgsContract,
+  pushContract,
+  rulesContract,
+  snippetsContract,
+  tasksContract,
+];
 const schema = (s: unknown) => z.toJSONSchema(s as z.ZodType, { unrepresentable: "any", io: "input" });
 
 const out = new URL("../schemas/", import.meta.url);

@@ -59,7 +59,7 @@ describe("notes", () => {
     const { notes, as } = setup();
     const draft = await notes.commands.add(as(2, 1), { target: "entry:88", visibility: "client", status: "draft", text: "Rex did well", authorShown: false });
     await expect(notes.commands.markSent(as(2, 1), { id: draft.id })).rejects.toThrow(/only final/);
-    expect((await notes.queries.summaries(as(2, 1), { targets: ["entry:88", "entry:89"] }))).toEqual([
+    expect(await notes.queries.summaries(as(2, 1), { targets: ["entry:88", "entry:89"] })).toEqual([
       { target: "entry:88", drafts: 1, final: 0, unsent: 0, sent: 0 },
       { target: "entry:89", drafts: 0, final: 0, unsent: 0, sent: 0 },
     ]);

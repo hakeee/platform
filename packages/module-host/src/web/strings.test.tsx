@@ -30,7 +30,13 @@ function NotesPage() {
 const notesWeb = mod.define({ pages: { list: NotesPage }, nav: [{ label: (t) => t("nav"), to: notesContract.pages.list }] });
 
 function Nav() {
-  return <nav>{useNav().map((item) => item.label).join(",")}</nav>;
+  return (
+    <nav>
+      {useNav()
+        .map((item) => item.label)
+        .join(",")}
+    </nav>
+  );
 }
 
 function render(host: ReturnType<typeof createWebHost>, language: string) {
@@ -70,7 +76,9 @@ describe("module strings", () => {
     expect(() => hostWith({ strings: { journal: { cs: { nav: "Deník" } } } })).toThrow(ModuleCompositionError);
     expect(() => hostWith({ strings: { notes: { cs: { title: "Poznámky" } } } })).toThrow(/unknown keys title/);
     const plain = webModule({ id: "plain" }).define({});
-    expect(() => createWebHost({ modules: [plain], baseUrl: "http://x/m", history: memoryHistory("/"), strings: { plain: { en: {} } } })).toThrow(/no strings catalog/);
+    expect(() => createWebHost({ modules: [plain], baseUrl: "http://x/m", history: memoryHistory("/"), strings: { plain: { en: {} } } })).toThrow(
+      /no strings catalog/,
+    );
   });
 
   it("works without a language provider, in the catalog's base language", () => {

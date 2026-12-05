@@ -30,7 +30,10 @@ describe("account erasure", () => {
     await accounts.disable(id);
     expect(await accounts.erase(id, { displayName: "Former trainer #2" })).toEqual({ ok: true });
 
-    expect(sqlite.prepare("SELECT display_name AS name, email FROM user WHERE id = ?").get(id)).toEqual({ name: "Former trainer #2", email: `erased-${id}@erased.invalid` });
+    expect(sqlite.prepare("SELECT display_name AS name, email FROM user WHERE id = ?").get(id)).toEqual({
+      name: "Former trainer #2",
+      email: `erased-${id}@erased.invalid`,
+    });
     expect(sqlite.prepare("SELECT count(*) AS n FROM user_identity WHERE user_id = ?").get(id)).toEqual({ n: 0 });
     expect(sqlite.prepare("SELECT count(*) AS n FROM vault_unlock_method WHERE user_id = ?").get(id)).toEqual({ n: 0 });
     expect(sqlite.prepare("SELECT count(*) AS n FROM work WHERE user_id = ?").get(id)).toEqual({ n: 1 }); // history still points at the row

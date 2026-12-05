@@ -38,7 +38,11 @@ export const calendarContract = defineContract({
   },
   commands: {
     /** A new feed; `path` (with the secret token) is returned this once. */
-    create: { input: z.object({ kind: z.string().max(40), param: z.string().max(100).optional() }), output: z.object({ feed: feedDto, path: z.string() }), vault: false },
+    create: {
+      input: z.object({ kind: z.string().max(40), param: z.string().max(100).optional() }),
+      output: z.object({ feed: feedDto, path: z.string() }),
+      vault: false,
+    },
     revoke: { input: z.object({ id: z.number() }), output: z.object({ revoked: z.boolean() }), vault: false },
   },
   pages: {

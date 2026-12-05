@@ -6,12 +6,31 @@
 import { addDays, zonedToUtc } from "@hakeee/schedule";
 
 export type IcsEvent =
-  | { uid: string; date: string; time: string; durationMinutes: number; summary: string; location?: string; description?: string; url?: string; cancelled?: boolean }
+  | {
+      uid: string;
+      date: string;
+      time: string;
+      durationMinutes: number;
+      summary: string;
+      location?: string;
+      description?: string;
+      url?: string;
+      cancelled?: boolean;
+    }
   | { uid: string; date: string; allDay: true; summary: string; description?: string; url?: string; cancelled?: boolean };
 
-const utcStamp = (ms: number) => new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+const utcStamp = (ms: number) =>
+  new Date(ms)
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d{3}/, "");
 
-export const escapeText = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r\n|\r|\n/g, "\\n");
+export const escapeText = (s: string) =>
+  s
+    .replace(/\\/g, "\\\\")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,")
+    .replace(/\r\n|\r|\n/g, "\\n");
 
 /** Lines longer than 75 octets continue on the next line after a space, without splitting a UTF-8 character. */
 export function fold(line: string): string {
@@ -32,7 +51,19 @@ export function fold(line: string): string {
   return out.join("\r\n ");
 }
 
-export function buildCalendar({ name, timeZone, events, productId = "-//hakeee//Calendar//EN", now = Date.now() }: { name: string; timeZone: string; events: readonly IcsEvent[]; productId?: string; now?: number }): string {
+export function buildCalendar({
+  name,
+  timeZone,
+  events,
+  productId = "-//hakeee//Calendar//EN",
+  now = Date.now(),
+}: {
+  name: string;
+  timeZone: string;
+  events: readonly IcsEvent[];
+  productId?: string;
+  now?: number;
+}): string {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",

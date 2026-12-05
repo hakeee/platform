@@ -47,7 +47,10 @@ export interface FetchJsonOptions extends Omit<RequestInit, "body"> {
  */
 export async function fetchJson<T>(url: string, options: FetchJsonOptions = {}): Promise<T> {
   const { json, headers, ...rest } = options;
-  const init: RequestInit = { ...rest, headers: { Accept: "application/json, application/problem+json", ...(json !== undefined ? { "Content-Type": "application/json" } : {}), ...headers } };
+  const init: RequestInit = {
+    ...rest,
+    headers: { Accept: "application/json, application/problem+json", ...(json !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
+  };
   if (json !== undefined) init.body = JSON.stringify(json);
   const response = await fetch(url, init);
   const text = response.status === 204 ? "" : await response.text();
@@ -66,9 +69,7 @@ function readFieldErrors(errors: unknown): ProblemFieldError[] {
       .map((e) => ({ path: String(e.path ?? e.field ?? ""), message: String(e.message ?? "") }))
       .filter((e) => e.message);
   if (isObject(errors))
-    return Object.entries(errors).flatMap(([path, messages]) =>
-      (Array.isArray(messages) ? messages : [messages]).map((m) => ({ path, message: String(m) })),
-    );
+    return Object.entries(errors).flatMap(([path, messages]) => (Array.isArray(messages) ? messages : [messages]).map((m) => ({ path, message: String(m) })));
   return [];
 }
 

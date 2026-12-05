@@ -69,9 +69,7 @@ export function LogView({
           <label className="flex items-center gap-1.5 text-sm">
             <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /> Follow
           </label>
-          <span className="ml-auto text-xs text-muted-foreground">
-            {filter ? `${shown.length} of ${lines.length}` : lines.length} lines
-          </span>
+          <span className="ml-auto text-xs text-muted-foreground">{filter ? `${shown.length} of ${lines.length}` : lines.length} lines</span>
         </div>
       )}
       <div ref={scroller} onScroll={onScroll} role="log" className="overflow-auto bg-background p-2 font-mono text-xs leading-5" style={{ height }}>

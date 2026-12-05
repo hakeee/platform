@@ -179,7 +179,8 @@ export function Timeline({
   const months: { label: string; span: number }[] = [];
   for (const [i, p] of periods.entries()) {
     const startsMonth = i === 0 || p.slice(0, 7) !== periods[i - 1]!.slice(0, 7);
-    if (startsMonth) months.push({ label: formatDate(p, { month: "short", ...(i === 0 || p.slice(5, 7) === "01" ? { year: "numeric" } : {}) }, locale), span: 1 });
+    if (startsMonth)
+      months.push({ label: formatDate(p, { month: "short", ...(i === 0 || p.slice(5, 7) === "01" ? { year: "numeric" } : {}) }, locale), span: 1 });
     else months.at(-1)!.span++;
   }
   const cell = unit === "week" ? "minmax(1.75rem, 1fr)" : "minmax(1.5rem, 1fr)";
@@ -200,7 +201,11 @@ export function Timeline({
       setDraft(null);
       if (refocus)
         requestAnimationFrame(() =>
-          container.current?.querySelector<HTMLElement>(`[data-timeline-row="${CSS.escape(String(change.rowId))}"] [data-timeline-bar="${CSS.escape(String(bar.id))}"] [data-bar-body]`)?.focus(),
+          container.current
+            ?.querySelector<HTMLElement>(
+              `[data-timeline-row="${CSS.escape(String(change.rowId))}"] [data-timeline-bar="${CSS.escape(String(bar.id))}"] [data-bar-body]`,
+            )
+            ?.focus(),
         );
     };
     if (result && typeof (result as Promise<unknown>).finally === "function") {
@@ -297,7 +302,11 @@ export function Timeline({
     draft?.kind === "bar"
       ? rows.map((r) => {
           const bars = r.bars.filter((b) => !(r.id === draft.rowId && b.id === draft.bar.id));
-          return r.id === draft.toRow ? { ...r, bars: [...bars, { ...draft.bar, start: draft.start, end: draft.end }] } : bars.length === r.bars.length ? r : { ...r, bars };
+          return r.id === draft.toRow
+            ? { ...r, bars: [...bars, { ...draft.bar, start: draft.start, end: draft.end }] }
+            : bars.length === r.bars.length
+              ? r
+              : { ...r, bars };
         })
       : rows;
   const moving = draft?.kind === "bar" ? draft.bar.id : undefined;
@@ -328,7 +337,14 @@ export function Timeline({
             </div>
           ))}
           {periods.map((p, i) => (
-            <div key={p} className={cn("border-b border-border pb-1 text-center tabular-nums text-muted-foreground", weekend(p) && "bg-muted/50", i === todayColumn && "bg-primary/10 font-semibold text-primary")}>
+            <div
+              key={p}
+              className={cn(
+                "border-b border-border pb-1 text-center tabular-nums text-muted-foreground",
+                weekend(p) && "bg-muted/50",
+                i === todayColumn && "bg-primary/10 font-semibold text-primary",
+              )}
+            >
               {Number(p.slice(8, 10))}
             </div>
           ))}
@@ -349,14 +365,22 @@ export function Timeline({
                   {row.detail && <span className="text-muted-foreground">{row.detail}</span>}
                 </div>
                 <div
-                  className={cn("relative grid border-b border-border", draft?.kind === "bar" && draft.toRow === row.id && draft.toRow !== draft.rowId && "bg-primary/5", onCreate && !row.locked && "cursor-cell")}
+                  className={cn(
+                    "relative grid border-b border-border",
+                    draft?.kind === "bar" && draft.toRow === row.id && draft.toRow !== draft.rowId && "bg-primary/5",
+                    onCreate && !row.locked && "cursor-cell",
+                  )}
                   style={{ gridColumn: `span ${columns}`, gridTemplateColumns: `repeat(${columns}, ${cell})` }}
                   data-timeline-lane
                   onPointerDown={onCreate ? (e) => drawNew(e, row) : undefined}
                 >
                   {periods.map((p, i) =>
                     weekend(p) || i === todayColumn ? (
-                      <div key={p} className={cn("pointer-events-none", i === todayColumn ? "bg-primary/10" : "bg-muted/50")} style={{ gridColumn: i + 1, gridRow: `1 / span ${laneCount}` }} />
+                      <div
+                        key={p}
+                        className={cn("pointer-events-none", i === todayColumn ? "bg-primary/10" : "bg-muted/50")}
+                        style={{ gridColumn: i + 1, gridRow: `1 / span ${laneCount}` }}
+                      />
                     ) : null,
                   )}
                   {visible.map((bar) => (
@@ -404,7 +428,9 @@ export function TimelineLegendItem({ sample, children }: { sample: string; child
 }
 
 const span = (start: string, end: string, locale?: string) =>
-  start === end ? formatDate(start, { day: "numeric", month: "short" }, locale) : `${formatDate(start, { day: "numeric", month: "short" }, locale)} – ${formatDate(end, { day: "numeric", month: "short" }, locale)}`;
+  start === end
+    ? formatDate(start, { day: "numeric", month: "short" }, locale)
+    : `${formatDate(start, { day: "numeric", month: "short" }, locale)} – ${formatDate(end, { day: "numeric", month: "short" }, locale)}`;
 
 function Bar({
   bar,
@@ -466,17 +492,30 @@ function Bar({
         })
       ) : (
         <span
-          className={cn("flex h-8 min-w-0 flex-1 items-center truncate px-2 text-[11px] font-medium group-hover:brightness-110", start >= 0 && "rounded-l-md", end <= columns - 1 && "rounded-r-md")}
+          className={cn(
+            "flex h-8 min-w-0 flex-1 items-center truncate px-2 text-[11px] font-medium group-hover:brightness-110",
+            start >= 0 && "rounded-l-md",
+            end <= columns - 1 && "rounded-r-md",
+          )}
           style={{ background: fill, color: foreground }}
         >
           <span className="truncate">{bar.text}</span>
         </span>
       )}
       {dragging ? (
-        <span className="pointer-events-none absolute -top-2 left-0.5 whitespace-nowrap rounded bg-foreground px-1 text-[10px] leading-tight tabular-nums text-background shadow-sm">{span(bar.start, bar.end, locale)}</span>
+        <span className="pointer-events-none absolute -top-2 left-0.5 whitespace-nowrap rounded bg-foreground px-1 text-[10px] leading-tight tabular-nums text-background shadow-sm">
+          {span(bar.start, bar.end, locale)}
+        </span>
       ) : (
         bar.tag !== undefined && (
-          <span className={cn("pointer-events-none absolute -top-1.5 left-0.5 max-w-full truncate rounded bg-card px-1 text-[10px] leading-tight tabular-nums shadow-sm", tone)}>{bar.tag}</span>
+          <span
+            className={cn(
+              "pointer-events-none absolute -top-1.5 left-0.5 max-w-full truncate rounded bg-card px-1 text-[10px] leading-tight tabular-nums shadow-sm",
+              tone,
+            )}
+          >
+            {bar.tag}
+          </span>
         )
       )}
     </>
@@ -504,7 +543,11 @@ function Bar({
     />
   );
   return (
-    <div className={cn("relative my-1.5", dragging ? "z-[3]" : "z-[1]")} style={{ gridColumn: `${from + 1} / ${to + 2}`, gridRow: lane + 1 }} data-timeline-bar={bar.id}>
+    <div
+      className={cn("relative my-1.5", dragging ? "z-[3]" : "z-[1]")}
+      style={{ gridColumn: `${from + 1} / ${to + 2}`, gridRow: lane + 1 }}
+      data-timeline-bar={bar.id}
+    >
       {bar.href ? (
         <a
           href={bar.href}
@@ -520,7 +563,14 @@ function Bar({
           {body}
         </a>
       ) : bar.onClick ? (
-        <button type="button" title={bar.title} className={cn(shared, "bg-transparent p-0")} data-bar-body {...edit} onClick={() => suppressClick() || bar.onClick!()}>
+        <button
+          type="button"
+          title={bar.title}
+          className={cn(shared, "bg-transparent p-0")}
+          data-bar-body
+          {...edit}
+          onClick={() => suppressClick() || bar.onClick!()}
+        >
           {body}
         </button>
       ) : (

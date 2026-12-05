@@ -106,7 +106,12 @@ export const tasksStrings = defineCatalog(
       "view.label": "Zobrazení",
       "timeline.project": "Projekt",
       "timeline.nobody": "Nikdo",
-      "timeline.undated": { one: "{count} úkol bez termínu se nezobrazuje.", few: "{count} úkoly bez termínu se nezobrazují.", many: "{count} úkolu bez termínu se nezobrazuje.", other: "{count} úkolů bez termínu se nezobrazuje." },
+      "timeline.undated": {
+        one: "{count} úkol bez termínu se nezobrazuje.",
+        few: "{count} úkoly bez termínu se nezobrazují.",
+        many: "{count} úkolu bez termínu se nezobrazuje.",
+        other: "{count} úkolů bez termínu se nezobrazuje.",
+      },
       "timeline.legend": "Každý pruh vede od začátku úkolu do jeho termínu. Hotové úkoly jsou vybledlé.",
       "timeline.editHint": "Pruh přetáhněte pro přesun, jeho konec pro změnu, nebo táhněte prázdným místem pro nový úkol. Klávesnice: Alt + šipky.",
       "timeline.newRow": "Nový úkol…",

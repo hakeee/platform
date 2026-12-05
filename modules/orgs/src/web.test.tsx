@@ -30,7 +30,12 @@ afterEach(unmountWeb);
 
 function setup(userId: number, path: string) {
   const t = createTestHost([createOrgsServer()], { authorize: (async (caller: { userId: number }, action: string) => access(caller, action)) as never });
-  for (const [id, name] of [[1, "Hana"], [2, "Jan"], [3, "Tereza"]] as const) t.sqlite.prepare("UPDATE user SET display_name = ? WHERE id = ?").run(name, id);
+  for (const [id, name] of [
+    [1, "Hana"],
+    [2, "Jan"],
+    [3, "Tereza"],
+  ] as const)
+    t.sqlite.prepare("UPDATE user SET display_name = ? WHERE id = ?").run(name, id);
   const orgs = t.host.client(orgsContract);
   const mount = () => mountWeb(t, { serve: [orgsContract], modules: [shellWeb, orgsWeb], path, language: "cs", fallbacks: ["en"], userId, access });
   return { ...t, orgs, mount };
@@ -102,7 +107,11 @@ describe("orgs pages", () => {
     await until(() => expect(member(2).textContent).toContain("Dnes neaktivní"));
     expect(member(2).textContent).toContain("Pracuje v: Výcvik");
     await until(() => expect(document.querySelector(`[data-division="${training!.id}"]`)!.textContent).toContain("Jan"));
-    expect(await orgs.queries.membership(as(1), { orgId: org.id, userId: 2 })).toMatchObject({ divisionIds: [training!.id], activeFrom: "2026-01-01", activeTo: "2026-06-30" });
+    expect(await orgs.queries.membership(as(1), { orgId: org.id, userId: 2 })).toMatchObject({
+      divisionIds: [training!.id],
+      activeFrom: "2026-01-01",
+      activeTo: "2026-06-30",
+    });
 
     await click(button("Odebrat", member(2)));
     expect(member(2).textContent).toContain("Odebrat Jan z organizace A s.r.o.?");

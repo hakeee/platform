@@ -32,11 +32,23 @@ const headers = () => Array.from(document.querySelectorAll("thead th[data-column
 const openMenu = (user: ReturnType<typeof userEvent.setup>, header: string) => user.click(screen.getByRole("button", { name: `${header}: options` }));
 
 // jsdom lays nothing out: give the scrolling area and rows the sizes a browser would, so the virtualizer draws rows.
-const sizes = { clientHeight: () => 400, clientWidth: () => 1000, offsetHeight: (el: HTMLElement) => (el.tagName === "TR" ? 41 : 400), offsetWidth: () => 1000 };
-const originals = Object.fromEntries(Object.keys(sizes).map((k) => [k, Object.getOwnPropertyDescriptor(HTMLElement.prototype, k) ?? Object.getOwnPropertyDescriptor(Element.prototype, k)]));
+const sizes = {
+  clientHeight: () => 400,
+  clientWidth: () => 1000,
+  offsetHeight: (el: HTMLElement) => (el.tagName === "TR" ? 41 : 400),
+  offsetWidth: () => 1000,
+};
+const originals = Object.fromEntries(
+  Object.keys(sizes).map((k) => [k, Object.getOwnPropertyDescriptor(HTMLElement.prototype, k) ?? Object.getOwnPropertyDescriptor(Element.prototype, k)]),
+);
 beforeEach(() => {
   for (const [key, size] of Object.entries(sizes))
-    Object.defineProperty(HTMLElement.prototype, key, { configurable: true, get(this: HTMLElement) { return size(this); } });
+    Object.defineProperty(HTMLElement.prototype, key, {
+      configurable: true,
+      get(this: HTMLElement) {
+        return size(this);
+      },
+    });
 });
 afterEach(() => {
   for (const [key, descriptor] of Object.entries(originals)) {

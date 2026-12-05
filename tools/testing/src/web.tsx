@@ -14,7 +14,16 @@
 import "./dom.js";
 import { LanguageProvider } from "@hakeee/i18n/react";
 import type { AnyContract } from "@hakeee/module-host";
-import { AccessProvider, ModuleHostProvider, PeopleProvider, RouterOutlet, createWebHost, memoryHistory, type AnyWebModule, type PeopleSource } from "@hakeee/module-host/web";
+import {
+  AccessProvider,
+  ModuleHostProvider,
+  PeopleProvider,
+  RouterOutlet,
+  createWebHost,
+  memoryHistory,
+  type AnyWebModule,
+  type PeopleSource,
+} from "@hakeee/module-host/web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -70,7 +79,12 @@ export function unmountWeb(): void {
 export function mountWeb(test: TestHost, options: MountOptions) {
   const orgId = options.orgId ?? 1;
   let caller = test.as(options.userId ?? 1, orgId);
-  const clients = new Map(options.serve.map((contract) => [contract.id, test.host.client(contract as never) as { queries: Record<string, unknown>; commands: Record<string, unknown> }]));
+  const clients = new Map(
+    options.serve.map((contract) => [
+      contract.id,
+      test.host.client(contract as never) as { queries: Record<string, unknown>; commands: Record<string, unknown> },
+    ]),
+  );
 
   const fetch = (async (url: string, init: RequestInit) => {
     const [, contractId, op] = /\/([^/]+)\/rpc\/([^/?]+)/.exec(url) ?? [];

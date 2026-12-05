@@ -26,36 +26,42 @@ export const DropdownMenuContent = forwardRef<ComponentRef<typeof MenuPrimitive.
 );
 DropdownMenuContent.displayName = "DropdownMenuContent";
 
-const item = "relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0";
+const item =
+  "relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0";
 
 export const DropdownMenuItem = forwardRef<
   ComponentRef<typeof MenuPrimitive.Item>,
   ComponentPropsWithoutRef<typeof MenuPrimitive.Item> & { destructive?: boolean }
->(({ className, destructive, ...props }, ref) => <MenuPrimitive.Item ref={ref} className={cn(item, destructive && "text-destructive focus:text-destructive", className)} {...props} />);
+>(({ className, destructive, ...props }, ref) => (
+  <MenuPrimitive.Item ref={ref} className={cn(item, destructive && "text-destructive focus:text-destructive", className)} {...props} />
+));
 DropdownMenuItem.displayName = "DropdownMenuItem";
 
-export const DropdownMenuCheckboxItem = forwardRef<ComponentRef<typeof MenuPrimitive.CheckboxItem>, ComponentPropsWithoutRef<typeof MenuPrimitive.CheckboxItem>>(
-  ({ className, children, ...props }, ref) => (
-    <MenuPrimitive.CheckboxItem ref={ref} className={cn(item, "pl-8", className)} {...props}>
-      <span className="absolute left-2 flex h-4 w-4 items-center justify-center">
-        <MenuPrimitive.ItemIndicator>
-          <Check />
-        </MenuPrimitive.ItemIndicator>
-      </span>
-      {children}
-    </MenuPrimitive.CheckboxItem>
-  ),
-);
+export const DropdownMenuCheckboxItem = forwardRef<
+  ComponentRef<typeof MenuPrimitive.CheckboxItem>,
+  ComponentPropsWithoutRef<typeof MenuPrimitive.CheckboxItem>
+>(({ className, children, ...props }, ref) => (
+  <MenuPrimitive.CheckboxItem ref={ref} className={cn(item, "pl-8", className)} {...props}>
+    <span className="absolute left-2 flex h-4 w-4 items-center justify-center">
+      <MenuPrimitive.ItemIndicator>
+        <Check />
+      </MenuPrimitive.ItemIndicator>
+    </span>
+    {children}
+  </MenuPrimitive.CheckboxItem>
+));
 DropdownMenuCheckboxItem.displayName = "DropdownMenuCheckboxItem";
 
-export const DropdownMenuLabel = forwardRef<ComponentRef<typeof MenuPrimitive.Label>, ComponentPropsWithoutRef<typeof MenuPrimitive.Label>>(({ className, ...props }, ref) => (
-  <MenuPrimitive.Label ref={ref} className={cn("px-2 py-1.5 text-xs font-medium text-muted-foreground", className)} {...props} />
-));
+export const DropdownMenuLabel = forwardRef<ComponentRef<typeof MenuPrimitive.Label>, ComponentPropsWithoutRef<typeof MenuPrimitive.Label>>(
+  ({ className, ...props }, ref) => (
+    <MenuPrimitive.Label ref={ref} className={cn("px-2 py-1.5 text-xs font-medium text-muted-foreground", className)} {...props} />
+  ),
+);
 DropdownMenuLabel.displayName = "DropdownMenuLabel";
 
-export const DropdownMenuSeparator = forwardRef<ComponentRef<typeof MenuPrimitive.Separator>, ComponentPropsWithoutRef<typeof MenuPrimitive.Separator>>(({ className, ...props }, ref) => (
-  <MenuPrimitive.Separator ref={ref} className={cn("-mx-1 my-1 h-px bg-border", className)} {...props} />
-));
+export const DropdownMenuSeparator = forwardRef<ComponentRef<typeof MenuPrimitive.Separator>, ComponentPropsWithoutRef<typeof MenuPrimitive.Separator>>(
+  ({ className, ...props }, ref) => <MenuPrimitive.Separator ref={ref} className={cn("-mx-1 my-1 h-px bg-border", className)} {...props} />,
+);
 DropdownMenuSeparator.displayName = "DropdownMenuSeparator";
 
 export function DropdownMenuShortcut({ className, ...props }: HTMLAttributes<HTMLSpanElement>) {

@@ -52,11 +52,15 @@ describe("Timeline", () => {
   it("moves earlier and back, in days too, and says when there's nothing", () => {
     const onStartChange = vi.fn();
     const today = todayIso();
-    const { rerender } = render(<Timeline unit="day" columns={14} start={addDays(today, -3)} onStartChange={onStartChange} rows={[]} emptyText="No tasks with dates." />);
+    const { rerender } = render(
+      <Timeline unit="day" columns={14} start={addDays(today, -3)} onStartChange={onStartChange} rows={[]} emptyText="No tasks with dates." />,
+    );
     expect(screen.getByText("No tasks with dates.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Earlier" }));
     expect(onStartChange).toHaveBeenLastCalledWith(addDays(today, -10));
-    rerender(<Timeline unit="day" columns={14} rows={[{ id: 1, label: "Hana", bars: [{ id: "t", start: today, end: addDays(today, 2), text: "Course plan" }] }]} />);
+    rerender(
+      <Timeline unit="day" columns={14} rows={[{ id: 1, label: "Hana", bars: [{ id: "t", start: today, end: addDays(today, 2), text: "Course plan" }] }]} />,
+    );
     expect(bar("t").style.gridColumn).toBe("8 / 11");
     expect(screen.getByRole("button", { name: "Today" })).toBeDisabled();
   });
@@ -79,14 +83,25 @@ describe("Timeline", () => {
     ];
     // 14 day columns, 20px each, starting today.
     const lanes = () => document.querySelectorAll<HTMLElement>("[data-timeline-lane]");
-    const measure = () => lanes().forEach((l) => (l.getBoundingClientRect = () => ({ left: 0, width: 280, top: 0, height: 44, right: 280, bottom: 44, x: 0, y: 0, toJSON: () => ({}) })));
+    const measure = () =>
+      lanes().forEach(
+        (l) => (l.getBoundingClientRect = () => ({ left: 0, width: 280, top: 0, height: 44, right: 280, bottom: 44, x: 0, y: 0, toJSON: () => ({}) })),
+      );
     const pointer = (type: string, target: EventTarget, clientX: number) =>
       act(() => void target.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, clientX, clientY: 10, button: 0 }), { pointerType: "mouse" })));
 
     it("drags a bar to other dates, resizes it, and leaves fixed bars alone", () => {
       const onBarChange = vi.fn();
       const open = vi.fn();
-      render(<Timeline unit="day" columns={14} start={today} rows={rows.map((r) => (r.id === 1 ? { ...r, bars: [{ ...r.bars[0]!, onClick: open }] } : r))} onBarChange={onBarChange} />);
+      render(
+        <Timeline
+          unit="day"
+          columns={14}
+          start={today}
+          rows={rows.map((r) => (r.id === 1 ? { ...r, bars: [{ ...r.bars[0]!, onClick: open }] } : r))}
+          onBarChange={onBarChange}
+        />,
+      );
       measure();
       const body = bar("a").querySelector<HTMLElement>("[data-bar-body]")!;
       pointer("pointerdown", body, 30);

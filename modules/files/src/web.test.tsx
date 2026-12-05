@@ -20,7 +20,11 @@ const clientsContract = defineContract({
 });
 const clients = webModule({ contract: clientsContract, requires: [filesContract] });
 const clientsWeb = clients.define({
-  pages: { detail: ({ params }: PageProps<typeof clientsContract.pages.detail>) => <clients.Component of={filesContract.components.FilesPanel} target={`client:${params.id}`} /> },
+  pages: {
+    detail: ({ params }: PageProps<typeof clientsContract.pages.detail>) => (
+      <clients.Component of={filesContract.components.FilesPanel} target={`client:${params.id}`} />
+    ),
+  },
 });
 
 // User 1 manages all files; everyone may see client 4.
@@ -65,7 +69,11 @@ describe("FilesPanel", () => {
   it("explains refused uploads per file and still uploads the rest", async () => {
     setup();
     await until(() => expect(text()).toContain("Zatím žádné soubory."));
-    await pick(new File(["MZ"], "virus.exe", { type: "application/x-msdownload" }), new File(["x".repeat(2000)], "velký.pdf", { type: "application/pdf" }), new File(["ok"], "ok.txt", { type: "text/plain" }));
+    await pick(
+      new File(["MZ"], "virus.exe", { type: "application/x-msdownload" }),
+      new File(["x".repeat(2000)], "velký.pdf", { type: "application/pdf" }),
+      new File(["ok"], "ok.txt", { type: "text/plain" }),
+    );
     await until(() => expect(text()).toContain("1 soubor"));
     expect(text()).toContain("virus.exe: soubory tohoto typu nelze nahrát.");
     expect(text()).toContain("velký.pdf: soubor je příliš velký, nebo je úložiště plné.");

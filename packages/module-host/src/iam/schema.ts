@@ -20,8 +20,12 @@ export const iamRole = sqliteTable("iam_role", {
 export const iamRolePolicy = sqliteTable(
   "iam_role_policy",
   {
-    role: text("role").notNull().references(() => iamRole.name),
-    policy: text("policy").notNull().references(() => iamPolicy.name),
+    role: text("role")
+      .notNull()
+      .references(() => iamRole.name),
+    policy: text("policy")
+      .notNull()
+      .references(() => iamPolicy.name),
   },
   (t) => [primaryKey({ columns: [t.role, t.policy] })],
 );
@@ -29,8 +33,12 @@ export const iamRolePolicy = sqliteTable(
 export const iamUserRole = sqliteTable(
   "iam_user_role",
   {
-    userId: integer("user_id").notNull().references(() => user.id),
-    role: text("role").notNull().references(() => iamRole.name),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => user.id),
+    role: text("role")
+      .notNull()
+      .references(() => iamRole.name),
     /** "manual" (given in the admin UI) or "oidc" (mapped from the IdP at each login). */
     source: text("source", { enum: ["manual", "oidc"] }).notNull(),
   },
@@ -44,14 +52,20 @@ export const iamUserRole = sqliteTable(
 export const iamOrgRole = sqliteTable(
   "iam_org_role",
   {
-    userId: integer("user_id").notNull().references(() => user.id),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => user.id),
     orgId: integer("org_id").notNull(),
-    role: text("role").notNull().references(() => iamRole.name),
+    role: text("role")
+      .notNull()
+      .references(() => iamRole.name),
   },
   (t) => [primaryKey({ columns: [t.userId, t.orgId, t.role] })],
 );
 
 /** The one root account: always allowed everything, like AWS's root user. */
 export const iamRoot = sqliteTable("iam_root", {
-  userId: integer("user_id").primaryKey().references(() => user.id),
+  userId: integer("user_id")
+    .primaryKey()
+    .references(() => user.id),
 });

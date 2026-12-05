@@ -43,7 +43,12 @@ export function parseValue(op: Op, text: string): Condition["value"] {
   if (op === "exists") return undefined;
   if (op === "contains" || op === "startsWith") return text.trim();
   const number = (s: string) => (/^-?\d+(\.\d+)?$/.test(s) ? Number(s) : s);
-  if (op === "in") return text.split(",").map((s) => s.trim()).filter(Boolean).map(number);
+  if (op === "in")
+    return text
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map(number);
   const v = text.trim();
   return v === "true" ? true : v === "false" ? false : number(v);
 }
@@ -74,7 +79,8 @@ function RulesPage() {
       await rules.invalidateAll();
     }
   };
-  const save = (id: number | undefined) => (input: RuleInput) => run(() => rules.commands.save.call({ ...(id === undefined ? {} : { id }), ...input })).then((ok) => ok && setEditing(null));
+  const save = (id: number | undefined) => (input: RuleInput) =>
+    run(() => rules.commands.save.call({ ...(id === undefined ? {} : { id }), ...input })).then((ok) => ok && setEditing(null));
 
   return (
     <main className="space-y-6">
@@ -110,7 +116,19 @@ function RulesPage() {
 
 type Catalog = { triggers: { key: string; label: string; fields: string[] }[]; actions: { key: string; label: string; params: string[] }[] };
 
-function RuleItem({ rule, catalog, mayEdit, run, onEdit }: { rule: Rule; catalog: Catalog | undefined; mayEdit: boolean; run: (action: () => Promise<unknown>) => Promise<boolean>; onEdit: () => void }) {
+function RuleItem({
+  rule,
+  catalog,
+  mayEdit,
+  run,
+  onEdit,
+}: {
+  rule: Rule;
+  catalog: Catalog | undefined;
+  mayEdit: boolean;
+  run: (action: () => Promise<unknown>) => Promise<boolean>;
+  onEdit: () => void;
+}) {
   const t = mod.useT();
   const rules = mod.useModule(rulesContract);
   const [confirming, setConfirming] = useState(false);
@@ -120,10 +138,17 @@ function RuleItem({ rule, catalog, mayEdit, run, onEdit }: { rule: Rule; catalog
   return (
     <li className="space-y-2 p-4 text-sm" data-rule={rule.id}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Checkbox aria-label={t("enabled", { name: rule.name })} checked={rule.enabled} disabled={!mayEdit} onCheckedChange={(v) => void run(() => rules.commands.setEnabled.call({ id: rule.id, enabled: v === true }))} />
+        <Checkbox
+          aria-label={t("enabled", { name: rule.name })}
+          checked={rule.enabled}
+          disabled={!mayEdit}
+          onCheckedChange={(v) => void run(() => rules.commands.setEnabled.call({ id: rule.id, enabled: v === true }))}
+        />
         <span className="font-medium">{rule.name}</span>
         <Badge variant={rule.enabled ? "secondary" : "outline"}>{rule.enabled ? t("on") : t("off")}</Badge>
-        {rule.failures > 0 && <span className="text-destructive">{rule.enabled ? t.plural("failing", rule.failures) : t.plural("switchedOff", rule.failures)}</span>}
+        {rule.failures > 0 && (
+          <span className="text-destructive">{rule.enabled ? t.plural("failing", rule.failures) : t.plural("switchedOff", rule.failures)}</span>
+        )}
         <span className="ml-auto flex items-center gap-1">
           {confirming ? (
             <>
@@ -156,7 +181,8 @@ function RuleItem({ rule, catalog, mayEdit, run, onEdit }: { rule: Rule; catalog
       </div>
       <p className="text-muted-foreground">
         {t("when")} <span className="text-foreground">{trigger}</span>
-        {rule.conditions.length > 0 && ` · ${t("if")} ${rule.conditions.map((c) => `${c.path} ${t(`op.${c.op}`)}${c.op === "exists" ? "" : ` ${valueText(c.value)}`}`).join(", ")}`}
+        {rule.conditions.length > 0 &&
+          ` · ${t("if")} ${rule.conditions.map((c) => `${c.path} ${t(`op.${c.op}`)}${c.op === "exists" ? "" : ` ${valueText(c.value)}`}`).join(", ")}`}
         {" · "}
         {t("then")} <span className="text-foreground">{actions.join(", ")}</span>
       </p>
@@ -197,12 +223,26 @@ interface RuleInput {
 type ConditionDraft = { path: string; op: Op; value: string };
 type ActionDraft = { type: string; params: Record<string, string> };
 
-function RuleEditor({ rule, catalog, onSave, onCancel }: { rule?: Rule; catalog: Catalog; onSave: (input: RuleInput) => Promise<unknown>; onCancel: () => void }) {
+function RuleEditor({
+  rule,
+  catalog,
+  onSave,
+  onCancel,
+}: {
+  rule?: Rule;
+  catalog: Catalog;
+  onSave: (input: RuleInput) => Promise<unknown>;
+  onCancel: () => void;
+}) {
   const t = mod.useT();
   const [name, setName] = useState(rule?.name ?? "");
   const [trigger, setTrigger] = useState(rule?.trigger ?? "");
   const [conditions, setConditions] = useState<ConditionDraft[]>(rule?.conditions.map((c) => ({ path: c.path, op: c.op, value: valueText(c.value) })) ?? []);
-  const [actions, setActions] = useState<ActionDraft[]>(rule?.actions.map((a) => ({ type: a.type, params: Object.fromEntries(Object.entries(a.params).map(([k, v]) => [k, String(v ?? "")])) })) ?? [{ type: "", params: {} }]);
+  const [actions, setActions] = useState<ActionDraft[]>(
+    rule?.actions.map((a) => ({ type: a.type, params: Object.fromEntries(Object.entries(a.params).map(([k, v]) => [k, String(v ?? "")])) })) ?? [
+      { type: "", params: {} },
+    ],
+  );
   const [incomplete, setIncomplete] = useState(false);
   const [busy, setBusy] = useState(false);
   const fields = catalog.triggers.find((x) => x.key === trigger)?.fields ?? [];
@@ -219,7 +259,9 @@ function RuleEditor({ rule, catalog, onSave, onCancel }: { rule?: Rule; catalog:
     await onSave({
       name: name.trim(),
       trigger,
-      conditions: conditions.filter((c) => c.path.trim()).map((c) => ({ path: c.path.trim(), op: c.op, ...(c.op === "exists" ? {} : { value: parseValue(c.op, c.value) }) })),
+      conditions: conditions
+        .filter((c) => c.path.trim())
+        .map((c) => ({ path: c.path.trim(), op: c.op, ...(c.op === "exists" ? {} : { value: parseValue(c.op, c.value) }) })),
       actions: chosen.map((a) => {
         const known = catalog.actions.find((x) => x.key === a.type)?.params ?? [];
         return { type: a.type, params: Object.fromEntries(known.map((p) => [p, a.params[p] ?? ""])) };
@@ -270,8 +312,16 @@ function RuleEditor({ rule, catalog, onSave, onCancel }: { rule?: Rule; catalog:
                 </option>
               ))}
             </select>
-            {c.op !== "exists" && <Input aria-label={t("value")} value={c.value} className="h-9 w-48" onChange={(e) => setCondition(i, { value: e.target.value })} />}
-            <Button type="button" size="sm" variant="ghost" aria-label={t("removeCondition")} onClick={() => setConditions(conditions.filter((_, j) => j !== i))}>
+            {c.op !== "exists" && (
+              <Input aria-label={t("value")} value={c.value} className="h-9 w-48" onChange={(e) => setCondition(i, { value: e.target.value })} />
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              aria-label={t("removeCondition")}
+              onClick={() => setConditions(conditions.filter((_, j) => j !== i))}
+            >
               ×
             </Button>
           </div>
@@ -308,7 +358,9 @@ function RuleEditor({ rule, catalog, onSave, onCancel }: { rule?: Rule; catalog:
                   <Input value={a.params[p] ?? ""} onChange={(e) => setAction(i, { params: { ...a.params, [p]: e.target.value } })} />
                 </Field>
               ))}
-              {params.length > 0 && fields.length > 0 && <p className="text-xs text-muted-foreground">{t("hint.params", { example: `{${fields[0]}}`, fields: fields.join(", ") })}</p>}
+              {params.length > 0 && fields.length > 0 && (
+                <p className="text-xs text-muted-foreground">{t("hint.params", { example: `{${fields[0]}}`, fields: fields.join(", ") })}</p>
+              )}
             </div>
           );
         })}

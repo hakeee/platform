@@ -34,7 +34,11 @@ export function StatusBadge({
 }: HTMLAttributes<HTMLSpanElement> & { tone: StatusTone; variant?: "dot" | "pill" }) {
   if (variant === "pill")
     return (
-      <span data-tone={tone} className={cn("inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold", pill[tone], className)} {...props}>
+      <span
+        data-tone={tone}
+        className={cn("inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold", pill[tone], className)}
+        {...props}
+      >
         {children}
       </span>
     );

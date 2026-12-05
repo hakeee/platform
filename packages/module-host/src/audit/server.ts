@@ -152,9 +152,9 @@ export function createAudit(options: AuditOptions = {}) {
             } else if (call.orgId !== undefined && !(await ctx.can(call, "audit:allOrgs"))) {
               throw new OperationError(403, "every organization's events need audit:allOrgs");
             }
-            if (before !== undefined) where.push("id < ?"), params.push(before);
-            if (userId !== undefined) where.push(about), params.push(userId, userId);
-            if (action) where.push("substr(action, 1, ?) = ?"), params.push(action.length, action);
+            if (before !== undefined) (where.push("id < ?"), params.push(before));
+            if (userId !== undefined) (where.push(about), params.push(userId, userId));
+            if (action) (where.push("substr(action, 1, ?) = ?"), params.push(action.length, action));
             if (problems) where.push("outcome <> 'ok'");
             const sql = `SELECT * FROM audit_event ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY id DESC LIMIT ?`;
             return (raw!.prepare(sql).all(...params, limit) as Row[]).map(toDto);
@@ -187,7 +187,14 @@ export function createAudit(options: AuditOptions = {}) {
     },
     /** For vault-service's `onAudit`: logins, second factors, the vault. Install-wide, so no org. */
     onAuth(event: AuthAuditLike): void {
-      record({ actorId: event.userId ?? null, action: event.action, outcome: event.outcome, email: event.email ?? null, ip: event.ip, detail: event.detail ?? null });
+      record({
+        actorId: event.userId ?? null,
+        action: event.action,
+        outcome: event.outcome,
+        email: event.email ?? null,
+        ip: event.ip,
+        detail: event.detail ?? null,
+      });
     },
   };
 }

@@ -66,9 +66,7 @@ type PagesOf<C> = C extends AnyContract
   : { readonly pages?: Record<string, never> };
 
 /** Link/nav params are the parsed values (`id: number`), stringified into the path. */
-type ParamsArg<P extends PageRef> = {} extends Output<P["params"]>
-  ? { readonly params?: Output<P["params"]> }
-  : { readonly params: Output<P["params"]> };
+type ParamsArg<P extends PageRef> = {} extends Output<P["params"]> ? { readonly params?: Output<P["params"]> } : { readonly params: Output<P["params"]> };
 
 /**
  * A nav label: fixed text, or picked from the module's `strings` catalog in
@@ -95,7 +93,11 @@ export interface Contribution<Props = unknown> {
 }
 
 /** A component for someone's slot. Props are checked against the slot's declared type. */
-export function contribute<Props>(slot: SlotRef<string, string, Props>, component: ComponentType<NoInfer<Props>>, options: { order?: number } = {}): Contribution<Props> {
+export function contribute<Props>(
+  slot: SlotRef<string, string, Props>,
+  component: ComponentType<NoInfer<Props>>,
+  options: { order?: number } = {},
+): Contribution<Props> {
   return { slot, component, order: options.order ?? 100 };
 }
 
@@ -109,12 +111,13 @@ type ComponentsOf<C> = C extends AnyContract
       }
   : { readonly components?: Record<string, never> };
 
-export type WebModuleParts<C extends AnyContract | undefined, M extends Messages = Messages> = PagesOf<C> & ComponentsOf<C> & {
-  // biome-ignore lint: nav targets are validated at runtime against visible contracts
-  readonly nav?: readonly NavItem<any, M>[];
-  // biome-ignore lint: see above
-  readonly contributions?: readonly Contribution<any>[];
-};
+export type WebModuleParts<C extends AnyContract | undefined, M extends Messages = Messages> = PagesOf<C> &
+  ComponentsOf<C> & {
+    // biome-ignore lint: nav targets are validated at runtime against visible contracts
+    readonly nav?: readonly NavItem<any, M>[];
+    // biome-ignore lint: see above
+    readonly contributions?: readonly Contribution<any>[];
+  };
 
 export interface WebModule<C extends AnyContract | undefined = AnyContract | undefined, R extends readonly Requirement[] = readonly Requirement[]> {
   readonly kind: "web-module";
@@ -525,7 +528,10 @@ export function createWebHost(options: WebHostOptions): WebHost {
     for (const c of module.parts.contributions ?? []) {
       assertVisible(c.slot.contractId, `contributes to a slot`);
       const key = pageKey(c.slot);
-      contributions.set(key, [...(contributions.get(key) ?? []), c].sort((a, b) => a.order - b.order));
+      contributions.set(
+        key,
+        [...(contributions.get(key) ?? []), c].sort((a, b) => a.order - b.order),
+      );
     }
     for (const item of module.parts.nav ?? []) {
       assertVisible(item.to.contractId, `links nav to a page`);
@@ -909,7 +915,15 @@ export function useSlot<Props>(slot: SlotRef<string, string, Props>): readonly C
  * Renders every module's contribution to `slot`, in order, each inside its
  * own error boundary so one broken contribution can't take the page down.
  */
-export function Slot<Props>({ slot, props, wrap }: { slot: SlotRef<string, string, Props>; props: Props; wrap?: (node: ReactNode, index: number) => ReactNode }) {
+export function Slot<Props>({
+  slot,
+  props,
+  wrap,
+}: {
+  slot: SlotRef<string, string, Props>;
+  props: Props;
+  wrap?: (node: ReactNode, index: number) => ReactNode;
+}) {
   const contributions = useSlot(slot);
   return (
     <>
@@ -962,8 +976,7 @@ export function LiveConnection({ onVaultChange }: { onVaultChange?: (unlocked: b
   useEffect(
     () =>
       host.live.connect({
-        invalidate: (contractId, query) =>
-          void queryClient.invalidateQueries({ queryKey: query ? [contractId, query] : [contractId] }),
+        invalidate: (contractId, query) => void queryClient.invalidateQueries({ queryKey: query ? [contractId, query] : [contractId] }),
         onReconnect: (contractIds) => {
           for (const id of contractIds) void queryClient.invalidateQueries({ queryKey: [id] });
         },

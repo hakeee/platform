@@ -35,8 +35,13 @@ interface WindowClient {
 }
 export interface ServiceWorkerScope {
   readonly location: { readonly origin: string };
-  readonly registration: { showNotification(title: string, options: { body: string; tag?: string; data: unknown; icon?: string; badge?: string }): Promise<void> };
-  readonly clients: { matchAll(options: { type: "window"; includeUncontrolled: boolean }): Promise<readonly WindowClient[]>; openWindow(url: string): Promise<unknown> };
+  readonly registration: {
+    showNotification(title: string, options: { body: string; tag?: string; data: unknown; icon?: string; badge?: string }): Promise<void>;
+  };
+  readonly clients: {
+    matchAll(options: { type: "window"; includeUncontrolled: boolean }): Promise<readonly WindowClient[]>;
+    openWindow(url: string): Promise<unknown>;
+  };
   addEventListener(type: "push", listener: (event: PushEvent) => void): void;
   addEventListener(type: "notificationclick", listener: (event: NotificationClickEvent) => void): void;
 }
@@ -54,7 +59,8 @@ export function parsePayload(data: PushEvent["data"]): PushPayload {
   if (!data) return { title: "", body: "" };
   try {
     const value = data.json() as Partial<PushPayload>;
-    if (value && typeof value.title === "string") return { title: value.title, body: String(value.body ?? ""), ...(value.url ? { url: value.url } : {}), ...(value.tag ? { tag: value.tag } : {}) };
+    if (value && typeof value.title === "string")
+      return { title: value.title, body: String(value.body ?? ""), ...(value.url ? { url: value.url } : {}), ...(value.tag ? { tag: value.tag } : {}) };
   } catch {
     // not JSON
   }

@@ -13,7 +13,24 @@ import { orgsContract } from "@hakeee/module-orgs/contract";
 import { pushContract } from "@hakeee/module-push/contract";
 import { snippetsContract } from "@hakeee/module-snippets/contract";
 import { tasksContract } from "@hakeee/module-tasks/contract";
-import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Field, Tabs, TabsContent, TabsList, TabsTrigger, Textarea } from "@hakeee/ui";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Field,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  Textarea,
+} from "@hakeee/ui";
 import { useState } from "react";
 import { CLIENTS } from "./clients.js";
 import { Code } from "./Code.js";
@@ -22,7 +39,6 @@ import { demoContract } from "./contract.js";
 export { demoContract } from "./contract.js";
 import { ModulesPage } from "./docs.js";
 import { GalleryPage } from "./gallery/Gallery.js";
-
 
 export const demo = webModule({
   contract: demoContract,
@@ -38,7 +54,12 @@ function HomePage() {
   const sections = [
     { to: demoContract.pages.gallery, title: "UI components", text: "Every @hakeee/ui component with its variants and the code to use it." },
     { to: demoContract.pages.modules, title: "Modules", text: "What each module offers: pages, components for your pages, and how to install them." },
-    { to: demoContract.pages.client, params: { id: 1 }, title: "A client record", text: "One app page composed from module components: notes, files, emails, snippets and AI drafts." },
+    {
+      to: demoContract.pages.client,
+      params: { id: 1 },
+      title: "A client record",
+      text: "One app page composed from module components: notes, files, emails, snippets and AI drafts.",
+    },
     { to: demoContract.pages.settings, title: "Settings", text: "Notifications in this browser and calendar subscriptions." },
   ] as const;
   return (
@@ -46,15 +67,15 @@ function HomePage() {
       <header className="space-y-2">
         <h1 className="text-3xl font-semibold">Platform demo</h1>
         <p className="text-muted-foreground">
-          Every ui component and every module, running against a real server with a made-up dog training company: two studios, five people with different roles. It's documentation to read and an
-          inspiration for real pages. Everything works; restarting the demo resets the data.
+          Every ui component and every module, running against a real server with a made-up dog training company: two studios, five people with different roles.
+          It's documentation to read and an inspiration for real pages. Everything works; restarting the demo resets the data.
         </p>
       </header>
       <Alert variant="info">
         <AlertTitle>Try being someone else</AlertTitle>
         <AlertDescription>
-          Pick a person at the top. Hana (root) sees everything, Jan administers, Tereza works day to day, Petr may only read and sees only his studio's people, Eva works in the other studio. Buttons and
-          pages appear and disappear with what each may do; the server checks every call anyway.
+          Pick a person at the top. Hana (root) sees everything, Jan administers, Tereza works day to day, Petr may only read and sees only his studio's people,
+          Eva works in the other studio. Buttons and pages appear and disappear with what each may do; the server checks every call anyway.
         </AlertDescription>
       </Alert>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -73,7 +94,12 @@ function HomePage() {
       </div>
       <section className="space-y-3">
         <h2 className="text-xl font-semibold">
-          Your tasks{me !== undefined && <span className="text-muted-foreground">, <PersonName id={me} /></span>}
+          Your tasks
+          {me !== undefined && (
+            <span className="text-muted-foreground">
+              , <PersonName id={me} />
+            </span>
+          )}
         </h2>
         <p className="text-sm text-muted-foreground">The tasks module's MyTasks component, as an app's home page shows it:</p>
         <Code>{`<mod.Component of={tasksContract.components.MyTasks} limit={5} />`}</Code>
@@ -93,7 +119,9 @@ function ClientsPage() {
   return (
     <main className="space-y-6">
       <h1 className="text-2xl font-semibold">Clients</h1>
-      <p className="text-sm text-muted-foreground">An app's own records. Their pages show other modules' components; the modules only know them as references like client:1.</p>
+      <p className="text-sm text-muted-foreground">
+        An app's own records. Their pages show other modules' components; the modules only know them as references like client:1.
+      </p>
       <ul className="divide-y rounded-lg border">
         {CLIENTS.map((c) => (
           <li key={c.id} className="flex flex-wrap items-center gap-3 p-3">
@@ -163,15 +191,30 @@ function Writer({ client }: { client: (typeof CLIENTS)[number] }) {
         <Textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} />
       </Field>
       <div className="flex flex-wrap items-start gap-3">
-        <demo.Component of={snippetsContract.components.SnippetPicker} tag="topic" label="Insert a topic" onInsert={(t) => setText((x) => (x ? `${x}\n${t}` : t))} />
-        <demo.Component of={aiContract.components.DraftButton} task="sessionNote" facts={{ client: `${client.name} and ${client.dog}`, topic: "recall" }} material={text ? [text] : []} knowledge onDraft={setText} />
+        <demo.Component
+          of={snippetsContract.components.SnippetPicker}
+          tag="topic"
+          label="Insert a topic"
+          onInsert={(t) => setText((x) => (x ? `${x}\n${t}` : t))}
+        />
+        <demo.Component
+          of={aiContract.components.DraftButton}
+          task="sessionNote"
+          facts={{ client: `${client.name} and ${client.dog}`, topic: "recall" }}
+          material={text ? [text] : []}
+          knowledge
+          onDraft={setText}
+        />
       </div>
       <Code>{`<mod.Component of={aiContract.components.Assistant} context={["${ref}"]} onUse={setText} />
 // server: createAiServer({ context: [clientsContract, notesContract], … }): the client's facts and their latest notes go along`}</Code>
       <div className="rounded-lg border p-4">
         <demo.Component of={aiContract.components.Assistant} title={`Assistant, about ${client.name}`} context={[ref]} onUse={setText} />
       </div>
-      <p className="text-xs text-muted-foreground">No AI here? AI is off for this org, or a person without ai:draft is looking. Settings are under AI drafting in the menu; prompts under Assistant → Manage prompts.</p>
+      <p className="text-xs text-muted-foreground">
+        No AI here? AI is off for this org, or a person without ai:draft is looking. Settings are under AI drafting in the menu; prompts under Assistant →
+        Manage prompts.
+      </p>
     </div>
   );
 }
@@ -188,7 +231,10 @@ function SettingsPage() {
       <h1 className="text-2xl font-semibold">Settings</h1>
       <section className="space-y-3">
         <Code>{`<mod.Component of={pushContract.components.PushToggle} description="…" />`}</Code>
-        <demo.Component of={pushContract.components.PushToggle} description="Reminders and news from your rules (see Automation). The demo's service worker is public/sw.js." />
+        <demo.Component
+          of={pushContract.components.PushToggle}
+          description="Reminders and news from your rules (see Automation). The demo's service worker is public/sw.js."
+        />
         <div className="flex items-center gap-3">
           <Button
             variant="secondary"
@@ -206,11 +252,20 @@ function SettingsPage() {
       {project && (
         <section className="space-y-3">
           <Code>{`<mod.Component of={calendarContract.components.CalendarFeeds} kind="project" param={String(project.id)} title="…" />`}</Code>
-          <demo.Component of={calendarContract.components.CalendarFeeds} kind="project" param={String(project.id)} title={`Due dates of “${project.name}” in your calendar`} />
+          <demo.Component
+            of={calendarContract.components.CalendarFeeds}
+            kind="project"
+            param={String(project.id)}
+            title={`Due dates of “${project.name}” in your calendar`}
+          />
         </section>
       )}
       <p className="text-sm text-muted-foreground">
-        All your subscriptions: <Link to={calendarContract.pages.feeds} className="underline">Calendar subscriptions</Link>.
+        All your subscriptions:{" "}
+        <Link to={calendarContract.pages.feeds} className="underline">
+          Calendar subscriptions
+        </Link>
+        .
       </p>
     </main>
   );

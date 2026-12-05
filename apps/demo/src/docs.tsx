@@ -33,7 +33,13 @@ const MODULES: readonly ModuleDoc[] = [
       { page: iamContract.pages.roles, label: "Roles" },
       { page: iamContract.pages.policies, label: "Policies" },
     ],
-    components: [{ name: "<IamAccess>", what: "Loads the user's permissions for useCan, nav and pages, and names people (iam:people).", code: "<IamAccess>{app}</IamAccess>" }],
+    components: [
+      {
+        name: "<IamAccess>",
+        what: "Loads the user's permissions for useCan, nav and pages, and names people (iam:people).",
+        code: "<IamAccess>{app}</IamAccess>",
+      },
+    ],
     server: `const iam = createIam({ accounts, people: { orgsOf } });
 createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
   },
@@ -42,7 +48,13 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
     name: "@hakeee/module-orgs",
     what: "Organizations, their divisions and who belongs where (with dates and the app's own fields).",
     pages: [{ page: orgsContract.pages.list, label: "Organizations" }],
-    components: [{ name: "OrgSwitcher", what: "Picks among the user's orgs (top bar). The app sends the choice with its requests.", code: "<mod.Component of={orgsContract.components.OrgSwitcher} current={orgId} onSwitch={setOrgId} />" }],
+    components: [
+      {
+        name: "OrgSwitcher",
+        what: "Picks among the user's orgs (top bar). The app sends the choice with its requests.",
+        code: "<mod.Component of={orgsContract.components.OrgSwitcher} current={orgId} onSwitch={setOrgId} />",
+      },
+    ],
     server: "createOrgsServer()",
   },
   {
@@ -50,7 +62,13 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
     name: "@hakeee/module-tasks",
     what: "Projects with kanban boards and a planning timeline (a Gantt chart by person, column or task: drag to reschedule, resize, reassign or draw new tasks), a timeline of the projects, subtasks, checklists, labels, assignees and comments.",
     pages: [{ page: tasksContract.pages.projects, label: "Projects" }],
-    components: [{ name: "MyTasks", what: "The user's open tasks, soonest due first (home page).", code: "<mod.Component of={tasksContract.components.MyTasks} limit={5} />" }],
+    components: [
+      {
+        name: "MyTasks",
+        what: "The user's open tasks, soonest due first (home page).",
+        code: "<mod.Component of={tasksContract.components.MyTasks} limit={5} />",
+      },
+    ],
     server: "createTasksServer()",
   },
   {
@@ -58,7 +76,13 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
     name: "@hakeee/module-notes",
     what: "Notes on any record: colleagues', private (encrypted with the author's vault) or for the client, draft or final.",
     pages: [{ page: demoContract.pages.client, label: "On a client", params: { id: 1 } }],
-    components: [{ name: "NotesPanel", what: "Notes on one record. The latest shared ones are context for AI conversations about it (its context query).", code: '<mod.Component of={notesContract.components.NotesPanel} target="client:4" />' }],
+    components: [
+      {
+        name: "NotesPanel",
+        what: "Notes on one record. The latest shared ones are context for AI conversations about it (its context query).",
+        code: '<mod.Component of={notesContract.components.NotesPanel} target="client:4" />',
+      },
+    ],
     server: "createNotesServer({ access: { client: (call, ref, mode) => mayISee(call, ref) } })",
   },
   {
@@ -66,7 +90,13 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
     name: "@hakeee/module-files",
     what: "Uploads attached to records: stored once by content, quotas, allowed types, authenticated downloads.",
     pages: [{ page: demoContract.pages.client, label: "On a client", params: { id: 1 } }],
-    components: [{ name: "FilesPanel", what: "Files of one record: upload by picking or dropping, archive, remove.", code: '<mod.Component of={filesContract.components.FilesPanel} target="client:4" />' }],
+    components: [
+      {
+        name: "FilesPanel",
+        what: "Files of one record: upload by picking or dropping, archive, remove.",
+        code: '<mod.Component of={filesContract.components.FilesPanel} target="client:4" />',
+      },
+    ],
     server: 'createFilesServer({ dir: "/var/lib/app/files", access: { client: … } })',
   },
   {
@@ -74,7 +104,13 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
     name: "@hakeee/module-snippets",
     what: "The team's pages, Notion-style: pages inside pages, blocks (headings, lists, to-dos, toggles, callouts, code) with / commands and markdown shortcuts, [[ links and backlinks, favourites, tags, per-org and shared libraries, several languages. A knowledge source for AI (its knowledge query), and texts inserted while writing.",
     pages: [{ page: snippetsContract.pages.library, label: "Pages" }],
-    components: [{ name: "SnippetPicker", what: "Inserts a snippet into an editor.", code: '<mod.Component of={snippetsContract.components.SnippetPicker} tag="topic" onInsert={(t) => setText((x) => x + t)} />' }],
+    components: [
+      {
+        name: "SnippetPicker",
+        what: "Inserts a snippet into an editor.",
+        code: '<mod.Component of={snippetsContract.components.SnippetPicker} tag="topic" onInsert={(t) => setText((x) => x + t)} />',
+      },
+    ],
     server: "createSnippetsServer()",
   },
   {
@@ -85,8 +121,14 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
       { page: messagingContract.pages.outbox, label: "Emails" },
       { page: messagingContract.pages.templates, label: "Templates" },
     ],
-    components: [{ name: "MessageHistory", what: "The emails about one person or record.", code: '<mod.Component of={messagingContract.components.MessageHistory} about="client:4" />' }],
-    server: "createMessagingServer({ templates, languages: [\"en\", \"cs\"], transport: smtpTransport(…), senderOf })",
+    components: [
+      {
+        name: "MessageHistory",
+        what: "The emails about one person or record.",
+        code: '<mod.Component of={messagingContract.components.MessageHistory} about="client:4" />',
+      },
+    ],
+    server: 'createMessagingServer({ templates, languages: ["en", "cs"], transport: smtpTransport(…), senderOf })',
     notes: ["Other modules send with messaging.commands.send (server-only)."],
   },
   {
@@ -94,7 +136,13 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
     name: "@hakeee/module-calendar",
     what: "Calendar subscriptions (ICS) behind secret links; the app decides what each kind of feed contains.",
     pages: [{ page: calendarContract.pages.feeds, label: "Calendar subscriptions" }],
-    components: [{ name: "CalendarFeeds", what: "Subscribe to one record (a course, a project).", code: '<mod.Component of={calendarContract.components.CalendarFeeds} kind="project" param="4" />' }],
+    components: [
+      {
+        name: "CalendarFeeds",
+        what: "Subscribe to one record (a course, a project).",
+        code: '<mod.Component of={calendarContract.components.CalendarFeeds} kind="project" param="4" />',
+      },
+    ],
     server: "createCalendarServer({ kinds: { mine: { label, name, events } }, timeZoneOf })",
     notes: ["Needs createWebHost({ publicUrl }) and host.publicRoutes mounted outside the login."],
   },
@@ -125,12 +173,28 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
       { page: aiContract.pages.settings, label: "AI drafting" },
     ],
     components: [
-      { name: "DraftButton", what: "Puts a draft into an editor; with knowledge, from the team's pages, saying which.", code: '<mod.Component of={aiContract.components.DraftButton} task="sessionNote" facts={{ client: "Anna", topic: "recall" }} knowledge onDraft={setText} />' },
-      { name: "Assistant", what: "A conversation: pick a prompt, attach records (client:1, or found by name), ask, refine (shorter, more formal…) and use the answer.", code: '<mod.Component of={aiContract.components.Assistant} context={["client:1"]} onUse={setText} />' },
-      { name: "AskKnowledge", what: "A question box answered from the knowledge base, with links to the pages.", code: '<mod.Component of={aiContract.components.AskKnowledge} tags={["handbook"]} />' },
+      {
+        name: "DraftButton",
+        what: "Puts a draft into an editor; with knowledge, from the team's pages, saying which.",
+        code: '<mod.Component of={aiContract.components.DraftButton} task="sessionNote" facts={{ client: "Anna", topic: "recall" }} knowledge onDraft={setText} />',
+      },
+      {
+        name: "Assistant",
+        what: "A conversation: pick a prompt, attach records (client:1, or found by name), ask, refine (shorter, more formal…) and use the answer.",
+        code: '<mod.Component of={aiContract.components.Assistant} context={["client:1"]} onUse={setText} />',
+      },
+      {
+        name: "AskKnowledge",
+        what: "A question box answered from the knowledge base, with links to the pages.",
+        code: '<mod.Component of={aiContract.components.AskKnowledge} tags={["handbook"]} />',
+      },
     ],
-    server: "createAiServer({ providers: [ollamaProvider({ baseUrl, model })], tasks, knowledge: [snippetsContract], context: [clientsContract, notesContract] })",
-    notes: ["The demo uses a fake model; start it with LLM_URL (an OpenAI-compatible server) or OLLAMA_URL=http://localhost:11434 for a real one.", "The demo's clients are a context source too (apps/demo/server/clients.ts): a real app's clients module declares the same context query."],
+    server:
+      "createAiServer({ providers: [ollamaProvider({ baseUrl, model })], tasks, knowledge: [snippetsContract], context: [clientsContract, notesContract] })",
+    notes: [
+      "The demo uses a fake model; start it with LLM_URL (an OpenAI-compatible server) or OLLAMA_URL=http://localhost:11434 for a real one.",
+      "The demo's clients are a context source too (apps/demo/server/clients.ts): a real app's clients module declares the same context query.",
+    ],
   },
 ];
 
@@ -150,8 +214,8 @@ export function ModulesPage() {
       <header className="space-y-2">
         <h1 className="text-3xl font-semibold">Modules</h1>
         <p className="text-muted-foreground">
-          Each module is a server part (tables, operations, events), a contract, and a web part: pages, and components other modules' pages show through the contract. Install the web parts in one
-          host:
+          Each module is a server part (tables, operations, events), a contract, and a web part: pages, and components other modules' pages show through the
+          contract. Install the web parts in one host:
         </p>
         <Code>{`const host = createWebHost({
   modules: [myAppWeb, accessWeb, orgsWeb, tasksWeb, notesWeb, filesWeb, snippetsWeb, messagingWeb, calendarWeb, pushWeb, rulesWeb, aiWeb],

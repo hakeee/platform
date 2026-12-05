@@ -9,10 +9,7 @@ const sessionCache = createSessionCache(60_000);
 sessionCacheInternals(sessionCache).cacheSession("s1", 7, generateDek());
 
 const app = Fastify();
-app.register(
-  createInternalRoutes({ workerSecret: "worker-secret", sessionCache, scopeSecrets: { journal: "journal-secret" } }),
-  { prefix: "/internal" },
-);
+app.register(createInternalRoutes({ workerSecret: "worker-secret", sessionCache, scopeSecrets: { journal: "journal-secret" } }), { prefix: "/internal" });
 let baseUrl = "";
 beforeAll(async () => {
   await app.listen({ port: 0, host: "127.0.0.1" });

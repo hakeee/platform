@@ -15,7 +15,21 @@ import { matchesSearch } from "../lib/text.js";
 import { Checkbox } from "./Checkbox.js";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./DropdownMenu.js";
 
-export const EDITOR_BLOCK_TYPES = ["paragraph", "heading1", "heading2", "heading3", "bullet", "numbered", "todo", "toggle", "quote", "callout", "code", "divider", "page"] as const;
+export const EDITOR_BLOCK_TYPES = [
+  "paragraph",
+  "heading1",
+  "heading2",
+  "heading3",
+  "bullet",
+  "numbered",
+  "todo",
+  "toggle",
+  "quote",
+  "callout",
+  "code",
+  "divider",
+  "page",
+] as const;
 export type EditorBlockType = (typeof EDITOR_BLOCK_TYPES)[number];
 
 /**
@@ -152,7 +166,8 @@ export function editorListNumbers(blocks: readonly Pick<EditorBlock, "type" | "i
 
 // --- inline markdown ----------------------------------------------------------------
 
-const INLINE = /\[\[page:(\d+)\]\]|\*\*(.+?)\*\*|~~(.+?)~~|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w*])\*(?!\s)(.+?)\*(?!\w)|(https?:\/\/[^\s<]+[^\s<.,;:!?)\]])/g;
+const INLINE =
+  /\[\[page:(\d+)\]\]|\*\*(.+?)\*\*|~~(.+?)~~|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w*])\*(?!\s)(.+?)\*(?!\w)|(https?:\/\/[^\s<]+[^\s<.,;:!?)\]])/g;
 const safeUrl = (url: string) => /^(https?:|mailto:)/i.test(url);
 
 interface InlineContext {
@@ -171,7 +186,12 @@ export function renderInline(text: string, context: InlineContext, base = 0): Re
   const out: ReactNode[] = [];
   let last = 0;
   const plain = (from: number, to: number) => {
-    if (to > from) out.push(<span key={`t${base + from}`} data-from={base + from}>{text.slice(from, to)}</span>);
+    if (to > from)
+      out.push(
+        <span key={`t${base + from}`} data-from={base + from}>
+          {text.slice(from, to)}
+        </span>,
+      );
   };
   for (const m of text.matchAll(INLINE)) {
     const at = m.index!;
@@ -188,7 +208,10 @@ export function renderInline(text: string, context: InlineContext, base = 0): Re
           href={href ?? "#"}
           data-mention={id}
           contentEditable={false}
-          className={cn("mx-0.5 inline-flex items-baseline gap-1 rounded px-1 font-medium underline decoration-border underline-offset-4 hover:bg-accent", !target && "text-muted-foreground line-through")}
+          className={cn(
+            "mx-0.5 inline-flex items-baseline gap-1 rounded px-1 font-medium underline decoration-border underline-offset-4 hover:bg-accent",
+            !target && "text-muted-foreground line-through",
+          )}
           onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey) return;
@@ -213,7 +236,15 @@ export function renderInline(text: string, context: InlineContext, base = 0): Re
     else if (label && url)
       out.push(
         safeUrl(url) ? (
-          <a key={key} href={url} target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-4" onMouseDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+          <a
+            key={key}
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-primary underline underline-offset-4"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+          >
             {renderInline(label, context, base + at + 1)}
           </a>
         ) : (
@@ -224,7 +255,16 @@ export function renderInline(text: string, context: InlineContext, base = 0): Re
       );
     else if (bare)
       out.push(
-        <a key={key} href={bare} target="_blank" rel="noopener noreferrer" data-from={base + at} className="text-primary underline underline-offset-4" onMouseDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+        <a
+          key={key}
+          href={bare}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-from={base + at}
+          className="text-primary underline underline-offset-4"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+        >
           {bare}
         </a>,
       );
@@ -387,7 +427,14 @@ export function BlockEditor({
   };
   const setType = (index: number, type: EditorBlockType, extra: Partial<EditorBlock> = {}) => {
     const b = blocks[index]!;
-    const next: EditorBlock = { id: b.id, type, text: type === "divider" ? "" : b.text, ...(b.indent ? { indent: b.indent } : {}), ...(type === "callout" ? { icon: b.icon ?? "💡" } : {}), ...extra };
+    const next: EditorBlock = {
+      id: b.id,
+      type,
+      text: type === "divider" ? "" : b.text,
+      ...(b.indent ? { indent: b.indent } : {}),
+      ...(type === "callout" ? { icon: b.icon ?? "💡" } : {}),
+      ...extra,
+    };
     const list = blocks.map((x, i) => (i === index ? next : x));
     if (type === "divider" && index === blocks.length - 1) {
       const after = blank("paragraph", indentOf(b));
@@ -430,7 +477,13 @@ export function BlockEditor({
             focus(after.id, "start");
             return;
           }
-          const next: EditorBlock = { id: b.id, type, text: type === "divider" ? "" : text, ...(b.indent ? { indent: b.indent } : {}), ...(type === "callout" ? { icon: "💡" } : {}) };
+          const next: EditorBlock = {
+            id: b.id,
+            type,
+            text: type === "divider" ? "" : text,
+            ...(b.indent ? { indent: b.indent } : {}),
+            ...(type === "callout" ? { icon: "💡" } : {}),
+          };
           const out = list.map((x, i) => (i === index ? next : x));
           if (type === "divider") {
             const after = blank("paragraph", indentOf(b));
@@ -501,7 +554,14 @@ export function BlockEditor({
       ];
       for (const [pattern, type, extra] of shortcut)
         if (pattern.test(head)) {
-          const next: EditorBlock = { id: b.id, type, text: rest, ...(b.indent ? { indent: b.indent } : {}), ...(type === "callout" ? { icon: "💡" } : {}), ...extra };
+          const next: EditorBlock = {
+            id: b.id,
+            type,
+            text: rest,
+            ...(b.indent ? { indent: b.indent } : {}),
+            ...(type === "callout" ? { icon: "💡" } : {}),
+            ...extra,
+          };
           emit(blocks.map((x, i) => (i === index ? next : x)));
           focus(b.id, 0);
           return;
@@ -661,8 +721,10 @@ export function BlockEditor({
       setMenu(null);
       focus(blocks[to]!.id, at);
     };
-    if (event.key === "ArrowUp" && !text.slice(0, caret).includes("\n")) go(visible[position - 1], Math.min(caret, blocks[visible[position - 1] ?? index]!.text.length));
-    else if (event.key === "ArrowDown" && !text.slice(selectionEnd).includes("\n")) go(visible[position + 1], Math.min(caret, blocks[visible[position + 1] ?? index]!.text.length));
+    if (event.key === "ArrowUp" && !text.slice(0, caret).includes("\n"))
+      go(visible[position - 1], Math.min(caret, blocks[visible[position - 1] ?? index]!.text.length));
+    else if (event.key === "ArrowDown" && !text.slice(selectionEnd).includes("\n"))
+      go(visible[position + 1], Math.min(caret, blocks[visible[position + 1] ?? index]!.text.length));
     else if (event.key === "ArrowLeft" && caret === 0 && selectionEnd === 0) go(visible[position - 1], "end");
     else if (event.key === "ArrowRight" && caret === text.length) go(visible[position + 1], "start");
     else if (event.key === "Escape") {
@@ -701,7 +763,13 @@ export function BlockEditor({
     const text = event.clipboardData.getData("text/plain");
     if (!text.includes("\n") || blocks[index]!.type === "code") return;
     event.preventDefault();
-    const parsed = (parseText?.(text) ?? text.split(/\r?\n/).filter((l) => l.trim()).map((line) => ({ ...blank(), text: line }))).map((b) => ({
+    const parsed = (
+      parseText?.(text) ??
+      text
+        .split(/\r?\n/)
+        .filter((l) => l.trim())
+        .map((line) => ({ ...blank(), text: line }))
+    ).map((b) => ({
       ...b,
       id: newEditorBlockId(),
       indent: Math.min(6, (b.indent ?? 0) + indentOf(blocks[index]!)),
@@ -712,7 +780,9 @@ export function BlockEditor({
     const head = b.text.slice(0, el.selectionStart);
     const tail = b.text.slice(el.selectionEnd);
     const firstPasted = parsed[0]!;
-    const merged = b.text.trim() ? [{ ...b, text: head + (firstPasted.type === "paragraph" ? firstPasted.text : "") }, ...(firstPasted.type === "paragraph" ? parsed.slice(1) : parsed)] : [{ ...firstPasted, id: b.id }, ...parsed.slice(1)];
+    const merged = b.text.trim()
+      ? [{ ...b, text: head + (firstPasted.type === "paragraph" ? firstPasted.text : "") }, ...(firstPasted.type === "paragraph" ? parsed.slice(1) : parsed)]
+      : [{ ...firstPasted, id: b.id }, ...parsed.slice(1)];
     const lastBlock = merged.at(-1)!;
     merged[merged.length - 1] = { ...lastBlock, text: lastBlock.text + tail };
     const next = [...blocks];
@@ -779,7 +849,11 @@ export function BlockEditor({
         aria-label={readOnly ? undefined : labels.types[b.type]}
         tabIndex={readOnly ? undefined : 0}
         data-placeholder={placeholderOf(b, false) || undefined}
-        className={cn(textClass(b), !readOnly && "cursor-text", !b.text && "min-h-[1.5em] text-muted-foreground/60 empty:before:content-[attr(data-placeholder)]")}
+        className={cn(
+          textClass(b),
+          !readOnly && "cursor-text",
+          !b.text && "min-h-[1.5em] text-muted-foreground/60 empty:before:content-[attr(data-placeholder)]",
+        )}
         onMouseDown={(e) => {
           // Before the browser focuses it: the caret goes where the click was.
           if (readOnly || e.button !== 0) return;
@@ -788,7 +862,7 @@ export function BlockEditor({
         }}
         onFocus={() => !readOnly && active !== b.id && focus(b.id, "end")}
       >
-        {b.text ? (b.type === "code" ? <span data-from={0}>{b.text}</span> : renderInline(b.text, context)) : null}
+        {b.text ? b.type === "code" ? <span data-from={0}>{b.text}</span> : renderInline(b.text, context) : null}
       </div>
     );
   };
@@ -796,13 +870,20 @@ export function BlockEditor({
   const marker = (b: EditorBlock, index: number): ReactNode => {
     switch (b.type) {
       case "bullet":
-        return <span className="flex h-[1.5em] w-5 shrink-0 select-none items-center justify-center text-lg leading-none">{["•", "◦", "▪"][indentOf(b) % 3]}</span>;
+        return (
+          <span className="flex h-[1.5em] w-5 shrink-0 select-none items-center justify-center text-lg leading-none">{["•", "◦", "▪"][indentOf(b) % 3]}</span>
+        );
       case "numbered":
         return <span className="h-[1.5em] min-w-5 shrink-0 select-none text-right tabular-nums">{numbers[index]}.</span>;
       case "todo":
         return (
           <span className="flex h-[1.5em] w-5 shrink-0 items-center">
-            <Checkbox aria-label={b.text || labels.types.todo} checked={!!b.checked} disabled={readOnly} onCheckedChange={(v) => update(b.id, { checked: v === true })} />
+            <Checkbox
+              aria-label={b.text || labels.types.todo}
+              checked={!!b.checked}
+              disabled={readOnly}
+              onCheckedChange={(v) => update(b.id, { checked: v === true })}
+            />
           </span>
         );
       case "toggle":
@@ -845,7 +926,10 @@ export function BlockEditor({
               ref={keep(b.id)}
               href={href ?? "#"}
               data-page-block={b.pageId}
-              className={cn("flex flex-1 items-center gap-2 rounded px-1 py-0.5 font-medium underline decoration-border underline-offset-4 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring", !target && "text-muted-foreground line-through")}
+              className={cn(
+                "flex flex-1 items-center gap-2 rounded px-1 py-0.5 font-medium underline decoration-border underline-offset-4 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+                !target && "text-muted-foreground line-through",
+              )}
               onKeyDown={(e) => onKeyOther(e, index)}
               onClick={(e) => {
                 if (e.metaKey || e.ctrlKey || e.shiftKey) return;
@@ -874,7 +958,11 @@ export function BlockEditor({
           <div className="relative min-w-0 flex-1">
             {field(b, index)}
             {menu?.blockId === b.id && active === b.id && (
-              <ul role="listbox" aria-label={menu.kind === "slash" ? labels.turnInto : labels.linkToPage} className="absolute left-0 top-full z-20 mt-1 max-h-72 w-72 overflow-y-auto rounded-md border border-border bg-popover p-1 text-sm text-popover-foreground shadow-md">
+              <ul
+                role="listbox"
+                aria-label={menu.kind === "slash" ? labels.turnInto : labels.linkToPage}
+                className="absolute left-0 top-full z-20 mt-1 max-h-72 w-72 overflow-y-auto rounded-md border border-border bg-popover p-1 text-sm text-popover-foreground shadow-md"
+              >
                 {commands.length === 0 ? (
                   <li className="px-2 py-1.5 text-muted-foreground">{labels.noMatches}</li>
                 ) : (
@@ -926,7 +1014,12 @@ export function BlockEditor({
       >
         {!readOnly && (
           <div className="absolute -left-12 top-0.5 flex opacity-0 transition-opacity focus-within:opacity-100 group-hover/block:opacity-100">
-            <button type="button" aria-label={labels.addBelow} className="flex h-6 w-6 items-center justify-center rounded bg-transparent p-0 text-muted-foreground hover:bg-accent" onClick={() => insertAfter(subtreeEnd(blocks, index) - 1, blank("paragraph", indentOf(b)))}>
+            <button
+              type="button"
+              aria-label={labels.addBelow}
+              className="flex h-6 w-6 items-center justify-center rounded bg-transparent p-0 text-muted-foreground hover:bg-accent"
+              onClick={() => insertAfter(subtreeEnd(blocks, index) - 1, blank("paragraph", indentOf(b)))}
+            >
               <Plus className="h-4 w-4" />
             </button>
             <DropdownMenu>
@@ -958,7 +1051,9 @@ export function BlockEditor({
                     <DropdownMenuSeparator />
                   </>
                 )}
-                <DropdownMenuItem onSelect={() => insertAfter(subtreeEnd(blocks, index) - 1, { ...b, id: newEditorBlockId() }, "end")}>{labels.duplicate}</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => insertAfter(subtreeEnd(blocks, index) - 1, { ...b, id: newEditorBlockId() }, "end")}>
+                  {labels.duplicate}
+                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => shift(index, -1)}>{labels.moveUp}</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => shift(index, 1)}>{labels.moveDown}</DropdownMenuItem>
                 <DropdownMenuSeparator />

@@ -9,7 +9,21 @@
  */
 import { z } from "zod";
 
-export const BLOCK_TYPES = ["paragraph", "heading1", "heading2", "heading3", "bullet", "numbered", "todo", "toggle", "quote", "callout", "code", "divider", "page"] as const;
+export const BLOCK_TYPES = [
+  "paragraph",
+  "heading1",
+  "heading2",
+  "heading3",
+  "bullet",
+  "numbered",
+  "todo",
+  "toggle",
+  "quote",
+  "callout",
+  "code",
+  "divider",
+  "page",
+] as const;
 export type BlockType = (typeof BLOCK_TYPES)[number];
 
 export const blockSchema = z.object({
@@ -106,7 +120,10 @@ export function blocksToText(blocks: readonly Block[], titleOf?: (id: number) =>
     if (separate) out.push("");
     out.push(...line.split("\n").map((l) => pad + l));
   }
-  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return out
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 /**
@@ -126,7 +143,7 @@ export function textToBlocks(text: string): Block[] {
       paragraph = null;
       continue;
     }
-    const indent = Math.min(6, Math.floor((raw.match(/^ */)![0].length) / 2));
+    const indent = Math.min(6, Math.floor(raw.match(/^ */)![0].length / 2));
     const line = raw.trim();
     const add = (b: Omit<Block, "id">) => {
       paragraph = null;

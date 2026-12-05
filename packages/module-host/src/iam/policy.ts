@@ -150,7 +150,8 @@ export function statementProblems(statement: PolicyStatement): string[] {
   const texts = [...(statement.resources ?? []), ...Object.values(statement.conditions ?? {}).flatMap(toList)];
   for (const text of texts) {
     for (const [, name] of text.matchAll(VARIABLE)) {
-      if (!(POLICY_VARIABLES as readonly string[]).includes(name!)) problems.push(`unknown variable \${${name}} (known: ${POLICY_VARIABLES.map((v) => `\${${v}}`).join(", ")})`);
+      if (!(POLICY_VARIABLES as readonly string[]).includes(name!))
+        problems.push(`unknown variable \${${name}} (known: ${POLICY_VARIABLES.map((v) => `\${${v}}`).join(", ")})`);
     }
   }
   for (const pattern of statement.resources ?? []) {

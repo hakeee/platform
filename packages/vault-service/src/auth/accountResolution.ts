@@ -28,21 +28,10 @@ export interface ExistingAccountLookup {
 }
 
 export type AccountResolution =
-  | { action: "login"; userId: number }
-  | { action: "link"; userId: number }
-  | { action: "create" }
-  | { action: "reject"; code: OidcLoginError; reason: string };
+  { action: "login"; userId: number } | { action: "link"; userId: number } | { action: "create" } | { action: "reject"; code: OidcLoginError; reason: string };
 
 /** Why an OIDC login was refused, as the code the app's login screen explains (`?login_error=`). */
-export type OidcLoginError =
-  | "failed"
-  | "not-authorized"
-  | "mfa-required"
-  | "invite-invalid"
-  | "identity-taken"
-  | "use-invite"
-  | "signup-closed"
-  | "disabled";
+export type OidcLoginError = "failed" | "not-authorized" | "mfa-required" | "invite-invalid" | "identity-taken" | "use-invite" | "signup-closed" | "disabled";
 
 /**
  * Pure decision, no I/O - the caller does the actual storage reads/writes

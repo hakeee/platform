@@ -55,7 +55,9 @@ export function csvCell(value: Cell, separator = ","): string {
  * UTF-8 correctly. Use `;` as the separator for locales with a decimal comma.
  */
 export function toCsv(sheet: Sheet, { separator = ",", bom = true }: { separator?: string; bom?: boolean } = {}): string {
-  const lines = [sheet.columns.map((c) => csvCell(c.label, separator)), ...sheet.rows.map((r) => r.cells.map((c) => csvCell(c, separator)))].map((l) => l.join(separator));
+  const lines = [sheet.columns.map((c) => csvCell(c.label, separator)), ...sheet.rows.map((r) => r.cells.map((c) => csvCell(c, separator)))].map((l) =>
+    l.join(separator),
+  );
   return (bom ? "﻿" : "") + lines.join("\r\n") + "\r\n";
 }
 

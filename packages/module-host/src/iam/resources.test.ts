@@ -118,7 +118,9 @@ describe("IAM resources", () => {
   });
 
   it("checks contracts: resource names and operations naming unknown resources", () => {
-    expect(() => defineContract({ id: "x", version: 1, queries: { a: { input: z.object({}), output: z.number(), resource: "nope" } } })).toThrow(/unknown resource "nope"/);
+    expect(() => defineContract({ id: "x", version: 1, queries: { a: { input: z.object({}), output: z.number(), resource: "nope" } } })).toThrow(
+      /unknown resource "nope"/,
+    );
     expect(clientsContract.resources.client.of(5, { trainers: [1], archived: false, other: 1 } as never)).toEqual({
       id: "clients:client/5",
       attributes: { "clients:trainers": [1], "clients:archived": false },

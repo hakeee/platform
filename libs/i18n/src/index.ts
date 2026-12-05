@@ -112,7 +112,11 @@ export function pick(text: Translated | null | undefined, language: string, fall
     const v = text[lang]?.trim();
     if (v) return v;
   }
-  return Object.values(text).find((v) => v.trim())?.trim() ?? "";
+  return (
+    Object.values(text)
+      .find((v) => v.trim())
+      ?.trim() ?? ""
+  );
 }
 
 /** Which of `languages` a translated text still lacks (for an editor's "missing English" hint). */
@@ -185,7 +189,9 @@ const LOCALES: Readonly<Record<string, string>> = { cs: "cs-CZ", en: "en-GB", sk
 export const localeOf = (language: string) => LOCALES[language] ?? language;
 
 export function formatMoney(amount: number, currency: string, language: string): string {
-  return new Intl.NumberFormat(localeOf(language), { style: "currency", currency, minimumFractionDigits: amount % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(amount);
+  return new Intl.NumberFormat(localeOf(language), { style: "currency", currency, minimumFractionDigits: amount % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(
+    amount,
+  );
 }
 
 export function formatNumber(value: number, language: string, options: Intl.NumberFormatOptions = {}): string {

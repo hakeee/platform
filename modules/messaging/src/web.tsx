@@ -218,7 +218,13 @@ function TemplatesPage() {
             </Field>
             <div className="flex gap-1" role="group" aria-label={t("language")}>
               {languageInfo(langs).map((info) => (
-                <Button key={info.code} size="sm" variant={info.code === chosenLang ? "default" : "secondary"} aria-pressed={info.code === chosenLang} onClick={() => setLang(info.code)}>
+                <Button
+                  key={info.code}
+                  size="sm"
+                  variant={info.code === chosenLang ? "default" : "secondary"}
+                  aria-pressed={info.code === chosenLang}
+                  onClick={() => setLang(info.code)}
+                >
                   {info.name}
                 </Button>
               ))}
@@ -251,7 +257,8 @@ function TemplateEditor({ template }: { template: MessageTemplate }) {
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
     setSaved(false);
-    if (await run(() => messaging.commands.saveTemplate.call({ key: template.key, language: template.language, subject: subject.trim(), body: body.trim() }))) setSaved(true);
+    if (await run(() => messaging.commands.saveTemplate.call({ key: template.key, language: template.language, subject: subject.trim(), body: body.trim() })))
+      setSaved(true);
   };
 
   return (
@@ -269,7 +276,15 @@ function TemplateEditor({ template }: { template: MessageTemplate }) {
           <p className="text-xs text-muted-foreground">{t("placeholders.hint")}</p>
           <div className="flex flex-wrap gap-1">
             {template.placeholders.map((p) => (
-              <Button key={p} type="button" size="sm" variant="secondary" className="font-mono" aria-label={t("insertPlaceholder", { placeholder: `{${p}}` })} onClick={() => insert(p)}>
+              <Button
+                key={p}
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="font-mono"
+                aria-label={t("insertPlaceholder", { placeholder: `{${p}}` })}
+                onClick={() => insert(p)}
+              >
                 {`{${p}}`}
               </Button>
             ))}
@@ -283,14 +298,18 @@ function TemplateEditor({ template }: { template: MessageTemplate }) {
             {t("save")}
           </Button>
           {template.custom && mayReset && (
-            <Button type="button" variant="ghost" onClick={async () => {
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={async () => {
                 const builtIn = await run(() => messaging.commands.resetTemplate.call({ key: template.key, language: template.language }));
                 if (builtIn) {
                   setSubject(builtIn.subject);
                   setBody(builtIn.body);
                   setSaved(false);
                 }
-              }}>
+              }}
+            >
               {t("reset")}
             </Button>
           )}

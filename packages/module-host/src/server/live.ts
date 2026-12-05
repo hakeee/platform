@@ -47,11 +47,7 @@ const OPEN = 1;
  * and on every change, and module events and job updates only while
  * unlocked - they can carry decrypted content.
  */
-export function createLiveHub(options: {
-  vaultFor(sessionId: string): VaultHandle | undefined;
-  heartbeatMs?: number;
-  origins?: readonly string[];
-}) {
+export function createLiveHub(options: { vaultFor(sessionId: string): VaultHandle | undefined; heartbeatMs?: number; origins?: readonly string[] }) {
   const sockets = new Map<LiveSocket, Entry>();
   const pending = new WeakMap<FastifyRequest, Who>();
 

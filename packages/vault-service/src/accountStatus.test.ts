@@ -49,7 +49,13 @@ describe("sessionStatus", () => {
     } finally {
       vi.restoreAllMocks();
     }
-    expect(db.select().from(schema.revokedSession).all().map((r) => r.sessionId)).toEqual(["s3"]);
+    expect(
+      db
+        .select()
+        .from(schema.revokedSession)
+        .all()
+        .map((r) => r.sessionId),
+    ).toEqual(["s3"]);
   });
 
   it("endOtherSessions ends the user's other logins and keeps the caller's", () => {

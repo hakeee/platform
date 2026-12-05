@@ -33,7 +33,9 @@ const EMPTY: PolicyDocument = { version: 1, statements: [{ effect: "allow", acti
 const parse = (text: string) => {
   try {
     const result = policyDocumentSchema.safeParse(JSON.parse(text));
-    return result.success ? ({ ok: true, document: result.data as PolicyDocument } as const) : ({ ok: false, error: result.error.issues[0]?.message ?? "invalid policy" } as const);
+    return result.success
+      ? ({ ok: true, document: result.data as PolicyDocument } as const)
+      : ({ ok: false, error: result.error.issues[0]?.message ?? "invalid policy" } as const);
   } catch {
     return { ok: false, error: "not valid JSON" } as const;
   }
@@ -148,8 +150,8 @@ function PolicyDialog({ policy, onClose }: { policy?: Policy; onClose: () => voi
         <DialogHeader>
           <DialogTitle>{policy ? `Edit ${policy.name}` : "New policy"}</DialogTitle>
           <DialogDescription>
-            Statements allow or deny actions (<code>module:operation</code>, <code>*</code> wildcards). A deny beats any allow; anything not
-            allowed is denied. Actions that work on records (clients, sessions) can be limited to some of them.
+            Statements allow or deny actions (<code>module:operation</code>, <code>*</code> wildcards). A deny beats any allow; anything not allowed is denied.
+            Actions that work on records (clients, sessions) can be limited to some of them.
           </DialogDescription>
         </DialogHeader>
         <Input placeholder="Name, e.g. NotesEditor" value={name} disabled={policy !== undefined} onChange={(e) => setName(e.target.value)} />

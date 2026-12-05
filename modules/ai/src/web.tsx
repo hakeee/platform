@@ -19,9 +19,35 @@
 import { formatDate, formatNumber } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
 import { ModuleRpcError, useCan, useNavigateHref, usePersonName, useWebHost, webModule } from "@hakeee/module-host/web";
-import { Alert, AlertDescription, Badge, Button, Checkbox, Combobox, Input, renderInline, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from "@hakeee/ui";
+import {
+  Alert,
+  AlertDescription,
+  Badge,
+  Button,
+  Checkbox,
+  Combobox,
+  Input,
+  renderInline,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  Textarea,
+} from "@hakeee/ui";
 import { useEffect, useRef, useState, type ReactNode, type SubmitEvent } from "react";
-import { aiContract, type Answer, type AskKnowledgeProps, type AssistantProps, type ChatReply, type ContextRef, type DraftButtonProps, type Prompt, type Source } from "./contract.js";
+import {
+  aiContract,
+  type Answer,
+  type AskKnowledgeProps,
+  type AssistantProps,
+  type ChatReply,
+  type ContextRef,
+  type DraftButtonProps,
+  type Prompt,
+  type Source,
+} from "./contract.js";
 import { aiStrings } from "./strings.js";
 
 export { aiStrings } from "./strings.js";
@@ -124,7 +150,12 @@ function Settings() {
       </label>
       <div className="space-y-1">
         <label className="flex items-center gap-2 text-sm">
-          <Checkbox aria-label={t("allowCloud")} checked={current.allowCloud} disabled={!current.enabled} onCheckedChange={(v) => setDraft({ ...current, allowCloud: v === true })} />
+          <Checkbox
+            aria-label={t("allowCloud")}
+            checked={current.allowCloud}
+            disabled={!current.enabled}
+            onCheckedChange={(v) => setDraft({ ...current, allowCloud: v === true })}
+          />
           {t("allowCloud")}
         </label>
         <p className="pl-6 text-xs text-muted-foreground">{t("allowCloud.hint")}</p>
@@ -247,7 +278,13 @@ export function DraftButton({ task, facts, material, instruction, knowledge, onD
         ...(material ? { material: [...material] } : {}),
         ...(instruction ? { instruction } : {}),
         ...(spec
-          ? { knowledge: { ...(spec.query ? { query: spec.query } : {}), ...(spec.tags ? { tags: [...spec.tags] } : {}), ...(spec.refs ? { refs: [...spec.refs] } : {}) } }
+          ? {
+              knowledge: {
+                ...(spec.query ? { query: spec.query } : {}),
+                ...(spec.tags ? { tags: [...spec.tags] } : {}),
+                ...(spec.refs ? { refs: [...spec.refs] } : {}),
+              },
+            }
           : {}),
       });
       onDraft(result.text, result.sources);
@@ -300,7 +337,11 @@ function Sources({ label, sources, numbered = false }: { label: string; sources:
           const href = hrefOf(source);
           const text = source.heading ? `${source.title} — ${source.heading}` : source.title;
           return (
-            <li key={`${source.ref}-${i}`} className={numbered ? "flex gap-1.5" : "inline after:content-[',_'] last:after:content-none"} data-source={source.ref}>
+            <li
+              key={`${source.ref}-${i}`}
+              className={numbered ? "flex gap-1.5" : "inline after:content-[',_'] last:after:content-none"}
+              data-source={source.ref}
+            >
               {numbered && <span className="tabular-nums">[{i + 1}]</span>}
               {href ? (
                 <a href={href} onClick={navigate(href)} className="text-foreground underline-offset-4 hover:underline">
@@ -433,7 +474,9 @@ function AskPage() {
         <h1 className="text-2xl font-semibold">{t("assistant.title")}</h1>
         <p className="text-sm text-muted-foreground">{t("assistant.intro")}</p>
       </header>
-      {status.data && !(status.data.enabled && status.data.provider) && <p className="text-sm text-muted-foreground">{!status.data.enabled ? t("status.off") : t("status.none")}</p>}
+      {status.data && !(status.data.enabled && status.data.provider) && (
+        <p className="text-sm text-muted-foreground">{!status.data.enabled ? t("status.off") : t("status.none")}</p>
+      )}
       <Assistant />
     </main>
   );
@@ -471,7 +514,12 @@ function ContextPicker({ attached, onChange }: { attached: readonly ContextRef[]
       {attached.map((c) => (
         <Badge key={c.ref} variant="secondary" className="gap-1" data-context={c.ref}>
           {c.title}
-          <button type="button" className="ml-0.5 opacity-60 hover:opacity-100" aria-label={t("assistant.removeContext", { title: c.title })} onClick={() => onChange(attached.filter((a) => a.ref !== c.ref))}>
+          <button
+            type="button"
+            className="ml-0.5 opacity-60 hover:opacity-100"
+            aria-label={t("assistant.removeContext", { title: c.title })}
+            onClick={() => onChange(attached.filter((a) => a.ref !== c.ref))}
+          >
             ×
           </button>
         </Badge>
@@ -497,7 +545,19 @@ function ContextPicker({ attached, onChange }: { attached: readonly ContextRef[]
 }
 
 /** One of the assistant's answers: cited text, the pages and records it used, and what to do with it. */
-function Reply({ turn, last, busy, onRefine, onUse }: { turn: Turn & { reply: ChatReply }; last: boolean; busy: boolean; onRefine: (ask: string) => void; onUse?: (text: string) => void }) {
+function Reply({
+  turn,
+  last,
+  busy,
+  onRefine,
+  onUse,
+}: {
+  turn: Turn & { reply: ChatReply };
+  last: boolean;
+  busy: boolean;
+  onRefine: (ask: string) => void;
+  onUse?: (text: string) => void;
+}) {
   const t = mod.useT();
   const [copied, setCopied] = useState(false);
   const { reply } = turn;
@@ -709,8 +769,19 @@ function PromptEditor({ initial, manager, knowledgeBase, onDone }: { initial: Pr
     event.preventDefault();
     setProblem(null);
     try {
-      const tags = form.tags.split(",").map((x) => x.trim()).filter(Boolean);
-      await ai.commands.savePrompt.call({ ...(form.id !== undefined ? { id: form.id } : {}), name: form.name, description: form.description, system: form.system, scope: form.scope, knowledge: form.knowledge, tags });
+      const tags = form.tags
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
+      await ai.commands.savePrompt.call({
+        ...(form.id !== undefined ? { id: form.id } : {}),
+        name: form.name,
+        description: form.description,
+        system: form.system,
+        scope: form.scope,
+        knowledge: form.knowledge,
+        tags,
+      });
       await ai.queries.prompts.invalidate();
       onDone();
     } catch (error) {
@@ -729,7 +800,14 @@ function PromptEditor({ initial, manager, knowledgeBase, onDone }: { initial: Pr
       </label>
       <label className="block space-y-1 text-sm">
         <span className="font-medium">{t("prompts.system")}</span>
-        <Textarea required rows={6} maxLength={4000} placeholder={t("prompts.systemHint")} value={form.system} onChange={(e) => set({ system: e.target.value })} />
+        <Textarea
+          required
+          rows={6}
+          maxLength={4000}
+          placeholder={t("prompts.systemHint")}
+          value={form.system}
+          onChange={(e) => set({ system: e.target.value })}
+        />
       </label>
       {manager && (
         <fieldset className="space-y-1 text-sm">
@@ -785,7 +863,9 @@ function PromptsPage() {
       setProblem(problemText(t, error));
     }
   };
-  const groups = (["builtin", "app", "org", "mine"] as const).map((scope) => ({ scope, items: (prompts.data ?? []).filter((p) => p.scope === scope) })).filter((g) => g.items.length);
+  const groups = (["builtin", "app", "org", "mine"] as const)
+    .map((scope) => ({ scope, items: (prompts.data ?? []).filter((p) => p.scope === scope) }))
+    .filter((g) => g.items.length);
   const blank: PromptForm = { name: "", description: "", system: "", scope: "mine", knowledge: false, tags: "" };
 
   return (
@@ -811,14 +891,28 @@ function PromptsPage() {
                   <p className="text-sm font-medium">{p.name}</p>
                   {p.description && <p className="text-xs text-muted-foreground">{p.description}</p>}
                   {p.system && <p className="line-clamp-2 whitespace-pre-wrap text-xs text-muted-foreground">{p.system}</p>}
-                  {p.knowledge && <p className="text-xs text-muted-foreground">{p.tags.length ? t("prompts.knowledgeTags", { tags: p.tags.join(", ") }) : t("prompts.knowledgeOn")}</p>}
+                  {p.knowledge && (
+                    <p className="text-xs text-muted-foreground">
+                      {p.tags.length ? t("prompts.knowledgeTags", { tags: p.tags.join(", ") }) : t("prompts.knowledgeOn")}
+                    </p>
+                  )}
                 </div>
                 {p.editable && (
                   <div className="flex gap-1">
                     <Button
                       size="sm"
                       variant="ghost"
-                      onClick={() => setEditing({ id: Number(p.key.slice("prompt:".length)), name: p.name, description: p.description, system: p.system ?? "", scope: p.scope === "org" ? "org" : "mine", knowledge: p.knowledge, tags: p.tags.join(", ") })}
+                      onClick={() =>
+                        setEditing({
+                          id: Number(p.key.slice("prompt:".length)),
+                          name: p.name,
+                          description: p.description,
+                          system: p.system ?? "",
+                          scope: p.scope === "org" ? "org" : "mine",
+                          knowledge: p.knowledge,
+                          tags: p.tags.join(", "),
+                        })
+                      }
                     >
                       {t("prompts.edit")}
                     </Button>

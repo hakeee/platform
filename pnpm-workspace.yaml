@@ -17,4 +17,4 @@ overrides:
 # resolve from the root's devDependencies (one copy each), never from npm.
 autoInstallPeers: false
 patchedDependencies:
-  '@fastify/websocket@11.3.7': patches/@fastify__websocket@11.3.7.patch
+  "@fastify/websocket@11.3.7": patches/@fastify__websocket@11.3.7.patch

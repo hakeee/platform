@@ -34,7 +34,10 @@ export const passage = z.object({
   text: z.string(),
   score: z.number(),
   /** The source's page showing it, if it has one: web parts link there through the host's routes. */
-  link: z.object({ module: z.string(), page: z.string(), params: z.record(z.string(), z.union([z.string(), z.number()])) }).nullable().optional(),
+  link: z
+    .object({ module: z.string(), page: z.string(), params: z.record(z.string(), z.union([z.string(), z.number()])) })
+    .nullable()
+    .optional(),
 });
 export type Passage = z.infer<typeof passage>;
 
@@ -44,12 +47,18 @@ export const knowledgeQuery = { input: knowledgeInput, output: z.array(passage),
 // --- ranking ------------------------------------------------------------------------
 
 /** Lowercase, no accents: "Přivolání" matches "privolani". */
-export const fold = (text: string) => text.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+export const fold = (text: string) =>
+  text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "");
 
 /** Common words that say nothing about a topic (English and Czech, folded). */
 const STOP = new Set(
   "and the for with you your are was not but all can has have had this that from they them their what when how who why our out its into about then than also just only more most some such very will would should could does did each other there here which while where after before over under again been being were "
-    .concat("jak pro pri nebo ale jen tak kdy kde kdo jsem jste jsou byl byla bylo bude budou ten tento tato toto tyto jeho jeji jejich nas vas pak take jeste uz pod nad pred mezi bez kdyz aby protoze ktery ktera ktere jako jsme")
+    .concat(
+      "jak pro pri nebo ale jen tak kdy kde kdo jsem jste jsou byl byla bylo bude budou ten tento tato toto tyto jeho jeji jejich nas vas pak take jeste uz pod nad pred mezi bez kdyz aby protoze ktery ktera ktere jako jsme",
+    )
     .split(/\s+/),
 );
 
@@ -68,7 +77,11 @@ export function terms(text: string): string[] {
  * with the query are left out, and so are weak ones (under a quarter of the
  * best score), so an AI isn't handed pages that only share a name.
  */
-export function rankPassages<P extends { title: string; heading: string | null; text: string }>(query: string, passages: readonly P[], limit = 6): (P & { score: number })[] {
+export function rankPassages<P extends { title: string; heading: string | null; text: string }>(
+  query: string,
+  passages: readonly P[],
+  limit = 6,
+): (P & { score: number })[] {
   const wanted = [...new Set(terms(query))];
   if (!wanted.length || !passages.length) return [];
   const docs = passages.map((p) => terms(`${p.title} ${p.title} ${p.heading ?? ""} ${p.heading ?? ""} ${p.text}`));

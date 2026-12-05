@@ -35,7 +35,13 @@ function Home() {
   );
 }
 function Nav() {
-  return <nav data-testid="nav">{useNav().map((i) => i.label).join(",")}</nav>;
+  return (
+    <nav data-testid="nav">
+      {useNav()
+        .map((i) => i.label)
+        .join(",")}
+    </nav>
+  );
 }
 const adminWeb = admin.define({
   pages: { home: Home, panel: () => <main data-testid="panel">panel</main> },

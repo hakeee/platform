@@ -1,9 +1,4 @@
-import {
-  base64URLStringToBuffer,
-  bufferToBase64URLString,
-  startAuthentication,
-  startRegistration,
-} from "@simplewebauthn/browser";
+import { base64URLStringToBuffer, bufferToBase64URLString, startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import type { VaultServiceClient } from "../client.js";
 import type { PasskeyAuthOptions, PasskeyRegisterOptions } from "../types.js";
 
@@ -27,12 +22,10 @@ export type PasskeyUnsupportedReason =
   | "no-prf-output";
 
 const REASON_MESSAGES: Record<PasskeyUnsupportedReason, string> = {
-  "insecure-context":
-    "Passkeys need a secure connection (https://, or http://localhost) - this page is being served over plain HTTP.",
+  "insecure-context": "Passkeys need a secure connection (https://, or http://localhost) - this page is being served over plain HTTP.",
   "no-prf":
     "This passkey provider doesn't support the PRF extension, which vault unlock needs (some password managers don't yet). If it just saved a passkey, delete it there; a security key or your phone's passkeys may work instead.",
-  "no-prf-output":
-    "This passkey said it supports PRF but didn't return a key, so it can't unlock the vault. If it just saved a passkey, delete it there.",
+  "no-prf-output": "This passkey said it supports PRF but didn't return a key, so it can't unlock the vault. If it just saved a passkey, delete it there.",
 };
 
 export class PasskeyUnsupportedError extends Error {

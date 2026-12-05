@@ -36,7 +36,10 @@ describe("orgs", () => {
     await orgs.commands.saveMember(as(1), { orgId: a.id, userId: 3, divisionIds: [events.id] });
 
     const mine = await orgs.queries.mine(as(2), {});
-    expect(mine.map((m) => [m.org.slug, m.membership?.attributes.contract])).toEqual([["a", "HPP"], ["b", "DPP"]]);
+    expect(mine.map((m) => [m.org.slug, m.membership?.attributes.contract])).toEqual([
+      ["a", "HPP"],
+      ["b", "DPP"],
+    ]);
     expect((await orgs.queries.members(as(2), { orgId: a.id, divisionId: centre.id })).map((m) => m.userId)).toEqual([2]);
     expect(await orgs.queries.membership(as(1), { orgId: b.id, userId: 2, activeOn: "2026-12-01" })).toBeNull();
     expect(await orgs.queries.membership(as(1), { orgId: b.id, userId: 2, activeOn: "2027-02-01" })).not.toBeNull();

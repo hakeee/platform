@@ -26,19 +26,32 @@ const templates = {
 const clientsContract = defineContract({ id: "clients", version: 1, pages: { detail: { path: "/clients/:id", params: z.object({ id: z.coerce.number() }) } } });
 const clients = webModule({ contract: clientsContract, requires: [messagingContract] });
 const clientsWeb = clients.define({
-  pages: { detail: ({ params }: PageProps<typeof clientsContract.pages.detail>) => <clients.Component of={messagingContract.components.MessageHistory} about={`client:${params.id}`} /> },
+  pages: {
+    detail: ({ params }: PageProps<typeof clientsContract.pages.detail>) => (
+      <clients.Component of={messagingContract.components.MessageHistory} about={`client:${params.id}`} />
+    ),
+  },
 });
 
 afterEach(unmountWeb);
 
 function setup(path: string, transport: Transport | null, access?: (caller: { userId: number }, action: string) => boolean) {
   const t = createTestHost(
-    [createMessagingServer({ templates, languages: ["cs", "en"], transport, senderOf: () => ({ from: "info@a.example", vars: { business: "A Training" } }), autoSend: false })],
+    [
+      createMessagingServer({
+        templates,
+        languages: ["cs", "en"],
+        transport,
+        senderOf: () => ({ from: "info@a.example", vars: { business: "A Training" } }),
+        autoSend: false,
+      }),
+    ],
     access ? { authorize: (async (caller: { userId: number }, action: string) => access(caller, action)) as never } : {},
   );
   t.sqlite.prepare("UPDATE user SET display_name = ? WHERE id = ?").run("Tereza", 3);
   const messaging = t.host.client(messagingContract);
-  const mount = (userId = 2) => mountWeb(t, { serve: [messagingContract], modules: [clientsWeb, messagingWeb], path, language: "cs", userId, ...(access ? { access } : {}) });
+  const mount = (userId = 2) =>
+    mountWeb(t, { serve: [messagingContract], modules: [clientsWeb, messagingWeb], path, language: "cs", userId, ...(access ? { access } : {}) });
   return { ...t, messaging, mount };
 }
 
@@ -54,8 +67,19 @@ describe("outbox", () => {
       },
     };
     const { messaging, as, mount } = setup("/messages", transport);
-    const invite = await messaging.commands.send(as(3, 1), { to: "jana@example.com", toName: "Jana", template: "invite", language: "cs", vars: { name: "Jana", link: "https://app.example/i/SECRET" } });
-    const note = await messaging.commands.send(as(2, 1), { to: "petr@example.com", template: "note", language: "cs", vars: { name: "Petr", note: "Skvělá práce." } });
+    const invite = await messaging.commands.send(as(3, 1), {
+      to: "jana@example.com",
+      toName: "Jana",
+      template: "invite",
+      language: "cs",
+      vars: { name: "Jana", link: "https://app.example/i/SECRET" },
+    });
+    const note = await messaging.commands.send(as(2, 1), {
+      to: "petr@example.com",
+      template: "note",
+      language: "cs",
+      vars: { name: "Petr", note: "Skvělá práce." },
+    });
     await messaging.commands.deliver(as(2, 1), {});
     // The invite failed; the note went out.
     mount();
@@ -101,8 +125,20 @@ describe("outbox", () => {
 describe("MessageHistory", () => {
   it("lists only the emails about the record", async () => {
     const { messaging, as, mount } = setup("/clients/4", null);
-    await messaging.commands.send(as(2, 1), { to: "a@example.com", template: "note", language: "cs", vars: { name: "Klient 4", note: "x" }, about: "client:4" });
-    await messaging.commands.send(as(2, 1), { to: "b@example.com", template: "note", language: "cs", vars: { name: "Klient 5", note: "x" }, about: "client:5" });
+    await messaging.commands.send(as(2, 1), {
+      to: "a@example.com",
+      template: "note",
+      language: "cs",
+      vars: { name: "Klient 4", note: "x" },
+      about: "client:4",
+    });
+    await messaging.commands.send(as(2, 1), {
+      to: "b@example.com",
+      template: "note",
+      language: "cs",
+      vars: { name: "Klient 5", note: "x" },
+      about: "client:5",
+    });
     mount();
     await until(() => expect(text()).toContain("Poznámky pro Klient 4"));
     expect(text()).not.toContain("Klient 5");

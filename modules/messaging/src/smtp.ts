@@ -37,5 +37,11 @@ export function smtpTransport(config: SmtpConfig): Transport {
 export function smtpFromEnv(env: NodeJS.ProcessEnv = process.env): Transport | null {
   const host = env.SMTP_HOST?.trim();
   if (!host) return null;
-  return smtpTransport({ host, port: Number(env.SMTP_PORT) || undefined, secure: env.SMTP_SECURE ? env.SMTP_SECURE === "true" : undefined, user: env.SMTP_USER, password: env.SMTP_PASSWORD });
+  return smtpTransport({
+    host,
+    port: Number(env.SMTP_PORT) || undefined,
+    secure: env.SMTP_SECURE ? env.SMTP_SECURE === "true" : undefined,
+    user: env.SMTP_USER,
+    password: env.SMTP_PASSWORD,
+  });
 }

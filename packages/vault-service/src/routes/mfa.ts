@@ -100,7 +100,11 @@ export function createMfaRoutes(deps: MfaRoutesDeps) {
     const stage = session.get("mfaStage");
     if (!userId || (stage !== "verify" && stage !== "setup")) return undefined;
     if (Date.now() - Number(session.get("mfaAt") ?? 0) > PENDING_MS) return undefined;
-    const row = db.select({ disabledAt: user.disabledAt }).from(user).where(eq(user.id, Number(userId))).get();
+    const row = db
+      .select({ disabledAt: user.disabledAt })
+      .from(user)
+      .where(eq(user.id, Number(userId)))
+      .get();
     if (!row || row.disabledAt) return undefined;
     return { userId: Number(userId), stage, created: session.get("mfaCreated") === "1" };
   }

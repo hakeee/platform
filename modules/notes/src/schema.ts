@@ -9,7 +9,9 @@ export const notesNote = sqliteTable(
     /** Null once the author's account is erased (shared notes are kept). */
     authorId: integer("author_id"),
     visibility: text("visibility", { enum: ["private", "staff", "client"] }).notNull(),
-    status: text("status", { enum: ["draft", "final"] }).notNull().default("final"),
+    status: text("status", { enum: ["draft", "final"] })
+      .notNull()
+      .default("final"),
     authorShown: integer("author_shown", { mode: "boolean" }).notNull().default(true),
     /** Shared notes. */
     text: text("text"),

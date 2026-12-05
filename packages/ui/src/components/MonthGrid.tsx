@@ -71,7 +71,12 @@ export function MonthGrid({
                 isSelected && "border-primary bg-primary/10",
               )}
             >
-              <span className={cn("flex h-6 w-6 items-center justify-center rounded-full tabular-nums", day === today && "bg-primary font-semibold text-primary-foreground")}>
+              <span
+                className={cn(
+                  "flex h-6 w-6 items-center justify-center rounded-full tabular-nums",
+                  day === today && "bg-primary font-semibold text-primary-foreground",
+                )}
+              >
                 {fromIsoDate(day).getDate()}
               </span>
               {inMonth && renderDay?.(day)}

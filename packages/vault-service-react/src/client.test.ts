@@ -42,9 +42,7 @@ describe("createVaultServiceClient", () => {
 
     const client = createVaultServiceClient("http://api.example.com");
 
-    await expect(client.request("/vault/unlock", { method: "POST", body: "{}" })).rejects.toMatchObject(
-      new ApiError(401, "wrong password"),
-    );
+    await expect(client.request("/vault/unlock", { method: "POST", body: "{}" })).rejects.toMatchObject(new ApiError(401, "wrong password"));
   });
 
   it("falls back to the status text when the error body isn't JSON", async () => {

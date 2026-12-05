@@ -35,7 +35,9 @@ const access = (caller: { userId: number }, action: string) => action !== "ai:ma
 afterEach(unmountWeb);
 
 function setup(path: string, userId: number, providers: Provider[]) {
-  const t = createTestHost([createAiServer({ providers, tasks })], { authorize: (async (caller: { userId: number }, action: string) => access(caller, action)) as never });
+  const t = createTestHost([createAiServer({ providers, tasks })], {
+    authorize: (async (caller: { userId: number }, action: string) => access(caller, action)) as never,
+  });
   t.sqlite.prepare("UPDATE user SET display_name = ? WHERE id = ?").run("Hana", 1);
   const ai = t.host.client(aiContract);
   const web = mountWeb(t, { serve: [aiContract], modules: [lessonsWeb, aiWeb], path, language: "cs", userId, access });
@@ -132,7 +134,10 @@ const PAGES = [
 const docsServer = defineServerModule({
   contract: docsContract,
   implement: () => ({
-    queries: { knowledge: (_call, { query, limit }) => rankPassages(query, PAGES, limit).map((p) => ({ ...p, link: { module: "docs", page: "page", params: { id: Number(p.ref.slice(4)) } } })) },
+    queries: {
+      knowledge: (_call, { query, limit }) =>
+        rankPassages(query, PAGES, limit).map((p) => ({ ...p, link: { module: "docs", page: "page", params: { id: Number(p.ref.slice(4)) } } })),
+    },
   }),
 });
 const docs = webModule({ contract: docsContract });
@@ -145,9 +150,12 @@ const helpWeb = help.define({ pages: { ask: () => <help.Component of={aiContract
 
 describe("knowledge", () => {
   function setupKnowledge(path: string) {
-    const t = createTestHost([docsServer, createAiServer({ providers: [fakeProvider(() => "Na šňůře **odměňte** každý návrat [1].")], tasks, knowledge: [docsContract] })], {
-      authorize: (async (caller: { userId: number }, action: string) => access(caller, action)) as never,
-    });
+    const t = createTestHost(
+      [docsServer, createAiServer({ providers: [fakeProvider(() => "Na šňůře **odměňte** každý návrat [1].")], tasks, knowledge: [docsContract] })],
+      {
+        authorize: (async (caller: { userId: number }, action: string) => access(caller, action)) as never,
+      },
+    );
     return mountWeb(t, { serve: [aiContract, docsContract], modules: [lessonsWeb, aiWeb, docsWeb, helpWeb], path, language: "cs", userId: 2, access });
   }
 
@@ -197,7 +205,10 @@ describe("knowledge", () => {
 
 // A context source: the app's clients.
 const clientsContract = defineContract({ id: "clients", version: 1, queries: { context: contextQuery } });
-const CLIENTS = [{ id: 4, name: "Anna Malá", dog: "Rex" }, { id: 7, name: "Petr Novák", dog: "Bára" }];
+const CLIENTS = [
+  { id: 4, name: "Anna Malá", dog: "Rex" },
+  { id: 7, name: "Petr Novák", dog: "Bára" },
+];
 const clientsServer = defineServerModule({
   contract: clientsContract,
   implement: () => ({
@@ -218,9 +229,12 @@ describe("assistant", () => {
   function setupAssistant(path: string, userId = 2, reply: (system: string, last: string) => string = (_s, last) => `Odpověď na: ${last}`) {
     const seen: string[] = [];
     const provider = fakeProvider((r) => (seen.push(r.messages[0]!.content), reply(r.messages[0]!.content, r.messages.at(-1)!.content)));
-    const t = createTestHost([docsServer, clientsServer, createAiServer({ providers: [provider], tasks, knowledge: [docsContract], context: [clientsContract] })], {
-      authorize: (async (caller: { userId: number }, action: string) => access(caller, action)) as never,
-    });
+    const t = createTestHost(
+      [docsServer, clientsServer, createAiServer({ providers: [provider], tasks, knowledge: [docsContract], context: [clientsContract] })],
+      {
+        authorize: (async (caller: { userId: number }, action: string) => access(caller, action)) as never,
+      },
+    );
     const used: string[] = [];
     const ClientPage = () => <help.Component of={aiContract.components.Assistant} context={["client:4"]} onUse={(text) => used.push(text)} />;
     const page = help.define({ pages: { ask: ClientPage } });

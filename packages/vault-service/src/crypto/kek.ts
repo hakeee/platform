@@ -27,11 +27,7 @@ export function generateSalt(): Buffer {
 }
 
 /** Derives a Key Encryption Key from a password via Argon2id. */
-export async function derivePasswordKek(
-  password: string,
-  salt: Buffer,
-  params: KdfParams = DEFAULT_PASSWORD_KDF_PARAMS,
-): Promise<Buffer> {
+export async function derivePasswordKek(password: string, salt: Buffer, params: KdfParams = DEFAULT_PASSWORD_KDF_PARAMS): Promise<Buffer> {
   return hashRaw(password, {
     salt,
     memoryCost: params.memoryCost,

@@ -23,11 +23,7 @@ export interface LiveClient {
   subscribeStatus(listener: () => void): () => void;
 }
 
-export function createLiveClient(config: {
-  url: string;
-  contracts: ReadonlyMap<string, AnyContract>;
-  WebSocketImpl?: typeof WebSocket;
-}): LiveClient {
+export function createLiveClient(config: { url: string; contracts: ReadonlyMap<string, AnyContract>; WebSocketImpl?: typeof WebSocket }): LiveClient {
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
   const statusListeners = new Set<() => void>();
   let status: LiveStatus = "idle";
@@ -45,9 +41,7 @@ export function createLiveClient(config: {
   };
 
   const liveContractIds = () =>
-    [...config.contracts.values()]
-      .filter((c) => Object.values(c.events as Record<string, EventRef>).some((e) => e.live))
-      .map((c) => c.id);
+    [...config.contracts.values()].filter((c) => Object.values(c.events as Record<string, EventRef>).some((e) => e.live)).map((c) => c.id);
 
   const handleMessage = async (raw: string) => {
     let message: { type?: string; contract?: string; event?: string; payload?: unknown };

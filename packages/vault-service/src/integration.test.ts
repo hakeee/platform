@@ -290,7 +290,9 @@ describe("mode: single - logout", () => {
     expect(statusRes.statusCode).toBe(401);
     expect((await app.inject({ method: "GET", url: "/whoami", cookies: { [oldCookie.name]: oldCookie.value } })).statusCode).toBe(401);
     // Logging in again works as usual.
-    const again = (await app.inject({ method: "POST", url: "/auth/login", payload: { email: "me@example.com", password: "password1" } })).cookies.find((c: { name: string }) => c.name === "session")!;
+    const again = (await app.inject({ method: "POST", url: "/auth/login", payload: { email: "me@example.com", password: "password1" } })).cookies.find(
+      (c: { name: string }) => c.name === "session",
+    )!;
     expect((await app.inject({ method: "GET", url: "/whoami", cookies: { [again.name]: again.value } })).statusCode).toBe(200);
   });
 });
@@ -434,14 +436,26 @@ describe("bootstrapEmail - only the owner creates the first account", () => {
         headers: { accept: "text/html,application/xhtml+xml" },
       });
     };
-    vi.mocked(handleOidcCallback).mockResolvedValueOnce({ issuer: "https://idp.example.com", subject: "x", email: "stranger@example.com", emailVerified: true, isAuthorized: true });
+    vi.mocked(handleOidcCallback).mockResolvedValueOnce({
+      issuer: "https://idp.example.com",
+      subject: "x",
+      email: "stranger@example.com",
+      emailVerified: true,
+      isAuthorized: true,
+    });
     let res = await browserCallback();
     expect(res.statusCode).toBe(302);
     expect(res.headers.location).toBe("http://localhost:5173/?login_error=signup-closed");
     vi.mocked(handleOidcCallback).mockRejectedValueOnce(new Error("bad state"));
     res = await browserCallback();
     expect(res.headers.location).toBe("http://localhost:5173/?login_error=failed");
-    vi.mocked(handleOidcCallback).mockResolvedValueOnce({ issuer: "https://idp.example.com", subject: "y", email: "a@example.com", emailVerified: true, isAuthorized: false });
+    vi.mocked(handleOidcCallback).mockResolvedValueOnce({
+      issuer: "https://idp.example.com",
+      subject: "y",
+      email: "a@example.com",
+      emailVerified: true,
+      isAuthorized: false,
+    });
     res = await browserCallback();
     expect(res.headers.location).toBe("http://localhost:5173/?login_error=not-authorized");
   });
@@ -541,10 +555,14 @@ describe("mode: single - closed signup, onLogin, accounts", () => {
 });
 
 describe("mode: single - account status and self-service rules", () => {
-  const cookieOf = (res: { cookies: { name: string; value: string }[] }, prev?: { name: string; value: string }) => res.cookies.find((c: { name: string }) => c.name === "session") ?? prev!;
+  const cookieOf = (res: { cookies: { name: string; value: string }[] }, prev?: { name: string; value: string }) =>
+    res.cookies.find((c: { name: string }) => c.name === "session") ?? prev!;
   async function loggedIn(app: ReturnType<typeof Fastify>, email: string, password = "password1") {
     let cookie = cookieOf(await app.inject({ method: "POST", url: "/auth/login", payload: { email, password } }));
-    cookie = cookieOf(await app.inject({ method: "POST", url: "/vault/unlock", cookies: { [cookie.name]: cookie.value }, payload: { password: "passphrase" } }), cookie);
+    cookie = cookieOf(
+      await app.inject({ method: "POST", url: "/vault/unlock", cookies: { [cookie.name]: cookie.value }, payload: { password: "passphrase" } }),
+      cookie,
+    );
     return cookie;
   }
   const get = (app: ReturnType<typeof Fastify>, url: string, cookie: { name: string; value: string }) =>
@@ -934,7 +952,13 @@ describe("mode: single - two-step login (MFA)", () => {
   function browser(app: ReturnType<typeof buildTestApp>["app"]) {
     let cookie: { name: string; value: string } | undefined;
     return async (method: "GET" | "POST", url: string, payload?: unknown, remoteAddress?: string) => {
-      const res = await app.inject({ method, url, ...(payload === undefined ? {} : { payload: payload as object }), ...(cookie ? { cookies: { [cookie.name]: cookie.value } } : {}), ...(remoteAddress ? { remoteAddress } : {}) });
+      const res = await app.inject({
+        method,
+        url,
+        ...(payload === undefined ? {} : { payload: payload as object }),
+        ...(cookie ? { cookies: { [cookie.name]: cookie.value } } : {}),
+        ...(remoteAddress ? { remoteAddress } : {}),
+      });
       const set = res.cookies.find((c: { name: string }) => c.name === "session");
       if (set) cookie = set.value ? { name: set.name, value: set.value } : undefined;
       return res;
@@ -965,7 +989,10 @@ describe("mode: single - two-step login (MFA)", () => {
     expect(events.map((e) => e.created)).toEqual([true]);
 
     const next = browser(app);
-    expect((await next("POST", "/auth/login", { email: "me@example.com", password: "password1" })).json()).toEqual({ status: "mfa_required", factors: ["totp"] });
+    expect((await next("POST", "/auth/login", { email: "me@example.com", password: "password1" })).json()).toEqual({
+      status: "mfa_required",
+      factors: ["totp"],
+    });
     expect((await next("GET", "/auth/status")).json().mfa).toBe("verify");
     // The code that confirmed the setup can't be used again.
     expect((await next("POST", "/auth/mfa/verify/totp", { code: codeFor(secret) })).statusCode).toBe(401);
@@ -975,7 +1002,10 @@ describe("mode: single - two-step login (MFA)", () => {
   });
 
   it("logs in with a recovery code once per code", async () => {
-    const { app } = buildTestApp("single", mfa(() => true));
+    const { app } = buildTestApp(
+      "single",
+      mfa(() => true),
+    );
     await app.ready();
     const b = browser(app);
     await b("POST", "/auth/login", { email: "me@example.com", password: "password1" });
@@ -993,7 +1023,10 @@ describe("mode: single - two-step login (MFA)", () => {
   });
 
   it("blocks after too many wrong codes, and a mid-login session expires", async () => {
-    const { app } = buildTestApp("single", mfa(() => true));
+    const { app } = buildTestApp(
+      "single",
+      mfa(() => true),
+    );
     await app.ready();
     const b = browser(app);
     await b("POST", "/auth/login", { email: "me@example.com", password: "password1" });
@@ -1018,7 +1051,10 @@ describe("mode: single - two-step login (MFA)", () => {
   });
 
   it("ends an earlier login in the same browser when the next one stops at the second step", async () => {
-    const { app, db } = buildTestApp("single", mfa((userId) => userId === 2));
+    const { app, db } = buildTestApp(
+      "single",
+      mfa((userId) => userId === 2),
+    );
     await app.ready();
     const b = browser(app);
     await b("POST", "/auth/login", { email: "first@example.com", password: "password1" });
@@ -1029,7 +1065,10 @@ describe("mode: single - two-step login (MFA)", () => {
   });
 
   it("not required: logs straight in until someone sets a factor up, which then needs their password", async () => {
-    const { app, db } = buildTestApp("single", mfa(() => false));
+    const { app, db } = buildTestApp(
+      "single",
+      mfa(() => false),
+    );
     await app.ready();
     const b = browser(app);
     expect((await b("POST", "/auth/login", { email: "me@example.com", password: "password1" })).json()).toEqual({ status: "logged_in" });
@@ -1052,7 +1091,10 @@ describe("mode: single - two-step login (MFA)", () => {
   });
 
   it("required: the last factor can't be removed; an admin reset clears them and ends sessions", async () => {
-    const { app, db } = buildTestApp("single", mfa(() => true));
+    const { app, db } = buildTestApp(
+      "single",
+      mfa(() => true),
+    );
     await app.ready();
     const b = browser(app);
     await b("POST", "/auth/login", { email: "me@example.com", password: "password1" });
@@ -1067,7 +1109,10 @@ describe("mode: single - two-step login (MFA)", () => {
   });
 
   it("sets up a login passkey mid-login and logs in with it", async () => {
-    const { app } = buildTestApp("single", mfa(() => true));
+    const { app } = buildTestApp(
+      "single",
+      mfa(() => true),
+    );
     await app.ready();
     const b = browser(app);
     await b("POST", "/auth/login", { email: "me@example.com", password: "password1" });
@@ -1077,7 +1122,10 @@ describe("mode: single - two-step login (MFA)", () => {
     expect(registered.json().status).toBe("logged_in");
 
     const c = browser(app);
-    expect((await c("POST", "/auth/login", { email: "me@example.com", password: "password1" })).json()).toEqual({ status: "mfa_required", factors: ["passkey"] });
+    expect((await c("POST", "/auth/login", { email: "me@example.com", password: "password1" })).json()).toEqual({
+      status: "mfa_required",
+      factors: ["passkey"],
+    });
     expect((await c("POST", "/auth/mfa/verify/passkey/options")).json().options.allowCredentials).toEqual([{ id: "cred-1", type: "public-key" }]);
     vi.mocked(verifyPasskeyAuthentication).mockResolvedValueOnce({ newCounter: 0 });
     expect((await c("POST", "/auth/mfa/verify/passkey", { response: { id: "cred-1" } })).json()).toEqual({ status: "logged_in" });
@@ -1085,7 +1133,10 @@ describe("mode: single - two-step login (MFA)", () => {
   });
 
   it("refuses a disabled account mid-login, and erasure removes its factors", async () => {
-    const { app, db } = buildTestApp("single", mfa(() => true));
+    const { app, db } = buildTestApp(
+      "single",
+      mfa(() => true),
+    );
     await app.ready();
     const b = browser(app);
     await b("POST", "/auth/login", { email: "me@example.com", password: "password1" });
@@ -1106,14 +1157,30 @@ describe("invites and OIDC hardening", () => {
   function browser(app: ReturnType<typeof buildTestApp>["app"]) {
     let cookie: { name: string; value: string } | undefined;
     return async (method: "GET" | "POST", url: string, payload?: unknown, remoteAddress?: string) => {
-      const res = await app.inject({ method, url, ...(payload === undefined ? {} : { payload: payload as object }), ...(cookie ? { cookies: { [cookie.name]: cookie.value } } : {}), ...(remoteAddress ? { remoteAddress } : {}) });
+      const res = await app.inject({
+        method,
+        url,
+        ...(payload === undefined ? {} : { payload: payload as object }),
+        ...(cookie ? { cookies: { [cookie.name]: cookie.value } } : {}),
+        ...(remoteAddress ? { remoteAddress } : {}),
+      });
       const set = res.cookies.find((c: { name: string }) => c.name === "session");
       if (set) cookie = set.value ? { name: set.name, value: set.value } : undefined;
       return res;
     };
   }
-  const idpLogin = (subject: string, email: string, extra: Partial<Parameters<typeof vi.mocked<typeof handleOidcCallback>>[0]> & { isAuthorized?: boolean; emailVerified?: boolean; raw?: Record<string, unknown> } = {}) =>
-    vi.mocked(handleOidcCallback).mockResolvedValueOnce({ issuer: "https://idp.example.com", subject, email, emailVerified: true, isAuthorized: true, raw: { sub: subject }, ...extra });
+  const idpLogin = (
+    subject: string,
+    email: string,
+    extra: Partial<Parameters<typeof vi.mocked<typeof handleOidcCallback>>[0]> & {
+      isAuthorized?: boolean;
+      emailVerified?: boolean;
+      raw?: Record<string, unknown>;
+    } = {},
+  ) =>
+    vi
+      .mocked(handleOidcCallback)
+      .mockResolvedValueOnce({ issuer: "https://idp.example.com", subject, email, emailVerified: true, isAuthorized: true, raw: { sub: subject }, ...extra });
   const callback = "/auth/oidc/callback?code=c&state=test-state";
 
   it("single mode: the link shows who it's for, sets the password once, then works like a normal login", async () => {
@@ -1138,7 +1205,9 @@ describe("invites and OIDC hardening", () => {
   });
 
   it("single mode with required MFA: accepting goes on to setting up a factor", async () => {
-    const { app, db } = buildTestApp("single", { mfa: { key: randomBytes(32), issuer: "T", webauthn: { rpID: "localhost", rpName: "T", origin: "http://localhost:5173" }, required: () => true } });
+    const { app, db } = buildTestApp("single", {
+      mfa: { key: randomBytes(32), issuer: "T", webauthn: { rpID: "localhost", rpName: "T", origin: "http://localhost:5173" }, required: () => true },
+    });
     await app.ready();
     const invited = await createAccountStore(db).invite({ email: "jana@example.com", displayName: "Jana" });
     if (!("token" in invited)) throw new Error("no invite");
@@ -1324,7 +1393,13 @@ describe("hardening from the 2026-11 audit", () => {
   function browser(app: ReturnType<typeof buildTestApp>["app"], remoteAddress = "127.0.0.1") {
     const jar = new Map<string, string>();
     const call = async (method: "GET" | "POST", url: string, payload?: unknown) => {
-      const res = await app.inject({ method, url, remoteAddress, cookies: Object.fromEntries(jar), ...(payload === undefined ? {} : { payload: payload as object }) });
+      const res = await app.inject({
+        method,
+        url,
+        remoteAddress,
+        cookies: Object.fromEntries(jar),
+        ...(payload === undefined ? {} : { payload: payload as object }),
+      });
       for (const c of res.cookies) c.value ? jar.set(c.name, c.value) : jar.delete(c.name);
       return res;
     };
@@ -1340,7 +1415,8 @@ describe("hardening from the 2026-11 audit", () => {
     await mine("POST", "/auth/login", { email: "me@example.com", password: "password1" });
     const thief = browser(app);
     thief.jar.set("session", mine.jar.get("session")!);
-    for (let i = 0; i < 10; i++) expect((await thief("POST", "/auth/password", { currentPassword: `guess-${i}`, newPassword: "newpassword1" })).statusCode).toBe(401);
+    for (let i = 0; i < 10; i++)
+      expect((await thief("POST", "/auth/password", { currentPassword: `guess-${i}`, newPassword: "newpassword1" })).statusCode).toBe(401);
     expect((await thief("POST", "/auth/password", { currentPassword: "password1", newPassword: "newpassword1" })).statusCode).toBe(429);
   });
 
@@ -1374,7 +1450,12 @@ describe("hardening from the 2026-11 audit", () => {
     await b("POST", "/auth/login", { email: "me@example.com", password: "password1" });
     const copy = b.jar.get("session")!;
     await createAccountStore(db, { sessionCache }).disable(1);
-    const res = await app.inject({ method: "POST", url: "/auth/password", cookies: { session: copy }, payload: { currentPassword: "password1", newPassword: "newpassword1" } });
+    const res = await app.inject({
+      method: "POST",
+      url: "/auth/password",
+      cookies: { session: copy },
+      payload: { currentPassword: "password1", newPassword: "newpassword1" },
+    });
     expect(res.statusCode).toBe(401);
   });
 
@@ -1386,7 +1467,8 @@ describe("hardening from the 2026-11 audit", () => {
     expect(owner.jar.has("known_device")).toBe(true);
     await owner("POST", "/auth/logout");
 
-    for (let i = 0; i < 5; i++) await app.inject({ method: "POST", url: "/auth/login", remoteAddress: `10.0.1.${i}`, payload: { email: "me@example.com", password: "wrong-guess" } });
+    for (let i = 0; i < 5; i++)
+      await app.inject({ method: "POST", url: "/auth/login", remoteAddress: `10.0.1.${i}`, payload: { email: "me@example.com", password: "wrong-guess" } });
     // Strangers (and a new browser of the owner's) are locked out...
     const stranger = browser(app, "10.0.0.1");
     expect((await stranger("POST", "/auth/login", { email: "me@example.com", password: "password1" })).statusCode).toBe(429);
@@ -1398,10 +1480,22 @@ describe("hardening from the 2026-11 audit", () => {
     const device = owner.jar.get("known_device")!;
     const forged = device.replace(/^1\./, "2.");
     for (const value of [device, forged]) {
-      const res = await app.inject({ method: "POST", url: "/auth/login", remoteAddress: "10.0.9.9", cookies: { known_device: value }, payload: { email: "other@example.com", password: "password1" } });
+      const res = await app.inject({
+        method: "POST",
+        url: "/auth/login",
+        remoteAddress: "10.0.9.9",
+        cookies: { known_device: value },
+        payload: { email: "other@example.com", password: "password1" },
+      });
       expect(res.statusCode).toBe(200);
     }
-    const tampered = await app.inject({ method: "POST", url: "/auth/login", remoteAddress: "10.0.0.1", cookies: { known_device: `${device.slice(0, -2)}xx` }, payload: { email: "me@example.com", password: "password1" } });
+    const tampered = await app.inject({
+      method: "POST",
+      url: "/auth/login",
+      remoteAddress: "10.0.0.1",
+      cookies: { known_device: `${device.slice(0, -2)}xx` },
+      payload: { email: "me@example.com", password: "password1" },
+    });
     expect(tampered.statusCode).toBe(429);
 
     // A known browser has its own small budget for wrong passwords.
@@ -1413,7 +1507,8 @@ describe("hardening from the 2026-11 audit", () => {
     const { app } = buildTestApp("single");
     await app.ready();
     await app.inject({ method: "POST", url: "/auth/login", payload: { email: "me@example.com", password: "password1" } });
-    const from = (remoteAddress: string, password: string) => app.inject({ method: "POST", url: "/auth/login", remoteAddress, payload: { email: "me@example.com", password } });
+    const from = (remoteAddress: string, password: string) =>
+      app.inject({ method: "POST", url: "/auth/login", remoteAddress, payload: { email: "me@example.com", password } });
     for (let i = 0; i < 10; i++) expect((await from(`2001:db8:1:2::${i + 1}`, "wrong-guess")).statusCode).toBe(401);
     expect((await from("2001:db8:1:2:ffff::1", "password1")).statusCode).toBe(429);
     expect((await from("2001:db8:1:3::1", "password1")).statusCode).toBe(200);
@@ -1421,7 +1516,10 @@ describe("hardening from the 2026-11 audit", () => {
 
   it("second-factor codes: blocks escalate, per browser, and the app hears about blocks and new factors", async () => {
     const events: { kind: string }[] = [];
-    const { app } = buildTestApp("single", { mfa: { key: randomBytes(32), issuer: "Test App", webauthn, required: () => true }, onSecurityEvent: (e) => void events.push(e) });
+    const { app } = buildTestApp("single", {
+      mfa: { key: randomBytes(32), issuer: "Test App", webauthn, required: () => true },
+      onSecurityEvent: (e) => void events.push(e),
+    });
     await app.ready();
     const owner = browser(app);
     await owner("POST", "/auth/login", { email: "me@example.com", password: "password1" });
@@ -1461,14 +1559,20 @@ describe("hardening from the 2026-11 audit", () => {
     await b("POST", "/auth/login", { email: "me@example.com", password: "password1" });
     const { secret } = (await b("POST", "/auth/mfa/totp/setup")).json();
     const { recoveryCodes } = (await b("POST", "/auth/mfa/totp/confirm", { code: codeFor(secret) })).json();
-    const row = db.select().from(schema.userMfaFactor).all().find((r) => r.kind === "recovery")!;
+    const row = db
+      .select()
+      .from(schema.userMfaFactor)
+      .all()
+      .find((r) => r.kind === "recovery")!;
     const stored = JSON.parse(row.codes!) as string[];
     expect(stored.every((h) => h.startsWith("h1:"))).toBe(true);
 
     // A row from before: plain sha256 hex.
     const { createHash } = await import("node:crypto");
     const legacy = "abcde-fghjk";
-    db.update(schema.userMfaFactor).set({ codes: JSON.stringify([createHash("sha256").update("abcdefghjk").digest("hex"), ...stored]) }).run();
+    db.update(schema.userMfaFactor)
+      .set({ codes: JSON.stringify([createHash("sha256").update("abcdefghjk").digest("hex"), ...stored]) })
+      .run();
     const use = async (code: string) => {
       const c = browser(app);
       await c("POST", "/auth/login", { email: "me@example.com", password: "password1" });
@@ -1482,7 +1586,11 @@ describe("hardening from the 2026-11 audit", () => {
   it("reports logins, failures, blocks, second factors and vault events for an audit trail", async () => {
     const events: { action: string; outcome: string; userId?: number; email?: string; ip: string; detail?: string }[] = [];
     const onAudit = (e: (typeof events)[number]) => void events.push(e);
-    const { app } = buildTestApp("single", { onAudit, signup: "closed", loginLimits: { perAccountIp: 2 }, mfa: { key: randomBytes(32), issuer: "Test App", webauthn, required: () => true } }, { onAudit });
+    const { app } = buildTestApp(
+      "single",
+      { onAudit, signup: "closed", loginLimits: { perAccountIp: 2 }, mfa: { key: randomBytes(32), issuer: "Test App", webauthn, required: () => true } },
+      { onAudit },
+    );
     await app.ready();
     const b = browser(app, "10.1.1.1");
     await b("POST", "/auth/login", { email: "Me@example.com", password: "password1" });

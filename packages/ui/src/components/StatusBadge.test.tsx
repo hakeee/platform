@@ -10,7 +10,11 @@ describe("StatusBadge", () => {
   });
 
   it("can be a tinted pill", () => {
-    render(<StatusBadge tone="ok" variant="pill">Sent</StatusBadge>);
+    render(
+      <StatusBadge tone="ok" variant="pill">
+        Sent
+      </StatusBadge>,
+    );
     expect(screen.getByText("Sent").className).toContain("bg-success/10");
   });
 });

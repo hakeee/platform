@@ -33,7 +33,10 @@ describe("zitadel provisioner", () => {
     const zitadel = createZitadelProvisioner({ issuerUrl: "https://auth.example.cz", token: "pat", fetch: impl });
     await zitadel.sendInvite("3141");
     await zitadel.removeUser("3141");
-    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(["POST https://auth.example.cz/v2/users/3141/invite_code", "DELETE https://auth.example.cz/v2/users/3141"]);
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      "POST https://auth.example.cz/v2/users/3141/invite_code",
+      "DELETE https://auth.example.cz/v2/users/3141",
+    ]);
     expect(calls[0]!.body).toEqual({ sendCode: {} });
   });
 

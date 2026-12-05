@@ -70,7 +70,15 @@ export function createMfaStore(db: BetterSQLite3Database<any>, key: Buffer) {
 
     addTotp(userId: number, secret: string, label: string | null, acceptedStep: number): void {
       db.insert(userMfaFactor)
-        .values({ userId, kind: "totp", label, secret: encryptField(key, Buffer.from(secret, "utf8")), lastStep: acceptedStep, createdAt: now(), lastUsedAt: now() })
+        .values({
+          userId,
+          kind: "totp",
+          label,
+          secret: encryptField(key, Buffer.from(secret, "utf8")),
+          lastStep: acceptedStep,
+          createdAt: now(),
+          lastUsedAt: now(),
+        })
         .run();
     },
 
@@ -88,11 +96,17 @@ export function createMfaStore(db: BetterSQLite3Database<any>, key: Buffer) {
     },
 
     addPasskey(userId: number, credential: { credentialId: string; publicKey: Buffer; counter: number }, label: string | null): void {
-      db.insert(userMfaFactor).values({ userId, kind: "passkey", label, ...credential, createdAt: now() }).run();
+      db.insert(userMfaFactor)
+        .values({ userId, kind: "passkey", label, ...credential, createdAt: now() })
+        .run();
     },
 
     passkeys(userId: number): { id: number; credentialId: string; publicKey: Buffer; counter: number }[] {
-      return rows(userId).flatMap((r) => (r.kind === "passkey" && r.credentialId && r.publicKey ? [{ id: r.id, credentialId: r.credentialId, publicKey: r.publicKey, counter: r.counter ?? 0 }] : []));
+      return rows(userId).flatMap((r) =>
+        r.kind === "passkey" && r.credentialId && r.publicKey
+          ? [{ id: r.id, credentialId: r.credentialId, publicKey: r.publicKey, counter: r.counter ?? 0 }]
+          : [],
+      );
     },
 
     passkeyUsed(id: number, counter: number): void {
@@ -103,8 +117,12 @@ export function createMfaStore(db: BetterSQLite3Database<any>, key: Buffer) {
     newRecoveryCodes(userId: number): string[] {
       const codes = Array.from({ length: RECOVERY_CODE_COUNT }, newRecoveryCode);
       db.transaction((tx) => {
-        tx.delete(userMfaFactor).where(and(eq(userMfaFactor.userId, userId), eq(userMfaFactor.kind, "recovery"))).run();
-        tx.insert(userMfaFactor).values({ userId, kind: "recovery", label: null, codes: JSON.stringify(codes.map(hashRecoveryCode)), createdAt: now() }).run();
+        tx.delete(userMfaFactor)
+          .where(and(eq(userMfaFactor.userId, userId), eq(userMfaFactor.kind, "recovery")))
+          .run();
+        tx.insert(userMfaFactor)
+          .values({ userId, kind: "recovery", label: null, codes: JSON.stringify(codes.map(hashRecoveryCode)), createdAt: now() })
+          .run();
       });
       return codes;
     },
@@ -119,7 +137,10 @@ export function createMfaStore(db: BetterSQLite3Database<any>, key: Buffer) {
         const index = hashes.findIndex((h) => sameHash(h, h.startsWith(RECOVERY_HMAC) ? typed : legacy));
         if (index === -1) continue;
         hashes.splice(index, 1);
-        db.update(userMfaFactor).set({ codes: JSON.stringify(hashes), lastUsedAt: now() }).where(eq(userMfaFactor.id, r.id)).run();
+        db.update(userMfaFactor)
+          .set({ codes: JSON.stringify(hashes), lastUsedAt: now() })
+          .where(eq(userMfaFactor.id, r.id))
+          .run();
         return true;
       }
       return false;
@@ -127,7 +148,11 @@ export function createMfaStore(db: BetterSQLite3Database<any>, key: Buffer) {
 
     /** Removes one factor. Without any authenticator or passkey left, the recovery codes go too. */
     remove(userId: number, id: number): boolean {
-      const removed = db.delete(userMfaFactor).where(and(eq(userMfaFactor.userId, userId), eq(userMfaFactor.id, id))).returning().all();
+      const removed = db
+        .delete(userMfaFactor)
+        .where(and(eq(userMfaFactor.userId, userId), eq(userMfaFactor.id, id)))
+        .returning()
+        .all();
       if (removed.length > 0 && this.primaryKinds(userId).length === 0) this.reset(userId);
       return removed.length > 0;
     },

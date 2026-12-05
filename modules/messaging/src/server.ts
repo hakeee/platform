@@ -74,7 +74,11 @@ export function createMessagingServer(options: MessagingOptions) {
       const attachmentNames = (ids: number[]) => {
         const out = new Map<number, string[]>();
         if (ids.length)
-          for (const a of db.select({ messageId: messagingAttachment.messageId, filename: messagingAttachment.filename }).from(messagingAttachment).where(inArray(messagingAttachment.messageId, ids)).all())
+          for (const a of db
+            .select({ messageId: messagingAttachment.messageId, filename: messagingAttachment.filename })
+            .from(messagingAttachment)
+            .where(inArray(messagingAttachment.messageId, ids))
+            .all())
             out.set(a.messageId, [...(out.get(a.messageId) ?? []), a.filename]);
         return out;
       };
@@ -106,12 +110,29 @@ export function createMessagingServer(options: MessagingOptions) {
       };
       const templateOf = (orgId: number, key: string, language: string): MessageTemplate => {
         const d = def(key);
-        const row = db.select().from(messagingTemplate).where(and(eq(messagingTemplate.orgId, orgId), eq(messagingTemplate.key, key), eq(messagingTemplate.language, language))).get();
+        const row = db
+          .select()
+          .from(messagingTemplate)
+          .where(and(eq(messagingTemplate.orgId, orgId), eq(messagingTemplate.key, key), eq(messagingTemplate.language, language)))
+          .get();
         const builtIn = d.defaults[language] ?? d.defaults[options.languages[0]!] ?? Object.values(d.defaults)[0] ?? { subject: key, body: "" };
-        return { key, label: d.label, language, subject: row?.subject ?? builtIn.subject, body: row?.body ?? builtIn.body, placeholders: [...d.placeholders], custom: !!row };
+        return {
+          key,
+          label: d.label,
+          language,
+          subject: row?.subject ?? builtIn.subject,
+          body: row?.body ?? builtIn.body,
+          placeholders: [...d.placeholders],
+          custom: !!row,
+        };
       };
       const removeMessages = (where: SQL) => {
-        const ids = db.select({ id: messagingMessage.id }).from(messagingMessage).where(where).all().map((r) => r.id);
+        const ids = db
+          .select({ id: messagingMessage.id })
+          .from(messagingMessage)
+          .where(where)
+          .all()
+          .map((r) => r.id);
         if (!ids.length) return 0;
         db.delete(messagingAttachment).where(inArray(messagingAttachment.messageId, ids)).run();
         return db.delete(messagingMessage).where(inArray(messagingMessage.id, ids)).run().changes;
@@ -150,7 +171,14 @@ export function createMessagingServer(options: MessagingOptions) {
                 // Delivered: the secrets have done their job and needn't stay in the database.
                 const secrets = secretsOf(next);
                 db.update(messagingMessage)
-                  .set({ status: "sent", attempts, sentAt: now(), error: null, nextAttemptAt: null, ...(secrets.length ? { subject: maskSecrets(next.subject, secrets), text: maskSecrets(next.text, secrets), secrets: null } : {}) })
+                  .set({
+                    status: "sent",
+                    attempts,
+                    sentAt: now(),
+                    error: null,
+                    nextAttemptAt: null,
+                    ...(secrets.length ? { subject: maskSecrets(next.subject, secrets), text: maskSecrets(next.text, secrets), secrets: null } : {}),
+                  })
                   .where(eq(messagingMessage.id, next.id))
                   .run();
                 result.sent++;
@@ -179,8 +207,23 @@ export function createMessagingServer(options: MessagingOptions) {
 
       ctx.privacy.handle("client", {
         export: (_call, clientId) => {
-          const rows = db.select().from(messagingMessage).where(eq(messagingMessage.subjectRef, `${clientSubject}:${clientId}`)).all();
-          return rows.length ? { emails: rows.map((r) => ({ to: r.to, subject: toDto(r).subject, text: toDto(r).text, status: r.status, createdAt: iso(r.createdAt), sentAt: isoOrNull(r.sentAt) })) } : undefined;
+          const rows = db
+            .select()
+            .from(messagingMessage)
+            .where(eq(messagingMessage.subjectRef, `${clientSubject}:${clientId}`))
+            .all();
+          return rows.length
+            ? {
+                emails: rows.map((r) => ({
+                  to: r.to,
+                  subject: toDto(r).subject,
+                  text: toDto(r).text,
+                  status: r.status,
+                  createdAt: iso(r.createdAt),
+                  sentAt: isoOrNull(r.sentAt),
+                })),
+              }
+            : undefined;
         },
         erase: (_call, clientId, { terms }) => {
           const removed = removeMessages(eq(messagingMessage.subjectRef, `${clientSubject}:${clientId}`));
@@ -203,7 +246,9 @@ export function createMessagingServer(options: MessagingOptions) {
           const n = db.select({ id: messagingMessage.id }).from(messagingMessage).where(eq(messagingMessage.createdBy, userId)).all().length;
           return n ? { emailsSentOnTheirAction: n } : undefined;
         },
-        erase: (_call, userId) => ({ anonymized: db.update(messagingMessage).set({ createdBy: null }).where(eq(messagingMessage.createdBy, userId)).run().changes }),
+        erase: (_call, userId) => ({
+          anonymized: db.update(messagingMessage).set({ createdBy: null }).where(eq(messagingMessage.createdBy, userId)).run().changes,
+        }),
       });
 
       return {
@@ -213,7 +258,14 @@ export function createMessagingServer(options: MessagingOptions) {
             const rows = db
               .select()
               .from(messagingMessage)
-              .where(and(eq(messagingMessage.orgId, orgOf(call)), about ? eq(messagingMessage.subjectRef, about) : undefined, ref ? eq(messagingMessage.ref, ref) : undefined, status ? eq(messagingMessage.status, status) : undefined))
+              .where(
+                and(
+                  eq(messagingMessage.orgId, orgOf(call)),
+                  about ? eq(messagingMessage.subjectRef, about) : undefined,
+                  ref ? eq(messagingMessage.ref, ref) : undefined,
+                  status ? eq(messagingMessage.status, status) : undefined,
+                ),
+              )
               .orderBy(desc(messagingMessage.id))
               .limit(limit)
               .all();
@@ -228,7 +280,10 @@ export function createMessagingServer(options: MessagingOptions) {
             const d = def(input.template);
             const orgId = orgOf(call);
             const sender = options.senderOf(orgId);
-            const { subject, text, secrets } = renderMessage(templateOf(orgId, input.template, input.language), { ...sender.vars, ...input.vars }, [...(d.secret ?? []), ...(input.secretVars ?? [])]);
+            const { subject, text, secrets } = renderMessage(templateOf(orgId, input.template, input.language), { ...sender.vars, ...input.vars }, [
+              ...(d.secret ?? []),
+              ...(input.secretVars ?? []),
+            ]);
             const row = db
               .insert(messagingMessage)
               .values({
@@ -250,13 +305,20 @@ export function createMessagingServer(options: MessagingOptions) {
               })
               .returning()
               .get();
-            for (const a of input.attachments ?? []) db.insert(messagingAttachment).values({ messageId: row.id, orgId: row.orgId, filename: a.filename, contentType: a.contentType, data: Buffer.from(a.base64, "base64") }).run();
+            for (const a of input.attachments ?? [])
+              db.insert(messagingAttachment)
+                .values({ messageId: row.id, orgId: row.orgId, filename: a.filename, contentType: a.contentType, data: Buffer.from(a.base64, "base64") })
+                .run();
             if (options.autoSend !== false) void pump();
             await changed(call);
             return { id: row.id, status: row.status };
           },
           link: async (call, { ref, about }) => {
-            const linked = db.update(messagingMessage).set({ subjectRef: about }).where(and(eq(messagingMessage.orgId, orgOf(call)), eq(messagingMessage.ref, ref), isNull(messagingMessage.subjectRef))).run().changes;
+            const linked = db
+              .update(messagingMessage)
+              .set({ subjectRef: about })
+              .where(and(eq(messagingMessage.orgId, orgOf(call)), eq(messagingMessage.ref, ref), isNull(messagingMessage.subjectRef)))
+              .run().changes;
             if (linked) await changed(call);
             return { linked };
           },
@@ -267,7 +329,10 @@ export function createMessagingServer(options: MessagingOptions) {
             const orgId = orgOf(call);
             db.insert(messagingTemplate)
               .values({ orgId, key, language, subject, body, updatedAt: now() })
-              .onConflictDoUpdate({ target: [messagingTemplate.orgId, messagingTemplate.key, messagingTemplate.language], set: { subject, body, updatedAt: now() } })
+              .onConflictDoUpdate({
+                target: [messagingTemplate.orgId, messagingTemplate.key, messagingTemplate.language],
+                set: { subject, body, updatedAt: now() },
+              })
               .run();
             await changed(call);
             return templateOf(orgId, key, language);
@@ -275,12 +340,18 @@ export function createMessagingServer(options: MessagingOptions) {
           resetTemplate: async (call, { key, language }) => {
             def(key);
             const orgId = orgOf(call);
-            db.delete(messagingTemplate).where(and(eq(messagingTemplate.orgId, orgId), eq(messagingTemplate.key, key), eq(messagingTemplate.language, language))).run();
+            db.delete(messagingTemplate)
+              .where(and(eq(messagingTemplate.orgId, orgId), eq(messagingTemplate.key, key), eq(messagingTemplate.language, language)))
+              .run();
             await changed(call);
             return templateOf(orgId, key, language);
           },
           retry: async (call, { id }) => {
-            const row = db.select().from(messagingMessage).where(and(eq(messagingMessage.id, id), eq(messagingMessage.orgId, orgOf(call)))).get();
+            const row = db
+              .select()
+              .from(messagingMessage)
+              .where(and(eq(messagingMessage.id, id), eq(messagingMessage.orgId, orgOf(call))))
+              .get();
             if (!row) throw new OperationError(404, "no such message");
             if (row.status === "sent" || row.status === "queued") throw new OperationError(409, `already ${row.status}`);
             if (!options.transport) throw new OperationError(409, "no mail server is configured");

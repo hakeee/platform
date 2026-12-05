@@ -1,10 +1,4 @@
-import {
-  ApiError,
-  PasskeyUnsupportedError,
-  useUnlockWithPasskey,
-  useUnlockWithPassword,
-  useUnlockWithRecoveryKey,
-} from "@hakeee/vault-service-react";
+import { ApiError, PasskeyUnsupportedError, useUnlockWithPasskey, useUnlockWithPassword, useUnlockWithRecoveryKey } from "@hakeee/vault-service-react";
 import {
   Alert,
   AlertDescription,
@@ -113,8 +107,8 @@ function UnlockForm({ vault, onRecovered }: { vault: VaultInfo; onRecovered?: ()
         : unlock.error instanceof ApiError && unlock.error.status === 400
           ? "Choose a passphrase of at least 8 characters."
           : unlock.isError
-        ? "Couldn't reach the server - try again."
-        : passkeyError(passkey.error);
+            ? "Couldn't reach the server - try again."
+            : passkeyError(passkey.error);
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3">
@@ -178,8 +172,8 @@ function RecoveryUnlock({ onBack, onRecovered }: { onBack: () => void; onRecover
       : unlock.error instanceof ApiError && unlock.error.status === 429
         ? "Too many failed attempts. Wait a few minutes and try again."
         : unlock.isError
-        ? "Couldn't reach the server - try again."
-        : null;
+          ? "Couldn't reach the server - try again."
+          : null;
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3">

@@ -89,7 +89,12 @@ function useRunner() {
       setProblem(problemText(t, error));
       return false;
     } finally {
-      await Promise.all([tasks.queries.board.invalidate(), tasks.queries.projects.invalidate(), tasks.queries.mine.invalidate(), tasks.queries.comments.invalidate()]);
+      await Promise.all([
+        tasks.queries.board.invalidate(),
+        tasks.queries.projects.invalidate(),
+        tasks.queries.mine.invalidate(),
+        tasks.queries.comments.invalidate(),
+      ]);
     }
   };
   return { run, problem };
@@ -105,7 +110,17 @@ function Problem({ children }: { children: ReactNode }) {
 }
 
 /** A one-line form: text input and a button. Clears itself after a successful submit. */
-function QuickAdd({ label, button, onAdd, size = "sm" }: { label: string; button: string; onAdd: (text: string) => Promise<boolean>; size?: "sm" | "default" }) {
+function QuickAdd({
+  label,
+  button,
+  onAdd,
+  size = "sm",
+}: {
+  label: string;
+  button: string;
+  onAdd: (text: string) => Promise<boolean>;
+  size?: "sm" | "default";
+}) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const submit = async (event: SubmitEvent) => {
@@ -140,7 +155,12 @@ function ProjectsPage() {
   return (
     <main className="space-y-6">
       <h1 className="text-2xl font-semibold">{t("projects")}</h1>
-      <QuickAdd label={t("projectName")} button={t("newProject")} size="default" onAdd={(name) => run(() => tasks.commands.saveProject.call({ name, columns }))} />
+      <QuickAdd
+        label={t("projectName")}
+        button={t("newProject")}
+        size="default"
+        onAdd={(name) => run(() => tasks.commands.saveProject.call({ name, columns }))}
+      />
       <Problem>{problem}</Problem>
       <label className="flex items-center gap-2 text-sm">
         <Checkbox aria-label={t("showArchived")} checked={includeArchived} onCheckedChange={(v) => setIncludeArchived(v === true)} />
@@ -223,14 +243,25 @@ function ProjectTimeline({ projects, run }: { projects: readonly Project[]; run:
         : [],
     };
   });
-  const save = (p: Project, range: { start: string; end: string }) => run(() => api.commands.saveProject.call({ id: p.id, name: p.name, startDate: range.start, dueDate: range.end }));
+  const save = (p: Project, range: { start: string; end: string }) =>
+    run(() => api.commands.saveProject.call({ id: p.id, name: p.name, startDate: range.start, dueDate: range.end }));
   return (
     <Timeline
       locale={language}
       rows={rows}
       labels={{ earlier: t("timeline.earlier"), later: t("timeline.later"), today: t("timeline.today") }}
-      onBarChange={(bar, to) => save(projects.find((p) => p.id === bar.id)!, to)}
-      onCreate={(id, range) => void save(projects.find((p) => p.id === id)!, range)}
+      onBarChange={(bar, to) =>
+        save(
+          projects.find((p) => p.id === bar.id)!,
+          to,
+        )
+      }
+      onCreate={(id, range) =>
+        void save(
+          projects.find((p) => p.id === id)!,
+          range,
+        )
+      }
       legend={<span>{t("projects.legend")}</span>}
     />
   );
@@ -348,11 +379,18 @@ function TaskTimeline({ project, tasks, onOpen, run }: { project: Project; tasks
         ...ordered.map((task) => ({
           id: task.id,
           label: (
-            <button type="button" className={`truncate bg-transparent p-0 text-left hover:underline ${task.parentId === null ? "" : "pl-3 font-normal"}`} onClick={() => onOpen(task.id)}>
+            <button
+              type="button"
+              className={`truncate bg-transparent p-0 text-left hover:underline ${task.parentId === null ? "" : "pl-3 font-normal"}`}
+              onClick={() => onOpen(task.id)}
+            >
               {task.parentId === null ? task.title : `↳ ${task.title}`}
             </button>
           ),
-          detail: task.dueDate === null ? t("timeline.noDates") : columnName(t, project.columns.find((c) => c.id === task.column) ?? { id: task.column, name: task.column }),
+          detail:
+            task.dueDate === null
+              ? t("timeline.noDates")
+              : columnName(t, project.columns.find((c) => c.id === task.column) ?? { id: task.column, name: task.column }),
           locked: task.dueDate !== null || !may.task(task),
           bars: task.dueDate === null ? [] : [bar(task, colorOf(task))],
         })),
@@ -360,7 +398,9 @@ function TaskTimeline({ project, tasks, onOpen, run }: { project: Project; tasks
       ];
     }
     // Everyone with tasks in the project, and you, so there's a row to draw each one's new tasks on.
-    const assignees = [...new Set([...tasks.flatMap((task) => task.assigneeIds), ...(me === undefined ? [] : [me])])].sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+    const assignees = [...new Set([...tasks.flatMap((task) => task.assigneeIds), ...(me === undefined ? [] : [me])])].sort((a, b) =>
+      nameOf(a).localeCompare(nameOf(b)),
+    );
     const nobody = dated.filter((task) => task.assigneeIds.length === 0);
     return [
       ...assignees.map((id) => ({
@@ -441,7 +481,9 @@ function TaskTimeline({ project, tasks, onOpen, run }: { project: Project; tasks
         }
         legend={
           <>
-            <TimelineLegendItem sample={group === "person" ? swatchVar(autoSwatch(tasks.find((x) => x.assigneeIds.length)?.assigneeIds[0] ?? 0)) : "var(--primary)"}>
+            <TimelineLegendItem
+              sample={group === "person" ? swatchVar(autoSwatch(tasks.find((x) => x.assigneeIds.length)?.assigneeIds[0] ?? 0)) : "var(--primary)"}
+            >
               {t("timeline.legend")}
             </TimelineLegendItem>
             <span>{t("timeline.editHint")}</span>
@@ -552,7 +594,11 @@ function BoardPage({ params }: PageProps<typeof tasksContract.pages.board>) {
           <h1 className="text-2xl font-semibold">{project.name}</h1>
           {project.archived && <Badge variant="outline">{t("archived")}</Badge>}
         </div>
-        <Button variant="ghost" size="sm" onClick={() => void run(() => tasks.commands.saveProject.call({ id: project.id, name: project.name, archived: !project.archived }))}>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => void run(() => tasks.commands.saveProject.call({ id: project.id, name: project.name, archived: !project.archived }))}
+        >
           {project.archived ? t("restore") : t("archive")}
         </Button>
       </header>
@@ -587,14 +633,32 @@ function BoardPage({ params }: PageProps<typeof tasksContract.pages.board>) {
 
       <Sheet open={selected !== undefined} onOpenChange={(open) => !open && setOpenTask(null)}>
         {selected && (
-          <TaskDetails key={selected.id} task={selected} project={project} subtasks={board.data.tasks.filter((task) => task.parentId === selected.id)} onRemoved={() => setOpenTask(null)} />
+          <TaskDetails
+            key={selected.id}
+            task={selected}
+            project={project}
+            subtasks={board.data.tasks.filter((task) => task.parentId === selected.id)}
+            onRemoved={() => setOpenTask(null)}
+          />
         )}
       </Sheet>
     </main>
   );
 }
 
-function BoardColumn({ project, index, tasks: cards, run, onOpen }: { project: Project; index: number; tasks: Task[]; run: Run; onOpen: (id: number) => void }) {
+function BoardColumn({
+  project,
+  index,
+  tasks: cards,
+  run,
+  onOpen,
+}: {
+  project: Project;
+  index: number;
+  tasks: Task[];
+  run: Run;
+  onOpen: (id: number) => void;
+}) {
   const t = mod.useT();
   const tasks = mod.useModule(tasksContract);
   const column = project.columns[index]!;
@@ -637,7 +701,11 @@ function BoardColumn({ project, index, tasks: cards, run, onOpen }: { project: P
           />
         ))}
       </ul>
-      <QuickAdd label={t("newTaskIn", { column: name })} button={t("addTask")} onAdd={(title) => run(() => tasks.commands.createTask.call({ projectId: project.id, column: column.id, title }))} />
+      <QuickAdd
+        label={t("newTaskIn", { column: name })}
+        button={t("addTask")}
+        onAdd={(title) => run(() => tasks.commands.createTask.call({ projectId: project.id, column: column.id, title }))}
+      />
     </section>
   );
 }
@@ -660,8 +728,16 @@ function TaskCard({ task, left, right, onMove, onOpen }: { task: Task; left?: Co
         {task.title}
       </button>
       <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-        {task.priority !== "normal" && <Badge variant={task.priority === "urgent" ? "destructive" : task.priority === "high" ? "default" : "outline"}>{t(`priority.${task.priority}`)}</Badge>}
-        {task.dueDate && <span className={isOverdue(task) ? "font-medium text-destructive" : undefined}>{t("due", { date: formatDate(task.dueDate, language, "short") })}</span>}
+        {task.priority !== "normal" && (
+          <Badge variant={task.priority === "urgent" ? "destructive" : task.priority === "high" ? "default" : "outline"}>
+            {t(`priority.${task.priority}`)}
+          </Badge>
+        )}
+        {task.dueDate && (
+          <span className={isOverdue(task) ? "font-medium text-destructive" : undefined}>
+            {t("due", { date: formatDate(task.dueDate, language, "short") })}
+          </span>
+        )}
         {task.subtasks.total > 0 && <span>{t("subtaskCount", task.subtasks)}</span>}
         {task.checklist.length > 0 && <span>{t("checklistCount", { done: checked, total: task.checklist.length })}</span>}
         {task.labels.map((label) => (
@@ -683,14 +759,28 @@ function TaskCard({ task, left, right, onMove, onOpen }: { task: Task; left?: Co
       {(left || right) && (
         <div className="flex justify-between">
           {left ? (
-            <Button size="sm" variant="ghost" className="h-7 px-2" aria-label={t("moveLeft", { column: columnName(t, left) })} title={t("moveLeft", { column: columnName(t, left) })} onClick={() => onMove(left.id)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2"
+              aria-label={t("moveLeft", { column: columnName(t, left) })}
+              title={t("moveLeft", { column: columnName(t, left) })}
+              onClick={() => onMove(left.id)}
+            >
               ←
             </Button>
           ) : (
             <span />
           )}
           {right && (
-            <Button size="sm" variant="ghost" className="h-7 px-2" aria-label={t("moveRight", { column: columnName(t, right) })} title={t("moveRight", { column: columnName(t, right) })} onClick={() => onMove(right.id)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2"
+              aria-label={t("moveRight", { column: columnName(t, right) })}
+              title={t("moveRight", { column: columnName(t, right) })}
+              onClick={() => onMove(right.id)}
+            >
               →
             </Button>
           )}
@@ -707,14 +797,23 @@ function TaskDetails({ task, project, subtasks, onRemoved }: { task: Task; proje
   const language = useLanguage();
   const tasks = mod.useModule(tasksContract);
   const { run, problem } = useRunner();
-  const [draft, setDraft] = useState({ title: task.title, description: task.description, priority: task.priority, startDate: task.startDate, dueDate: task.dueDate ?? "", labels: task.labels.join(", ") });
+  const [draft, setDraft] = useState({
+    title: task.title,
+    description: task.description,
+    priority: task.priority,
+    startDate: task.startDate,
+    dueDate: task.dueDate ?? "",
+    labels: task.labels.join(", "),
+  });
   const [saved, setSaved] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const first = project.columns[0]!.id;
   const done = project.columns.at(-1)!.id;
 
   const dirty =
-    draft.title !== task.title || draft.description !== task.description || draft.priority !== task.priority ||
+    draft.title !== task.title ||
+    draft.description !== task.description ||
+    draft.priority !== task.priority ||
     draft.startDate !== task.startDate ||
     draft.dueDate !== (task.dueDate ?? "") ||
     draft.labels !== task.labels.join(", ");
@@ -723,7 +822,10 @@ function TaskDetails({ task, project, subtasks, onRemoved }: { task: Task; proje
   const backwards = startChanged && !!draft.dueDate && draft.startDate > draft.dueDate;
   const save = async (event: SubmitEvent) => {
     event.preventDefault();
-    const labels = draft.labels.split(",").map((l) => l.trim()).filter(Boolean);
+    const labels = draft.labels
+      .split(",")
+      .map((l) => l.trim())
+      .filter(Boolean);
     const ok = await run(() =>
       tasks.commands.updateTask.call({
         id: task.id,
@@ -743,7 +845,11 @@ function TaskDetails({ task, project, subtasks, onRemoved }: { task: Task; proje
     <SheetContent className="sm:max-w-xl" aria-describedby={undefined}>
       <SheetHeader>
         <SheetTitle>{task.title}</SheetTitle>
-        {task.completedAt && <SheetDescription>{t("completed", { date: formatDateTime(task.completedAt, language, Intl.DateTimeFormat().resolvedOptions().timeZone) })}</SheetDescription>}
+        {task.completedAt && (
+          <SheetDescription>
+            {t("completed", { date: formatDateTime(task.completedAt, language, Intl.DateTimeFormat().resolvedOptions().timeZone) })}
+          </SheetDescription>
+        )}
       </SheetHeader>
       <Problem>{problem}</Problem>
 
@@ -795,7 +901,13 @@ function TaskDetails({ task, project, subtasks, onRemoved }: { task: Task; proje
                 onCheckedChange={(v) => void setChecklist(task.checklist.map((it, j) => (j === i ? { ...it, done: v === true } : it)))}
               />
               <span className={item.done ? "flex-1 text-muted-foreground line-through" : "flex-1"}>{item.text}</span>
-              <Button size="sm" variant="ghost" className="h-7 px-2" aria-label={t("removeItem", { item: item.text })} onClick={() => void setChecklist(task.checklist.filter((_, j) => j !== i))}>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 px-2"
+                aria-label={t("removeItem", { item: item.text })}
+                onClick={() => void setChecklist(task.checklist.filter((_, j) => j !== i))}
+              >
                 ×
               </Button>
             </li>
@@ -819,7 +931,11 @@ function TaskDetails({ task, project, subtasks, onRemoved }: { task: Task; proje
               </li>
             ))}
           </ul>
-          <QuickAdd label={t("newSubtask")} button={t("addSubtask")} onAdd={(title) => run(() => tasks.commands.createTask.call({ projectId: project.id, parentId: task.id, title }))} />
+          <QuickAdd
+            label={t("newSubtask")}
+            button={t("addSubtask")}
+            onAdd={(title) => run(() => tasks.commands.createTask.call({ projectId: project.id, parentId: task.id, title }))}
+          />
         </section>
       )}
 
@@ -978,8 +1094,14 @@ export function MyTasks({ limit = 10 }: MyTasksProps) {
               <Link to={tasksContract.pages.board} params={{ projectId: task.projectId }} className="font-medium hover:underline">
                 {task.title}
               </Link>
-              {projectName.has(task.projectId) && <span className="text-muted-foreground">{t("inProject", { project: projectName.get(task.projectId)! })}</span>}
-              {task.dueDate && <span className={isOverdue(task) ? "text-destructive" : "text-muted-foreground"}>{t("due", { date: formatDate(task.dueDate, language, "short") })}</span>}
+              {projectName.has(task.projectId) && (
+                <span className="text-muted-foreground">{t("inProject", { project: projectName.get(task.projectId)! })}</span>
+              )}
+              {task.dueDate && (
+                <span className={isOverdue(task) ? "text-destructive" : "text-muted-foreground"}>
+                  {t("due", { date: formatDate(task.dueDate, language, "short") })}
+                </span>
+              )}
             </li>
           ))}
         </ul>

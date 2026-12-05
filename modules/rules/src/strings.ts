@@ -6,7 +6,8 @@ export const rulesStrings = defineCatalog(
   {
     nav: "Automation",
     title: "Automation",
-    intro: "Rules do something when something happens: when a file is attached to a client, email the client. They act as the organization's automation account, once per event.",
+    intro:
+      "Rules do something when something happens: when a file is attached to a client, email the client. They act as the organization's automation account, once per event.",
     loading: "Loading rules…",
     empty: "No rules yet.",
     new: "New rule",
@@ -61,7 +62,8 @@ export const rulesStrings = defineCatalog(
     cs: {
       nav: "Automatizace",
       title: "Automatizace",
-      intro: "Pravidla něco udělají, když se něco stane: když se ke klientovi připojí soubor, pošlou klientovi e-mail. Jednají za automatizační účet organizace, jednou za každou událost.",
+      intro:
+        "Pravidla něco udělají, když se něco stane: když se ke klientovi připojí soubor, pošlou klientovi e-mail. Jednají za automatizační účet organizace, jednou za každou událost.",
       loading: "Načítám pravidla…",
       empty: "Zatím žádná pravidla.",
       new: "Nové pravidlo",

@@ -104,7 +104,8 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
         return row;
       };
       const mayWrite = async (call: Caller, row: Pick<Row, "orgId">) => {
-        if (row.orgId === null && !(await ctx.can(call, "snippets:manageShared"))) throw new OperationError(403, "only people who manage the shared library can change it");
+        if (row.orgId === null && !(await ctx.can(call, "snippets:manageShared")))
+          throw new OperationError(403, "only people who manage the shared library can change it");
       };
       const changed = (call: Caller) => ctx.emit(call, "changed", {});
 
@@ -122,16 +123,30 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
           const rows = visibleRows(call);
           return {
             content: JSON.stringify(content),
-            body: JSON.stringify(Object.fromEntries(Object.entries(content).map(([lang, blocks]) => [lang, blocksToText(blocks, titles(rows, lang))]).filter(([, text]) => text))),
+            body: JSON.stringify(
+              Object.fromEntries(
+                Object.entries(content)
+                  .map(([lang, blocks]) => [lang, blocksToText(blocks, titles(rows, lang))])
+                  .filter(([, text]) => text),
+              ),
+            ),
           };
         }
-        if (body) return { body: JSON.stringify(body), content: JSON.stringify(Object.fromEntries(Object.entries(body).map(([lang, text]) => [lang, textToBlocks(text)]))) };
+        if (body)
+          return {
+            body: JSON.stringify(body),
+            content: JSON.stringify(Object.fromEntries(Object.entries(body).map(([lang, text]) => [lang, textToBlocks(text)]))),
+          };
         return {};
       };
 
       /** A page and everything under it. */
       const subtree = (root: Row): Row[] => {
-        const all = db.select().from(snippetsSnippet).where(root.orgId === null ? isNull(snippetsSnippet.orgId) : eq(snippetsSnippet.orgId, root.orgId)).all();
+        const all = db
+          .select()
+          .from(snippetsSnippet)
+          .where(root.orgId === null ? isNull(snippetsSnippet.orgId) : eq(snippetsSnippet.orgId, root.orgId))
+          .all();
         const out = [root];
         for (let i = 0; i < out.length; i++) out.push(...all.filter((r) => r.parentId === out[i]!.id));
         return out;
@@ -141,14 +156,25 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
         db
           .select()
           .from(snippetsSnippet)
-          .where(and(orgId === null ? isNull(snippetsSnippet.orgId) : eq(snippetsSnippet.orgId, orgId), parentId === null ? isNull(snippetsSnippet.parentId) : eq(snippetsSnippet.parentId, parentId)))
+          .where(
+            and(
+              orgId === null ? isNull(snippetsSnippet.orgId) : eq(snippetsSnippet.orgId, orgId),
+              parentId === null ? isNull(snippetsSnippet.parentId) : eq(snippetsSnippet.parentId, parentId),
+            ),
+          )
           .all()
           .sort((a, b) => a.sort - b.sort || a.id - b.id);
       /** Puts `id` at `index` among the pages under `parentId`, renumbering them. */
       const placeAt = (row: Row, parentId: number | null, index: number) => {
         const order = siblingsOf(row.orgId, parentId).filter((r) => r.id !== row.id);
         order.splice(Math.min(index, order.length), 0, { ...row, parentId });
-        order.forEach((r, i) => db.update(snippetsSnippet).set({ sort: i, ...(r.id === row.id ? { parentId } : {}) }).where(eq(snippetsSnippet.id, r.id)).run());
+        order.forEach((r, i) =>
+          db
+            .update(snippetsSnippet)
+            .set({ sort: i, ...(r.id === row.id ? { parentId } : {}) })
+            .where(eq(snippetsSnippet.id, r.id))
+            .run(),
+        );
       };
       const parentFor = (call: Caller, parentId: number | null | undefined, orgId: number | null) => {
         if (parentId === null || parentId === undefined) return null;
@@ -177,7 +203,13 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
                 const lang = content[language]?.length ? language : Object.keys(content).find((l) => content[l]!.length);
                 if (!lang) return [];
                 const title = titleIn(json<Text>(r.title, {}), lang);
-                return sectionsOf(content[lang]!, titles(rows, lang)).map((s) => ({ ref: refOf("snippet", r.id), title, heading: s.heading, text: s.text, link: { module: "snippets", page: "page", params: { id: r.id } } }));
+                return sectionsOf(content[lang]!, titles(rows, lang)).map((s) => ({
+                  ref: refOf("snippet", r.id),
+                  title,
+                  heading: s.heading,
+                  text: s.text,
+                  link: { module: "snippets", page: "page", params: { id: r.id } },
+                }));
               });
             // Pages picked by hand come whole, in order, when there's nothing to search for.
             if (wanted && !query.trim()) return passages.slice(0, limit ?? 6).map((p) => ({ ...p, score: 0 }));
@@ -279,7 +311,10 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
             visible(call, id);
             const where = and(eq(snippetsFavorite.orgId, orgOf(call)), eq(snippetsFavorite.userId, call.userId), eq(snippetsFavorite.snippetId, id));
             if (!favorite) db.delete(snippetsFavorite).where(where).run();
-            else if (!db.select().from(snippetsFavorite).where(where).get()) db.insert(snippetsFavorite).values({ orgId: orgOf(call), userId: call.userId, snippetId: id, createdAt: now() }).run();
+            else if (!db.select().from(snippetsFavorite).where(where).get())
+              db.insert(snippetsFavorite)
+                .values({ orgId: orgOf(call), userId: call.userId, snippetId: id, createdAt: now() })
+                .run();
             await changed(call);
             return dtoOf(call, id);
           },

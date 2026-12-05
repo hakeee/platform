@@ -3,7 +3,16 @@ import { OperationError, type ActionKind, type ResourceCheck } from "../contract
 import type { Caller } from "../client.js";
 import { defineServerModule } from "../server/index.js";
 import { iamContract } from "./contract.js";
-import { MANAGED_POLICIES, STARTER_ROLES, evaluate, isDenied, statementProblems, type ActionMeta, type PolicyDocument, type PolicyStatement } from "./policy.js";
+import {
+  MANAGED_POLICIES,
+  STARTER_ROLES,
+  evaluate,
+  isDenied,
+  statementProblems,
+  type ActionMeta,
+  type PolicyDocument,
+  type PolicyStatement,
+} from "./policy.js";
 import { iamOrgRole, iamPolicy, iamRole, iamRolePolicy, iamRoot, iamUserRole } from "./schema.js";
 
 export interface IamAccount {
@@ -33,7 +42,10 @@ export interface IamAccounts {
   revokeSessions?(userId: number): Promise<void>;
   resetPassword?(userId: number, password: string): Promise<{ ok: true } | { error: "no-local-login" }>;
   /** An account with no login yet, plus a one-time invite token (vault-service's `accounts.invite`). */
-  invite?(input: { email: string; displayName: string }): Promise<{ id: number; token: string; expiresAt: Date } | { error: "email-taken" } | { error: "idp"; message: string }>;
+  invite?(input: {
+    email: string;
+    displayName: string;
+  }): Promise<{ id: number; token: string; expiresAt: Date } | { error: "email-taken" } | { error: "idp"; message: string }>;
   /** A fresh token for an invite not yet accepted; earlier ones stop working. */
   reinvite?(userId: number): Promise<InviteResult>;
   revokeInvite?(userId: number): Promise<void>;
@@ -226,7 +238,10 @@ export function createIam(options: IamOptions) {
     return statements;
   };
 
-  const selfServiceActions = () => listActions().filter((a) => a.kind === "self-service").map((a) => a.action);
+  const selfServiceActions = () =>
+    listActions()
+      .filter((a) => a.kind === "self-service")
+      .map((a) => a.action);
   const allowedFor = (userId: number, action: string, resource?: ResourceCheck, orgId?: number): boolean => {
     // Always allowed to run; record checks (iam:people's people) still go through policies.
     if (ALWAYS_ALLOWED.has(action) && resource === undefined) return true;
@@ -325,7 +340,10 @@ export function createIam(options: IamOptions) {
         export: (_call, userId) => ({
           root: userId === root(),
           roles: db().prepare("SELECT role, source FROM iam_user_role WHERE user_id = ? ORDER BY role").all(userId) as { role: string; source: string }[],
-          orgRoles: db().prepare("SELECT org_id AS orgId, role FROM iam_org_role WHERE user_id = ? ORDER BY org_id, role").all(userId) as { orgId: number; role: string }[],
+          orgRoles: db().prepare("SELECT org_id AS orgId, role FROM iam_org_role WHERE user_id = ? ORDER BY org_id, role").all(userId) as {
+            orgId: number;
+            role: string;
+          }[],
         }),
         erase: (_call, userId) => {
           if (userId === root()) throw new OperationError(400, "root can't be erased");
@@ -356,19 +374,28 @@ export function createIam(options: IamOptions) {
             const marks = userIds.map(() => "?").join(",");
             const orgs = new Map<number, Set<number>>();
             const roles = new Map<number, string[]>();
-            for (const r of db().prepare(`SELECT user_id AS userId, org_id AS orgId FROM iam_org_role WHERE user_id IN (${marks})`).all(...userIds) as { userId: number; orgId: number }[]) {
+            for (const r of db()
+              .prepare(`SELECT user_id AS userId, org_id AS orgId FROM iam_org_role WHERE user_id IN (${marks})`)
+              .all(...userIds) as { userId: number; orgId: number }[]) {
               orgs.set(r.userId, (orgs.get(r.userId) ?? new Set()).add(r.orgId));
             }
             for (const [userId, extra] of (await options.people?.orgsOf(userIds)) ?? []) {
               for (const orgId of extra) orgs.set(userId, (orgs.get(userId) ?? new Set()).add(orgId));
             }
-            for (const r of db().prepare(`SELECT user_id AS userId, role FROM iam_user_role WHERE user_id IN (${marks})`).all(...userIds) as { userId: number; role: string }[]) {
+            for (const r of db()
+              .prepare(`SELECT user_id AS userId, role FROM iam_user_role WHERE user_id IN (${marks})`)
+              .all(...userIds) as { userId: number; role: string }[]) {
               roles.set(r.userId, [...(roles.get(r.userId) ?? []), r.role]);
             }
             const visible = wanted.filter(
               (a) =>
                 a.id === call.userId ||
-                allowedFor(call.userId, "iam:people", iamContract.resources.person.of(a.id, { orgs: [...(orgs.get(a.id) ?? [])], roles: roles.get(a.id) ?? [] }), call.orgId),
+                allowedFor(
+                  call.userId,
+                  "iam:people",
+                  iamContract.resources.person.of(a.id, { orgs: [...(orgs.get(a.id) ?? [])], roles: roles.get(a.id) ?? [] }),
+                  call.orgId,
+                ),
             );
             return visible.map((a) => ({ id: a.id, name: a.displayName }));
           },
@@ -394,7 +421,10 @@ export function createIam(options: IamOptions) {
             }));
           },
           orgRoles: (_call, { orgId }) => {
-            const rows = db().prepare("SELECT user_id AS userId, role FROM iam_org_role WHERE org_id = ? ORDER BY user_id, role").all(orgId) as { userId: number; role: string }[];
+            const rows = db().prepare("SELECT user_id AS userId, role FROM iam_org_role WHERE org_id = ? ORDER BY user_id, role").all(orgId) as {
+              userId: number;
+              role: string;
+            }[];
             const byUser = new Map<number, string[]>();
             for (const r of rows) byUser.set(r.userId, [...(byUser.get(r.userId) ?? []), r.role]);
             return [...byUser].map(([userId, roles]) => ({ userId, roles }));
@@ -455,7 +485,10 @@ export function createIam(options: IamOptions) {
                 }
               }
               if (!granted) replaceRoles(result.id, "manual", input.roles);
-              return { id: result.id, invite: await deliver(call, { userId: result.id, email: input.email, displayName }, result.token, result.expiresAt, false) };
+              return {
+                id: result.id,
+                invite: await deliver(call, { userId: result.id, email: input.email, displayName }, result.token, result.expiresAt, false),
+              };
             }
             if (!options.accounts.create) throw new OperationError(400, "accounts with a password can't be created here");
             const result = await options.accounts.create({ email: input.email, password: input.password, displayName });
@@ -602,7 +635,11 @@ export function createIam(options: IamOptions) {
       seed();
       if (event.created && options.defaultRoles?.length) {
         const known = roleNames();
-        replaceRoles(event.userId, "manual", options.defaultRoles.filter((r) => known.has(r)));
+        replaceRoles(
+          event.userId,
+          "manual",
+          options.defaultRoles.filter((r) => known.has(r)),
+        );
       }
       if (event.provider === "oidc" && options.oidc && event.claims) {
         const fromIdp = (options.oidc.rolesFromClaims ?? zitadelRoles)(event.claims);

@@ -109,9 +109,7 @@ export const iamContract = defineContract({
     /** Every action the installed modules define, for policy editors. */
     actions: {
       input: none,
-      output: z.array(
-        z.object({ action: z.string(), kind: z.enum(["query", "command", "job", "declared", "self-service"]), resource: z.string().optional() }),
-      ),
+      output: z.array(z.object({ action: z.string(), kind: z.enum(["query", "command", "job", "declared", "self-service"]), resource: z.string().optional() })),
       vault: false,
     },
     /** What this install supports, e.g. creating accounts (not in OIDC mode). */

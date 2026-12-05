@@ -70,7 +70,10 @@ describe("pages", () => {
     await until(() => expect(Number(page().dataset.pageView)).not.toBe(id));
     const child = Number(page().dataset.pageView);
     await type(byLabel("Název"), "Chyby");
-    await until(async () => expect((await snippets.queries.list(as(2, 1), {})).find((p) => p.id === child)).toMatchObject({ parentId: id, title: { cs: "Chyby" } }), 3000);
+    await until(
+      async () => expect((await snippets.queries.list(as(2, 1), {})).find((p) => p.id === child)).toMatchObject({ parentId: id, title: { cs: "Chyby" } }),
+      3000,
+    );
     await until(() => expect(page().textContent).toContain("Přivolání")); // in the breadcrumbs
   });
 
@@ -78,7 +81,10 @@ describe("pages", () => {
     const { snippets, as, mount } = setup(2);
     const recall = await snippets.commands.create(as(2, 1), { title: { cs: "Přivolání" }, icon: "🐕", body: { cs: "Základ." } });
     const mistakes = await snippets.commands.create(as(2, 1), { title: { cs: "Chyby" }, parentId: recall.id });
-    await snippets.commands.create(as(2, 1), { title: { cs: "Plán lekce" }, content: { cs: [{ id: "x", type: "paragraph", text: `Nejdřív [[page:${recall.id}]].` }] } });
+    await snippets.commands.create(as(2, 1), {
+      title: { cs: "Plán lekce" },
+      content: { cs: [{ id: "x", type: "paragraph", text: `Nejdřív [[page:${recall.id}]].` }] },
+    });
     const web = mount();
     web.open(`/snippets/${recall.id}`);
     await until(() => expect(page()).toBeTruthy());
@@ -92,12 +98,20 @@ describe("pages", () => {
     expect((await snippets.queries.list(as(2, 1), {})).find((p) => p.id === recall.id)!.favorite).toBe(true);
 
     // Radix menus open on pointer down or Enter.
-    await act(async () => void button("Možnosti stránky", page()).dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }) as unknown as Event));
+    await act(
+      async () =>
+        void button("Možnosti stránky", page()).dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }) as unknown as Event),
+    );
     const archive = () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((m) => m.textContent === "Archivovat");
     await until(() => expect(archive()).toBeTruthy());
     await click(archive()!);
     await until(() => expect(page().textContent).toContain("Tahle stránka je archivovaná"));
-    expect((await snippets.queries.list(as(2, 1), { includeArchived: true })).filter((p) => p.archived).map((p) => p.id).sort()).toEqual([recall.id, mistakes.id].sort());
+    expect(
+      (await snippets.queries.list(as(2, 1), { includeArchived: true }))
+        .filter((p) => p.archived)
+        .map((p) => p.id)
+        .sort(),
+    ).toEqual([recall.id, mistakes.id].sort());
     expect(page().querySelector<HTMLInputElement>('input[aria-label="Název"]')!.readOnly).toBe(true);
     await click(button("Obnovit", page()));
     await until(() => expect(page().textContent).not.toContain("Tahle stránka je archivovaná"));

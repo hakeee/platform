@@ -168,8 +168,7 @@ type Narrow<T, Bound> = T extends Bound ? T : never;
 
 type Section<C, K extends string> = C extends { readonly [P in K]: infer S } ? (S extends object ? S : {}) : {};
 
-export interface OperationRef<Id extends string = string, Name extends string = string, Def extends OperationDef = OperationDef>
-  extends OperationDef {
+export interface OperationRef<Id extends string = string, Name extends string = string, Def extends OperationDef = OperationDef> extends OperationDef {
   readonly contractId: Id;
   readonly kind: "query" | "command";
   readonly name: Name;
@@ -232,18 +231,10 @@ export type Contract<C extends ContractDef = ContractDef> = {
     readonly [K in keyof Section<C, "pages"> & string]: PageRef<C["id"], K, Narrow<Section<C, "pages">[K], PageDef>>;
   };
   readonly slots: {
-    readonly [K in keyof Section<C, "slots"> & string]: SlotRef<
-      C["id"],
-      K,
-      Section<C, "slots">[K] extends SlotDef<infer P> ? P : never
-    >;
+    readonly [K in keyof Section<C, "slots"> & string]: SlotRef<C["id"], K, Section<C, "slots">[K] extends SlotDef<infer P> ? P : never>;
   };
   readonly components: {
-    readonly [K in keyof Section<C, "components"> & string]: ComponentRef<
-      C["id"],
-      K,
-      Section<C, "components">[K] extends ComponentDef<infer P> ? P : never
-    >;
+    readonly [K in keyof Section<C, "components"> & string]: ComponentRef<C["id"], K, Section<C, "components">[K] extends ComponentDef<infer P> ? P : never>;
   };
   readonly entities: { readonly [K in keyof Section<C, "entities"> & string]: EntityRef<C["id"], K> };
   readonly resources: {
@@ -318,7 +309,10 @@ export function defineContract<const C extends ContractDef>(def: C & EntityConst
       },
     };
   });
-  for (const [kind, section] of [["query", def.queries], ["command", def.commands]] as const) {
+  for (const [kind, section] of [
+    ["query", def.queries],
+    ["command", def.commands],
+  ] as const) {
     for (const [name, op] of Object.entries(section ?? {})) {
       if (op.resource !== undefined && !resources[op.resource]) {
         throw new Error(`contract "${def.id}": ${kind} "${name}" names unknown resource "${op.resource}"`);
@@ -419,8 +413,16 @@ const resourceOf = (contractId: string, op: OperationDef) => (op.resource ? { re
 /** Every action a contract defines (operations and declared ones; jobs are server-side only). */
 export function actionsOf(contract: AnyContract): ActionInfo[] {
   return [
-    ...Object.values(contract.queries as Record<string, OperationRef>).map((op) => ({ action: actionOf(op), kind: "query" as const, ...resourceOf(contract.id, op) })),
-    ...Object.values(contract.commands as Record<string, OperationRef>).map((op) => ({ action: actionOf(op), kind: "command" as const, ...resourceOf(contract.id, op) })),
+    ...Object.values(contract.queries as Record<string, OperationRef>).map((op) => ({
+      action: actionOf(op),
+      kind: "query" as const,
+      ...resourceOf(contract.id, op),
+    })),
+    ...Object.values(contract.commands as Record<string, OperationRef>).map((op) => ({
+      action: actionOf(op),
+      kind: "command" as const,
+      ...resourceOf(contract.id, op),
+    })),
     ...(contract.actions ?? []).map((action) => ({ action, kind: "declared" as const })),
   ];
 }

@@ -19,7 +19,9 @@ export const filesFile = sqliteTable(
 export const filesLink = sqliteTable(
   "files_link",
   {
-    fileId: integer("file_id").notNull().references(() => filesFile.id, { onDelete: "cascade" }),
+    fileId: integer("file_id")
+      .notNull()
+      .references(() => filesFile.id, { onDelete: "cascade" }),
     orgId: integer("org_id").notNull(),
     ref: text("ref").notNull(),
   },

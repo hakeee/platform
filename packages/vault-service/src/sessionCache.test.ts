@@ -20,9 +20,7 @@ describe("session cache", () => {
     const vault = cache.getVault("s1")!;
     expect(vault.userId).toBe(7);
 
-    const reachable = JSON.stringify(vault, (_key, value) =>
-      Buffer.isBuffer(value) || (value && value.type === "Buffer") ? "<<buffer>>" : value,
-    );
+    const reachable = JSON.stringify(vault, (_key, value) => (Buffer.isBuffer(value) || (value && value.type === "Buffer") ? "<<buffer>>" : value));
     expect(reachable).not.toContain("<<buffer>>");
     expect(Object.keys(vault)).not.toContain("dek");
     expect(Object.keys(cache)).not.toContain("getSession");
