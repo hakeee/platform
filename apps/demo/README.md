@@ -18,7 +18,10 @@ pnpm demo          # from the repo root: API on :5180, web on http://localhost:5
 - No login: the switcher sets the `demo_user` and `demo_org` cookies, and every vault is unlocked. The
   database is in memory, so restarting the API resets it (`server/seed.ts`). Never deploy this.
 - Emails go nowhere (logged by the API); addresses at `bounce.example` fail, to show retries. The AI is a fake
-  model unless the API starts with `OLLAMA_URL` (and `OLLAMA_MODEL`). Push works in a real browser on
+  model (it only quotes the knowledge base) unless the API starts with a real one: `LLM_URL` for a local server
+  speaking the OpenAI API (`LLM_URL=http://localhost:8000 LLM_MODEL=qwen3.6-colibri pnpm demo` for colibri,
+  or llama.cpp, LM Studio), or `OLLAMA_URL` (`OLLAMA_MODEL`, default `qwen3.5:4b`; `OLLAMA_THINK=1` to let a
+  reasoning model think first). Push works in a real browser on
   localhost: the service worker is `public/sw.js`.
 
 When you add a ui component or a module web part, add it here too.

@@ -6,7 +6,7 @@
  * No real login: the web app's person switcher sets the `demo_user` and
  * `demo_org` cookies, and every vault is unlocked. Don't deploy this.
  */
-import { fakeProvider, ollamaProvider, type Provider } from "@hakeee/ai";
+import { fakeProvider, ollamaProvider, openAiCompatibleProvider, type Provider } from "@hakeee/ai";
 import { createAiServer } from "@hakeee/module-ai/server";
 import { createCalendarServer } from "@hakeee/module-calendar/server";
 import { createFilesServer } from "@hakeee/module-files/server";
@@ -111,8 +111,18 @@ const transport: Transport = {
   },
 };
 
-const providers: Provider[] = process.env.OLLAMA_URL
-  ? [ollamaProvider({ baseUrl: process.env.OLLAMA_URL, model: process.env.OLLAMA_MODEL ?? "llama3.2" })]
+// LLM_URL: a local server speaking the OpenAI API (colibri, llama.cpp, LM Studio); OLLAMA_URL: Ollama; neither: a fake model.
+const providers: Provider[] = process.env.LLM_URL
+  ? [openAiCompatibleProvider({ id: "local", baseUrl: process.env.LLM_URL, model: process.env.LLM_MODEL ?? "default", kind: "local" })]
+  : process.env.OLLAMA_URL
+  ? [
+      ollamaProvider({
+        baseUrl: process.env.OLLAMA_URL,
+        model: process.env.OLLAMA_MODEL ?? "qwen3.5:4b",
+        // Reasoning models think first; OLLAMA_THINK=1 keeps it, otherwise drafts come much faster.
+        ...(process.env.OLLAMA_THINK === undefined ? { think: false } : { think: process.env.OLLAMA_THINK === "1" }),
+      }),
+    ]
   : [
       fakeProvider(
         (request) => {
@@ -122,13 +132,13 @@ const providers: Provider[] = process.env.OLLAMA_URL
           const passages = [...asked.matchAll(/^\[(\d+)\] ([^\n]+)\n([^\n]+)/gm)].map((m) => ({ n: m[1]!, title: m[2]!, text: m[3]! }));
           if (passages.length && request.messages[0]?.content.includes("[1]")) {
             const lines = passages.slice(0, 3).map((p) => `- ${p.text} [${p.n}]`);
-            return `${czech ? "Podle znalostní báze:" : "From the knowledge base:"}\n${lines.join("\n")}\n\n${czech ? "(Demo model: jen cituje úryvky. Pro skutečnou odpověď spusťte demo s OLLAMA_URL.)" : "(The demo model only quotes the passages. Start the demo with OLLAMA_URL for a real answer.)"}`;
+            return `${czech ? "Podle znalostní báze:" : "From the knowledge base:"}\n${lines.join("\n")}\n\n${czech ? "(Demo model: jen cituje úryvky. Pro skutečnou odpověď spusťte demo s LLM_URL nebo OLLAMA_URL.)" : "(The demo model only quotes the passages. Start the demo with LLM_URL or OLLAMA_URL for a real answer.)"}`;
           }
           const tip = passages[0] ? (czech ? `\n\nNa doma: ${passages[0].text}` : `\n\nTo practise at home: ${passages[0].text}`) : "";
           const fact = /- (?:client|topic|subject): (.+)/.exec(asked)?.[1] ?? (czech ? "dnešní lekce" : "today's session");
           return czech
-            ? `Dobrý den,\n\nděkujeme za ${fact}. Šlo to skvěle a příště navážeme tam, kde jsme skončili.${tip}\n\n(Koncept od demo modelu: spusťte demo s OLLAMA_URL pro skutečný model.)`
-            : `Hello,\n\nthank you for ${fact}. It went well, and next time we'll pick up where we left off.${tip}\n\n(A draft from the demo model: start the demo with OLLAMA_URL for a real one.)`;
+            ? `Dobrý den,\n\nděkujeme za ${fact}. Šlo to skvěle a příště navážeme tam, kde jsme skončili.${tip}\n\n(Koncept od demo modelu: spusťte demo s LLM_URL nebo OLLAMA_URL pro skutečný model.)`
+            : `Hello,\n\nthank you for ${fact}. It went well, and next time we'll pick up where we left off.${tip}\n\n(A draft from the demo model: start the demo with LLM_URL or OLLAMA_URL for a real one.)`;
         },
         { delayMs: 600 },
       ),
@@ -226,6 +236,8 @@ const host = createServerHost({
     }),
     createAiServer({
       providers,
+      // A local model on a CPU can take a while.
+      timeoutMs: process.env.LLM_URL || process.env.OLLAMA_URL ? 120_000 : undefined,
       tasks: {
         sessionNote: { id: "session-note", label: "Session note for a client", system: "Write a short, warm note to a client about today's session. Plain text, no headings.", facts: ["client", "topic"] },
         reply: { id: "reply", label: "Reply to a message", system: "Write a short, polite reply. Plain text.", facts: ["subject"] },
