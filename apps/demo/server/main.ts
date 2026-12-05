@@ -17,6 +17,7 @@ import { createNotesServer } from "@hakeee/module-notes/server";
 import { createOrgsServer } from "@hakeee/module-orgs/server";
 import { createPushServer } from "@hakeee/module-push/server";
 import { createRulesServer } from "@hakeee/module-rules/server";
+import { snippetsContract } from "@hakeee/module-snippets/contract";
 import { createSnippetsServer } from "@hakeee/module-snippets/server";
 import { createTasksServer } from "@hakeee/module-tasks/server";
 import { tasksContract } from "@hakeee/module-tasks/contract";
@@ -117,10 +118,17 @@ const providers: Provider[] = process.env.OLLAMA_URL
         (request) => {
           const asked = request.messages[1]?.content ?? "";
           const czech = asked.includes("Write in Czech");
+          // Knowledge passages ("[1] Title — Heading\ntext"): answer from the first, citing it, like a real model is asked to.
+          const passages = [...asked.matchAll(/^\[(\d+)\] ([^\n]+)\n([^\n]+)/gm)].map((m) => ({ n: m[1]!, title: m[2]!, text: m[3]! }));
+          if (passages.length && request.messages[0]?.content.includes("[1]")) {
+            const lines = passages.slice(0, 3).map((p) => `- ${p.text} [${p.n}]`);
+            return `${czech ? "Podle znalostní báze:" : "From the knowledge base:"}\n${lines.join("\n")}\n\n${czech ? "(Demo model: jen cituje úryvky. Pro skutečnou odpověď spusťte demo s OLLAMA_URL.)" : "(The demo model only quotes the passages. Start the demo with OLLAMA_URL for a real answer.)"}`;
+          }
+          const tip = passages[0] ? (czech ? `\n\nNa doma: ${passages[0].text}` : `\n\nTo practise at home: ${passages[0].text}`) : "";
           const fact = /- (?:client|topic|subject): (.+)/.exec(asked)?.[1] ?? (czech ? "dnešní lekce" : "today's session");
           return czech
-            ? `Dobrý den,\n\nděkujeme za ${fact}. Šlo to skvěle a příště navážeme tam, kde jsme skončili.\n\n(Koncept od demo modelu: spusťte demo s OLLAMA_URL pro skutečný model.)`
-            : `Hello,\n\nthank you for ${fact}. It went well, and next time we'll pick up where we left off.\n\n(A draft from the demo model: start the demo with OLLAMA_URL for a real one.)`;
+            ? `Dobrý den,\n\nděkujeme za ${fact}. Šlo to skvěle a příště navážeme tam, kde jsme skončili.${tip}\n\n(Koncept od demo modelu: spusťte demo s OLLAMA_URL pro skutečný model.)`
+            : `Hello,\n\nthank you for ${fact}. It went well, and next time we'll pick up where we left off.${tip}\n\n(A draft from the demo model: start the demo with OLLAMA_URL for a real one.)`;
         },
         { delayMs: 600 },
       ),
@@ -222,6 +230,8 @@ const host = createServerHost({
         sessionNote: { id: "session-note", label: "Session note for a client", system: "Write a short, warm note to a client about today's session. Plain text, no headings.", facts: ["client", "topic"] },
         reply: { id: "reply", label: "Reply to a message", system: "Write a short, polite reply. Plain text.", facts: ["subject"] },
       },
+      // The team's pages are the knowledge base: drafts can draw on them, and "Ask" answers from them.
+      knowledge: [snippetsContract],
     }),
   ],
   db: db as never,

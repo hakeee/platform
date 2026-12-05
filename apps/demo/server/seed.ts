@@ -13,6 +13,7 @@ import { messagingContract } from "@hakeee/module-messaging/contract";
 import { notesContract } from "@hakeee/module-notes/contract";
 import { orgsContract } from "@hakeee/module-orgs/contract";
 import { rulesContract } from "@hakeee/module-rules/contract";
+import type { Block } from "@hakeee/module-snippets/blocks";
 import { snippetsContract } from "@hakeee/module-snippets/contract";
 import { tasksContract } from "@hakeee/module-tasks/contract";
 
@@ -53,16 +54,122 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
   await iam.commands.setUserRoles(as(1), { userId: 4, roles: ["viewer"] });
   await iam.commands.setUserRoles(as(1), { userId: 5, roles: ["staff"] });
 
-  // --- snippets ---
+  // --- pages: the team's knowledge base and reusable texts ---
   const snippets = host.client(snippetsContract);
-  const topics = [
-    [{ en: "Recall", cs: "Přivolání" }, { en: "Comes when called, first on a long line.", cs: "Přiběhne na zavolání, nejdřív na dlouhém vodítku." }],
-    [{ en: "Loose-lead walking", cs: "Chůze na volném vodítku" }, { en: "Walks beside you without pulling.", cs: "Jde vedle vás a netahá." }],
-    [{ en: "Settle on a mat", cs: "Klid na podložce" }, { en: "Lies down and relaxes on the mat while you talk.", cs: "Lehne si a uvolní se na podložce, zatímco mluvíte." }],
-  ] as const;
-  for (const [i, [title, body]] of topics.entries()) await snippets.commands.create(owner, { title, body, tags: ["topic"], sort: i });
-  await snippets.commands.create(owner, { title: { en: "Thanks for your message" }, body: { en: "Thank you for your message, we'll get back to you within a day." }, tags: ["reply"] });
-  await snippets.commands.create(owner, { shared: true, title: { en: "Opening hours", cs: "Otevírací doba" }, body: { en: "We're open Monday to Friday, 9–18.", cs: "Máme otevřeno v pondělí až pátek, 9–18." }, tags: ["reply"] });
+  let n = 0;
+  const b = (type: Block["type"], text: string, extra: Partial<Block> = {}): Block => ({ id: `seed${n++}`, type, text, ...extra });
+  const page = (input: Parameters<typeof snippets.commands.create>[1]) => snippets.commands.create(owner, input);
+
+  const handbook = await page({
+    title: { en: "Training handbook", cs: "Příručka výcviku" },
+    icon: "📚",
+    content: {
+      en: [b("paragraph", "How we train: the methods every trainer uses, so clients hear the same thing from all of us."), b("callout", "Reward what you want to see; never punish a dog for coming to you.", { icon: "💡" })],
+      cs: [b("paragraph", "Jak trénujeme: metody, které používá každý trenér, aby klienti slyšeli od všech totéž."), b("callout", "Odměňujte to, co chcete vidět; psa nikdy netrestejte za to, že k vám přišel.", { icon: "💡" })],
+    },
+  });
+  const recall = await page({
+    parentId: handbook.id,
+    title: { en: "Recall", cs: "Přivolání" },
+    icon: "🐕",
+    tags: ["topic"],
+    content: {
+      en: [
+        b("paragraph", "Comes when called, first on a long line."),
+        b("heading2", "Steps"),
+        b("numbered", "Say the dog's name once, in a happy voice, and run a few steps away."),
+        b("numbered", "Reward **every** return with something better than what the dog left."),
+        b("numbered", "Practise indoors, then in the garden, then on a *long line* outside."),
+        b("heading2", "On a long line"),
+        b("paragraph", "Use a 10 m line on a harness. Call only when you're sure the dog will come; if not, walk closer first."),
+        b("toggle", "Common mistakes"),
+        b("bullet", "Calling the dog to end the fun (putting the lead on, going home).", { indent: 1 }),
+        b("bullet", "Repeating the call: the dog learns it can wait.", { indent: 1 }),
+      ],
+      cs: [
+        b("paragraph", "Přiběhne na zavolání, nejdřív na dlouhém vodítku."),
+        b("heading2", "Postup"),
+        b("numbered", "Zavolejte jméno psa jednou, vesele, a popoběhněte pár kroků pryč."),
+        b("numbered", "Odměňte **každý** návrat něčím lepším, než co pes opustil."),
+        b("numbered", "Trénujte doma, pak na zahradě, pak venku na *dlouhé šňůře*."),
+        b("heading2", "Na dlouhé šňůře"),
+        b("paragraph", "Použijte 10m šňůru na postroji. Volejte jen tehdy, když víte, že pes přijde; jinak se nejdřív přibližte."),
+        b("toggle", "Časté chyby"),
+        b("bullet", "Přivolání jako konec zábavy (připnutí vodítka, cesta domů).", { indent: 1 }),
+        b("bullet", "Opakované volání: pes se naučí, že může počkat.", { indent: 1 }),
+      ],
+    },
+  });
+  const lead = await page({
+    parentId: handbook.id,
+    title: { en: "Loose-lead walking", cs: "Chůze na volném vodítku" },
+    icon: "🦮",
+    tags: ["topic"],
+    content: {
+      en: [b("paragraph", "Walks beside you without pulling."), b("bullet", "Stop the moment the lead goes tight; go on when it's loose."), b("bullet", "Reward at your knee, so that's where the dog wants to be."), b("paragraph", `Builds on [[page:${recall.id}]]: a dog that comes back pulls less.`)],
+      cs: [b("paragraph", "Jde vedle vás a netahá."), b("bullet", "Zastavte se, jakmile se vodítko napne; pokračujte, když povolí."), b("bullet", "Odměňujte u kolena, aby tam pes chtěl být."), b("paragraph", `Navazuje na [[page:${recall.id}]]: pes, který se vrací, méně táhne.`)],
+    },
+  });
+  await page({
+    parentId: handbook.id,
+    title: { en: "Settle on a mat", cs: "Klid na podložce" },
+    icon: "🧘",
+    tags: ["topic"],
+    content: {
+      en: [b("paragraph", "Lies down and relaxes on the mat while you talk."), b("todo", "Bring the dog's own mat to class", { checked: true }), b("todo", "Practise during meals at home")],
+      cs: [b("paragraph", "Lehne si a uvolní se na podložce, zatímco mluvíte."), b("todo", "Přineste na lekci vlastní podložku psa", { checked: true }), b("todo", "Trénujte doma během jídla")],
+    },
+  });
+  await page({
+    title: { en: "How we write lesson notes", cs: "Jak píšeme poznámky z lekcí" },
+    icon: "📝",
+    content: {
+      en: [
+        b("paragraph", "A note goes to the client after every lesson. Keep it short and warm."),
+        b("numbered", "What went well today: one concrete moment."),
+        b("numbered", "What to practise at home, with the steps from the handbook."),
+        b("numbered", "What we'll do next time."),
+        b("quote", "Write to the client, not about the dog: “Rex came back every time you called him on the line.”"),
+        b("paragraph", `Topics: [[page:${recall.id}]], [[page:${lead.id}]].`),
+      ],
+      cs: [
+        b("paragraph", "Po každé lekci posíláme klientovi poznámku. Krátce a vlídně."),
+        b("numbered", "Co se dnes povedlo: jeden konkrétní okamžik."),
+        b("numbered", "Co trénovat doma, s postupem z příručky."),
+        b("numbered", "Co uděláme příště."),
+        b("quote", "Pište klientovi, ne o psovi: „Rex se vrátil pokaždé, když jste ho na šňůře zavolala.“"),
+        b("paragraph", `Témata: [[page:${recall.id}]], [[page:${lead.id}]].`),
+      ],
+    },
+  });
+  await page({
+    title: { en: "Puppy course plan" },
+    icon: "🎓",
+    content: {
+      en: [
+        b("heading2", "Eight weeks"),
+        b("numbered", "Name, attention, settling in"),
+        b("numbered", `Recall indoors — see [[page:${recall.id}]]`),
+        b("numbered", "Lead walking basics"),
+        b("numbered", "Meeting other dogs calmly"),
+        b("divider", ""),
+        b("todo", "Order clickers", { checked: true }),
+        b("todo", "Book the hall for Saturdays"),
+      ],
+    },
+  });
+  await page({ title: { en: "Thanks for your message", cs: "Děkujeme za zprávu" }, body: { en: "Thank you for your message, we'll get back to you within a day.", cs: "Děkujeme za zprávu, ozveme se do druhého dne." }, tags: ["reply"] });
+  await snippets.commands.create(owner, { shared: true, title: { en: "Opening hours", cs: "Otevírací doba" }, icon: "🕘", body: { en: "We're open Monday to Friday, 9–18.", cs: "Máme otevřeno v pondělí až pátek, 9–18." }, tags: ["reply"] });
+  await snippets.commands.create(owner, {
+    shared: true,
+    title: { en: "Safety rules", cs: "Bezpečnostní pravidla" },
+    icon: "⚠️",
+    content: {
+      en: [b("bullet", "Dogs on lead in the car park."), b("bullet", "Water and shade at every outdoor lesson."), b("bullet", "Stop a lesson when it's above 28 °C.")],
+      cs: [b("bullet", "Na parkovišti psi na vodítku."), b("bullet", "Voda a stín na každé venkovní lekci."), b("bullet", "Nad 28 °C lekci přerušte.")],
+    },
+  });
+  await snippets.commands.setFavorite(owner, { id: handbook.id, favorite: true });
 
   // --- tasks ---
   const tasks = host.client(tasksContract);

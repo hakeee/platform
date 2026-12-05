@@ -155,19 +155,24 @@ function ClientPage({ params }: PageProps<typeof demoContract.pages.client>) {
   );
 }
 
-/** An app's editor with the snippet picker and the AI draft button beside it. */
+/** An app's editor with the snippet picker and the AI draft button beside it, drawing on the team's pages; and a question box over them. */
 function Writer({ client }: { client: (typeof CLIENTS)[number] }) {
   const [text, setText] = useState("");
   return (
     <div className="space-y-4">
       <Code>{`<mod.Component of={snippetsContract.components.SnippetPicker} tag="topic" onInsert={(t) => setText((x) => x + t)} />
-<mod.Component of={aiContract.components.DraftButton} task="sessionNote" facts={{ client: "${client.name} and ${client.dog}" }} onDraft={setText} />`}</Code>
+<mod.Component of={aiContract.components.DraftButton} task="sessionNote" facts={{ client: "${client.name} and ${client.dog}", topic: "recall" }}
+  knowledge onDraft={setText} />   // draws on the team's pages and says which
+<mod.Component of={aiContract.components.AskKnowledge} title="Ask the knowledge base" />`}</Code>
       <Field label={`Note for ${client.name}`} hint="The app decides what happens with the text: save it as a note, send it as an email…">
         <Textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} />
       </Field>
       <div className="flex flex-wrap items-start gap-3">
         <demo.Component of={snippetsContract.components.SnippetPicker} tag="topic" label="Insert a topic" onInsert={(t) => setText((x) => (x ? `${x}\n${t}` : t))} />
-        <demo.Component of={aiContract.components.DraftButton} task="sessionNote" facts={{ client: `${client.name} and ${client.dog}`, topic: "recall" }} material={text ? [text] : []} onDraft={setText} />
+        <demo.Component of={aiContract.components.DraftButton} task="sessionNote" facts={{ client: `${client.name} and ${client.dog}`, topic: "recall" }} material={text ? [text] : []} knowledge onDraft={setText} />
+      </div>
+      <div className="rounded-lg border p-4">
+        <demo.Component of={aiContract.components.AskKnowledge} title="Ask the knowledge base" />
       </div>
       <p className="text-xs text-muted-foreground">No AI button? AI is off for this org, or a person without ai:draft is looking. Settings are under AI drafting in the menu.</p>
     </div>

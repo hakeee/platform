@@ -20,20 +20,24 @@ packages/   the platform itself
                         Ember) and swatch colours in its CSS; planner parts from HodyPesTracker (Timeline, editable like a
                         calendar with onBarChange/onCreate; AvailabilityGrid, WeekGrid, AgendaList, DateNavigator, MonthGrid);
                         DataTable (TanStack Table + virtual rows: sort, filters, resize, reorder, hide, pin, selection,
-                        row actions; kept as an import in dist, see vite.config.ts), Popover, DropdownMenu
+                        row actions; kept as an import in dist, see vite.config.ts), Popover, DropdownMenu; BlockEditor
+                        (Notion-style blocks: / menu, markdown shortcuts, [[ page links, nesting, toggles, drag)
 libs/       pure libraries, no database
   i18n        typed catalogs (Czech plurals etc.), translated fields { cs, en }, languages as data, Intl formatting, React hooks (./react)
   business    money, VAT per date, IBAN, document numbering; country profiles ./cz (IČO, accounts, QR Platba), ./sk, ./se, ./eu (EPC QR)
   export      one sheet model: CSV (formula guard, parser for imports), ./xlsx, ./pdf
   schedule    recurrence, terms with breaks, exceptions, occurrence keys, rotas, clashes, free slots, time zones
   ai          providers (Ollama, OpenAI-compatible, fake) and an assistant: consent for cloud, timeouts, redaction, usage events
-  module-kit  what every module shares: orgOf, refs between modules, JSON columns
+  module-kit  what every module shares: orgOf, refs between modules, JSON columns; ./knowledge: the `knowledge` query a
+              knowledge source declares (passages with links) and BM25 ranking over accent-folded stems
 modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; migrations/ from drizzle-kit;
             web parts in src/web.tsx + strings.ts (./web), shown through contract components
   each with a web part (./web); pages and the components other modules show:
-  orgs (orgs pages, OrgSwitcher), snippets (library, SnippetPicker), notes (NotesPanel), tasks (projects, boards
+  orgs (orgs pages, OrgSwitcher), snippets (the team's pages: tree, blocks, links/backlinks, favourites, per-org and
+  shared libraries, a knowledge source; SnippetPicker), notes (NotesPanel), tasks (projects, boards
   with an editable timeline by person, column or task; projects timeline; MyTasks), files (FilesPanel), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
-  CalendarFeeds), push (PushToggle; ./sw for the app's service worker), rules (automation page), ai (settings, DraftButton)
+  CalendarFeeds), push (PushToggle; ./sw for the app's service worker), rules (automation page), ai (settings, ask page,
+  DraftButton, AskKnowledge; `knowledge: [contracts]` for drafts and answers from knowledge sources, as the caller)
 apps/demo   every ui component and module web part against a real server with seeded data (`pnpm demo`, http://localhost:5190);
             documentation and inspiration for real pages. Add new components and module parts to it (private)
 tools/testing   createTestHost: in-memory SQLite, migrations, users with unlockable vaults; ./web (mountWeb) and ./dom for web parts (private)
@@ -118,6 +122,10 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
   base64 RPCs within `maxBytes` (no streaming); ai's DraftButton waits for the whole draft (the `/ai/stream` route
   isn't used yet); membership attributes (orgs) and rule action params are plain text fields. Calendar links need
   `createWebHost({ publicUrl })`. Every module now peers on module-host `^0.3.0`, so they release after it.
+- Knowledge base: word search only (BM25 on five-letter stems). Embeddings from a local model (Ollama) would add
+  paraphrase and cross-language matches; the section passages are the unit to embed, merged with BM25 by rank.
+  Pages save last-write-wins (no live co-editing), undo works within a block only, and pages are per org or shared
+  (no private or per-division pages yet).
 - Publishing (GitHub repo, first releases). web's link mode and Ebba already use `packages/*` (2026-12-02), but
   web's release installs still use the old repos' tarballs until then. Moving ai-kit in.
 - HodyPesTracker doesn't use any of this yet: its own messaging, notes, calendar and reminders modules move over in

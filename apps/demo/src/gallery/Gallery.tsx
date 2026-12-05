@@ -14,6 +14,7 @@ import {
   CardFooter,
   CardHeader,
   CardTitle,
+  BlockEditor,
   Checkbox,
   ChoiceTile,
   DataTable,
@@ -26,6 +27,7 @@ import {
   PopoverContent,
   PopoverTrigger,
   type DataColumn,
+  type EditorBlock,
   Combobox,
   CopyField,
   DateRangePicker,
@@ -132,6 +134,7 @@ const SECTIONS = [
   ["saved", "SavedBadge, CopyField"],
   ["table", "Table"],
   ["datatable", "DataTable (5000 rows)"],
+  ["blocks", "BlockEditor"],
   ["log", "LogView"],
   ["embed", "EmbedFrame"],
   ["swatches", "Swatch, SwatchPicker, SwatchLegend"],
@@ -201,6 +204,7 @@ export function GalleryPage() {
       <Saved />
       <TableSection />
       <DataTableSection />
+      <Blocks />
       <Log />
       <Embed />
       <Swatches />
@@ -1236,6 +1240,48 @@ function DataTableSection() {
             ]}
           />
           <p className="text-sm text-muted-foreground">{said}</p>
+        </div>
+      </Example>
+    </Section>
+  );
+}
+
+function Blocks() {
+  const [blocks, setBlocks] = useState<EditorBlock[]>([
+    { id: "1", type: "heading2", text: "Recall" },
+    { id: "2", type: "paragraph", text: "Comes when called, first on a **long line**. See [[page:2]]." },
+    { id: "3", type: "numbered", text: "Say the name once, happily." },
+    { id: "4", type: "numbered", text: "Reward every return." },
+    { id: "5", type: "toggle", text: "Common mistakes" },
+    { id: "6", type: "bullet", text: "Calling the dog to end the fun.", indent: 1 },
+    { id: "7", type: "todo", text: "Bring a 10 m line", checked: true },
+    { id: "8", type: "callout", text: "Never punish a dog for coming to you.", icon: "💡" },
+  ]);
+  const [readOnly, setReadOnly] = useState(false);
+  const [opened, setOpened] = useState<string>("");
+  return (
+    <Section
+      id="blocks"
+      title="BlockEditor"
+      intro="A Notion-style editor for blocks (the pages module's editor): click to write, Enter for a new block, / for every kind of block, markdown shortcuts (# , - , 1. , [] , > , ``` , ---), [[ to link a page, Tab to nest, toggles that fold, drag the handle or Ctrl+Shift+↑/↓ to move, Ctrl+B/I/E. Controlled: the app saves the blocks."
+    >
+      <Example
+        code={`<BlockEditor value={blocks} onChange={setBlocks}
+  pages={[{ id: 2, title: "Loose-lead walking", icon: "🦮" }]} onOpenPage={(id) => navigate(id)}
+  onCreatePage={(title) => createPage(title)}   // "New page" in the [[ and / menus
+  parseText={textToBlocks}                       // pasted lines become blocks
+  readOnly={!mayEdit} labels={{ placeholder: "Napište / pro příkazy" }} />`}
+      >
+        <div className="space-y-3">
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox checked={readOnly} onCheckedChange={(v) => setReadOnly(v === true)} /> Read-only
+          </label>
+          <BlockEditor value={blocks} onChange={setBlocks} readOnly={readOnly} pages={[{ id: 2, title: "Loose-lead walking", icon: "🦮" }]} onOpenPage={(id) => setOpened(`Open page ${id}`)} />
+          {opened && <p className="text-sm text-muted-foreground">{opened}</p>}
+          <details className="text-xs text-muted-foreground">
+            <summary>The blocks (JSON)</summary>
+            <pre className="mt-2 overflow-x-auto rounded bg-muted p-2">{JSON.stringify(blocks, null, 1)}</pre>
+          </details>
         </div>
       </Example>
     </Section>
