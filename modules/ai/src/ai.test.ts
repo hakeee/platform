@@ -81,9 +81,14 @@ describe("ai module", () => {
     expect(answer).toMatchObject({ text: "Reward each return [1].", kind: "local", sources: [{ ref: "doc:1", title: "Recall", heading: "On a long line", link: { module: "docs", page: "page", params: { id: "1" } } }] });
     expect(prompts[0]).toContain("[1] Recall — On a long line\nReward every return with a treat.");
     expect(prompts[0]).not.toContain("other org");
-    // Nothing on it: no model is asked.
-    expect(await ai.commands.ask(t.as(2, 1), { question: "Where do we park?", language: "en" })).toMatchObject({ text: "", sources: [], provider: null });
-    expect(prompts).toHaveLength(1);
+    expect(answer.general).toBe(false);
+    // Nothing on it: a general answer, marked, without passages.
+    const general = await ai.commands.ask(t.as(2, 1), { question: "Where do we park?", language: "en" });
+    expect(general).toMatchObject({ general: true, sources: [], kind: "local" });
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).not.toContain("knowledge base");
+    const used = t.sqlite.prepare("SELECT task FROM ai_usage ORDER BY id").all() as { task: string }[];
+    expect(used.map((u) => u.task)).toEqual(["knowledge-answer", "general-answer"]);
 
     const draft = await ai.commands.draft(t.as(2, 1), { task: "lessonNote", language: "en", facts: { lesson: "recall" }, knowledge: {} });
     expect(draft.sources.map((s) => s.ref)).toEqual(["doc:1"]);
@@ -92,6 +97,15 @@ describe("ai module", () => {
     expect(prompts.at(-1)).toContain("A lesson is 450 CZK.");
     // Without `knowledge` a draft doesn't search.
     expect((await ai.commands.draft(t.as(2, 1), { task: "lessonNote", language: "en", facts: { lesson: "recall" } })).sources).toEqual([]);
+  });
+
+  it("answers from the knowledge base only when the app asks for that", async () => {
+    const docsContract = defineContract({ id: "docs", version: 1, queries: { knowledge: knowledgeQuery } });
+    const docs = defineServerModule({ contract: docsContract, implement: () => ({ queries: { knowledge: () => [] } }) });
+    let asked = 0;
+    const t = createTestHost([docs, createAiServer({ providers: [fakeProvider(() => (asked++, "x"))], tasks, knowledge: [docsContract], answerFallback: "none" })]);
+    expect(await t.host.client(aiContract).commands.ask(t.as(2, 1), { question: "Where do we park?", language: "en" })).toMatchObject({ text: "", general: true, provider: null });
+    expect(asked).toBe(0);
   });
 
   it("refuses a knowledge source without a knowledge query", () => {

@@ -158,9 +158,11 @@ describe("knowledge", () => {
     expect(document.querySelector("[data-sources]")!.textContent).toContain("Přivolání — Na dlouhé šňůře");
     expect(document.querySelector("[data-sources]")!.textContent).not.toContain("Ceník");
 
+    // Nothing in the pages: the AI's general knowledge, marked as such.
     await type(byLabel("Otázka"), "Kde se parkuje?");
     await submit(byLabel("Otázka"));
-    await until(() => expect(text()).toContain("O tom zatím ve znalostní bázi nic není."));
+    await until(() => expect(document.querySelector("[data-general]")?.textContent).toContain("Ve vašich stránkách to není"));
+    expect(document.querySelector("[data-answer] [data-sources]")).toBeNull();
 
     // Back to an answer, and from its sources to the page.
     await type(byLabel("Otázka"), "přivolání");

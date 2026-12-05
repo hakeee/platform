@@ -397,8 +397,16 @@ export function AskKnowledge({ tags, title }: AskKnowledgeProps) {
       {asked && (
         <div className="space-y-2 rounded-lg border bg-card p-3" role="status" data-answer>
           <p className="text-xs font-medium text-muted-foreground">{asked.question}</p>
-          {asked.answer.sources.length === 0 ? (
+          {!asked.answer.text ? (
             <p className="text-sm text-muted-foreground">{t("ask.nothing")}</p>
+          ) : asked.answer.general ? (
+            <>
+              <p className="rounded-md bg-warning/15 px-2 py-1 text-xs font-medium" data-general>
+                {t("ask.general")}
+              </p>
+              <Cited text={asked.answer.text} sources={[]} />
+              <p className="text-xs text-muted-foreground">{t("ask.checkGeneral", { model: asked.answer.model ?? "" })}</p>
+            </>
           ) : (
             <>
               <Cited text={asked.answer.text} sources={asked.answer.sources} />

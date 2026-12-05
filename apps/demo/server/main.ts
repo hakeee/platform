@@ -134,6 +134,10 @@ const providers: Provider[] = process.env.LLM_URL
             const lines = passages.slice(0, 3).map((p) => `- ${p.text} [${p.n}]`);
             return `${czech ? "Podle znalostní báze:" : "From the knowledge base:"}\n${lines.join("\n")}\n\n${czech ? "(Demo model: jen cituje úryvky. Pro skutečnou odpověď spusťte demo s LLM_URL nebo OLLAMA_URL.)" : "(The demo model only quotes the passages. Start the demo with LLM_URL or OLLAMA_URL for a real answer.)"}`;
           }
+          if (/general knowledge|obecných znalostí/.test(request.messages[0]?.content ?? ""))
+            return czech
+              ? "(Demo model: ve stránkách o tom nic není a obecné znalosti nemá. Se skutečným modelem, LLM_URL nebo OLLAMA_URL, by tu byla obecná odpověď.)"
+              : "(Demo model: there's nothing on this in your pages, and it has no general knowledge. A real model, LLM_URL or OLLAMA_URL, would answer here.)";
           const tip = passages[0] ? (czech ? `\n\nNa doma: ${passages[0].text}` : `\n\nTo practise at home: ${passages[0].text}`) : "";
           const fact = /- (?:client|topic|subject): (.+)/.exec(asked)?.[1] ?? (czech ? "dnešní lekce" : "today's session");
           return czech

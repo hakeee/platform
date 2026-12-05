@@ -488,6 +488,9 @@
               "additionalProperties": false
             }
           },
+          "general": {
+            "type": "boolean"
+          },
           "provider": {
             "type": [
               "string",
@@ -521,6 +524,7 @@
         "required": [
           "text",
           "sources",
+          "general",
           "provider",
           "model",
           "kind",

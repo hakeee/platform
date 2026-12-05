@@ -29,10 +29,12 @@ export type Source = z.infer<typeof sourceDto>;
 export const draftDto = z.object({ text: z.string(), provider: z.string(), model: z.string(), kind: z.enum(["local", "cloud"]), ms: z.number(), sources: z.array(sourceDto) });
 
 export const answerDto = z.object({
-  /** Empty when the knowledge base has nothing on it (and no model was asked). */
+  /** Empty only when the knowledge base has nothing on it and the app answers from it only (`answerFallback: "none"`). */
   text: z.string(),
   /** The passages given to the model, in the order its [1], [2]… cite them. */
   sources: z.array(sourceDto),
+  /** Nothing in the knowledge base: the answer is the model's general knowledge. */
+  general: z.boolean(),
   provider: z.string().nullable(),
   model: z.string().nullable(),
   kind: z.enum(["local", "cloud"]).nullable(),
@@ -127,7 +129,11 @@ export const aiContract = defineContract({
   },
   commands: {
     draft: { input: draftInput, output: draftDto, vault: false },
-    /** Answers a question from the knowledge base only, citing the passages; empty when it has nothing on it. */
+    /**
+     * Answers a question from the knowledge base, citing the passages; what
+     * they don't cover follows "In general:". With nothing in it, a general
+     * answer (`general: true`), unless the app set `answerFallback: "none"`.
+     */
     ask: {
       input: z.object({
         question: z.string().trim().min(1).max(1000),

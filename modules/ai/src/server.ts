@@ -23,16 +23,39 @@ export interface AiOptions extends ModuleOptions {
   knowledge?: readonly AnyContract[];
   /** Overrides for the built-in task that answers questions (its instructions, length). */
   answerTask?: Partial<Task>;
+  /**
+   * When the knowledge base has nothing on a question: `general` (default)
+   * answers from the model's general knowledge, marked as such; `none` says
+   * there's nothing and asks no model.
+   */
+  answerFallback?: "general" | "none";
+  /** Overrides for the built-in task that answers without the knowledge base. */
+  generalTask?: Partial<Task>;
 }
 
-/** Answers questions from the passages only, citing them. */
+/**
+ * Answers from the passages first, citing them; what they don't cover comes
+ * last, after "In general:", without citations, so the person can tell the
+ * team's own pages from the model's general knowledge.
+ */
 export const ANSWER_TASK: Task = {
   id: "knowledge-answer",
   system: {
-    en: "You answer a team's questions from its own knowledge base. Use only the numbered passages given and cite them like [1]. If they don't answer the question, say so in one sentence. Be concise; lists are fine.",
-    cs: "Odpovídáš týmu na otázky z jeho vlastní znalostní báze. Používej jen očíslované úryvky a odkazuj na ně jako [1]. Když otázku nepokrývají, řekni to jednou větou. Piš stručně, klidně v bodech.",
+    en: "You answer a team's questions. Use the numbered passages from their own knowledge base first and cite them like [1]; never cite a passage for something it doesn't say. If the passages don't fully answer the question, add what you know generally in a last, separate paragraph that starts with \"In general:\" and has no citations. Be concise; lists are fine.",
+    cs: "Odpovídáš týmu na otázky. Nejdřív použij očíslované úryvky z jeho vlastní znalostní báze a odkazuj na ně jako [1]; nikdy necituj úryvek pro něco, co v něm není. Když úryvky otázku úplně nepokrývají, doplň obecné znalosti v posledním samostatném odstavci, který začíná „Obecně:“ a nemá odkazy. Piš stručně, klidně v bodech.",
   },
   temperature: 0.2,
+  maxChars: 4000,
+};
+
+/** Answers from general knowledge when the knowledge base has nothing on the question. */
+export const GENERAL_TASK: Task = {
+  id: "general-answer",
+  system: {
+    en: "You answer a team's question from general knowledge: their own knowledge base has nothing on it. Be brief and practical. If you're unsure or it depends on their situation, say so.",
+    cs: "Odpovídáš týmu na otázku z obecných znalostí: jeho vlastní znalostní báze o ní nic nemá. Piš stručně a prakticky. Když si nejsi jistý nebo to záleží na jejich situaci, řekni to.",
+  },
+  temperature: 0.3,
   maxChars: 4000,
 };
 
@@ -43,6 +66,7 @@ export function createAiServer(options: AiOptions) {
   const sources = options.knowledge ?? [];
   for (const c of sources) if (!("knowledge" in ((c as { queries?: object }).queries ?? {}))) throw new Error(`knowledge source "${c.id}" has no knowledge query`);
   const answerTask = { ...ANSWER_TASK, ...options.answerTask };
+  const generalTask = { ...GENERAL_TASK, ...options.generalTask };
   return defineServerModule({
     contract: aiContract,
     requires: sources,
@@ -176,13 +200,14 @@ export function createAiServer(options: AiOptions) {
             }
           },
           ask: async (call, { question, language, tags, refs }) => {
-            const { t, allowCloud, context } = prepare(call, answerTask);
             const knowledge = await gather(call, { query: question, language, ...(tags ? { tags } : {}), ...(refs ? { refs } : {}) });
-            // Nothing on it: say so without asking a model to make something up.
-            if (!knowledge.length) return { text: "", sources: [], provider: null, model: null, kind: null, ms: 0 };
+            const general = !knowledge.length;
+            // Nothing on it and the app wants pages only: say so without asking a model.
+            if (general && options.answerFallback === "none") return { text: "", sources: [], general, provider: null, model: null, kind: null, ms: 0 };
+            const { t, allowCloud, context } = prepare(call, general ? generalTask : answerTask);
             try {
               const d = await assistant.draft(t, { language, instruction: question, knowledge }, { allowCloud, context });
-              return { text: d.text, provider: d.provider, model: d.model, kind: d.kind, ms: d.ms, sources: knowledge.map(toSource) };
+              return { text: d.text, provider: d.provider, model: d.model, kind: d.kind, ms: d.ms, sources: knowledge.map(toSource), general };
             } catch (error) {
               throw asOperationError(error);
             }
