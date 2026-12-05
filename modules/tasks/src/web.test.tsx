@@ -166,4 +166,25 @@ describe("tasks web", () => {
     const host = createWebHost({ modules: [tasksWeb], baseUrl: "/m", history: memoryHistory("/") });
     expect(host.missingStrings(["en", "cs"])).toEqual({});
   });
+
+  it("shows the project's tasks on a timeline by person, with the overdue tagged and the undated counted", async () => {
+    const { tasks, as, sqlite, open } = setup("/", 1);
+    sqlite.prepare("UPDATE user SET display_name = ? WHERE id = ?").run("Tereza", 2);
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("sv-SE");
+    const project = await tasks.commands.saveProject(as(1, 1), { name: "Jarní kurz", startDate: day(-3), dueDate: day(20) });
+    const late = await tasks.commands.createTask(as(1, 1), { projectId: project.id, title: "Objednat haly", dueDate: day(-1), assigneeIds: [2] });
+    const mine = await tasks.commands.createTask(as(1, 1), { projectId: project.id, title: "Napsat plán", dueDate: day(5), assigneeIds: [1] });
+    await tasks.commands.createTask(as(1, 1), { projectId: project.id, title: "Bez termínu" });
+    open(`/tasks/projects/${project.id}`);
+    await click(await until(() => button("Časová osa")));
+    await until(() => expect(text()).toContain("Každý pruh vede"));
+    const bar = (id: string) => document.querySelector<HTMLElement>(`[data-timeline-bar="${id}"]`)!;
+    expect(bar(`${late.id}-2`).textContent).toContain("po termínu");
+    expect(bar(`${mine.id}-1`).textContent).toContain("Napsat plán");
+    expect(bar("project").textContent).toContain("Jarní kurz");
+    expect(document.querySelector('[data-timeline-row="2"]')!.textContent).toContain("Tereza");
+    expect(text()).toContain("1 úkol bez termínu se nezobrazuje.");
+    await click(bar(`${mine.id}-1`).querySelector("button")!);
+    await until(() => expect(byLabel<HTMLInputElement>("Název").value).toBe("Napsat plán"));
+  });
 });

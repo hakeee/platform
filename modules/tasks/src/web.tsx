@@ -20,6 +20,10 @@ import {
   Input,
   SegmentedControl,
   Sheet,
+  Timeline,
+  TimelineLegendItem,
+  autoSwatch,
+  swatchVar,
   SheetContent,
   SheetDescription,
   SheetHeader,
@@ -156,6 +160,70 @@ function ProjectsPage() {
   );
 }
 
+// --- timeline -----------------------------------------------------------------------
+
+/**
+ * The project's tasks over time, a row per person: each task from the day it
+ * was written to its due date, in the person's colour. Tasks without a due
+ * date can't be placed and are counted instead.
+ */
+function TaskTimeline({ project, tasks, onOpen }: { project: Project; tasks: readonly Task[]; onOpen: (id: number) => void }) {
+  const t = mod.useT();
+  const language = useLanguage();
+  const people = usePeople();
+  const nameOf = (id: number) => people?.find((p) => p.id === id)?.name ?? `#${id}`;
+  const dated = tasks.filter((task) => task.dueDate !== null);
+  const startOf = (task: Task) => {
+    const written = task.createdAt.slice(0, 10);
+    return written < task.dueDate! ? written : task.dueDate!;
+  };
+  const bar = (task: Task, color: string | null) => ({
+    id: `${task.id}`,
+    start: startOf(task),
+    end: task.dueDate!,
+    text: task.title,
+    color,
+    muted: task.completedAt !== null,
+    ...(isOverdue(task) ? { tag: t("timeline.overdue"), tagTone: "destructive" as const } : {}),
+    title: `${task.title} · ${t("due", { date: formatDate(task.dueDate!, language) })}`,
+    onClick: () => onOpen(task.id),
+  });
+  const assignees = [...new Set(dated.flatMap((task) => task.assigneeIds))].sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+  const nobody = dated.filter((task) => task.assigneeIds.length === 0);
+  const rows = [
+    ...(project.startDate || project.dueDate
+      ? [
+          {
+            id: "project",
+            label: t("timeline.project"),
+            bars: [{ id: "project", start: project.startDate ?? project.dueDate!, end: project.dueDate ?? project.startDate!, text: project.name, color: "var(--muted-foreground)" }],
+          },
+        ]
+      : []),
+    ...assignees.map((id) => ({
+      id,
+      label: <PersonName id={id} you={t("you")} />,
+      bars: dated.filter((task) => task.assigneeIds.includes(id)).map((task) => ({ ...bar(task, swatchVar(autoSwatch(id))), id: `${task.id}-${id}` })),
+    })),
+    ...(nobody.length ? [{ id: "nobody", label: t("timeline.nobody"), bars: nobody.map((task) => bar(task, null)) }] : []),
+  ];
+  const undated = tasks.length - dated.length;
+
+  return (
+    <div className="space-y-2">
+      <Timeline
+        unit="day"
+        locale={language}
+        rows={dated.length ? rows : []}
+        emptyText={t("timeline.empty")}
+        labels={{ earlier: t("timeline.earlier"), later: t("timeline.later"), today: t("timeline.today") }}
+        legend={<TimelineLegendItem sample={swatchVar(autoSwatch(assignees[0] ?? 0))}>{t("timeline.legend")}</TimelineLegendItem>}
+      />
+      {undated > 0 && <p className="text-xs text-muted-foreground">{t.plural("timeline.undated", undated)}</p>}
+    </div>
+  );
+}
+
 // --- board ---------------------------------------------------------------------------
 
 function BoardPage({ params }: PageProps<typeof tasksContract.pages.board>) {
@@ -164,6 +232,7 @@ function BoardPage({ params }: PageProps<typeof tasksContract.pages.board>) {
   const board = tasks.queries.board.useQuery({ projectId: params.projectId });
   const { run, problem } = useRunner();
   const [openTask, setOpenTask] = useState<number | null>(null);
+  const [view, setView] = useState<"board" | "timeline">("board");
 
   if (board.isPending) return <p className="text-sm text-muted-foreground">{t("loading")}</p>;
   if (board.isError) return <Problem>{problemText(t, board.error)}</Problem>;
@@ -187,19 +256,32 @@ function BoardPage({ params }: PageProps<typeof tasksContract.pages.board>) {
       </header>
       {project.description && <p className="whitespace-pre-wrap text-sm text-muted-foreground">{project.description}</p>}
       <Problem>{problem}</Problem>
+      <SegmentedControl
+        aria-label={t("view.label")}
+        value={view}
+        onValueChange={setView}
+        options={[
+          { value: "board", label: t("view.board") },
+          { value: "timeline", label: t("view.timeline") },
+        ]}
+      />
 
-      <div className="flex gap-4 overflow-x-auto pb-2">
-        {project.columns.map((column, index) => (
-          <BoardColumn
-            key={column.id}
-            project={project}
-            index={index}
-            tasks={top.filter((task) => task.column === column.id)}
-            run={run}
-            onOpen={setOpenTask}
-          />
-        ))}
-      </div>
+      {view === "timeline" ? (
+        <TaskTimeline project={project} tasks={board.data.tasks} onOpen={setOpenTask} />
+      ) : (
+        <div className="flex gap-4 overflow-x-auto pb-2">
+          {project.columns.map((column, index) => (
+            <BoardColumn
+              key={column.id}
+              project={project}
+              index={index}
+              tasks={top.filter((task) => task.column === column.id)}
+              run={run}
+              onOpen={setOpenTask}
+            />
+          ))}
+        </div>
+      )}
 
       <Sheet open={selected !== undefined} onOpenChange={(open) => !open && setOpenTask(null)}>
         {selected && (
