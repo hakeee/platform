@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { cn } from "../lib/cn.js";
 import { addDays, formatDate, startOfWeek, todayIso } from "../lib/format.js";
 import { Button } from "./Button.js";
@@ -42,6 +42,11 @@ export interface TimelineBar {
   title?: string;
   onClick?(): void;
   href?: string;
+  /**
+   * With the timeline's `onBarChange`: dragged to other dates (and rows, with
+   * `rowChange`), its ends dragged to resize, or Alt+arrows from the keyboard.
+   */
+  editable?: boolean;
 }
 
 export interface TimelineRow {
@@ -50,7 +55,35 @@ export interface TimelineRow {
   /** Under the label: a count, a link to plan the next one. */
   detail?: ReactNode;
   bars: readonly TimelineBar[];
+  /** Takes no bars dragged from other rows and no new ones (a summary row). */
+  locked?: boolean;
 }
+
+/** Where an edited bar ends up: its dates and row. */
+export interface TimelineChange {
+  start: string;
+  end: string;
+  rowId: TimelineRow["id"];
+}
+
+/** What a drag changes: the whole bar, or one of its ends. */
+export type TimelineEdit = "move" | "start" | "end";
+
+/** A bar's dates after moving it (or one end) by `periods` of `periodDays`; an end never passes the other. */
+export function editedRange(range: { start: string; end: string }, edit: TimelineEdit, periods: number, periodDays = 1): { start: string; end: string } {
+  const by = periods * periodDays;
+  if (edit === "move") return { start: addDays(range.start, by), end: addDays(range.end, by) };
+  if (edit === "start") {
+    const start = addDays(range.start, by);
+    return { start: start > range.end ? range.end : start, end: range.end };
+  }
+  const end = addDays(range.end, by);
+  return { start: range.start, end: end < range.start ? range.start : end };
+}
+
+type Draft =
+  | { kind: "bar"; rowId: TimelineRow["id"]; bar: TimelineBar; toRow: TimelineRow["id"]; start: string; end: string }
+  | { kind: "new"; rowId: TimelineRow["id"]; start: string; end: string };
 
 const DAY = 86_400_000;
 const days = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / DAY);
@@ -74,6 +107,14 @@ function lanesOf(bars: readonly TimelineBar[], column: (iso: string) => number):
  * (or day), months above, today highlighted, and earlier / today / later.
  * Overlapping bars in a row stack into lanes. Scrolls sideways on phones; the
  * row labels stay put.
+ *
+ * Editing, like a calendar, is opt-in: with `onBarChange`, `editable` bars
+ * are dragged to other dates, resized by their ends and (with `rowChange`)
+ * dropped on other rows; Alt+←/→ moves a focused bar, Alt+Shift+←/→ its end,
+ * Alt+↑/↓ its row; Escape cancels a drag. With `onCreate`, dragging across
+ * a row's empty space (or clicking it) asks for a new bar there. The
+ * timeline only reports; the app saves and passes the new rows back. While a
+ * returned promise runs, the bar stays where it was dropped.
  */
 export function Timeline({
   rows,
@@ -89,6 +130,9 @@ export function Timeline({
   legend,
   emptyText = "Nothing to show.",
   labels = { earlier: "Earlier", later: "Later", today: "Today" },
+  onBarChange,
+  onCreate,
+  rowChange = false,
   className,
 }: {
   rows: readonly TimelineRow[];
@@ -109,6 +153,12 @@ export function Timeline({
   legend?: ReactNode;
   emptyText?: ReactNode;
   labels?: { earlier: string; later: string; today: string };
+  /** An editable bar was dragged or moved by keyboard; `from` is the row it was in. */
+  onBarChange?(bar: TimelineBar, change: TimelineChange, from: TimelineRow["id"]): void | Promise<unknown>;
+  /** Dragged (or clicked) across a row's empty space: the dates it covers. */
+  onCreate?(rowId: TimelineRow["id"], range: { start: string; end: string }): void;
+  /** Bars may be dragged to other (unlocked) rows. */
+  rowChange?: boolean;
   className?: string;
 }) {
   const today = todayIso();
@@ -129,10 +179,128 @@ export function Timeline({
   const months: { label: string; span: number }[] = [];
   for (const [i, p] of periods.entries()) {
     const startsMonth = i === 0 || p.slice(0, 7) !== periods[i - 1]!.slice(0, 7);
-    if (startsMonth) months.push({ label: formatDate(p, { month: "short", ...(i === 0 || p.slice(5, 7) === "01" ? { year: "2-digit" } : {}) }, locale), span: 1 });
+    if (startsMonth) months.push({ label: formatDate(p, { month: "short", ...(i === 0 || p.slice(5, 7) === "01" ? { year: "numeric" } : {}) }, locale), span: 1 });
     else months.at(-1)!.span++;
   }
   const cell = unit === "week" ? "minmax(1.75rem, 1fr)" : "minmax(1.5rem, 1fr)";
+
+  // --- editing ---------------------------------------------------------------------
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const suppressClick = useRef(false);
+  const container = useRef<HTMLDivElement>(null);
+  const editing = !!onBarChange || !!onCreate;
+  const rowOf = (id: string | undefined) => rows.find((r) => String(r.id) === id);
+  const rowAt = (x: number, y: number) => rowOf(document.elementFromPoint?.(x, y)?.closest<HTMLElement>("[data-timeline-row]")?.dataset.timelineRow);
+
+  /** Tells the app; keeps the bar where it was dropped while the app saves. */
+  const commit = (row: TimelineRow, bar: TimelineBar, change: TimelineChange, refocus = false) => {
+    if (change.start === bar.start && change.end === bar.end && change.rowId === row.id) return setDraft(null);
+    const result = onBarChange?.(bar, change, row.id);
+    const done = () => {
+      setDraft(null);
+      if (refocus)
+        requestAnimationFrame(() =>
+          container.current?.querySelector<HTMLElement>(`[data-timeline-row="${CSS.escape(String(change.rowId))}"] [data-timeline-bar="${CSS.escape(String(bar.id))}"] [data-bar-body]`)?.focus(),
+        );
+    };
+    if (result && typeof (result as Promise<unknown>).finally === "function") {
+      setDraft({ kind: "bar", rowId: row.id, bar, toRow: change.rowId, start: change.start, end: change.end });
+      void (result as Promise<unknown>).catch(() => undefined).finally(done);
+    } else done();
+  };
+
+  /** Follows the pointer on the window until it's let go (or Escape). */
+  const follow = (onMove: (event: PointerEvent) => void, onUp: (event: PointerEvent) => void) => {
+    const stop = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("keydown", escape);
+    };
+    const up = (event: PointerEvent) => (stop(), onUp(event));
+    const cancel = () => (stop(), setDraft(null));
+    const escape = (event: globalThis.KeyboardEvent) => event.key === "Escape" && cancel();
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("keydown", escape);
+  };
+
+  const dragBar = (event: ReactPointerEvent, row: TimelineRow, bar: TimelineBar, edit: TimelineEdit) => {
+    if (!onBarChange || !bar.editable || event.button !== 0) return;
+    event.stopPropagation();
+    const lane = (event.currentTarget as HTMLElement).closest("[data-timeline-lane]")!;
+    const width = lane.getBoundingClientRect().width / columns || 1;
+    const x0 = event.clientX;
+    const y0 = event.clientY;
+    let moved = false;
+    const at = (e: PointerEvent): TimelineChange => {
+      const target = rowChange && edit === "move" ? rowAt(e.clientX, e.clientY) : undefined;
+      return { ...editedRange(bar, edit, Math.round((e.clientX - x0) / width), periodDays), rowId: target && !target.locked ? target.id : row.id };
+    };
+    follow(
+      (e) => {
+        if (!moved && Math.hypot(e.clientX - x0, e.clientY - y0) < 4) return;
+        moved = true;
+        const change = at(e);
+        setDraft({ kind: "bar", rowId: row.id, bar, toRow: change.rowId, start: change.start, end: change.end });
+      },
+      (e) => {
+        if (!moved) return;
+        suppressClick.current = true;
+        setTimeout(() => (suppressClick.current = false), 0);
+        commit(row, bar, at(e));
+      },
+    );
+  };
+
+  const drawNew = (event: ReactPointerEvent<HTMLElement>, row: TimelineRow) => {
+    if (!onCreate || row.locked || event.button !== 0 || event.pointerType === "touch") return;
+    if ((event.target as Element).closest("[data-timeline-bar]")) return;
+    const box = event.currentTarget.getBoundingClientRect();
+    const colAt = (x: number) => Math.max(0, Math.min(columns - 1, Math.floor(((x - box.left) / (box.width || 1)) * columns)));
+    const anchor = colAt(event.clientX);
+    const range = (x: number) => {
+      const c = colAt(x);
+      return { start: periods[Math.min(anchor, c)]!, end: addDays(periods[Math.max(anchor, c)]!, periodDays - 1) };
+    };
+    event.preventDefault();
+    setDraft({ kind: "new", rowId: row.id, ...range(event.clientX) });
+    follow(
+      (e) => setDraft({ kind: "new", rowId: row.id, ...range(e.clientX) }),
+      (e) => {
+        setDraft(null);
+        onCreate(row.id, range(e.clientX));
+      },
+    );
+  };
+
+  const keyBar = (event: KeyboardEvent, row: TimelineRow, bar: TimelineBar) => {
+    if (!onBarChange || !bar.editable || !event.altKey) return;
+    const sideways = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
+    const updown = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
+    if (sideways) {
+      event.preventDefault();
+      commit(row, bar, { ...editedRange(bar, event.shiftKey ? "end" : "move", sideways, periodDays), rowId: row.id }, true);
+    } else if (updown && rowChange) {
+      event.preventDefault();
+      const index = rows.indexOf(row);
+      let next = index + updown;
+      while (rows[next]?.locked) next += updown;
+      const target = rows[next];
+      if (target) commit(row, bar, { start: bar.start, end: bar.end, rowId: target.id }, true);
+    }
+  };
+
+  // The bar being dragged (or saved) shows where it would go.
+  const shown =
+    draft?.kind === "bar"
+      ? rows.map((r) => {
+          const bars = r.bars.filter((b) => !(r.id === draft.rowId && b.id === draft.bar.id));
+          return r.id === draft.toRow ? { ...r, bars: [...bars, { ...draft.bar, start: draft.start, end: draft.end }] } : bars.length === r.bars.length ? r : { ...r, bars };
+        })
+      : rows;
+  const moving = draft?.kind === "bar" ? draft.bar.id : undefined;
   const weekend = (p: string) => unit === "day" && [0, 6].includes(new Date(`${p}T00:00:00Z`).getUTCDay());
 
   return (
@@ -151,7 +319,7 @@ export function Timeline({
         {actions}
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-border bg-card">
+      <div ref={container} className={cn("overflow-x-auto rounded-xl border border-border bg-card", editing && "select-none")}>
         <div className="grid w-max min-w-full text-xs" style={{ gridTemplateColumns: `minmax(8rem, 11rem) repeat(${columns}, ${cell})` }}>
           <div className="sticky left-0 z-10 row-span-2 border-b border-border bg-card" />
           {months.map((m, i) => (
@@ -170,7 +338,7 @@ export function Timeline({
               {emptyText}
             </div>
           )}
-          {rows.map((row) => {
+          {shown.map((row) => {
             const visible = row.bars.filter((b) => b.end >= first && b.start <= last);
             const lanes = lanesOf(visible, column);
             const laneCount = Math.max(1, ...[...lanes.values()].map((l) => l + 1));
@@ -180,15 +348,39 @@ export function Timeline({
                   <span className="truncate text-sm font-medium">{row.label}</span>
                   {row.detail && <span className="text-muted-foreground">{row.detail}</span>}
                 </div>
-                <div className="relative grid border-b border-border" style={{ gridColumn: `span ${columns}`, gridTemplateColumns: `repeat(${columns}, ${cell})` }}>
+                <div
+                  className={cn("relative grid border-b border-border", draft?.kind === "bar" && draft.toRow === row.id && draft.toRow !== draft.rowId && "bg-primary/5", onCreate && !row.locked && "cursor-cell")}
+                  style={{ gridColumn: `span ${columns}`, gridTemplateColumns: `repeat(${columns}, ${cell})` }}
+                  data-timeline-lane
+                  onPointerDown={onCreate ? (e) => drawNew(e, row) : undefined}
+                >
                   {periods.map((p, i) =>
                     weekend(p) || i === todayColumn ? (
                       <div key={p} className={cn("pointer-events-none", i === todayColumn ? "bg-primary/10" : "bg-muted/50")} style={{ gridColumn: i + 1, gridRow: `1 / span ${laneCount}` }} />
                     ) : null,
                   )}
                   {visible.map((bar) => (
-                    <Bar key={bar.id} bar={bar} lane={lanes.get(bar.id) ?? 0} column={column} columns={columns} />
+                    <Bar
+                      key={bar.id}
+                      bar={bar}
+                      lane={lanes.get(bar.id) ?? 0}
+                      column={column}
+                      columns={columns}
+                      locale={locale}
+                      dragging={bar.id === moving && draft?.kind === "bar" && draft.toRow === row.id}
+                      editable={!!onBarChange && !!bar.editable}
+                      suppressClick={() => suppressClick.current}
+                      onDrag={(e, edit) => dragBar(e, row, bar, edit)}
+                      onKey={(e) => keyBar(e, row, bar)}
+                    />
                   ))}
+                  {draft?.kind === "new" && draft.rowId === row.id && (
+                    <div
+                      className="pointer-events-none relative z-[2] my-1.5 h-8 rounded-md border-2 border-dashed border-primary bg-primary/10"
+                      style={{ gridColumn: `${column(draft.start) + 1} / ${column(draft.end) + 2}`, gridRow: 1 }}
+                      data-timeline-draft
+                    />
+                  )}
                   {visible.length === 0 && <div className="h-11" style={{ gridColumn: `1 / span ${columns}` }} />}
                 </div>
               </div>
@@ -211,7 +403,32 @@ export function TimelineLegendItem({ sample, children }: { sample: string; child
   );
 }
 
-function Bar({ bar, lane, column, columns }: { bar: TimelineBar; lane: number; column(iso: string): number; columns: number }) {
+const span = (start: string, end: string, locale?: string) =>
+  start === end ? formatDate(start, { day: "numeric", month: "short" }, locale) : `${formatDate(start, { day: "numeric", month: "short" }, locale)} – ${formatDate(end, { day: "numeric", month: "short" }, locale)}`;
+
+function Bar({
+  bar,
+  lane,
+  column,
+  columns,
+  locale,
+  dragging = false,
+  editable = false,
+  suppressClick = () => false,
+  onDrag,
+  onKey,
+}: {
+  bar: TimelineBar;
+  lane: number;
+  column(iso: string): number;
+  columns: number;
+  locale?: string;
+  dragging?: boolean;
+  editable?: boolean;
+  suppressClick?(): boolean;
+  onDrag?(event: ReactPointerEvent, edit: TimelineEdit): void;
+  onKey?(event: KeyboardEvent): void;
+}) {
   const start = column(bar.start);
   const end = column(bar.end);
   const from = Math.max(start, 0);
@@ -255,27 +472,64 @@ function Bar({ bar, lane, column, columns }: { bar: TimelineBar; lane: number; c
           <span className="truncate">{bar.text}</span>
         </span>
       )}
-      {bar.tag !== undefined && (
-        <span className={cn("pointer-events-none absolute -top-1.5 left-0.5 max-w-full truncate rounded bg-card px-1 text-[10px] leading-tight tabular-nums shadow-sm", tone)}>{bar.tag}</span>
+      {dragging ? (
+        <span className="pointer-events-none absolute -top-2 left-0.5 whitespace-nowrap rounded bg-foreground px-1 text-[10px] leading-tight tabular-nums text-background shadow-sm">{span(bar.start, bar.end, locale)}</span>
+      ) : (
+        bar.tag !== undefined && (
+          <span className={cn("pointer-events-none absolute -top-1.5 left-0.5 max-w-full truncate rounded bg-card px-1 text-[10px] leading-tight tabular-nums shadow-sm", tone)}>{bar.tag}</span>
+        )
       )}
     </>
   );
-  const shared = cn("group relative flex w-full rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", bar.muted && "opacity-50");
+  const shared = cn(
+    "group relative flex w-full rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+    bar.muted && "opacity-50",
+    editable && "cursor-grab touch-none",
+    dragging && "cursor-grabbing shadow-lg ring-2 ring-ring",
+  );
+  const edit = editable
+    ? {
+        onPointerDown: (e: ReactPointerEvent) => onDrag?.(e, "move"),
+        onKeyDown: (e: KeyboardEvent) => onKey?.(e),
+        "aria-keyshortcuts": "Alt+ArrowLeft Alt+ArrowRight Alt+Shift+ArrowLeft Alt+Shift+ArrowRight Alt+ArrowUp Alt+ArrowDown",
+        draggable: false,
+      }
+    : {};
+  const handle = (side: "start" | "end") => (
+    <span
+      aria-hidden
+      data-edge={side}
+      className={cn("absolute inset-y-0 z-[2] w-2 cursor-ew-resize touch-none", side === "start" ? "left-0" : "right-0")}
+      onPointerDown={(e) => onDrag?.(e, side)}
+    />
+  );
   return (
-    <div className="relative z-[1] my-1.5" style={{ gridColumn: `${from + 1} / ${to + 2}`, gridRow: lane + 1 }} data-timeline-bar={bar.id}>
+    <div className={cn("relative my-1.5", dragging ? "z-[3]" : "z-[1]")} style={{ gridColumn: `${from + 1} / ${to + 2}`, gridRow: lane + 1 }} data-timeline-bar={bar.id}>
       {bar.href ? (
-        <a href={bar.href} title={bar.title} className={shared} onClick={bar.onClick && ((e) => (e.preventDefault(), bar.onClick!()))}>
+        <a
+          href={bar.href}
+          title={bar.title}
+          className={shared}
+          data-bar-body
+          {...edit}
+          onClick={(e) => {
+            if (suppressClick()) return e.preventDefault();
+            if (bar.onClick) (e.preventDefault(), bar.onClick());
+          }}
+        >
           {body}
         </a>
       ) : bar.onClick ? (
-        <button type="button" title={bar.title} className={cn(shared, "bg-transparent p-0")} onClick={bar.onClick}>
+        <button type="button" title={bar.title} className={cn(shared, "bg-transparent p-0")} data-bar-body {...edit} onClick={() => suppressClick() || bar.onClick!()}>
           {body}
         </button>
       ) : (
-        <div title={bar.title} className={shared}>
+        <div title={bar.title} className={shared} data-bar-body tabIndex={editable ? 0 : undefined} {...edit}>
           {body}
         </div>
       )}
+      {editable && !bar.marks && start >= 0 && handle("start")}
+      {editable && !bar.marks && end <= columns - 1 && handle("end")}
     </div>
   );
 }
