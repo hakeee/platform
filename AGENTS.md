@@ -81,7 +81,12 @@ scripts/new-module.sh <name> "<description>"     # a module package (then: pnpm 
 scripts/check.sh modules/<name>                  # migrations + tests + typecheck for one package
 scripts/generate.sh [module...]                  # drizzle-kit migrations after a schema change
 pnpm schemas                                     # schemas/<module>.json
+pnpm format                                      # Prettier over the repo (CI runs format:check)
 ```
+
+- Formatting is Prettier's (`.prettierrc.json`, 160 columns): run `pnpm format` before committing instead of
+  formatting by hand. Generated files (migrations, schemas, the lockfile) and Markdown are left alone
+  (`.prettierignore`). The commit that first formatted everything is in `.git-blame-ignore-revs`.
 
 - module-host and vault-service export their source under the `development` condition (`vitest.shared.ts`,
   `customConditions` in `tsconfig.base.json`), so tests and typechecks don't need their `dist/` rebuilt. ui only

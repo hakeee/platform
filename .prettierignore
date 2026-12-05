@@ -1,0 +1,7 @@
+# Generated: drizzle-kit migrations and snapshots, contract schemas, the lockfile.
+migrations/
+schemas/
+pnpm-lock.yaml
+patches/
+# Prose is written by hand; Prettier would rewrap and re-mark it.
+*.md

@@ -13,7 +13,9 @@
     "build": "pnpm -r run build",
     "generate": "scripts/generate.sh",
     "schemas": "tsx scripts/export-schemas.ts",
-    "demo": "pnpm --filter @hakeee/demo dev"
+    "demo": "pnpm --filter @hakeee/demo dev",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "devDependencies": {
     "@hakeee/module-host": "workspace:*",
@@ -25,6 +27,7 @@
     "drizzle-kit": "^0.31.11",
     "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",
+    "prettier": "^3.10.2",
     "react": "^19.3.0",
     "tsx": "^4.20.0",
     "typescript": "^7.0.2",
