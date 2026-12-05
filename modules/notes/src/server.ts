@@ -1,7 +1,7 @@
 import { OperationError } from "@hakeee/module-host";
 import { defineServerModule, type CallContext, type Caller } from "@hakeee/module-host/server";
 import { iso, isoOrNull, json, parseRef, resolveOptions, type ModuleOptions, type RefAccess } from "@hakeee/module-kit";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { notesContract, type Note, type TargetSummary } from "./contract.js";
 import * as schema from "./schema.js";
@@ -16,6 +16,8 @@ export interface NotesOptions extends ModuleOptions {
    * record", asked of the owning module. Targets of a type with no rule are refused.
    */
   access: Readonly<Record<string, RefAccess>>;
+  /** AI context (`context` query): how many of the latest notes per record, default 5. */
+  contextNotes?: number;
   /** Privacy: which target type is the client subject (`client:<id>` notes are about that client). Default `client`. */
   clientTarget?: string;
 }
@@ -110,6 +112,23 @@ export function createNotesServer(options: NotesOptions) {
                   .all()
                   .map((r) => ({ id: r.id, text: call.vault.decryptString(CONTEXT, r.ciphertext!) }))
               : [],
+          context: async (call, { refs = [], language }) => {
+            const items = [];
+            for (const target of new Set(refs)) {
+              if (!(await allowed(call, target, "read"))) continue;
+              const rows = db
+                .select()
+                .from(notesNote)
+                .where(and(eq(notesNote.orgId, orgOf(call)), eq(notesNote.target, target), ne(notesNote.visibility, "private")))
+                .orderBy(desc(notesNote.createdAt), desc(notesNote.id))
+                .limit(options.contextNotes ?? 5)
+                .all();
+              if (!rows.length) continue;
+              const text = rows.map((r) => `${iso(r.createdAt).slice(0, 10)}${r.status === "draft" ? " (draft)" : ""}: ${(r.text ?? "").slice(0, 800)}`).join("\n");
+              items.push({ ref: target, title: language === "cs" ? "Poznámky" : "Notes", facts: {}, text, link: null });
+            }
+            return items;
+          },
           summaries: async (call, { targets }) => {
             const unique = [...new Set(targets)];
             const readable: string[] = [];

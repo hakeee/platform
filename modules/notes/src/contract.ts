@@ -1,4 +1,5 @@
 import { component, defineContract } from "@hakeee/module-host";
+import { contextQuery } from "@hakeee/module-kit/knowledge";
 import { z } from "zod";
 
 /** A record another module owns, as `type:id` (`client:4`, `entry:88`, `session:12:2026-11-30`). */
@@ -66,6 +67,11 @@ export const notesContract = defineContract({
     list: { input: z.object({ target }), output: z.array(noteDto), vault: false },
     /** The caller's own private notes, decrypted. */
     privateTexts: { input: z.object({ ids: z.array(z.number()).max(500) }), output: z.array(z.object({ id: z.number(), text: z.string() })) },
+    /**
+     * For AI conversations about a record (`createAiServer({ context: [notesContract] })`): the latest shared
+     * notes on each of `refs` the caller may read, newest first. Private notes are never included.
+     */
+    context: contextQuery,
     /** Counts per target, for badges like "note missing / draft / sent". Counts only what the caller may see. */
     summaries: { input: z.object({ targets: z.array(target).max(500) }), output: z.array(targetSummary), vault: false },
   },

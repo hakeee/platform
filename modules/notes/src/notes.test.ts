@@ -41,6 +41,20 @@ describe("notes", () => {
     expect(await notes.queries.list(as(2, 2), { target: "client:4" })).toEqual([]);
   });
 
+  it("gives an AI conversation the latest shared notes on a record, never private ones", async () => {
+    const { notes, as, unlock } = setup();
+    unlock(2);
+    await notes.commands.addPrivate(as(2, 1), { target: "client:4", text: "Barks at men with hats" });
+    await notes.commands.add(as(2, 1), { target: "client:4", visibility: "staff", text: "Recall 8 of 10." });
+    await notes.commands.add(as(2, 1), { target: "client:4", visibility: "client", status: "draft", text: "Great progress!" });
+    const [item, ...rest] = await notes.queries.context(as(1, 1), { refs: ["client:4", "client:5", "entry:1"], language: "en" });
+    expect(rest).toEqual([]);
+    expect(item).toMatchObject({ ref: "client:4", title: "Notes", facts: {} });
+    expect(item!.text.split("\n").map((l) => l.slice(10))).toEqual([" (draft): Great progress!", ": Recall 8 of 10."]);
+    expect(await notes.queries.context(as(3, 1), { refs: ["client:4"], language: "cs" })).toEqual([]);
+    expect(await notes.queries.context(as(1, 2), { refs: ["client:4"], language: "cs" })).toEqual([]);
+  });
+
   it("tracks drafts, final client notes and sending for badges", async () => {
     const { notes, as } = setup();
     const draft = await notes.commands.add(as(2, 1), { target: "entry:88", visibility: "client", status: "draft", text: "Rex did well", authorShown: false });
