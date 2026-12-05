@@ -91,3 +91,14 @@ export function SwatchLegend({ items, className }: { items: readonly { key: stri
     </div>
   );
 }
+
+/**
+ * One background for several colours: the colour itself, or diagonal stripes
+ * of each (a session two people teach). Null for none. Works anywhere a CSS
+ * background does: WeekGrid's `color`, Timeline bars, legends.
+ */
+export function stripes(colors: readonly string[]): string | null {
+  if (colors.length <= 1) return colors[0] ?? null;
+  const step = 100 / colors.length;
+  return `repeating-linear-gradient(135deg, ${colors.map((c, i) => `${c} ${i * step}% ${(i + 1) * step}%`).join(", ")})`;
+}
