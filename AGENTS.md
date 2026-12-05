@@ -17,7 +17,8 @@ packages/   the platform itself
   vault-service         users, login, sessions, per-user vault (server)
   vault-service-react   headless hooks for it
   ui                    components and platform screens (vite build; declarations from tsc); palettes (Fern & Clay, Moss,
-                        Ember) and swatch colours in its CSS
+                        Ember) and swatch colours in its CSS; planner parts from HodyPesTracker (Timeline, AvailabilityGrid,
+                        WeekGrid, AgendaList, DateNavigator, MonthGrid)
 libs/       pure libraries, no database
   i18n        typed catalogs (Czech plurals etc.), translated fields { cs, en }, languages as data, Intl formatting, React hooks (./react)
   business    money, VAT per date, IBAN, document numbering; country profiles ./cz (IČO, accounts, QR Platba), ./sk, ./se, ./eu (EPC QR)
@@ -28,8 +29,8 @@ libs/       pure libraries, no database
 modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; migrations/ from drizzle-kit;
             web parts in src/web.tsx + strings.ts (./web), shown through contract components
   each with a web part (./web); pages and the components other modules show:
-  orgs (orgs pages, OrgSwitcher), snippets (library, SnippetPicker), notes (NotesPanel), tasks (projects, boards,
-  MyTasks), files (FilesPanel), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
+  orgs (orgs pages, OrgSwitcher), snippets (library, SnippetPicker), notes (NotesPanel), tasks (projects, boards
+  with a timeline view, MyTasks), files (FilesPanel), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
   CalendarFeeds), push (PushToggle; ./sw for the app's service worker), rules (automation page), ai (settings, DraftButton)
 apps/demo   every ui component and module web part against a real server with seeded data (`pnpm demo`, http://localhost:5190);
             documentation and inspiration for real pages. Add new components and module parts to it (private)

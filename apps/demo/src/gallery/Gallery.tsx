@@ -87,8 +87,16 @@ import {
   downloadBlob,
   matchesSearch,
   type SwatchColor,
+  AgendaList,
+  AvailabilityGrid,
+  DateNavigator,
+  HATCH,
+  Timeline,
+  TimelineLegendItem,
+  stripes,
+  type TimelineRow,
 } from "@hakeee/ui";
-import { CalendarDays, Dog, Inbox, Mail, Plus, Trash2, Users } from "lucide-react";
+import { CalendarDays, Dog, Inbox, Mail, MapPin, Plus, Trash2, Users } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { Code } from "../Code.js";
 
@@ -106,6 +114,9 @@ const SECTIONS = [
   ["combobox", "Combobox"],
   ["dates", "DateRangePicker, MonthGrid"],
   ["week", "WeekGrid"],
+  ["schedule", "DateNavigator, AgendaList (a week on phones)"],
+  ["timeline", "Timeline"],
+  ["availability", "AvailabilityGrid"],
   ["tabs", "Tabs"],
   ["overlays", "Dialog, Sheet, useConfirm"],
   ["saved", "SavedBadge, CopyField"],
@@ -171,6 +182,9 @@ export function GalleryPage() {
       <ComboboxSection />
       <Dates />
       <Week />
+      <Schedule />
+      <TimelineSection />
+      <Availability />
       <TabsSection />
       <Overlays />
       <Saved />
@@ -683,6 +697,127 @@ function Dates() {
             renderDay={(d) => (busy.has(d) ? <span className="mx-auto block size-1.5 rounded-full bg-primary" /> : null)}
           />
           <p className="mt-2 text-sm text-muted-foreground">Selected: {formatDate(selected)}</p>
+        </div>
+      </Example>
+    </Section>
+  );
+}
+
+// --- planner parts (from HodyPesTracker's schedule and planner) ---
+
+/** A week of sessions for the schedule examples, in swatch colours per trainer. */
+function weekEvents(monday: string) {
+  const trainer = { hana: swatchVar("sage"), jan: swatchVar("rose"), tereza: swatchVar("sky") };
+  return [
+    { id: "a", date: monday, time: "09:00", durationMinutes: 60, title: "Puppies", subtitle: "Tereza · Hall 1", color: trainer.tereza, colorForeground: SWATCH_FOREGROUND },
+    { id: "b", date: monday, time: "17:30", durationMinutes: 90, title: "Agility A", subtitle: "Hana and Jan · Field", color: stripes([trainer.hana, trainer.jan])!, colorForeground: SWATCH_FOREGROUND },
+    { id: "c", date: addDays(monday, 2), time: "10:00", durationMinutes: 60, title: "Private: Rex", subtitle: "Jan", color: trainer.jan, colorForeground: SWATCH_FOREGROUND, warning: true },
+    { id: "d", date: addDays(monday, 3), time: "16:00", durationMinutes: 60, title: "Scent work", subtitle: "Cancelled", tone: "cancelled" as const },
+  ];
+}
+
+function Schedule() {
+  const [week, setWeek] = useState(startOfWeek(todayIso()));
+  const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
+  const events = weekEvents(startOfWeek(todayIso())).filter((e) => days.includes(e.date));
+  return (
+    <Section
+      id="schedule"
+      title="DateNavigator, AgendaList"
+      intro="A week to look at: DateNavigator moves by day, week or month. Phones get AgendaList, larger screens WeekGrid, with the same events (resize the window). Two trainers share one session: stripes() of their colours."
+    >
+      <Example
+        code={`<DateNavigator value={week} onChange={setWeek} unit="week" />
+<AgendaList className="md:hidden" days={days} events={events} onSelect={open} />
+<WeekGrid className="max-md:hidden" days={days} events={events} onSelect={open} />
+// color: stripes([swatchVar("sage"), swatchVar("rose")])`}
+      >
+        <div className="space-y-3">
+          <DateNavigator value={week} onChange={setWeek} unit="week" />
+          <AgendaList className="md:hidden" days={days} events={events} />
+          <WeekGrid className="max-md:hidden" days={days} events={events} startHour={8} endHour={19} hourHeight={36} />
+        </div>
+      </Example>
+    </Section>
+  );
+}
+
+function TimelineSection() {
+  const monday = startOfWeek(todayIso());
+  const week = (n: number) => addDays(monday, 7 * n);
+  // A course term: weekly sessions numbered, every fourth week off.
+  const term = (from: number, sessions: number) => {
+    const marks = [];
+    let n = 0;
+    for (let w = from; n < sessions; w++) marks.push((w - from + 1) % 4 === 0 ? { date: week(w), kind: "off" as const } : { date: week(w), text: ++n });
+    return { start: week(from), end: marks.at(-1)!.date, marks };
+  };
+  const courses: TimelineRow[] = [
+    { id: "puppies", label: "Puppies", detail: "Mon 09:00", bars: [{ id: "p1", ...term(-6, 6), color: swatchVar("sky"), tag: "8/8", tagTone: "destructive" }, { id: "p2", ...term(3, 6), color: swatchVar("sky"), tag: "3/8" }] },
+    { id: "agility", label: "Agility A", detail: "Mon 17:30 + Sat 10:00", bars: [{ id: "a1", ...term(-2, 9), color: stripes([swatchVar("sage"), swatchVar("rose")]), tag: "10/12" }, { id: "a2", ...term(0, 6), color: swatchVar("rose"), tag: "Sat · 4/10" }] },
+    { id: "scent", label: "Scent work", detail: <span className="text-primary">Plan the next term</span>, bars: [{ id: "s1", ...term(-10, 8), color: swatchVar("amber"), tag: "6/6", muted: true }] },
+  ];
+  const day = (n: number) => addDays(todayIso(), n);
+  const projects: TimelineRow[] = [
+    { id: "site", label: "New website", detail: "4 tasks", bars: [{ id: "w1", start: day(-6), end: day(-1), text: "Photos", color: swatchVar("teal"), tag: "overdue", tagTone: "destructive" }, { id: "w2", start: day(-2), end: day(9), text: "Price list page", color: swatchVar("plum") }, { id: "w3", start: day(3), end: day(14), text: "Booking form", color: swatchVar("teal") }] },
+    { id: "course", label: "Spring course", detail: "3 tasks", bars: [{ id: "c1", start: day(-10), end: day(-4), text: "Set the price", color: swatchVar("olive"), muted: true }, { id: "c2", start: day(-1), end: day(5), text: "Write the plan", color: swatchVar("sky") }] },
+  ];
+  return (
+    <Section
+      id="timeline"
+      title="Timeline"
+      intro="Rows of bars over weeks or days, with earlier / today / later. Course terms (from HodyPesTracker's planner): sessions numbered, weeks off hatched, places taken in the tag, parallel runs on their own lane. Or tasks of projects by day, the way the tasks module's Timeline view uses it."
+    >
+      <Example
+        title="By week: course terms"
+        code={`<Timeline title="Course terms" rows={[{ id, label: "Puppies", detail: "Mon 09:00", bars: [
+  { id, start, end, color: swatchVar("sky"), tag: "8/8", tagTone: "destructive",
+    marks: [{ date: week1, text: 1 }, { date: week4, kind: "off" }, …], onClick: () => open(term) },
+] }]} legend={<TimelineLegendItem sample={HATCH}>Week off</TimelineLegendItem>} />`}
+      >
+        <Timeline
+          title="Course terms"
+          rows={courses}
+          legend={
+            <>
+              <TimelineLegendItem sample={swatchVar("sky")}>Session, in the trainer's colour</TimelineLegendItem>
+              <TimelineLegendItem sample={HATCH}>Week off</TimelineLegendItem>
+              <TimelineLegendItem sample="color-mix(in oklch, var(--primary) 15%, transparent)">This week</TimelineLegendItem>
+            </>
+          }
+        />
+      </Example>
+      <Example title="By day: tasks of projects" code={`<Timeline unit="day" rows={[{ id, label: "New website", bars: [{ id, start, end, text: "Photos", color: swatchVar("teal"), tag: "overdue" }] }]} />`}>
+        <Timeline unit="day" columns={28} rows={projects} />
+      </Example>
+    </Section>
+  );
+}
+
+function Availability() {
+  const [slot, setSlot] = useState({ time: "10:00", durationMinutes: 60 });
+  return (
+    <Section
+      id="availability"
+      title="AvailabilityGrid"
+      intro="Who's free, like a meeting planner (from HodyPesTracker's planner): a row per person and room, busy blocks over the day. The slot being planned is outlined; a chosen person busy then says so. Tap a free spot to move the slot."
+    >
+      <Example
+        code={`<AvailabilityGrid slot={{ time: "10:00", durationMinutes: 60 }} onPick={(time) => setTime(time)}
+  rows={[{ id: "jan", label: "Jan", color: swatchVar("rose"), highlighted: true, busy: [{ id: 1, time: "10:30", durationMinutes: 60, title: "Private: Rex" }] }, …]} />`}
+      >
+        <div className="space-y-2">
+          <AvailabilityGrid
+            slot={slot}
+            onPick={(time) => setSlot({ ...slot, time })}
+            rows={[
+              { id: "jan", label: "Jan", color: swatchVar("rose"), highlighted: true, busy: [{ id: 1, time: "10:30", durationMinutes: 60, title: "Private: Rex" }, { id: 2, time: "17:30", durationMinutes: 90, title: "Agility A" }] },
+              { id: "tereza", label: "Tereza", color: swatchVar("sky"), busy: [{ id: 3, time: "09:00", durationMinutes: 60, title: "Puppies" }] },
+              { id: "hana", label: "Hana", color: swatchVar("sage"), busy: [{ id: 4, time: "17:30", durationMinutes: 90, title: "Agility A" }] },
+              { id: "hall", label: "Hall 1", icon: <MapPin className="h-3 w-3 shrink-0 text-muted-foreground" />, busy: [{ id: 5, time: "09:00", durationMinutes: 60, title: "Puppies", color: swatchVar("sky") }] },
+            ]}
+          />
+          <p className="text-sm text-muted-foreground">Planned: {slot.time}, 60 min</p>
         </div>
       </Example>
     </Section>
