@@ -11,7 +11,7 @@ import {
 } from "@hakeee/vault-service-react";
 import { KeyRound } from "lucide-react";
 import { Alert, AlertDescription, Button, Input } from "../index.js";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 
 /**
  * Email + password, or the OIDC button, depending on the server's auth mode.
@@ -21,17 +21,30 @@ import { useState, type FormEvent } from "react";
  * one click away).
  */
 export function LoginScreen({ mode, oidcProvider = "Zitadel" }: { mode: AuthMode; oidcProvider?: string }) {
-  return mode === "oidc" ? <OidcLogin provider={oidcProvider} /> : <SingleLogin />;
+  return mode === "oidc" ? (
+    <OidcLogin provider={oidcProvider} />
+  ) : (
+    <RememberedLogin>
+      <PasswordLogin />
+    </RememberedLogin>
+  );
 }
 
-function SingleLogin() {
+/**
+ * For apps with their own password form (`single` mode): a browser that
+ * logged in before is greeted by name with a passkey button (one tap logs in
+ * and unlocks), "Use password instead" shows `children`, "Not you?" forgets
+ * the account. Everyone else gets `children` straight away. Needs
+ * `passkeyLogin` on the server's auth routes; without it, always `children`.
+ */
+export function RememberedLogin({ children }: { children: ReactNode }) {
   const remembered = useRememberedAccount();
   const [usePassword, setUsePassword] = useState(false);
   // A short wait for the answer, so the password form doesn't flash first. A server without the route answers 404: the form.
   if (remembered.isPending) return null;
   const account = remembered.data;
   if (account?.remembered && account.passkey && !usePassword) return <PasskeyLogin name={account.name} onUsePassword={() => setUsePassword(true)} />;
-  return <PasswordLogin />;
+  return <>{children}</>;
 }
 
 function PasskeyLogin({ name, onUsePassword }: { name: string; onUsePassword: () => void }) {
