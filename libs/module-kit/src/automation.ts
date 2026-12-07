@@ -190,7 +190,8 @@ export function coerceParam(spec: { key: string; kind: ParamKind; required?: boo
     case "people":
       return [
         ...new Set(
-          (Array.isArray(value) ? value : String(value).split(","))
+          // A list can hold people and whole lists from the event ({assigneeIds}), or be text "3, 4".
+          (Array.isArray(value) ? value.flat() : String(value).split(","))
             .map((v) => (typeof v === "string" ? v.trim() : v))
             .filter((v) => v !== "")
             .map(id),

@@ -18,6 +18,8 @@ import { createOrgsServer } from "@hakeee/module-orgs/server";
 import { createPushServer } from "@hakeee/module-push/server";
 import { createRulesServer } from "@hakeee/module-rules/server";
 import { snippetsContract } from "@hakeee/module-snippets/contract";
+import { orgsContract } from "@hakeee/module-orgs/contract";
+import { aiContract } from "@hakeee/module-ai/contract";
 import { createSnippetsServer } from "@hakeee/module-snippets/server";
 import { createTasksServer } from "@hakeee/module-tasks/server";
 import { tasksContract } from "@hakeee/module-tasks/contract";
@@ -212,6 +214,14 @@ const host = createServerHost({
             cs: { subject: "Poznámky z dneška, {name}", body: "Dobrý den, {name},\n\n{note}\n\n{business}" },
           },
         },
+        digest: {
+          label: "Digest",
+          placeholders: ["text", "business"],
+          defaults: {
+            en: { subject: "This week at {business}", body: "{text}\n\n{business}" },
+            cs: { subject: "Tento týden v {business}", body: "{text}\n\n{business}" },
+          },
+        },
         fileAdded: {
           label: "A document was added",
           placeholders: ["name", "file", "business"],
@@ -255,46 +265,11 @@ const host = createServerHost({
     }),
     push,
     createRulesServer({
-      triggers: {
-        "files.attached": {
-          label: "A file is attached to a record",
-          contract: filesContract,
-          event: "attached",
-          fields: ["ref", "name"],
-          orgOf: (p: { orgId: number }) => p.orgId,
-          eventId: (p: { fileId: number; ref: string }) => `${p.fileId}@${p.ref}`,
-        },
-        "tasks.completed": {
-          label: "A task is completed",
-          contract: tasksContract,
-          event: "completed",
-          fields: ["taskId", "projectId"],
-          orgOf: (p: { orgId: number }) => p.orgId,
-          eventId: (p: { taskId: number }) => `task-${p.taskId}`,
-        },
-      },
-      actions: {
-        email: {
-          label: "Send an email",
-          params: ["to", "file"],
-          run: async (actor, params) => {
-            await host
-              .client(messagingContract)
-              .commands.send(actor, { to: String(params.to), template: "fileAdded", language: "en", vars: { file: String(params.file ?? ""), name: "" } });
-          },
-        },
-        notify: {
-          label: "Notify a person's browsers",
-          params: ["userId", "title", "body"],
-          run: async (actor, params) => {
-            await host
-              .client(pushContract)
-              .commands.notify(actor, { userIds: [Number(params.userId)], title: String(params.title), body: String(params.body ?? "") });
-          },
-        },
-      },
+      // Every module's triggers and actions: tasks, files, notes, emails, pages, memberships, notifications, AI.
+      automation: [tasksContract, filesContract, notesContract, messagingContract, snippetsContract, orgsContract, pushContract, aiContract],
       // Rules act as the owner here; a real app gives them their own account.
       actorOf: (orgId) => ({ userId: 1, sessionId: sessionOf(1), orgId }),
+      timeZone: "Europe/Prague",
     }),
     createAiServer({
       providers,
@@ -312,7 +287,7 @@ const host = createServerHost({
       // The team's pages are the knowledge base: drafts can draw on them, and "Ask" answers from them.
       knowledge: [snippetsContract],
       // Conversations about a client get the client's facts and their latest shared notes.
-      context: [clientsContract, notesContract],
+      context: [clientsContract, notesContract, tasksContract, filesContract, messagingContract, snippetsContract, orgsContract],
     }),
   ],
   db: db as never,

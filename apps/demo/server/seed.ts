@@ -353,14 +353,34 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
   await rules.commands.save(owner, {
     name: "Email the office when a client gets a document",
     trigger: "files.attached",
-    conditions: [{ path: "ref", op: "startsWith", value: "client:" }],
-    actions: [{ type: "email", params: { to: "office@praha.example", file: "{name}" } }],
+    conditions: [{ path: "refType", op: "eq", value: "client" }],
+    actions: [{ type: "messaging.send", params: { template: "fileAdded", to: "office@praha.example", vars: "file = {name}", about: "{ref}" } }],
   });
   await rules.commands.save(owner, {
     name: "Tell Hana when a course task is done",
     trigger: "tasks.completed",
     conditions: [{ path: "projectId", op: "eq", value: course.id }],
-    actions: [{ type: "notify", params: { userId: "1", title: "A task is done", body: "Task {taskId} in the spring course" } }],
+    actions: [{ type: "push.notify", params: { people: ["1"], title: "A task is done", body: "{title} in {project}" } }],
+  });
+  await rules.commands.save(owner, {
+    name: "Remind the assignees a day after a task was due",
+    trigger: "tasks.due",
+    timing: { offsetDays: 1, time: "08:00" },
+    conditions: [],
+    actions: [
+      { type: "ai.write", params: { instruction: "A short, friendly reminder that the task {title} in {project} was due {dueDate}.", about: "{ref}" } },
+      { type: "push.notify", params: { people: ["{assigneeIds}"], title: "Overdue: {title}", body: "{last.text}" } },
+    ],
+  });
+  await rules.commands.save(owner, {
+    name: "Monday digest of the spring course",
+    trigger: "rules.schedule",
+    timing: { every: "week", days: [0], time: "08:00" },
+    conditions: [],
+    actions: [
+      { type: "ai.write", params: { instruction: "Summarise for the team what is open and late this week, in a few lines.", about: `project:${course.id}` } },
+      { type: "messaging.send", params: { template: "digest", to: "office@praha.example", vars: "text = {last.text}" } },
+    ],
   });
   const ai = host.client(aiContract);
   await ai.commands.draft(as(3, 1), { task: "sessionNote", language: "en", facts: { client: "Anna and Rex", topic: "recall" } });
