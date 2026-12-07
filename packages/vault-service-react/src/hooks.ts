@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient, type UseMutationResult, type UseQueryResult } from "@tanstack/react-query";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/browser";
-import { registerPasskey as browserRegisterPasskey, unlockWithPasskey as browserUnlockWithPasskey } from "./browser/passkey.js";
+import { loginWithPasskey, registerPasskey as browserRegisterPasskey, unlockWithPasskey as browserUnlockWithPasskey } from "./browser/passkey.js";
 import { registerLoginPasskey, verifyLoginPasskey } from "./browser/loginPasskey.js";
 import { useVaultServiceClient } from "./VaultServiceProvider.js";
-import type { AuthStatus, InviteInfo, LoginResult, MfaEnrolled, MfaStatus, VaultMethod, VaultStatus } from "./types.js";
+import type { AuthStatus, InviteInfo, LoginResult, MfaEnrolled, MfaStatus, PasskeyLoginResult, RememberedAccount, VaultMethod, VaultStatus } from "./types.js";
 
 /** The query key prefix of every hook here - invalidate it to re-check login and vault state from outside React. */
 export const vaultServiceQueryKey = ["vaultService"] as const;
@@ -35,6 +35,37 @@ export function useLogin(): UseMutationResult<LoginResult, Error, { email: strin
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["vaultService", "authStatus"] });
     },
+  });
+}
+
+/** The account this browser is remembered for, to offer its passkey on the login page (`passkeyLogin` on the server). */
+export function useRememberedAccount(options: { enabled?: boolean } = {}): UseQueryResult<RememberedAccount> {
+  const client = useVaultServiceClient();
+  return useQuery({
+    queryKey: ["vaultService", "remembered"],
+    queryFn: () => client.request<RememberedAccount>("/auth/remembered"),
+    enabled: options.enabled ?? true,
+    retry: false,
+  });
+}
+
+/** One passkey tap: logs in to the remembered account, and unlocks the vault with a vault passkey. */
+export function usePasskeyLogin(): UseMutationResult<PasskeyLoginResult, Error, void> {
+  const client = useVaultServiceClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => loginWithPasskey(client),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: vaultServiceQueryKey }),
+  });
+}
+
+/** "Not you?": this browser stops remembering the account. */
+export function useForgetAccount(): UseMutationResult<{ status: string }, Error, void> {
+  const client = useVaultServiceClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => client.request("/auth/forget", { method: "POST" }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["vaultService", "remembered"] }),
   });
 }
 

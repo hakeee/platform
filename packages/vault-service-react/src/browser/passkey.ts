@@ -1,6 +1,6 @@
 import { base64URLStringToBuffer, bufferToBase64URLString, startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import type { VaultServiceClient } from "../client.js";
-import type { PasskeyAuthOptions, PasskeyRegisterOptions } from "../types.js";
+import type { PasskeyAuthOptions, PasskeyLoginResult, PasskeyRegisterOptions } from "../types.js";
 
 /**
  * `@simplewebauthn/{server,browser}` pass the WebAuthn `extensions` object
@@ -146,5 +146,33 @@ export async function unlockWithPasskey(client: VaultServiceClient): Promise<voi
   await client.request("/vault/methods/passkey/auth-verify", {
     method: "POST",
     body: JSON.stringify({ response, prfOutput: bufferToBase64URLString(prfResult) }),
+  });
+}
+
+/**
+ * One-tap login for the account this browser is remembered for
+ * (`GET /auth/remembered`): one passkey prompt that logs in and, with a
+ * vault passkey, unlocks the vault too (its PRF output goes along). Login
+ * passkeys without PRF only log in. Needs `passkeyLogin` on the server's
+ * auth routes.
+ */
+export async function loginWithPasskey(client: VaultServiceClient): Promise<PasskeyLoginResult> {
+  assertSecureContext();
+
+  const { options, prfSaltByCredentialId } = await client.request<PasskeyAuthOptions>("/auth/passkey/options", { method: "POST" });
+
+  const evalByCredential: Record<string, { first: ArrayBuffer }> = {};
+  for (const [credentialId, saltBase64Url] of Object.entries(prfSaltByCredentialId)) {
+    evalByCredential[credentialId] = { first: base64URLStringToBuffer(saltBase64Url) };
+  }
+  // An empty evalByCredential is an error in some browsers: only ask for PRF when a vault passkey can answer.
+  const optionsWithPrf = Object.keys(evalByCredential).length > 0 ? { ...options, extensions: { ...options.extensions, prf: { evalByCredential } } } : options;
+
+  const response = await startAuthentication({ optionsJSON: optionsWithPrf });
+  const prfResult = response.clientExtensionResults?.prf?.results?.first as ArrayBuffer | undefined;
+
+  return client.request<PasskeyLoginResult>("/auth/passkey", {
+    method: "POST",
+    body: JSON.stringify({ response, ...(prfResult ? { prfOutput: bufferToBase64URLString(prfResult) } : {}) }),
   });
 }

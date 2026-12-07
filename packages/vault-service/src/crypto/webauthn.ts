@@ -92,21 +92,28 @@ export interface PasskeyAuthenticationChallenge {
   prfSaltByCredentialId: Record<string, string>;
 }
 
+/**
+ * `credentials` without a `prfSalt` (login passkeys) are allowed but get no
+ * PRF evaluation. `userVerification: "required"` when the passkey is the
+ * whole login (passkey login), so its PIN or fingerprint is the second factor.
+ */
 export async function createPasskeyAuthenticationChallenge(
   config: WebauthnConfig,
-  credentials: { credentialId: string; prfSalt: Buffer }[],
+  credentials: { credentialId: string; prfSalt?: Buffer | null }[],
+  options: { userVerification?: "required" | "preferred" } = {},
 ): Promise<PasskeyAuthenticationChallenge> {
-  const options = await generateAuthenticationOptions({
+  const authOptions = await generateAuthenticationOptions({
     rpID: config.rpID,
     allowCredentials: credentials.map((c) => ({ id: c.credentialId })),
+    ...(options.userVerification ? { userVerification: options.userVerification } : {}),
   });
 
   const prfSaltByCredentialId: Record<string, string> = {};
   for (const c of credentials) {
-    prfSaltByCredentialId[c.credentialId] = toBase64Url(c.prfSalt);
+    if (c.prfSalt) prfSaltByCredentialId[c.credentialId] = toBase64Url(c.prfSalt);
   }
 
-  return { options, challenge: options.challenge, prfSaltByCredentialId };
+  return { options: authOptions, challenge: authOptions.challenge, prfSaltByCredentialId };
 }
 
 export interface VerifiedPasskeyAuthentication {
@@ -125,6 +132,8 @@ export async function verifyPasskeyAuthentication(
     expectedOrigin: config.origin,
     expectedRPID: config.rpID,
     credential: storedCredential,
+    // The library's default, spelled out: passkey login relies on it (the PIN or fingerprint is the second factor).
+    requireUserVerification: true,
   });
 
   if (!verification.verified) {

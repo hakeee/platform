@@ -37,6 +37,7 @@ export interface AuthAuditEvent {
     | "login" // a finished login (detail: local / oidc)
     | "login.password" // the password step: failed, blocked, refused (disabled), ok (second step follows)
     | "login.mfa" // a wrong or blocked second-factor code
+    | "login.passkey" // one-tap passkey login of a remembered browser: failed, blocked, refused (disabled)
     | "logout"
     | "reauth" // the password re-typed on a logged-in session (changing factors)
     | "password.change"

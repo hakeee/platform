@@ -1,10 +1,81 @@
-import { ApiError, useLogin, useOidcLoginUrl, type AuthMode, type OidcLoginError } from "@hakeee/vault-service-react";
+import {
+  ApiError,
+  PasskeyUnsupportedError,
+  useForgetAccount,
+  useLogin,
+  useOidcLoginUrl,
+  usePasskeyLogin,
+  useRememberedAccount,
+  type AuthMode,
+  type OidcLoginError,
+} from "@hakeee/vault-service-react";
+import { KeyRound } from "lucide-react";
 import { Alert, AlertDescription, Button, Input } from "../index.js";
 import { useState, type FormEvent } from "react";
 
-/** Email + password, or the OIDC button, depending on the server's auth mode. `oidcProvider` names the IdP on the button. */
+/**
+ * Email + password, or the OIDC button, depending on the server's auth mode.
+ * `oidcProvider` names the IdP on the button. A browser that logged in
+ * before is greeted by name with a passkey button instead, when the server
+ * has `passkeyLogin` and the account has a passkey (the password form stays
+ * one click away).
+ */
 export function LoginScreen({ mode, oidcProvider = "Zitadel" }: { mode: AuthMode; oidcProvider?: string }) {
-  return mode === "oidc" ? <OidcLogin provider={oidcProvider} /> : <PasswordLogin />;
+  return mode === "oidc" ? <OidcLogin provider={oidcProvider} /> : <SingleLogin />;
+}
+
+function SingleLogin() {
+  const remembered = useRememberedAccount();
+  const [usePassword, setUsePassword] = useState(false);
+  // A short wait for the answer, so the password form doesn't flash first. A server without the route answers 404: the form.
+  if (remembered.isPending) return null;
+  const account = remembered.data;
+  if (account?.remembered && account.passkey && !usePassword) return <PasskeyLogin name={account.name} onUsePassword={() => setUsePassword(true)} />;
+  return <PasswordLogin />;
+}
+
+function PasskeyLogin({ name, onUsePassword }: { name: string; onUsePassword: () => void }) {
+  const login = usePasskeyLogin();
+  const forget = useForgetAccount();
+  const error = passkeyLoginError(login.error);
+  return (
+    <main className="flex min-h-dvh flex-col items-center justify-center p-6">
+      <div className="flex w-full max-w-sm flex-col gap-3">
+        <h1 className="text-2xl font-semibold">Welcome back, {name}</h1>
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        <Button type="button" autoFocus onClick={() => login.mutate()} disabled={login.isPending || forget.isPending}>
+          <KeyRound aria-hidden />
+          {login.isPending ? "Waiting for the passkey…" : "Log in with a passkey"}
+        </Button>
+        <div className="flex justify-between">
+          <Button type="button" variant="link" className="px-0" onClick={onUsePassword}>
+            Use password instead
+          </Button>
+          <Button type="button" variant="link" className="px-0" onClick={() => forget.mutate()} disabled={forget.isPending}>
+            Not {name}?
+          </Button>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function passkeyLoginError(error: Error | null): string | null {
+  if (!error) return null;
+  if (error instanceof PasskeyUnsupportedError) return error.message;
+  if (error.name === "NotAllowedError") return null; // dismissed the browser prompt
+  if (error instanceof ApiError) {
+    if (error.status === 401) return "That passkey didn't work. Try another one, or use your password.";
+    if (error.status === 429) return "Too many failed attempts. Wait a few minutes and try again.";
+    if (error.status === 403) return "Your account is disabled.";
+    if (error.status === 400) return "That took too long. Try again.";
+    if (error.status === 404) return "There's no passkey to log in with here. Use your password.";
+  }
+  return "Couldn't reach the server - try again.";
 }
 
 /**

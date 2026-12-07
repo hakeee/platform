@@ -32,6 +32,25 @@ type CookieReply = FastifyReply & { setCookie?: (name: string, value: string, op
 export function createDeviceCookies(options: DeviceCookieOptions) {
   const mac = (payload: string) => createHmac("sha256", options.key).update(payload).digest("base64url");
 
+  /**
+   * The account this browser last fully logged in to, if its cookie is
+   * valid: what the login page offers a passkey for. Only a hint, like the
+   * cookie itself; the passkey proves who it is.
+   */
+  const remembered = (request: FastifyRequest): { userId: number; deviceId: string } | undefined => {
+    const value = (request as CookieRequest).cookies?.[DEVICE_COOKIE];
+    if (!value) return undefined;
+    const parts = value.split(".");
+    if (parts.length !== 4) return undefined;
+    const [user, issuedAt, id, signature] = parts as [string, string, string, string];
+    const expected = Buffer.from(mac(`${user}.${issuedAt}.${id}`));
+    const given = Buffer.from(signature);
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return undefined;
+    const userId = Number(user);
+    if (!Number.isInteger(userId) || !(Date.now() - Number(issuedAt) < MAX_AGE_MS)) return undefined;
+    return { userId, deviceId: id };
+  };
+
   return {
     /** Marks this browser as a known device of the account (after a full login). */
     issue(request: FastifyRequest, reply: FastifyReply, userId: number): void {
@@ -49,16 +68,24 @@ export function createDeviceCookies(options: DeviceCookieOptions) {
 
     /** This browser's device id, if it brings a valid cookie for `userId`. */
     read(request: FastifyRequest, userId: number): string | undefined {
-      const value = (request as CookieRequest).cookies?.[DEVICE_COOKIE];
-      if (!value) return undefined;
-      const parts = value.split(".");
-      if (parts.length !== 4) return undefined;
-      const [user, issuedAt, id, signature] = parts as [string, string, string, string];
-      const expected = Buffer.from(mac(`${user}.${issuedAt}.${id}`));
-      const given = Buffer.from(signature);
-      if (given.length !== expected.length || !timingSafeEqual(given, expected)) return undefined;
-      if (Number(user) !== userId || !(Date.now() - Number(issuedAt) < MAX_AGE_MS)) return undefined;
-      return id;
+      const found = remembered(request);
+      return found?.userId === userId ? found.deviceId : undefined;
+    },
+
+    remembered,
+
+    /** Forgets the account on this browser ("Not you?"). */
+    clear(request: FastifyRequest, reply: FastifyReply): void {
+      const setCookie = (reply as CookieReply).setCookie;
+      if (!setCookie) return;
+      setCookie.call(reply, DEVICE_COOKIE, "", {
+        path: "/",
+        httpOnly: true,
+        sameSite: "strict",
+        secure: options.secure ?? request.protocol === "https",
+        maxAge: 0,
+        expires: new Date(0),
+      });
     },
   };
 }

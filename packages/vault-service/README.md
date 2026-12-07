@@ -167,6 +167,24 @@ login and the rest after unlock:
   to one derived from the MFA key (random per process without MFA, so
   devices are forgotten on restart); `secure` defaults to the request
   being HTTPS. Needs `@fastify/cookie`, which secure-session registers.
+- Passkey login (`passkeyLogin: { webauthn }`, `single` mode): a browser
+  with a valid `known_device` cookie (a password or passkey login renews
+  it) is greeted by name on the login page, and one passkey tap logs in.
+  The cookie only picks the account; one of that account's passkeys, with
+  user verification (`userVerification: "required"`, PIN or fingerprint),
+  is the login, and counts as the second factor, so no password and no
+  two-step login follow. A vault passkey also unlocks the vault in the same
+  tap (its PRF output comes along; needs `sessionCache`); a login passkey
+  (`mfa`) only logs in. Routes: `GET /auth/remembered`
+  (`{remembered: false}` or `{remembered: true, name, passkey}`; nothing
+  for disabled accounts), `POST /auth/passkey/options` (5 minutes, one try),
+  `POST /auth/passkey` (`{status: "logged_in", unlocked}`), and
+  `POST /auth/forget` ("Not you?": clears the cookie). Failures count
+  against the device's `perAccountIp` budget and are audited as
+  `login.passkey`. React: `useRememberedAccount`, `usePasskeyLogin`
+  (`loginWithPasskey`), `useForgetAccount`; ui's `LoginScreen` uses them.
+  A browser without the cookie (a new device, or after "Not you?") logs in
+  with the password as before.
 - Auth and vault routes answer unexpected errors with a bare
   `{"error":"internal error"}` 500 (details in the log). A failed OIDC
   code exchange is a 400 "login failed; please try again".

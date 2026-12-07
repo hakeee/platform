@@ -10,7 +10,11 @@ import { buildAuthorizationRequest, createOidcClient, handleOidcCallback, type O
 import { hashPassword, verifyPasswordHash } from "../auth/password.js";
 import { resolveOidcAccount, type OidcLoginError } from "../auth/accountResolution.js";
 import type { AuthMode } from "../auth/mode.js";
-import { user, userIdentity } from "../schema.js";
+import { user, userIdentity, vaultUnlockMethod } from "../schema.js";
+import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
+import { createPasskeyAuthenticationChallenge, verifyPasskeyAuthentication, type WebauthnConfig } from "../crypto/webauthn.js";
+import { unlockWithPasskey } from "../crypto/vault.js";
+import { sessionCacheInternals } from "../sessionCache.js";
 import { typedSession, unsetSessionKeys, type TypedSession } from "../session.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { SessionCache } from "../sessionCache.js";
@@ -32,6 +36,15 @@ const claimedName = (claims: Record<string, unknown> | undefined) => {
 
 const loginBodySchema = z.object({ email: z.email(), password: z.string().min(1) });
 const acceptInviteBodySchema = z.object({ password: z.string().min(MIN_SECRET_LENGTH, `choose a password of at least ${MIN_SECRET_LENGTH} characters`) });
+const passkeyLoginBodySchema = z.object({
+  response: z.custom<AuthenticationResponseJSON>((v) => typeof v === "object" && v !== null && typeof (v as { id?: unknown }).id === "string"),
+  /** Base64url; only from a vault passkey, and then it unlocks the vault too. */
+  prfOutput: z.string().min(1).optional(),
+});
+/** A passkey login's challenge stays usable this long. */
+const PASSKEY_LOGIN_MS = 5 * 60_000;
+const PASSKEY_LOGIN_KEYS = ["passkeyLoginChallenge", "passkeyLoginUser", "passkeyLoginAt"];
+
 const changePasswordBodySchema = z.object({
   currentPassword: z.string().min(1),
   newPassword: z.string().min(MIN_SECRET_LENGTH, `at least ${MIN_SECRET_LENGTH} characters`),
@@ -128,6 +141,18 @@ export interface AuthRoutesConfig {
    * that `amr` lists "mfa"; a function decides from the claims itself.
    */
   oidcRequireMfa?: boolean | ((claims: Record<string, unknown>) => boolean);
+  /**
+   * One-tap passkey login for a remembered browser (`single` mode). After a
+   * full login the browser keeps the known-device cookie; the login page
+   * then asks `GET /remembered` and offers "Log in as <name> with a passkey".
+   * The cookie only picks the account: `POST /passkey/options` and
+   * `POST /passkey` still need one of that account's passkeys, with user
+   * verification (PIN or fingerprint), which counts as the second factor.
+   * A vault passkey also unlocks the vault in the same tap (needs
+   * `sessionCache`); a login passkey (`mfa`) only logs in.
+   * `webauthn`: usually the same as the vault routes'.
+   */
+  passkeyLogin?: { webauthn: WebauthnConfig };
 }
 
 /** The default `oidcRequireMfa` check: the IdP says the login used more than one factor. */
@@ -214,7 +239,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     session.set("loginAt", String(Date.now()));
   }
 
-  /** A real login: fresh session id, a known-device cookie for password logins, then the app's onLogin. */
+  /** A real login: fresh session id, a known-device cookie for password and passkey logins, then the app's onLogin. */
   async function completeLogin(
     request: FastifyRequest,
     reply: FastifyReply,
@@ -222,12 +247,13 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     created: boolean,
     provider: "local" | "oidc",
     claims?: Record<string, unknown>,
+    how: string = provider,
   ) {
     const session = typedSession(request);
-    unsetSessionKeys(session, MFA_SESSION_KEYS);
+    unsetSessionKeys(session, [...MFA_SESSION_KEYS, ...PASSKEY_LOGIN_KEYS]);
     startLogin(session, userId);
     if (provider === "local") devices.issue(request, reply, userId);
-    audit(request, "login", "ok", { userId, detail: provider });
+    audit(request, "login", "ok", { userId, detail: how });
     await onLogin?.({ userId, created, provider, ...(claims ? { claims } : {}) });
   }
 
@@ -262,6 +288,32 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
   /** Disabled accounts can't log in. Checked after the credentials, so it doesn't reveal which accounts exist. */
   const isDisabled = async (userId: number) => Boolean((await db.select({ disabledAt: user.disabledAt }).from(user).where(eq(user.id, userId)))[0]?.disabledAt);
 
+  /** Every passkey that can log in to `userId`: vault passkeys (with PRF, so they unlock too) and login passkeys. */
+  async function loginPasskeys(userId: number) {
+    const vault = (
+      await db
+        .select()
+        .from(vaultUnlockMethod)
+        .where(and(eq(vaultUnlockMethod.userId, userId), eq(vaultUnlockMethod.method, "passkey")))
+    ).flatMap((m) =>
+      m.credentialId && m.publicKey
+        ? [
+            {
+              kind: "vault" as const,
+              id: m.id,
+              credentialId: m.credentialId,
+              publicKey: m.publicKey,
+              counter: m.counter ?? 0,
+              prfSalt: m.prfSalt,
+              wrappedDek: m.wrappedDek,
+            },
+          ]
+        : [],
+    );
+    const login = (mfa?.store.passkeys(userId) ?? []).map((p) => ({ kind: "login" as const, ...p, prfSalt: null, wrappedDek: null }));
+    return [...vault, ...login];
+  }
+
   return async function authRoutes(app: FastifyInstance) {
     app.setErrorHandler(routeErrorHandler);
     logError = (error) => app.log.error({ err: error }, "vault-service: onSecurityEvent failed");
@@ -276,6 +328,114 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       // Password done, second factor still to come (or to set up).
       const step = status === "anonymous" ? mfa?.pending(session)?.stage : undefined;
       return { mode, authenticated: status === "ok", ...(step ? { mfa: step } : {}) };
+    });
+
+    /**
+     * The account this browser is remembered for (the known-device cookie),
+     * so the login page can offer its passkey: its name, and whether it has
+     * a passkey. Nothing for no cookie or a disabled account.
+     */
+    app.get("/remembered", async (request) => {
+      if (mode !== "single" || !config.passkeyLogin) return { remembered: false };
+      const found = devices.remembered(request);
+      if (!found) return { remembered: false };
+      const [row] = await db.select({ displayName: user.displayName, disabledAt: user.disabledAt }).from(user).where(eq(user.id, found.userId));
+      if (!row || row.disabledAt) return { remembered: false };
+      return { remembered: true, name: row.displayName, passkey: (await loginPasskeys(found.userId)).length > 0 };
+    });
+
+    /** "Not you?": this browser stops being remembered (and stops counting as a known device). */
+    app.post("/forget", async (request, reply) => {
+      devices.clear(request, reply);
+      unsetSessionKeys(typedSession(request), PASSKEY_LOGIN_KEYS);
+      return { status: "forgotten" };
+    });
+
+    /** Starts a passkey login for the remembered account: its passkeys, each vault passkey's PRF salt. */
+    app.post("/passkey/options", async (request, reply) => {
+      if (mode !== "single" || !config.passkeyLogin) return reply.code(404).send({ error: "passkey login is not enabled" });
+      const found = devices.remembered(request);
+      if (!found) return reply.code(404).send({ error: "no remembered account" });
+      const wait = perDevice.blockedFor(found.deviceId);
+      if (wait > 0) {
+        audit(request, "login.passkey", "blocked", { userId: found.userId });
+        return reply.code(429).header("retry-after", wait).send({ error: "too many failed attempts; try again later" });
+      }
+      const passkeys = await loginPasskeys(found.userId);
+      if (passkeys.length === 0) return reply.code(404).send({ error: "no passkey set up" });
+      const challenge = await createPasskeyAuthenticationChallenge(
+        config.passkeyLogin.webauthn,
+        passkeys.map((p) => ({ credentialId: p.credentialId, prfSalt: p.prfSalt })),
+        { userVerification: "required" },
+      );
+      const session = typedSession(request);
+      session.set("passkeyLoginChallenge", challenge.challenge);
+      session.set("passkeyLoginUser", String(found.userId));
+      session.set("passkeyLoginAt", String(Date.now()));
+      return { options: challenge.options, prfSaltByCredentialId: challenge.prfSaltByCredentialId };
+    });
+
+    /** Finishes a passkey login: logged in, and the vault unlocked when it was a vault passkey with its PRF output. */
+    app.post("/passkey", async (request, reply) => {
+      if (mode !== "single" || !config.passkeyLogin) return reply.code(404).send({ error: "passkey login is not enabled" });
+      const { response, prfOutput } = passkeyLoginBodySchema.parse(request.body);
+      const session = typedSession(request);
+      const challenge = session.get("passkeyLoginChallenge");
+      const userId = Number(session.get("passkeyLoginUser"));
+      const fresh = Date.now() - Number(session.get("passkeyLoginAt") ?? 0) < PASSKEY_LOGIN_MS;
+      unsetSessionKeys(session, PASSKEY_LOGIN_KEYS); // one try per challenge
+      const found = devices.remembered(request);
+      // The cookie must still name the account the challenge was made for ("Not you?" in another tab).
+      if (!challenge || !fresh || !found || found.userId !== userId) return reply.code(400).send({ error: "start the passkey login again" });
+      const wait = perDevice.blockedFor(found.deviceId);
+      if (wait > 0) {
+        audit(request, "login.passkey", "blocked", { userId });
+        return reply.code(429).header("retry-after", wait).send({ error: "too many failed attempts; try again later" });
+      }
+      const failed = (why: string) => {
+        perDevice.fail(found.deviceId);
+        audit(request, "login.passkey", "failed", { userId, detail: why });
+        return reply.code(401).send({ error: "passkey login failed" });
+      };
+
+      const passkey = (await loginPasskeys(userId)).find((p) => p.credentialId === response.id);
+      if (!passkey) return failed("unknown passkey");
+      let newCounter: number;
+      try {
+        ({ newCounter } = await verifyPasskeyAuthentication(config.passkeyLogin.webauthn, response, challenge, {
+          id: passkey.credentialId,
+          publicKey: new Uint8Array(passkey.publicKey),
+          counter: passkey.counter,
+        }));
+      } catch {
+        return failed("verification failed");
+      }
+      // A counter that didn't go up means a cloned authenticator, except 0 -> 0 (synced passkeys don't count).
+      if (!(newCounter > passkey.counter || (newCounter === 0 && passkey.counter === 0))) return failed("counter did not increase");
+      if (await isDisabled(userId)) {
+        audit(request, "login.passkey", "refused", { userId, detail: "account disabled" });
+        return reply.code(403).send({ error: "account disabled" });
+      }
+
+      if (passkey.kind === "vault") {
+        await db.update(vaultUnlockMethod).set({ counter: newCounter, lastUsedAt: new Date() }).where(eq(vaultUnlockMethod.id, passkey.id));
+      } else mfa!.store.passkeyUsed(passkey.id, newCounter);
+      perDevice.clear(found.deviceId);
+      await completeLogin(request, reply, userId, false, "local", undefined, "passkey");
+
+      // The same tap unlocks the vault when the passkey can. A wrong PRF output only leaves it locked: the login stands.
+      let unlocked = false;
+      if (passkey.kind === "vault" && passkey.wrappedDek && prfOutput && sessionCache) {
+        try {
+          const dek = unlockWithPasskey(Buffer.from(prfOutput, "base64url"), passkey.wrappedDek);
+          sessionCacheInternals(sessionCache).cacheSession(session.get("id")!, userId, dek);
+          audit(request, "vault.unlock", "ok", { userId, detail: "passkey" });
+          unlocked = true;
+        } catch {
+          audit(request, "vault.unlock", "failed", { userId, detail: "passkey" });
+        }
+      }
+      return { status: "logged_in", unlocked };
     });
 
     app.post("/login", async (request, reply) => {

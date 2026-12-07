@@ -14,6 +14,18 @@ export interface AuthStatus {
 /** What `POST /auth/login` answers: logged in, or on to the second step. */
 export type LoginResult = { status: "logged_in" } | { status: "mfa_required"; factors: ("totp" | "passkey")[] } | { status: "mfa_setup_required" };
 
+/**
+ * The account this browser is remembered for (`GET /auth/remembered`):
+ * the login page offers "Log in as <name> with a passkey" when `passkey`.
+ */
+export type RememberedAccount = { remembered: false } | { remembered: true; name: string; passkey: boolean };
+
+/** What a passkey login answers: logged in, and whether the same tap unlocked the vault (a vault passkey). */
+export interface PasskeyLoginResult {
+  status: "logged_in";
+  unlocked: boolean;
+}
+
 /** What an invite link shows before it's accepted (`GET /auth/invites/:token`). */
 export interface InviteInfo {
   mode: AuthMode;

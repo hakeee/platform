@@ -1654,3 +1654,163 @@ describe("hardening from the 2026-11 audit", () => {
     expect((await member("GET", "/whoami")).statusCode).toBe(401);
   });
 });
+
+describe("mode: single - one-tap passkey login of a remembered browser", () => {
+  const webauthn = { rpID: "localhost", rpName: "Test App", origin: "http://localhost:5173" };
+  const PRF_OUT = "cHJmLW91dA";
+
+  /** One browser with a cookie jar: the session and the known-device cookie, like a real one. */
+  function browser(app: ReturnType<typeof buildTestApp>["app"], jar: Record<string, string> = {}) {
+    const request = async (method: "GET" | "POST", url: string, payload?: unknown) => {
+      const res = await app.inject({ method, url, cookies: { ...jar }, ...(payload === undefined ? {} : { payload: payload as object }) });
+      for (const c of res.cookies as { name: string; value: string; maxAge?: number }[]) {
+        if (c.value && c.maxAge !== 0) jar[c.name] = c.value;
+        else delete jar[c.name];
+      }
+      return res;
+    };
+    return Object.assign(request, { jar });
+  }
+
+  /** Logs in with the password, unlocks and adds a vault passkey; returns that browser. */
+  async function remembered(app: ReturnType<typeof buildTestApp>["app"], email: string, credentialId: string) {
+    const b = browser(app);
+    expect((await b("POST", "/auth/login", { email, password: "password1" })).json()).toEqual({ status: "logged_in" });
+    expect(b.jar.known_device).toBeTruthy();
+    await b("POST", "/vault/unlock", { password: "passphrase" });
+    vi.mocked(createPasskeyRegistrationChallenge).mockResolvedValueOnce({ options: { challenge: "reg" } as never, challenge: "reg", prfSalt: "c2FsdA" });
+    await b("POST", "/vault/methods/passkey/register-options");
+    vi.mocked(verifyPasskeyRegistration).mockResolvedValueOnce({ credentialId, publicKey: Buffer.from(`pk-${credentialId}`), counter: 0 });
+    expect((await b("POST", "/vault/methods/passkey", { response: {}, prfOutput: PRF_OUT, label: "Phone" })).statusCode).toBe(200);
+    return b;
+  }
+
+  /** A fresh browser that only kept the known-device cookie (logged out, session gone). */
+  const returning = (app: ReturnType<typeof buildTestApp>["app"], from: { jar: Record<string, string> }) =>
+    browser(app, { known_device: from.jar.known_device! });
+
+  async function start(b: ReturnType<typeof browser>, credentialIds: string[]) {
+    vi.mocked(createPasskeyAuthenticationChallenge).mockResolvedValueOnce({
+      options: { challenge: "login", allowCredentials: credentialIds.map((id) => ({ id, type: "public-key" })) } as never,
+      challenge: "login",
+      prfSaltByCredentialId: {},
+    });
+    return b("POST", "/auth/passkey/options");
+  }
+
+  it("greets the remembered account and logs in and unlocks with one passkey tap", async () => {
+    const { app } = buildTestApp("single", { passkeyLogin: { webauthn } });
+    await app.ready();
+    expect((await browser(app)("GET", "/auth/remembered")).json()).toEqual({ remembered: false });
+    const first = await remembered(app, "jana@example.com", "cred-jana");
+
+    const b = returning(app, first);
+    expect((await b("GET", "/auth/remembered")).json()).toEqual({ remembered: true, name: "jana", passkey: true });
+    expect((await b("GET", "/whoami")).statusCode).toBe(401);
+
+    expect((await start(b, ["cred-jana"])).statusCode).toBe(200);
+    const [, credentials, options] = vi.mocked(createPasskeyAuthenticationChallenge).mock.lastCall!;
+    expect(credentials).toEqual([{ credentialId: "cred-jana", prfSalt: Buffer.from("c2FsdA", "base64url") }]);
+    expect(options).toEqual({ userVerification: "required" });
+
+    vi.mocked(verifyPasskeyAuthentication).mockResolvedValueOnce({ newCounter: 0 });
+    expect((await b("POST", "/auth/passkey", { response: { id: "cred-jana" }, prfOutput: PRF_OUT })).json()).toEqual({ status: "logged_in", unlocked: true });
+    expect((await b("GET", "/whoami")).statusCode).toBe(200);
+    expect((await b("GET", "/secret")).statusCode).toBe(200);
+  });
+
+  it("logs in but leaves the vault locked without a matching PRF output", async () => {
+    const { app } = buildTestApp("single", { passkeyLogin: { webauthn } });
+    await app.ready();
+    const b = returning(app, await remembered(app, "jana@example.com", "cred-jana"));
+    await start(b, ["cred-jana"]);
+    vi.mocked(verifyPasskeyAuthentication).mockResolvedValueOnce({ newCounter: 0 });
+    expect((await b("POST", "/auth/passkey", { response: { id: "cred-jana" }, prfOutput: "d3Jvbmc" })).json()).toEqual({
+      status: "logged_in",
+      unlocked: false,
+    });
+    expect((await b("GET", "/whoami")).statusCode).toBe(200);
+    expect((await b("GET", "/secret")).statusCode).toBe(423);
+  });
+
+  it("refuses another account's passkey, a failed verification, a reused challenge and a disabled account", async () => {
+    const { app, db } = buildTestApp("single", { passkeyLogin: { webauthn } });
+    await app.ready();
+    const jana = await remembered(app, "jana@example.com", "cred-jana");
+    await remembered(app, "petr@example.com", "cred-petr");
+    const b = returning(app, jana);
+
+    await start(b, ["cred-jana"]);
+    vi.mocked(verifyPasskeyAuthentication).mockResolvedValue({ newCounter: 0 });
+    expect((await b("POST", "/auth/passkey", { response: { id: "cred-petr" }, prfOutput: PRF_OUT })).statusCode).toBe(401);
+    // One try per challenge.
+    expect((await b("POST", "/auth/passkey", { response: { id: "cred-jana" }, prfOutput: PRF_OUT })).statusCode).toBe(400);
+
+    await start(b, ["cred-jana"]);
+    vi.mocked(verifyPasskeyAuthentication).mockRejectedValueOnce(new Error("user not verified"));
+    expect((await b("POST", "/auth/passkey", { response: { id: "cred-jana" } })).statusCode).toBe(401);
+    expect((await b("GET", "/whoami")).statusCode).toBe(401);
+
+    await createAccountStore(db).disable(1);
+    expect((await b("GET", "/auth/remembered")).json()).toEqual({ remembered: false });
+    await start(b, ["cred-jana"]);
+    expect((await b("POST", "/auth/passkey", { response: { id: "cred-jana" }, prfOutput: PRF_OUT })).statusCode).toBe(403);
+    vi.mocked(verifyPasskeyAuthentication).mockReset();
+  });
+
+  it("needs the cookie, and forgets it on request", async () => {
+    const { app } = buildTestApp("single", { passkeyLogin: { webauthn } });
+    await app.ready();
+    expect((await browser(app)("POST", "/auth/passkey/options")).statusCode).toBe(404);
+    const b = returning(app, await remembered(app, "jana@example.com", "cred-jana"));
+    // A forged cookie names nobody.
+    expect((await browser(app, { known_device: "1.1.x.forged" })("GET", "/auth/remembered")).json()).toEqual({ remembered: false });
+
+    await start(b, ["cred-jana"]);
+    expect((await b("POST", "/auth/forget")).json()).toEqual({ status: "forgotten" });
+    expect(b.jar.known_device).toBeUndefined();
+    expect((await b("GET", "/auth/remembered")).json()).toEqual({ remembered: false });
+    expect((await b("POST", "/auth/passkey", { response: { id: "cred-jana" }, prfOutput: PRF_OUT })).statusCode).toBe(400);
+  });
+
+  it("blocks the browser after repeated failures", async () => {
+    const { app } = buildTestApp("single", { passkeyLogin: { webauthn }, loginLimits: { perAccountIp: 2 } });
+    await app.ready();
+    const b = returning(app, await remembered(app, "jana@example.com", "cred-jana"));
+    for (let i = 0; i < 2; i++) {
+      await start(b, ["cred-jana"]);
+      expect((await b("POST", "/auth/passkey", { response: { id: "cred-unknown" } })).statusCode).toBe(401);
+    }
+    expect((await b("POST", "/auth/passkey/options")).statusCode).toBe(429);
+  });
+
+  it("a login passkey (second factor) logs in too, without unlocking", async () => {
+    const { app } = buildTestApp("single", { passkeyLogin: { webauthn }, mfa: { key: randomBytes(32), issuer: "Test App", webauthn } });
+    await app.ready();
+    const first = browser(app);
+    await first("POST", "/auth/login", { email: "jana@example.com", password: "password1" });
+    await first("POST", "/auth/mfa/passkey/options");
+    vi.mocked(verifyPasskeyRegistration).mockResolvedValueOnce({ credentialId: "cred-key", publicKey: Buffer.from("pk"), counter: 3 });
+    expect((await first("POST", "/auth/mfa/passkey", { response: { id: "cred-key" }, password: "password1" })).statusCode).toBe(200);
+
+    const b = returning(app, first);
+    expect((await b("GET", "/auth/remembered")).json()).toEqual({ remembered: true, name: "jana", passkey: true });
+    await start(b, ["cred-key"]);
+    expect(vi.mocked(createPasskeyAuthenticationChallenge).mock.lastCall![1]).toEqual([{ credentialId: "cred-key", prfSalt: null }]);
+    // A counter that didn't go up: a cloned authenticator.
+    vi.mocked(verifyPasskeyAuthentication).mockResolvedValueOnce({ newCounter: 3 });
+    expect((await b("POST", "/auth/passkey", { response: { id: "cred-key" } })).statusCode).toBe(401);
+    await start(b, ["cred-key"]);
+    vi.mocked(verifyPasskeyAuthentication).mockResolvedValueOnce({ newCounter: 4 });
+    expect((await b("POST", "/auth/passkey", { response: { id: "cred-key" } })).json()).toEqual({ status: "logged_in", unlocked: false });
+    expect((await b("GET", "/whoami")).statusCode).toBe(200);
+  });
+
+  it("is off unless configured", async () => {
+    const { app } = buildTestApp("single");
+    await app.ready();
+    const b = returning(app, await remembered(app, "jana@example.com", "cred-jana"));
+    expect((await b("GET", "/auth/remembered")).json()).toEqual({ remembered: false });
+    expect((await b("POST", "/auth/passkey/options")).statusCode).toBe(404);
+  });
+});
