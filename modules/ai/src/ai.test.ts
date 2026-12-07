@@ -271,3 +271,40 @@ describe("ai module", () => {
     expect(() => createAiServer({ providers: [], tasks, context: [plain] })).toThrow(/no context query/);
   });
 });
+
+describe("ai for rules", () => {
+  it("writes with a prompt about the event's record, and hands the text on", async () => {
+    const clientsContract = defineContract({ id: "clients", version: 1, queries: { context: contextQuery } });
+    const clients = defineServerModule({
+      contract: clientsContract,
+      implement: () => ({
+        queries: {
+          context: (call, { refs = [] }) =>
+            refs.includes("client:4") && call.orgId === 1 ? [{ ref: "client:4", title: "Client Anna Malá", facts: { dog: "Rex" }, text: "", link: null }] : [],
+        },
+      }),
+    });
+    const seen: string[] = [];
+    const provider = fakeProvider((r) => {
+      seen.push(r.messages.map((m) => m.content).join("\n"));
+      return "Dear Anna, Rex did great.";
+    });
+    const t = createTestHost([clients, createAiServer({ providers: [provider], tasks, context: [clientsContract] })], { authorize: authorize as never });
+    const ai = t.host.client(aiContract);
+    const catalog = await ai.queries.automation(t.as(2, 1), { language: "cs" });
+    expect(catalog.actions.map((a) => [a.key, a.label])).toEqual([["write", "Napsat s AI (koncept, shrnutí, přehled)"]]);
+    expect(catalog.actions[0]!.params[0]!.choices!.map((c) => c.value)).toEqual(["assistant", "task:lessonNote"]);
+
+    const { result } = await ai.commands.automate(t.as(9, 1), {
+      action: "write",
+      params: { instruction: "A short thank-you after today's lesson.", about: "client:4" },
+      payload: {},
+      language: "en",
+      ruleId: 1,
+    });
+    expect(result).toEqual({ text: "Dear Anna, Rex did great." });
+    expect(seen[0]).toContain("Client Anna Malá");
+    expect(seen[0]).toContain("Rex");
+    expect(t.sqlite.prepare("SELECT user_id FROM ai_usage").all()).toEqual([{ user_id: 9 }]);
+  });
+});

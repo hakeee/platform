@@ -2,11 +2,12 @@ import { AiTimeoutError, AiUnavailableError, createAssistant, type Provider, typ
 import { OperationError, type AnyContract } from "@hakeee/module-host";
 import { defineServerModule, type Caller } from "@hakeee/module-host/server";
 import { isoOrNull, json, resolveOptions, type ModuleOptions } from "@hakeee/module-kit";
+import { defineAutomation, type Label } from "@hakeee/module-kit/automation";
 import { and, asc, eq, gte, isNull, or } from "drizzle-orm";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import type { ContextInput, ContextItem, KnowledgeInput, Passage } from "@hakeee/module-kit/knowledge";
-import { aiContract, draftInput, type ContextRef, type Prompt, type Source } from "./contract.js";
+import { aiContract, chatInput, draftInput, type ContextRef, type Prompt, type Source } from "./contract.js";
 import * as schema from "./schema.js";
 
 const { aiPrompt, aiSetting, aiUsage } = schema;
@@ -244,6 +245,94 @@ export function createAiServer(options: AiOptions) {
         if (!(await ctx.can(call, "ai:manage"))) throw new OperationError(403, "changing AI settings needs ai:manage");
       };
 
+      /** One turn of a conversation: the prompt, the records attached, the knowledge base. Behind `chat` and rules' "write with AI". */
+      async function converse(call: Caller, { prompt, language, messages, context: refs, knowledge: wanted }: typeof chatInput._output) {
+        const { task, knowledge: byDefault, tags: promptTags } = promptTask(call, prompt);
+        if (messages.at(-1)?.role !== "user") throw new OperationError(400, "a conversation ends with the person's message");
+        const useKnowledge = (wanted?.enabled ?? byDefault) && sources.length > 0;
+        const tags = wanted?.tags ?? (promptTags.length ? promptTags : undefined);
+        // Searched with everything the person wrote: "shorter, please" alone finds nothing, the question before it does.
+        const query = messages
+          .filter((m) => m.role === "user")
+          .map((m) => m.content)
+          .join("\n")
+          .slice(-2000);
+        const [knowledge, context] = await Promise.all([
+          useKnowledge ? gather(call, { query, language, ...(tags ? { tags } : {}), ...(wanted?.refs ? { refs: wanted.refs } : {}) }) : Promise.resolve([]),
+          refs?.length ? contextOf(call, { refs, language }).then(merged) : Promise.resolve([]),
+        ]);
+        const { t, allowCloud, context: usage } = prepare(call, task);
+        try {
+          const d = await assistant.chat(t, { language, messages, context, knowledge }, { allowCloud, context: usage });
+          return {
+            text: d.text,
+            provider: d.provider,
+            model: d.model,
+            kind: d.kind,
+            ms: d.ms,
+            sources: knowledge.map(toSource),
+            general: useKnowledge && !knowledge.length,
+            context: context.map(toContextRef),
+          };
+        } catch (error) {
+          throw asOperationError(error);
+        }
+      }
+
+      const L = (en: string, cs: string): Label => ({ en, cs });
+      const automation = defineAutomation<Caller>({
+        actions: {
+          write: {
+            label: L("Write with AI (draft, summary, digest)", "Napsat s AI (koncept, shrnutí, přehled)"),
+            params: [
+              {
+                key: "prompt",
+                label: L("Prompt", "Pokyn"),
+                kind: "choice",
+                choices: (call) => [
+                  { value: "assistant", label: { en: pick(assistantName, "en"), ...assistantName } },
+                  ...Object.entries(options.tasks).map(([key, t]) => ({ value: `task:${key}`, label: t.label })),
+                  ...db
+                    .select()
+                    .from(aiPrompt)
+                    .where(and(eq(aiPrompt.orgId, orgOf(call)), isNull(aiPrompt.ownerId)))
+                    .all()
+                    .map((row) => ({ value: `prompt:${row.id}`, label: row.name })),
+                ],
+              },
+              {
+                key: "instruction",
+                label: L("What to write", "Co napsat"),
+                kind: "longText",
+                required: true,
+                help: L(
+                  "E.g. “A friendly reminder that {title} is overdue.” Fields from the event fill in.",
+                  "Např. „Přátelská připomínka, že {title} je po termínu.“ Pole z události se doplní.",
+                ),
+              },
+              {
+                key: "about",
+                label: L("About (record)", "O čem (záznam)"),
+                kind: "ref",
+                help: L("E.g. {ref}: what the records say about it goes along.", "Např. {ref}: přidá se, co o něm říkají záznamy."),
+              },
+              { key: "knowledge", label: L("Use the knowledge base", "Použít znalostní bázi"), kind: "boolean" },
+            ],
+            returns: [{ path: "text", label: L("The text", "Text"), kind: "longText" }],
+            run: async (call, p, { language }) => {
+              const answer = await converse(call, {
+                prompt: typeof p.prompt === "string" ? p.prompt : "assistant",
+                language,
+                messages: [{ role: "user", content: String(p.instruction).slice(0, 8000) }],
+                ...(p.about ? { context: [String(p.about)] } : {}),
+                ...(p.knowledge === undefined ? {} : { knowledge: { enabled: p.knowledge === true } }),
+              });
+              return { text: answer.text };
+            },
+          },
+        },
+      });
+
       ctx.privacy.handle("user", {
         export: (_call, userId) => {
           const n = db.select({ id: aiUsage.id }).from(aiUsage).where(eq(aiUsage.userId, userId)).all().length;
@@ -287,6 +376,7 @@ export function createAiServer(options: AiOptions) {
 
       return {
         queries: {
+          automation: automation.catalog,
           status: (call) => {
             const s = settingsOf(orgOf(call));
             return {
@@ -380,38 +470,8 @@ export function createAiServer(options: AiOptions) {
               throw asOperationError(error);
             }
           },
-          chat: async (call, { prompt, language, messages, context: refs, knowledge: wanted }) => {
-            const { task, knowledge: byDefault, tags: promptTags } = promptTask(call, prompt);
-            if (messages.at(-1)?.role !== "user") throw new OperationError(400, "a conversation ends with the person's message");
-            const useKnowledge = (wanted?.enabled ?? byDefault) && sources.length > 0;
-            const tags = wanted?.tags ?? (promptTags.length ? promptTags : undefined);
-            // Searched with everything the person wrote: "shorter, please" alone finds nothing, the question before it does.
-            const query = messages
-              .filter((m) => m.role === "user")
-              .map((m) => m.content)
-              .join("\n")
-              .slice(-2000);
-            const [knowledge, context] = await Promise.all([
-              useKnowledge ? gather(call, { query, language, ...(tags ? { tags } : {}), ...(wanted?.refs ? { refs: wanted.refs } : {}) }) : Promise.resolve([]),
-              refs?.length ? contextOf(call, { refs, language }).then(merged) : Promise.resolve([]),
-            ]);
-            const { t, allowCloud, context: usage } = prepare(call, task);
-            try {
-              const d = await assistant.chat(t, { language, messages, context, knowledge }, { allowCloud, context: usage });
-              return {
-                text: d.text,
-                provider: d.provider,
-                model: d.model,
-                kind: d.kind,
-                ms: d.ms,
-                sources: knowledge.map(toSource),
-                general: useKnowledge && !knowledge.length,
-                context: context.map(toContextRef),
-              };
-            } catch (error) {
-              throw asOperationError(error);
-            }
-          },
+          chat: (call, input) => converse(call, input),
+          automate: automation.automate,
           savePrompt: async (call, { id, name, description = "", system, scope, knowledge = false, tags = [] }) => {
             if (scope === "org") await manager(call);
             const orgId = orgOf(call);

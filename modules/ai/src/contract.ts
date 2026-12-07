@@ -1,4 +1,5 @@
 import { component, defineContract } from "@hakeee/module-host";
+import { automateCommand, automationQuery } from "@hakeee/module-kit/automation";
 import { z } from "zod";
 
 export const draftInput = z.object({
@@ -182,10 +183,12 @@ export interface AskKnowledgeProps {
  */
 export const aiContract = defineContract({
   id: "ai",
-  version: 1,
+  version: 2,
   /** Changing the org's AI settings and consent, and reading usage. */
   actions: ["manage"],
   queries: {
+    /** For rules (`createRulesServer({ automation: [aiContract] })`): writing a text with a prompt, about the event's record. */
+    automation: automationQuery,
     status: {
       input: z.object({}),
       output: z.object({
@@ -270,6 +273,8 @@ export const aiContract = defineContract({
      * messages, then the turns. Answers cite passages like ask's.
      */
     chat: { input: chatInput, output: chatDto, vault: false },
+    /** Rules' actions: write with AI (a draft, a summary, a digest), as the automation account; the text goes to the next action as `{last.text}`. */
+    automate: automateCommand,
     savePrompt: { input: savePromptInput, output: promptDto, vault: false },
     removePrompt: { input: z.object({ id: z.number().int() }), output: z.object({ ok: z.literal(true) }), vault: false },
     saveSettings: {
