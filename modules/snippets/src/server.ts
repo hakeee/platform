@@ -1,7 +1,8 @@
-import { OperationError } from "@hakeee/module-host";
+import { OperationError, type Client } from "@hakeee/module-host";
 import { defineServerModule, type Caller } from "@hakeee/module-host/server";
 import { iso, json, refOf, resolveOptions, type ModuleOptions } from "@hakeee/module-kit";
-import { rankPassages } from "@hakeee/module-kit/knowledge";
+import { defineAutomation, type Label } from "@hakeee/module-kit/automation";
+import { rankPassages, type ContextItem } from "@hakeee/module-kit/knowledge";
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { blocksToText, textToBlocks, type Block } from "./blocks.js";
@@ -16,6 +17,8 @@ type Content = Record<string, Block[]>;
 /** The page's blocks; pages saved before blocks existed are read from their text. */
 const contentOf = (r: Pick<Row, "content" | "body">): Content =>
   r.content ? json<Content>(r.content, {}) : Object.fromEntries(Object.entries(json<Text>(r.body, {})).map(([lang, text]) => [lang, textToBlocks(text)]));
+
+const L = (en: string, cs: string): Label => ({ en, cs });
 
 /** A title in `language`, else any it has. */
 const titleIn = (title: Text, language?: string) => (language && title[language]?.trim()) || Object.values(title).find((t) => t.trim()) || "";
@@ -108,6 +111,62 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
           throw new OperationError(403, "only people who manage the shared library can change it");
       };
       const changed = (call: Caller) => ctx.emit(call, "changed", {});
+      const facts = (call: Caller, r: Row) => ({
+        orgId: r.orgId ?? orgOf(call),
+        pageId: r.id,
+        ref: refOf("snippet", r.id),
+        title: titleIn(json<Text>(r.title, {})),
+        tags: json<string[]>(r.tags, []),
+        shared: r.orgId === null,
+        by: call.userId,
+        day: iso(r.updatedAt).slice(0, 10),
+        at: r.updatedAt,
+      });
+      const PAGE_FIELDS = [
+        { path: "title", label: L("Title", "Název") },
+        { path: "tags", label: L("Tags", "Štítky") },
+        { path: "shared", label: L("In the shared library", "Ve sdílené knihovně"), kind: "boolean" as const },
+        { path: "by", label: L("By", "Kdo"), kind: "person" as const },
+        { path: "ref", label: L("The page", "Stránka"), kind: "ref" as const },
+      ];
+      const automation = defineAutomation<Caller>({
+        triggers: {
+          created: { label: L("A page is created", "Vznikne stránka"), fields: PAGE_FIELDS, idFrom: ["pageId"] },
+          updated: {
+            label: L("A page is changed (once a day per page)", "Stránka se změní (jednou denně za stránku)"),
+            fields: PAGE_FIELDS,
+            idFrom: ["pageId", "day"],
+          },
+        },
+        actions: {
+          create: {
+            label: L("Create a page", "Vytvořit stránku"),
+            params: [
+              { key: "title", label: L("Title", "Název"), kind: "text", required: true },
+              { key: "text", label: L("Text", "Text"), kind: "longText" },
+              { key: "tags", label: L("Tags (comma separated)", "Štítky (oddělené čárkou)"), kind: "text" },
+            ],
+            returns: [{ path: "ref", label: L("The new page", "Nová stránka"), kind: "ref" }],
+            run: async (call, p, { language }) => {
+              const self = (ctx.use as unknown as (c: typeof snippetsContract) => Client<typeof snippetsContract>)(snippetsContract);
+              const page = await self.commands.create(call, {
+                title: { [language]: String(p.title).slice(0, 200) },
+                ...(p.text ? { body: { [language]: String(p.text).slice(0, 10_000) } } : {}),
+                ...(p.tags
+                  ? {
+                      tags: String(p.tags)
+                        .split(",")
+                        .map((t) => t.trim().slice(0, 40))
+                        .filter(Boolean)
+                        .slice(0, 20),
+                    }
+                  : {}),
+              });
+              return { ref: refOf("snippet", page.id), pageId: page.id };
+            },
+          },
+        },
+      });
 
       /** Page titles (in `language` when they have it), to write `[[page:id]]` links out as text. */
       const titles = (rows: readonly Row[], language?: string) => {
@@ -193,6 +252,32 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
               .filter((s) => (!tag || s.tags.includes(tag)) && (!search || matches(s, search)))
               .sort((a, b) => Number(a.shared) - Number(b.shared) || a.sort - b.sort || a.id - b.id);
           },
+          automation: automation.catalog,
+          context: (call, { refs = [], query, language, limit = 10 }): ContextItem[] => {
+            const rows = visibleRows(call).filter((r) => !r.archived);
+            if (query !== undefined && !refs.length) {
+              const q = query.trim().toLowerCase();
+              return rows
+                .filter((r) => Object.values(json<Text>(r.title, {})).some((t) => t.toLowerCase().includes(q)))
+                .slice(0, limit)
+                .map((r) => ({ ref: refOf("snippet", r.id), title: titleIn(json<Text>(r.title, {}), language), facts: {}, text: "", link: null }));
+            }
+            const wanted = new Set(refs);
+            return rows
+              .filter((r) => wanted.has(refOf("snippet", r.id)))
+              .map((r) => {
+                const content = contentOf(r);
+                const lang = content[language]?.length ? language : (Object.keys(content).find((l) => content[l]!.length) ?? language);
+                const text = blocksToText(content[lang] ?? [], titles(rows, lang));
+                return {
+                  ref: refOf("snippet", r.id),
+                  title: titleIn(json<Text>(r.title, {}), language),
+                  facts: { [language === "cs" ? "štítky" : "tags"]: json<string[]>(r.tags, []).join(", ") || null },
+                  text: text.length > 2000 ? `${text.slice(0, 2000)}…` : text,
+                  link: { module: "snippets", page: "page", params: { id: r.id } },
+                };
+              });
+          },
           knowledge: (call, { query, language, limit, tags, refs }) => {
             const rows = visibleRows(call).filter((r) => !r.archived);
             const wanted = refs && new Set(refs);
@@ -241,6 +326,7 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
               .returning()
               .get();
             await changed(call);
+            await ctx.emit(call, "created", facts(call, row));
             return dtoOf(call, row.id);
           },
           update: async (call, { id, title, body, content, tags, sort, icon }) => {
@@ -259,6 +345,7 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
               .where(eq(snippetsSnippet.id, id))
               .run();
             await changed(call);
+            await ctx.emit(call, "updated", facts(call, db.select().from(snippetsSnippet).where(eq(snippetsSnippet.id, id)).get()!));
             return dtoOf(call, id);
           },
           setArchived: async (call, { id, archived }) => {
@@ -272,6 +359,7 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
             await changed(call);
             return dtoOf(call, id);
           },
+          automate: automation.automate,
           move: async (call, { id, shared }) => {
             const row = visible(call, id);
             if (!(await ctx.can(call, "snippets:manageShared"))) throw new OperationError(403, "moving pages needs snippets:manageShared");

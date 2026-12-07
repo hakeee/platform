@@ -1,6 +1,7 @@
 import { component, defineContract } from "@hakeee/module-host";
 import { z } from "zod";
-import { knowledgeQuery } from "@hakeee/module-kit/knowledge";
+import { automateCommand, automationQuery } from "@hakeee/module-kit/automation";
+import { contextQuery, knowledgeQuery } from "@hakeee/module-kit/knowledge";
 import { blocksSchema } from "./blocks.js";
 
 export { BLOCK_TYPES, blockSchema, type Block, type BlockType } from "./blocks.js";
@@ -66,9 +67,24 @@ const fields = {
  * (the topics of a lesson note, standard replies). Pages are archived, never
  * deleted, and whatever was written with one keeps its text.
  */
+/** What page events say. */
+export const pageFacts = z.object({
+  orgId: z.number(),
+  pageId: z.number(),
+  /** `snippet:<id>`. */
+  ref: z.string(),
+  title: z.string(),
+  tags: z.array(z.string()),
+  shared: z.boolean(),
+  by: z.number(),
+  /** The day it happened (`YYYY-MM-DD`). */
+  day: z.string(),
+  at: z.number(),
+});
+
 export const snippetsContract = defineContract({
   id: "snippets",
-  version: 1,
+  version: 2,
   /** Writing to the shared library (and moving snippets into or out of it). */
   actions: ["manageShared"],
   queries: {
@@ -83,6 +99,10 @@ export const snippetsContract = defineContract({
      * knowledge source for the ai module: `createAiServer({ knowledge: [snippetsContract] })`).
      */
     knowledge: knowledgeQuery,
+    /** For AI conversations (`createAiServer({ context: [snippetsContract] })`): a page's text (`snippet:<id>`); with `query`, pages by title. */
+    context: contextQuery,
+    /** For rules (`createRulesServer({ automation: [snippetsContract] })`): pages created or changed, and creating a page. */
+    automation: automationQuery,
   },
   commands: {
     /** A page; under `parentId` (in its library) if given. Text as `content` blocks or plain `body` (made into blocks). */
@@ -112,6 +132,8 @@ export const snippetsContract = defineContract({
     /** A copy next to it (without subpages). */
     duplicate: { input: z.object({ id: z.number() }), output: snippetDto, vault: false },
     setFavorite: { input: z.object({ id: z.number(), favorite: z.boolean() }), output: snippetDto, vault: false },
+    /** Rules' actions: create a page. */
+    automate: automateCommand,
   },
   pages: {
     /** The pages: a tree of the org's and the shared library, favourites, recent and archived. From `@hakeee/module-snippets/web`. */
@@ -125,5 +147,9 @@ export const snippetsContract = defineContract({
   },
   events: {
     changed: { payload: z.object({}), live: true, invalidates: ["list"] },
+    /** A page was created. */
+    created: pageFacts,
+    /** A page was saved (the editor saves as people type: `day` lets a rule run once a day per page). */
+    updated: pageFacts,
   },
 });

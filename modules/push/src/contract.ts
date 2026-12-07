@@ -1,4 +1,5 @@
 import { component, defineContract } from "@hakeee/module-host";
+import { automateCommand, automationQuery } from "@hakeee/module-kit/automation";
 import { z } from "zod";
 
 export const subscription = z.object({
@@ -23,12 +24,14 @@ export interface PushToggleProps {
  */
 export const pushContract = defineContract({
   id: "push",
-  version: 1,
+  version: 2,
   queries: {
     /** The VAPID public key the browser subscribes with. */
     publicKey: { input: z.object({}), output: z.object({ key: z.string() }), vault: false },
     /** How many browsers the caller has subscribed. */
     mine: { input: z.object({}), output: z.object({ devices: z.number() }), vault: false },
+    /** For rules (`createRulesServer({ automation: [pushContract] })`): notifying people. */
+    automation: automationQuery,
   },
   commands: {
     subscribe: { input: subscription, output: z.object({ devices: z.number() }), vault: false },
@@ -46,6 +49,8 @@ export const pushContract = defineContract({
       vault: false,
       serverOnly: true,
     },
+    /** Rules' actions: notify people's browsers. */
+    automate: automateCommand,
   },
   components: {
     /**

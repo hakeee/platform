@@ -166,3 +166,31 @@ describe("blocks", () => {
     ).toEqual([4, 7, 9]);
   });
 });
+
+describe("snippets for rules and AI", () => {
+  it("announces new and changed pages, creates pages, and gives AI a page's text", async () => {
+    const { snippets, as } = setup();
+    const page = await snippets.commands.create(as(2, 1), { title: { en: "Hall rules" }, body: { en: "Shoes off.\n\nNo food." }, tags: ["hall"] });
+    const catalog = await snippets.queries.automation(as(2, 1), { language: "en" });
+    expect(catalog.triggers.map((t) => [t.key, t.idFrom])).toEqual([
+      ["created", ["pageId"]],
+      ["updated", ["pageId", "day"]],
+    ]);
+    const { result } = await snippets.commands.automate(as(2, 1), {
+      action: "create",
+      params: { title: "Minutes 2026-12-07", text: "Decided: new mats.", tags: "minutes, board" },
+      payload: {},
+      language: "cs",
+      ruleId: 1,
+    });
+    const created = (await snippets.queries.list(as(2, 1), { tag: "minutes" }))[0]!;
+    expect(result).toEqual({ ref: `snippet:${created.id}`, pageId: created.id });
+    expect(created).toMatchObject({ title: { cs: "Minutes 2026-12-07" }, tags: ["minutes", "board"] });
+
+    const [item] = await snippets.queries.context(as(3, 1), { refs: [`snippet:${page.id}`], language: "en" });
+    expect(item).toMatchObject({ title: "Hall rules", facts: { tags: "hall" } });
+    expect(item!.text).toContain("Shoes off.");
+    expect((await snippets.queries.context(as(3, 1), { query: "hall", language: "en" })).map((i) => i.ref)).toEqual([`snippet:${page.id}`]);
+    expect(await snippets.queries.context(as(3, 2), { refs: [`snippet:${page.id}`], language: "en" })).toEqual([]);
+  });
+});

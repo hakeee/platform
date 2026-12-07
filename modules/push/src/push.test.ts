@@ -55,3 +55,23 @@ describe("push", () => {
     expect(await push.queries.mine(as(1), {})).toEqual({ devices: 0 });
   });
 });
+
+describe("push for rules", () => {
+  it("notifies people's browsers as an action", async () => {
+    sent.length = 0;
+    const { push, as } = setup();
+    await push.commands.subscribe(as(3), { endpoint: "https://fcm.googleapis.com/fcm/send/rule", keys });
+    expect((await push.queries.automation(as(1), { language: "cs" })).actions.map((a) => [a.key, a.label])).toEqual([
+      ["notify", "Upozornit lidi (v prohlížeči)"],
+    ]);
+    const { result } = await push.commands.automate(as(9), {
+      action: "notify",
+      params: { people: "3", title: "Task overdue", body: "Book the hall", url: "https://evil.example" },
+      payload: {},
+      language: "en",
+      ruleId: 1,
+    });
+    expect(result).toEqual({ sent: 1 });
+    expect(JSON.parse(sent.at(-1)!.payload)).toEqual({ title: "Task overdue", body: "Book the hall" });
+  });
+});

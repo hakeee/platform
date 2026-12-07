@@ -1,4 +1,6 @@
 import { component, defineContract } from "@hakeee/module-host";
+import { automationQuery } from "@hakeee/module-kit/automation";
+import { contextQuery } from "@hakeee/module-kit/knowledge";
 import { z } from "zod";
 
 const slug = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/, "lowercase letters, digits and dashes");
@@ -57,9 +59,21 @@ export interface OrgSwitcherProps {
  * divisions in each. Roles stay in IAM; a membership carries the app's own
  * fields (`attributes`, e.g. a contract type) and its dates.
  */
+/** What membership events say. */
+export const memberFacts = z.object({
+  orgId: z.number(),
+  /** The person: `user:<id>`. */
+  userId: z.number(),
+  divisionIds: z.array(z.number()),
+  activeFrom: z.string().nullable(),
+  activeTo: z.string().nullable(),
+  by: z.number(),
+  at: z.number(),
+});
+
 export const orgsContract = defineContract({
   id: "orgs",
-  version: 1,
+  version: 2,
   /** Reading and changing any org, not just your own memberships. */
   actions: ["manageAll"],
   queries: {
@@ -82,6 +96,14 @@ export const orgsContract = defineContract({
       vault: false,
       serverOnly: true,
     },
+    /**
+     * For AI conversations (`createAiServer({ context: [orgsContract] })`): a person's membership in the
+     * caller's org (`user:<id>`: divisions, dates, attributes) or an org (`org:<id>`: kind, divisions,
+     * members), as far as the caller may read them.
+     */
+    context: contextQuery,
+    /** For rules (`createRulesServer({ automation: [orgsContract] })`): people joining and leaving an org. */
+    automation: automationQuery,
   },
   commands: {
     create: {
@@ -144,5 +166,9 @@ export const orgsContract = defineContract({
   },
   events: {
     changed: { payload: z.object({ orgId: z.number() }), live: true, invalidates: ["mine", "get", "members"] },
+    /** Someone became a member of an org. */
+    memberAdded: memberFacts,
+    /** A membership was removed. */
+    memberRemoved: memberFacts,
   },
 });

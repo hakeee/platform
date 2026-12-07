@@ -1,6 +1,7 @@
 import { OperationError } from "@hakeee/module-host";
 import { defineServerModule, type Caller } from "@hakeee/module-host/server";
-import { json } from "@hakeee/module-kit";
+import { defaultOrgOf as orgOf, json, parseRef } from "@hakeee/module-kit";
+import { defineAutomation, type Label } from "@hakeee/module-kit/automation";
 import { and, eq, inArray } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { orgsContract, type Division, type Member, type Org } from "./contract.js";
@@ -91,6 +92,33 @@ export function createOrgsServer(options: { now?: () => number } = {}) {
         if (!memberOf(orgId, call.userId) && !(await manager(call))) throw new OperationError(404, "no such org");
       };
       const changed = (call: Caller, orgId: number) => ctx.emit(call, "changed", { orgId });
+      const facts = (call: Caller, m: { orgId: number; userId: number; divisionIds: number[]; activeFrom: string | null; activeTo: string | null }) => ({
+        orgId: m.orgId,
+        userId: m.userId,
+        divisionIds: m.divisionIds,
+        activeFrom: m.activeFrom,
+        activeTo: m.activeTo,
+        by: call.userId,
+        at: now(),
+      });
+      const L = (en: string, cs: string): Label => ({ en, cs });
+      const MEMBER_FIELDS = [
+        { path: "userId", label: L("The person", "Osoba"), kind: "person" as const },
+        { path: "divisionIds", label: L("Divisions", "Divize") },
+        { path: "activeFrom", label: L("Active from", "Platí od") },
+        { path: "activeTo", label: L("Active until", "Platí do") },
+        { path: "by", label: L("Changed by", "Změnil(a)"), kind: "person" as const },
+      ];
+      const automation = defineAutomation<Caller>({
+        triggers: {
+          memberAdded: { label: L("Someone joins the organization", "Někdo se stane členem organizace"), fields: MEMBER_FIELDS, idFrom: ["userId", "at"] },
+          memberRemoved: {
+            label: L("Someone leaves the organization", "Někdo přestane být členem organizace"),
+            fields: MEMBER_FIELDS,
+            idFrom: ["userId", "at"],
+          },
+        },
+      });
 
       ctx.privacy.handle("user", {
         export: (_call, userId) => {
@@ -125,6 +153,52 @@ export function createOrgsServer(options: { now?: () => number } = {}) {
             return membersWhere(eq(orgsMember.orgId, orgId)).filter(
               (m) => (divisionId === undefined || m.divisionIds.length === 0 || m.divisionIds.includes(divisionId)) && (!date || activeOn(m, date)),
             );
+          },
+          automation: automation.catalog,
+          context: async (call, { refs = [], language }) => {
+            const cs = language === "cs";
+            const items = [];
+            for (const ref of new Set(refs)) {
+              const r = parseRef(ref);
+              if (!r || !/^\d+$/.test(r.id)) continue;
+              if (r.type === "user") {
+                const orgId = orgOf(call);
+                if (!memberOf(orgId, call.userId) && !(await manager(call))) continue;
+                const m = memberOf(orgId, Number(r.id));
+                if (!m) continue;
+                const org = orgOrThrow(orgId);
+                const divisions = m.divisionIds.map((d) => org.divisions.find((x) => x.id === d)).filter((d) => !!d);
+                items.push({
+                  ref,
+                  title: cs ? `Člen ${org.name}` : `Member of ${org.name}`,
+                  facts: {
+                    [cs ? "divize" : "divisions"]: divisions.map((d) => d.name[language] ?? Object.values(d.name)[0] ?? "").join(", ") || null,
+                    [cs ? "od" : "from"]: m.activeFrom,
+                    [cs ? "do" : "until"]: m.activeTo,
+                    ...Object.fromEntries(Object.entries(m.attributes).map(([k, v]) => [k, typeof v === "boolean" ? String(v) : v])),
+                  },
+                  text: "",
+                  link: null,
+                });
+              } else if (r.type === "org") {
+                const orgId = Number(r.id);
+                if (!memberOf(orgId, call.userId) && !(await manager(call))) continue;
+                const org = orgsByIds([orgId])[0];
+                if (!org) continue;
+                items.push({
+                  ref,
+                  title: org.name,
+                  facts: {
+                    [cs ? "druh" : "kind"]: org.kind,
+                    [cs ? "členů" : "members"]: membersWhere(eq(orgsMember.orgId, orgId)).length,
+                    [cs ? "divize" : "divisions"]: org.divisions.map((d) => d.name[language] ?? Object.values(d.name)[0] ?? "").join(", ") || null,
+                  },
+                  text: "",
+                  link: { module: "orgs", page: "detail", params: { orgId } },
+                });
+              }
+            }
+            return items;
           },
           membership: (_call, { orgId, userId, activeOn: date }) => {
             const m = memberOf(orgId, userId);
@@ -216,15 +290,19 @@ export function createOrgsServer(options: { now?: () => number } = {}) {
               for (const divisionId of new Set(divisionIds)) db.insert(orgsMemberDivision).values({ memberId, orgId, divisionId }).run();
             }
             await changed(call, orgId);
-            return memberOf(orgId, userId)!;
+            const saved = memberOf(orgId, userId)!;
+            if (!existing) await ctx.emit(call, "memberAdded", facts(call, saved));
+            return saved;
           },
           removeMember: async (call, { orgId, userId }) => {
+            const before = memberOf(orgId, userId);
             const removed =
               db
                 .delete(orgsMember)
                 .where(and(eq(orgsMember.orgId, orgId), eq(orgsMember.userId, userId)))
                 .run().changes > 0;
             if (removed) await changed(call, orgId);
+            if (removed && before) await ctx.emit(call, "memberRemoved", facts(call, before));
             return { removed };
           },
         },

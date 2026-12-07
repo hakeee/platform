@@ -59,3 +59,42 @@ describe("orgs", () => {
     expect(await orgs.queries.mine(as(2), {})).toEqual([]);
   });
 });
+
+describe("orgs for rules and AI", () => {
+  it("announces people joining and leaving, and tells AI about a member and an org", async () => {
+    const { orgs, as } = setup();
+    const a = await orgs.commands.create(as(1), { slug: "a", name: "A s.r.o." });
+    const centre = await orgs.commands.saveDivision(as(1), { orgId: a.id, name: { en: "Training centre", cs: "Výcvikové centrum" } });
+    await orgs.commands.saveMember(as(1), { orgId: a.id, userId: 2, divisionIds: [centre.id], attributes: { contract: "DPP" } });
+    expect((await orgs.queries.automation(as(1), { language: "en" })).triggers.map((t) => t.key)).toEqual(["memberAdded", "memberRemoved"]);
+
+    const [member] = await orgs.queries.context(as(2, a.id), { refs: ["user:2"], language: "cs" });
+    expect(member).toMatchObject({ ref: "user:2", title: "Člen A s.r.o.", facts: { divize: "Výcvikové centrum", contract: "DPP" } });
+    const [org] = await orgs.queries.context(as(2, a.id), { refs: [`org:${a.id}`], language: "en" });
+    expect(org).toMatchObject({ title: "A s.r.o.", facts: { members: 1, divisions: "Training centre" } });
+    // Someone outside the org learns nothing.
+    expect(await orgs.queries.context(as(3, a.id), { refs: ["user:2", `org:${a.id}`], language: "en" })).toEqual([]);
+  });
+});
+
+describe("membership events", () => {
+  it("fires memberAdded once per new membership and memberRemoved when it goes", async () => {
+    const { defineServerModule } = await import("@hakeee/module-host/server");
+    const heard: string[] = [];
+    const listener = defineServerModule({
+      id: "listener",
+      requires: [orgsContract],
+      setup: (ctx) => {
+        ctx.on(orgsContract, "memberAdded", (_c, p) => void heard.push(`added ${p.userId} to ${p.orgId}`));
+        ctx.on(orgsContract, "memberRemoved", (_c, p) => void heard.push(`removed ${p.userId} from ${p.orgId}`));
+      },
+    });
+    const t = createTestHost([createOrgsServer(), listener], { authorize: authorize as never });
+    const orgs = t.host.client(orgsContract);
+    const a = await orgs.commands.create(t.as(1), { slug: "a", name: "A" });
+    await orgs.commands.saveMember(t.as(1), { orgId: a.id, userId: 2 });
+    await orgs.commands.saveMember(t.as(1), { orgId: a.id, userId: 2, activeTo: "2027-01-01" });
+    await orgs.commands.removeMember(t.as(1), { orgId: a.id, userId: 2 });
+    expect(heard).toEqual([`added 2 to ${a.id}`, `removed 2 from ${a.id}`]);
+  });
+});

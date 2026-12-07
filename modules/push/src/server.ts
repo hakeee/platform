@@ -1,5 +1,6 @@
 import { OperationError } from "@hakeee/module-host";
-import { defineServerModule } from "@hakeee/module-host/server";
+import { defineServerModule, type Caller } from "@hakeee/module-host/server";
+import { defineAutomation, type Label } from "@hakeee/module-kit/automation";
 import { and, eq, inArray } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { generateVAPIDKeys, sendNotification } from "web-push";
@@ -50,6 +51,31 @@ export function createPushServer(options: PushOptions) {
     migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)),
     implement: (ctx) => {
       const { db } = ctx;
+      const L = (en: string, cs: string): Label => ({ en, cs });
+      const automation = defineAutomation<Caller>({
+        actions: {
+          notify: {
+            label: L("Notify people (their browsers)", "Upozornit lidi (v prohlížeči)"),
+            params: [
+              { key: "people", label: L("People", "Komu"), kind: "people", required: true },
+              { key: "title", label: L("Title", "Nadpis"), kind: "text", required: true },
+              { key: "body", label: L("Text", "Text"), kind: "longText" },
+              { key: "url", label: L("Link (a path in the app)", "Odkaz (cesta v aplikaci)"), kind: "text" },
+            ],
+            returns: [{ path: "sent", label: L("Browsers reached", "Zasažené prohlížeče"), kind: "number" }],
+            run: async (_call, p) => {
+              const url = typeof p.url === "string" && p.url.startsWith("/") ? p.url : undefined;
+              const result = await notify({
+                userIds: (p.people as number[]).slice(0, 1000),
+                title: String(p.title).slice(0, 120),
+                body: String(p.body ?? "").slice(0, 500),
+                ...(url ? { url: url.slice(0, 500) } : {}),
+              });
+              return { sent: result.sent };
+            },
+          },
+        },
+      });
       let keys = options.vapid;
       let sender: PushSender | undefined;
       const ready = () => {
@@ -84,6 +110,7 @@ export function createPushServer(options: PushOptions) {
 
       return {
         queries: {
+          automation: automation.catalog,
           publicKey: () => ({ key: ready().keys.publicKey }),
           mine: (call) => ({ devices: devices(call.userId) }),
         },
@@ -103,28 +130,30 @@ export function createPushServer(options: PushOptions) {
               .run();
             return { devices: devices(call.userId) };
           },
-          notify: async (_call, { userIds, title, body, url, tag }) => {
-            const { sender } = ready();
-            const subs = db.select().from(pushSubscription).where(inArray(pushSubscription.userId, userIds)).all();
-            const payload = JSON.stringify({ title, body, ...(url ? { url } : {}), ...(tag ? { tag } : {}) });
-            const result = { sent: 0, removed: 0, failed: 0 };
-            for (const s of subs) {
-              try {
-                await sender.send({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload);
-                db.update(pushSubscription).set({ lastOkAt: now() }).where(eq(pushSubscription.id, s.id)).run();
-                result.sent++;
-              } catch (error) {
-                const status = (error as { statusCode?: number }).statusCode;
-                if (status === 404 || status === 410) {
-                  db.delete(pushSubscription).where(eq(pushSubscription.id, s.id)).run();
-                  result.removed++;
-                } else result.failed++;
-              }
-            }
-            return result;
-          },
+          automate: automation.automate,
+          notify: (_call, input) => notify(input),
         },
       };
+      async function notify({ userIds, title, body, url, tag }: { userIds: number[]; title: string; body: string; url?: string; tag?: string }) {
+        const { sender } = ready();
+        const subs = db.select().from(pushSubscription).where(inArray(pushSubscription.userId, userIds)).all();
+        const payload = JSON.stringify({ title, body, ...(url ? { url } : {}), ...(tag ? { tag } : {}) });
+        const result = { sent: 0, removed: 0, failed: 0 };
+        for (const s of subs) {
+          try {
+            await sender.send({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload);
+            db.update(pushSubscription).set({ lastOkAt: now() }).where(eq(pushSubscription.id, s.id)).run();
+            result.sent++;
+          } catch (error) {
+            const status = (error as { statusCode?: number }).statusCode;
+            if (status === 404 || status === 410) {
+              db.delete(pushSubscription).where(eq(pushSubscription.id, s.id)).run();
+              result.removed++;
+            } else result.failed++;
+          }
+        }
+        return result;
+      }
     },
   });
 }
