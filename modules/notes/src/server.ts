@@ -1,6 +1,7 @@
-import { OperationError } from "@hakeee/module-host";
+import { OperationError, type Client } from "@hakeee/module-host";
 import { defineServerModule, type CallContext, type Caller } from "@hakeee/module-host/server";
 import { iso, isoOrNull, json, parseRef, resolveOptions, type ModuleOptions, type RefAccess } from "@hakeee/module-kit";
+import { defineAutomation, type Label } from "@hakeee/module-kit/automation";
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { notesContract, type Note, type TargetSummary } from "./contract.js";
@@ -9,6 +10,7 @@ import * as schema from "./schema.js";
 const { notesNote } = schema;
 type Row = typeof notesNote.$inferSelect;
 const CONTEXT = "notes:note";
+const L = (en: string, cs: string): Label => ({ en, cs });
 
 export interface NotesOptions extends ModuleOptions {
   /**
@@ -70,6 +72,69 @@ export function createNotesServer(options: NotesOptions) {
         if (row.authorId !== call.userId && !(await ctx.can(call, "notes:manageAll"))) throw new OperationError(403, "only the author can change this note");
       };
       const changed = (call: Caller, target: string) => ctx.emit(call, "changed", { target });
+      const facts = (r: Row) => ({
+        orgId: r.orgId,
+        noteId: r.id,
+        target: r.target,
+        targetType: parseRef(r.target)?.type ?? "",
+        visibility: r.visibility as "staff" | "client",
+        status: r.status,
+        authorId: r.authorId ?? 0,
+        text: r.text ?? "",
+        at: r.updatedAt,
+      });
+      const self = () => (ctx.use as unknown as (c: typeof notesContract) => Client<typeof notesContract>)(notesContract);
+      const NOTE_FIELDS = [
+        { path: "target", label: L("The record", "Záznam"), kind: "ref" as const },
+        { path: "targetType", label: L("Kind of record", "Druh záznamu") },
+        { path: "visibility", label: L("Who it's for (staff, client)", "Pro koho (staff, client)") },
+        { path: "status", label: L("Status (draft, final)", "Stav (draft, final)") },
+        { path: "authorId", label: L("Author", "Autor"), kind: "person" as const },
+        { path: "text", label: L("Text", "Text") },
+      ];
+      const automation = defineAutomation<Caller>({
+        triggers: {
+          added: { label: L("A note is written (shared)", "Vznikne poznámka (sdílená)"), fields: NOTE_FIELDS, idFrom: ["noteId"] },
+          finalized: { label: L("A note is finished (final)", "Poznámka je hotová (finální)"), fields: NOTE_FIELDS, idFrom: ["noteId"] },
+        },
+        actions: {
+          add: {
+            label: L("Add a note to a record", "Přidat poznámku k záznamu"),
+            params: [
+              { key: "target", label: L("Record", "Záznam"), kind: "ref", required: true },
+              { key: "text", label: L("Text", "Text"), kind: "longText", required: true },
+              {
+                key: "visibility",
+                label: L("For", "Pro"),
+                kind: "choice",
+                choices: [
+                  { value: "staff", label: L("Staff", "Tým") },
+                  { value: "client", label: L("The client too", "I klienta") },
+                ],
+              },
+              {
+                key: "status",
+                label: L("Status", "Stav"),
+                kind: "choice",
+                choices: [
+                  { value: "final", label: L("Final", "Finální") },
+                  { value: "draft", label: L("Draft", "Koncept") },
+                ],
+              },
+            ],
+            returns: [{ path: "noteId", label: L("The note", "Poznámka"), kind: "number" }],
+            run: async (call, p) => {
+              const note = await self().commands.add(call, {
+                target: String(p.target),
+                text: String(p.text).slice(0, 20_000),
+                visibility: p.visibility === "client" ? "client" : "staff",
+                status: p.status === "draft" ? "draft" : "final",
+              });
+              return { noteId: note.id };
+            },
+          },
+        },
+      });
 
       ctx.privacy.handle("client", {
         export: (call, clientId) => {
@@ -133,6 +198,7 @@ export function createNotesServer(options: NotesOptions) {
                   .all()
                   .map((r) => ({ id: r.id, text: call.vault.decryptString(CONTEXT, r.ciphertext!) }))
               : [],
+          automation: automation.catalog,
           context: async (call, { refs = [], language }) => {
             const items = [];
             for (const target of new Set(refs)) {
@@ -196,6 +262,8 @@ export function createNotesServer(options: NotesOptions) {
               .returning()
               .get();
             await changed(call, target);
+            await ctx.emit(call, "added", facts(row));
+            if (row.status === "final") await ctx.emit(call, "finalized", facts(row));
             return shared(row);
           },
           addPrivate: async (call: CallContext, { target, text }) => {
@@ -238,6 +306,7 @@ export function createNotesServer(options: NotesOptions) {
               .returning()
               .get();
             await changed(call, row.target);
+            if (row.status === "draft" && updated.status === "final") await ctx.emit(call, "finalized", facts(updated));
             return shared(updated);
           },
           setPrivateText: async (call: CallContext, { id, text }) => {
@@ -259,6 +328,7 @@ export function createNotesServer(options: NotesOptions) {
             await changed(call, row.target);
             return { removed: true };
           },
+          automate: automation.automate,
           markSent: async (call, { id }) => {
             const row = await noteFor(call, id);
             if (row.visibility !== "client" || row.status !== "final") throw new OperationError(409, "only final notes meant for the client can be sent");

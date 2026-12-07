@@ -1,12 +1,16 @@
 import { OperationError } from "@hakeee/module-host";
 import { defineServerModule, type Caller } from "@hakeee/module-host/server";
 import { iso, parseRef, resolveOptions, type ModuleOptions, type RefAccess } from "@hakeee/module-kit";
+import { defineAutomation, type Label } from "@hakeee/module-kit/automation";
 import { and, eq, inArray } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { filesContract, type FileInfo } from "./contract.js";
+
+const L = (en: string, cs: string): Label => ({ en, cs });
+const sizeText = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} kB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 import * as schema from "./schema.js";
 
 const { filesFile, filesLink } = schema;
@@ -108,6 +112,59 @@ export function createFilesServer(options: FilesOptions) {
           rmSync(pathOf(orgId, sha), { force: true });
       };
       const changed = (call: Caller, ref: string) => ctx.emit(call, "changed", { ref });
+      const attached = (call: Caller, row: Row, ref: string) =>
+        ctx.emit(call, "attached", {
+          fileId: row.id,
+          ref,
+          refType: parseRef(ref)?.type ?? "",
+          orgId: row.orgId,
+          name: row.name,
+          mimeType: row.mimeType,
+          size: row.size,
+          by: call.userId,
+        });
+      const linkFile = async (call: Caller, id: number, ref: string) => {
+        const row = await fileFor(call, id);
+        await requireRef(call, ref, "write");
+        const added = db.insert(filesLink).values({ fileId: id, orgId: row.orgId, ref }).onConflictDoNothing().run().changes > 0;
+        if (added) await attached(call, row, ref);
+        await changed(call, ref);
+        return row;
+      };
+
+      const automation = defineAutomation<Caller>({
+        triggers: {
+          attached: {
+            label: L("A file is attached to a record", "Soubor se připojí k záznamu"),
+            fields: [
+              { path: "ref", label: L("The record", "Záznam"), kind: "ref" },
+              { path: "refType", label: L("Kind of record", "Druh záznamu") },
+              { path: "name", label: L("File name", "Název souboru") },
+              { path: "mimeType", label: L("File type", "Typ souboru") },
+              { path: "size", label: L("Size (bytes)", "Velikost (bajty)"), kind: "number" },
+              { path: "by", label: L("Attached by", "Připojil(a)"), kind: "person" },
+              { path: "fileId", label: L("The file", "Soubor"), kind: "number" },
+            ],
+            idFrom: ["fileId", "ref"],
+          },
+        },
+        actions: {
+          link: {
+            label: L("Attach a file to another record", "Připojit soubor k dalšímu záznamu"),
+            params: [
+              {
+                key: "file",
+                label: L("File", "Soubor"),
+                kind: "number",
+                required: true,
+                help: L("Usually {fileId}: the file of the event.", "Obvykle {fileId}: soubor z události."),
+              },
+              { key: "to", label: L("Record", "Záznam"), kind: "ref", required: true },
+            ],
+            run: async (call, p) => void (await linkFile(call, Number(p.file), String(p.to))),
+          },
+        },
+      });
 
       ctx.privacy.handle("client", {
         export: (_call, clientId) => {
@@ -199,6 +256,40 @@ export function createFilesServer(options: FilesOptions) {
             const row = await fileFor(call, id);
             return { name: row.name, mimeType: row.mimeType, base64: readFileSync(pathOf(row.orgId, row.sha256)).toString("base64") };
           },
+          automation: automation.catalog,
+          context: async (call, { refs = [], language }) => {
+            const cs = language === "cs";
+            const items = [];
+            for (const ref of new Set(refs)) {
+              if (!(await mayAccess(call, ref, "read"))) continue;
+              const ids = db
+                .select()
+                .from(filesLink)
+                .where(eq(filesLink.ref, ref))
+                .all()
+                .map((l) => l.fileId);
+              const rows = ids.length
+                ? db
+                    .select()
+                    .from(filesFile)
+                    .where(and(inArray(filesFile.id, ids), eq(filesFile.orgId, orgOf(call)), eq(filesFile.archived, false)))
+                    .all()
+                    .sort((a, b) => b.createdAt - a.createdAt)
+                : [];
+              if (!rows.length) continue;
+              items.push({
+                ref,
+                title: cs ? "Soubory" : "Files",
+                facts: { [cs ? "počet" : "count"]: rows.length },
+                text: rows
+                  .slice(0, 20)
+                  .map((r) => `- ${r.name} (${r.mimeType}, ${sizeText(r.size)}, ${iso(r.createdAt).slice(0, 10)})`)
+                  .join("\n"),
+                link: null,
+              });
+            }
+            return items;
+          },
           usage: (call) => {
             const orgId = orgOf(call);
             return { bytes: bytesUsed(orgId), files: db.select({ id: filesFile.id }).from(filesFile).where(eq(filesFile.orgId, orgId)).all().length, quota };
@@ -228,18 +319,12 @@ export function createFilesServer(options: FilesOptions) {
               .returning()
               .get();
             db.insert(filesLink).values({ fileId: row.id, orgId, ref }).run();
-            await ctx.emit(call, "attached", { fileId: row.id, ref, orgId, name: row.name });
+            await attached(call, row, ref);
             await changed(call, ref);
             return toDto(row);
           },
-          link: async (call, { id, ref }) => {
-            const row = await fileFor(call, id);
-            await requireRef(call, ref, "write");
-            const added = db.insert(filesLink).values({ fileId: id, orgId: row.orgId, ref }).onConflictDoNothing().run().changes > 0;
-            if (added) await ctx.emit(call, "attached", { fileId: id, ref, orgId: row.orgId, name: row.name });
-            await changed(call, ref);
-            return toDto(row);
-          },
+          link: async (call, { id, ref }) => toDto(await linkFile(call, id, ref)),
+          automate: automation.automate,
           unlink: async (call, { id, ref }) => {
             const row = await fileFor(call, id);
             await requireRef(call, ref, "write");

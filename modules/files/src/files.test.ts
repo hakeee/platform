@@ -72,3 +72,25 @@ describe("files", () => {
     expect((await files.queries.get(as(1, 1), { id: shared.id })).links).toEqual(["task:9"]);
   });
 });
+
+describe("files for rules and AI", () => {
+  it("says what was attached, attaches as the automation account, and lists files for AI", async () => {
+    const { files, as } = setup();
+    const a = await files.commands.upload(as(2, 1), { ref: "client:4", name: "contract.pdf", mimeType: "application/pdf", base64: b64("%PDF rules") });
+    const catalog = await files.queries.automation(as(2, 1), { language: "cs" });
+    expect(catalog.triggers.map((t) => [t.key, t.label])).toEqual([["attached", "Soubor se připojí k záznamu"]]);
+    expect(catalog.actions.map((x) => x.key)).toEqual(["link"]);
+
+    await files.commands.automate(as(1, 1), { action: "link", params: { file: String(a.id), to: "task:9" }, payload: {}, language: "en", ruleId: 1 });
+    expect((await files.queries.get(as(1, 1), { id: a.id })).links).toEqual(["client:4", "task:9"]);
+    // User 3 sees the file through task 9 now, but not client 5.
+    await expect(
+      files.commands.automate(as(3, 1), { action: "link", params: { file: String(a.id), to: "client:5" }, payload: {}, language: "en", ruleId: 1 }),
+    ).rejects.toThrow(/no such record/);
+
+    const [item] = await files.queries.context(as(2, 1), { refs: ["client:4", "client:5"], language: "en" });
+    expect(item).toMatchObject({ ref: "client:4", title: "Files", facts: { count: 1 } });
+    expect(item!.text).toMatch(/^- contract\.pdf \(application\/pdf, 1 kB, \d{4}-\d{2}-\d{2}\)$/);
+    expect(await files.queries.context(as(3, 1), { refs: ["client:4"], language: "en" })).toEqual([]);
+  });
+});

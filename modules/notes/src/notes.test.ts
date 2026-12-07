@@ -85,3 +85,39 @@ describe("notes", () => {
     void host;
   });
 });
+
+describe("notes for rules", () => {
+  it("announces shared notes and finished drafts, never private ones, and adds notes as the automation account", async () => {
+    const heard: string[] = [];
+    const listener = defineServerModule({
+      id: "listener",
+      requires: [notesContract],
+      setup: (ctx) => {
+        ctx.on(notesContract, "added", (_c, p) => void heard.push(`added ${p.status} ${p.text}`));
+        ctx.on(notesContract, "finalized", (_c, p) => void heard.push(`final ${p.text}`));
+      },
+    });
+    const t = createTestHost([createNotesServer({ access }), listener], { authorize: authorize as never });
+    const notes = t.host.client(notesContract);
+    t.unlock(2);
+    await notes.commands.addPrivate(t.as(2, 1), { target: "client:4", text: "Private" });
+    const draft = await notes.commands.add(t.as(2, 1), { target: "client:4", visibility: "client", status: "draft", text: "Draft" });
+    await notes.commands.add(t.as(2, 1), { target: "client:4", visibility: "staff", text: "Done" });
+    await notes.commands.update(t.as(2, 1), { id: draft.id, status: "final" });
+    expect(heard).toEqual(["added draft Draft", "added final Done", "final Done", "final Draft"]);
+
+    expect((await notes.queries.automation(t.as(2, 1), { language: "en" })).actions.map((a) => a.key)).toEqual(["add"]);
+    const { result } = await notes.commands.automate(t.as(1, 1), {
+      action: "add",
+      params: { target: "client:4", text: "From a rule", visibility: "client" },
+      payload: {},
+      language: "en",
+      ruleId: 1,
+    });
+    const added = (await notes.queries.list(t.as(1, 1), { target: "client:4" })).find((n) => n.id === result!.noteId);
+    expect(added).toMatchObject({ text: "From a rule", visibility: "client", status: "final", authorId: 1 });
+    await expect(
+      notes.commands.automate(t.as(3, 1), { action: "add", params: { target: "client:4", text: "x" }, payload: {}, language: "en", ruleId: 1 }),
+    ).rejects.toThrow(/no such record/);
+  });
+});

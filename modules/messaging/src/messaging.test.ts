@@ -128,3 +128,62 @@ describe("messaging", () => {
     expect(erased!.result).toMatchObject({ removed: 1, review: [{ ref: "message:2" }] });
   });
 });
+
+describe("messaging for rules and AI", () => {
+  it("announces sent emails and ones it gave up on, sends templates as the automation account, and lists emails for AI", async () => {
+    const heard: string[] = [];
+    const listener = defineServerModule({
+      id: "listener",
+      requires: [messagingContract],
+      setup: (ctx) => {
+        ctx.on(messagingContract, "sent", (call, p) => void heard.push(`sent ${p.to} ${p.subject} as ${call.userId} org ${p.orgId}`));
+        ctx.on(messagingContract, "failed", (_c, p) => void heard.push(`failed ${p.to} after ${p.attempts}`));
+      },
+    });
+    const { sent, transport, fail } = recorder();
+    let clock = Date.UTC(2026, 10, 30);
+    const t = createTestHost([
+      createMessagingServer({
+        templates,
+        languages: ["cs", "en"],
+        transport,
+        senderOf: () => ({ from: "info@a.example", vars: { business: "A" } }),
+        autoSend: false,
+        now: () => clock,
+      }),
+      listener,
+    ]);
+    const messaging = t.host.client(messagingContract);
+    const catalog = await messaging.queries.automation(t.as(1, 1), { language: "en" });
+    expect(catalog.actions[0]!.params[0]!.choices).toEqual([
+      { value: "invite", label: "Invite" },
+      { value: "note", label: "Lesson note" },
+    ]);
+
+    const { result } = await messaging.commands.automate(t.as(9, 1), {
+      action: "send",
+      params: { template: "note", to: "jana@example.com", vars: "name = Jana\nnote = Great work", about: "client:4" },
+      payload: {},
+      language: "cs",
+      ruleId: 1,
+    });
+    expect(result).toEqual({ messageId: expect.any(Number) });
+    await messaging.commands.deliver(t.as(9, 1), {});
+    expect(sent.map((e) => [e.to, e.subject, e.text])).toEqual([["jana@example.com", "Poznámky pro Jana", "Great work"]]);
+    expect(heard).toEqual(["sent jana@example.com Poznámky pro Jana as 9 org 1"]);
+    await expect(
+      messaging.commands.automate(t.as(9, 1), { action: "send", params: { template: "note", to: "{email}" }, payload: {}, language: "en", ruleId: 1 }),
+    ).rejects.toThrow(/not an email address/);
+
+    fail(10);
+    await messaging.commands.send(t.as(9, 1), { to: "petr@example.com", template: "note", language: "en", vars: { name: "Petr", note: "x" } });
+    for (let i = 0; i < 6; i++) {
+      await messaging.commands.deliver(t.as(9, 1), {});
+      clock += 13 * 3_600_000;
+    }
+    expect(heard.at(-1)).toBe("failed petr@example.com after 6");
+
+    const [item] = await messaging.queries.context(t.as(1, 1), { refs: ["client:4"], language: "en" });
+    expect(item).toMatchObject({ ref: "client:4", title: "Emails", text: "2026-11-30 sent: Poznámky pro Jana" });
+  });
+});

@@ -1,4 +1,5 @@
 import { component, defineContract } from "@hakeee/module-host";
+import { automateCommand, automationQuery } from "@hakeee/module-kit/automation";
 import { contextQuery } from "@hakeee/module-kit/knowledge";
 import { z } from "zod";
 
@@ -60,9 +61,24 @@ const text = z.string().trim().min(1).max(20_000);
  * modules' tables. Private notes are encrypted with the author's vault and
  * readable by nobody else, root included; they never turn into shared ones.
  */
+/** What note events say: never a private note (those don't announce themselves). */
+export const noteFacts = z.object({
+  orgId: z.number(),
+  noteId: z.number(),
+  /** The record it's on (`client:4`). */
+  target: z.string(),
+  /** The kind of record (`client`), for conditions. */
+  targetType: z.string(),
+  visibility: z.enum(["staff", "client"]),
+  status: noteStatus,
+  authorId: z.number(),
+  text: z.string(),
+  at: z.number(),
+});
+
 export const notesContract = defineContract({
   id: "notes",
-  version: 1,
+  version: 2,
   /** Changing and removing other people's shared notes. */
   actions: ["manageAll"],
   queries: {
@@ -77,6 +93,8 @@ export const notesContract = defineContract({
     context: contextQuery,
     /** Counts per target, for badges like "note missing / draft / sent". Counts only what the caller may see. */
     summaries: { input: z.object({ targets: z.array(target).max(500) }), output: z.array(targetSummary), vault: false },
+    /** For rules (`createRulesServer({ automation: [notesContract] })`): shared notes added or finished, and adding a note. */
+    automation: automationQuery,
   },
   commands: {
     add: {
@@ -109,6 +127,8 @@ export const notesContract = defineContract({
     remove: { input: z.object({ id: z.number() }), output: z.object({ removed: z.boolean() }), vault: false },
     /** Records that the app sent a final client note (e.g. by email). */
     markSent: { input: z.object({ id: z.number() }), output: noteDto, vault: false, serverOnly: true },
+    /** Rules' actions: add a note to a record. */
+    automate: automateCommand,
   },
   components: {
     /** Notes on one record: list, write (staff, private, client), edit, finish drafts, remove. From `@hakeee/module-notes/web`. */
@@ -116,5 +136,9 @@ export const notesContract = defineContract({
   },
   events: {
     changed: { payload: z.object({ target: z.string() }), live: true, invalidates: ["list", "summaries"] },
+    /** A shared note was written (private notes never say so). */
+    added: noteFacts,
+    /** A shared note became final: added as final, or a draft finished. */
+    finalized: noteFacts,
   },
 });

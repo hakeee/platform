@@ -1,4 +1,6 @@
 import { component, defineContract } from "@hakeee/module-host";
+import { automateCommand, automationQuery } from "@hakeee/module-kit/automation";
+import { contextQuery } from "@hakeee/module-kit/knowledge";
 import { z } from "zod";
 
 export const ref = z
@@ -39,7 +41,7 @@ export interface FilesPanelProps {
  */
 export const filesContract = defineContract({
   id: "files",
-  version: 1,
+  version: 2,
   actions: ["manageAll"],
   queries: {
     /** Files attached to a record the caller may see. */
@@ -53,6 +55,10 @@ export const filesContract = defineContract({
       serverOnly: true,
     },
     usage: { input: z.object({}), output: z.object({ bytes: z.number(), files: z.number(), quota: z.number().nullable() }), vault: false },
+    /** For AI conversations (`createAiServer({ context: [filesContract] })`): the files on each of `refs` the caller may see (names, types, dates; never the contents). */
+    context: contextQuery,
+    /** For rules (`createRulesServer({ automation: [filesContract] })`): "a file is attached", and attaching a file to another record. */
+    automation: automationQuery,
   },
   commands: {
     /** Uploads (base64; the size cap applies) and attaches the file to `ref`. The same bytes uploaded twice are stored once. */
@@ -64,6 +70,8 @@ export const filesContract = defineContract({
     link: { input: z.object({ id: z.number(), ref }), output: fileDto, vault: false },
     unlink: { input: z.object({ id: z.number(), ref }), output: fileDto, vault: false },
     setArchived: { input: z.object({ id: z.number(), archived: z.boolean() }), output: fileDto, vault: false },
+    /** Rules' actions: attach a file to another record. */
+    automate: automateCommand,
   },
   components: {
     /** Files on one record: upload (picker or drop), download, archive, remove from the record. From `@hakeee/module-files/web`. */
@@ -72,6 +80,17 @@ export const filesContract = defineContract({
   events: {
     changed: { payload: z.object({ ref: z.string() }), live: true, invalidates: ["list", "get", "usage"] },
     /** A file was attached to a record (for automation: "email the client when a document is added"). */
-    attached: z.object({ fileId: z.number(), ref: z.string(), orgId: z.number(), name: z.string() }),
+    attached: z.object({
+      fileId: z.number(),
+      ref: z.string(),
+      /** The kind of record (`client`, `task`), for conditions. */
+      refType: z.string(),
+      orgId: z.number(),
+      name: z.string(),
+      mimeType: z.string(),
+      size: z.number(),
+      /** Who uploaded or attached it. */
+      by: z.number(),
+    }),
   },
 });

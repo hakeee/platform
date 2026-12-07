@@ -1,4 +1,6 @@
 import { component, defineContract } from "@hakeee/module-host";
+import { automateCommand, automationQuery } from "@hakeee/module-kit/automation";
+import { contextQuery } from "@hakeee/module-kit/knowledge";
 import { z } from "zod";
 
 export const messageStatus = z.enum(["queued", "sent", "failed", "held"]);
@@ -63,9 +65,21 @@ const attachment = z.object({ filename: z.string().min(1).max(120), contentType:
  * as `held`. Templates are plain text with `{placeholders}`, registered by the
  * app per language; each org can override them. Modules send through `send`.
  */
+/** What message events say (never the text, which may hold secrets). */
+export const messageFacts = z.object({
+  orgId: z.number(),
+  messageId: z.number(),
+  to: z.string(),
+  subject: z.string(),
+  template: z.string(),
+  ref: z.string().nullable(),
+  about: z.string().nullable(),
+  attempts: z.number(),
+});
+
 export const messagingContract = defineContract({
   id: "messaging",
-  version: 1,
+  version: 2,
   queries: {
     status: { input: z.object({}), output: z.object({ configured: z.boolean(), from: z.string().nullable() }), vault: false },
     /** Newest first, in the caller's org. */
@@ -75,6 +89,10 @@ export const messagingContract = defineContract({
       vault: false,
     },
     templates: { input: z.object({}), output: z.array(templateDto), vault: false },
+    /** For AI conversations (`createAiServer({ context: [messagingContract] })`): the latest emails about each of `refs` (subjects and status, never the text). */
+    context: contextQuery,
+    /** For rules (`createRulesServer({ automation: [messagingContract] })`): emails sent or given up on, and sending a template. */
+    automation: automationQuery,
   },
   commands: {
     /** Renders a template and queues the email, as the caller. */
@@ -107,6 +125,8 @@ export const messagingContract = defineContract({
     retry: { input: z.object({ id: z.number() }), output: messageDto, vault: false },
     /** Sends what's due now (the background timer does this too). */
     deliver: { input: z.object({}), output: z.object({ sent: z.number(), failed: z.number() }), vault: false, serverOnly: true },
+    /** Rules' actions: send an email from a template. */
+    automate: automateCommand,
   },
   pages: {
     /** The org's emails, newest first: status, errors, retry. From `@hakeee/module-messaging/web`. */
@@ -120,5 +140,9 @@ export const messagingContract = defineContract({
   },
   events: {
     changed: { payload: z.object({}), live: true, invalidates: ["messages", "templates"] },
+    /** An email went out. */
+    sent: messageFacts,
+    /** An email couldn't be sent and won't be retried any more. */
+    failed: messageFacts.extend({ error: z.string() }),
   },
 });

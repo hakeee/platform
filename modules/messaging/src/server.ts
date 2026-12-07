@@ -1,6 +1,7 @@
-import { OperationError } from "@hakeee/module-host";
+import { OperationError, type Client } from "@hakeee/module-host";
 import { defineServerModule, type Caller } from "@hakeee/module-host/server";
 import { iso, isoOrNull, json, resolveOptions, type ModuleOptions } from "@hakeee/module-kit";
+import { defineAutomation, type Label } from "@hakeee/module-kit/automation";
 import { and, desc, eq, inArray, isNull, lt, lte, or, type SQL } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { messagingContract, type Message, type MessageTemplate } from "./contract.js";
@@ -47,6 +48,18 @@ export interface MessagingOptions extends ModuleOptions {
   unlinkedRetentionDays?: number;
   /** Privacy: which subject type is the client (`client:<id>`). Default `client`. */
   clientSubject?: string;
+}
+
+const L = (en: string, cs: string): Label => ({ en, cs });
+/** `name = value` lines (a rule's template vars) as a record. */
+export function parseVars(text: unknown): Record<string, string> {
+  if (text && typeof text === "object" && !Array.isArray(text)) return Object.fromEntries(Object.entries(text).map(([k, v]) => [k, String(v)]));
+  const out: Record<string, string> = {};
+  for (const line of String(text ?? "").split("\n")) {
+    const i = line.indexOf("=");
+    if (i > 0) out[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+  }
+  return out;
 }
 
 /** Retries after 1, 5, 30 minutes, 2 and 12 hours; then it stays failed. */
@@ -138,6 +151,18 @@ export function createMessagingServer(options: MessagingOptions) {
         return db.delete(messagingMessage).where(inArray(messagingMessage.id, ids)).run().changes;
       };
       const changed = (call: Caller) => ctx.emit(call, "changed", {});
+      const facts = (r: Row) => ({
+        orgId: r.orgId,
+        messageId: r.id,
+        to: r.to,
+        subject: maskSecrets(r.subject, secretsOf(r)),
+        template: r.template,
+        ref: r.ref,
+        about: r.subjectRef,
+        attempts: r.attempts,
+      });
+      /** Delivery runs in the background: its events come from the org, as whoever queued the email. */
+      const systemCall = (r: Row): Caller => ({ userId: r.createdBy ?? 0, sessionId: "messaging", orgId: r.orgId });
 
       let sending: Promise<{ sent: number; failed: number }> | null = null;
       /** Sends what's due, one at a time. Overlapping calls share one run. */
@@ -182,6 +207,7 @@ export function createMessagingServer(options: MessagingOptions) {
                   .where(eq(messagingMessage.id, next.id))
                   .run();
                 result.sent++;
+                await ctx.emit(systemCall(next), "sent", facts({ ...next, attempts })).catch(() => undefined);
               } catch (error) {
                 const delay = BACKOFF_MS[attempts - 1];
                 db.update(messagingMessage)
@@ -189,6 +215,8 @@ export function createMessagingServer(options: MessagingOptions) {
                   .where(eq(messagingMessage.id, next.id))
                   .run();
                 result.failed++;
+                if (delay === undefined)
+                  await ctx.emit(systemCall(next), "failed", { ...facts({ ...next, attempts }), error: errorText(error).slice(0, 500) }).catch(() => undefined);
               }
             }
             removeMessages(and(isNull(messagingMessage.subjectRef), eq(messagingMessage.status, "sent"), lt(messagingMessage.sentAt, now() - retentionMs))!);
@@ -204,6 +232,76 @@ export function createMessagingServer(options: MessagingOptions) {
         // Whatever was waiting when the server stopped.
         setTimeout(() => void pump(), 2_000).unref();
       }
+
+      const MESSAGE_FIELDS = [
+        { path: "to", label: L("To", "Komu") },
+        { path: "subject", label: L("Subject", "Předmět") },
+        { path: "template", label: L("Template", "Šablona") },
+        { path: "about", label: L("Who it's about", "O kom"), kind: "ref" as const },
+        { path: "ref", label: L("What it's about", "O čem"), kind: "ref" as const },
+      ];
+      const automation = defineAutomation<Caller>({
+        triggers: {
+          sent: { label: L("An email is sent", "E-mail odejde"), fields: MESSAGE_FIELDS, idFrom: ["messageId"] },
+          failed: {
+            label: L("An email can't be sent (gave up)", "E-mail nejde odeslat (vzdáno)"),
+            fields: [...MESSAGE_FIELDS, { path: "error", label: L("Error", "Chyba") }],
+            idFrom: ["messageId"],
+          },
+        },
+        actions: {
+          send: {
+            label: L("Send an email from a template", "Poslat e-mail podle šablony"),
+            params: [
+              {
+                key: "template",
+                label: L("Template", "Šablona"),
+                kind: "choice",
+                required: true,
+                choices: Object.entries(options.templates).map(([value, d]) => ({ value, label: d.label })),
+              },
+              { key: "to", label: L("To (email)", "Komu (e-mail)"), kind: "text", required: true },
+              { key: "toName", label: L("Their name", "Jméno"), kind: "text" },
+              {
+                key: "language",
+                label: L("Language", "Jazyk"),
+                kind: "language",
+                help: L(`One of: ${options.languages.join(", ")}`, `Jeden z: ${options.languages.join(", ")}`),
+              },
+              {
+                key: "vars",
+                label: L("Template values", "Hodnoty do šablony"),
+                kind: "longText",
+                help: L("One per line: name = value. Values can use {fields}.", "Na každý řádek jedna: název = hodnota. Hodnoty mohou obsahovat {pole}."),
+              },
+              { key: "about", label: L("Who it's about", "O kom"), kind: "ref" },
+              { key: "ref", label: L("What it's about", "O čem"), kind: "ref" },
+            ],
+            returns: [{ path: "messageId", label: L("The email", "E-mail"), kind: "number" }],
+            run: async (call, p, { language }) => {
+              const self = (ctx.use as unknown as (c: typeof messagingContract) => Client<typeof messagingContract>)(messagingContract);
+              const to = String(p.to).trim();
+              if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw new OperationError(400, `"${to}" is not an email address`);
+              const lang =
+                typeof p.language === "string" && options.languages.includes(p.language)
+                  ? p.language
+                  : options.languages.includes(language)
+                    ? language
+                    : options.languages[0]!;
+              const { id } = await self.commands.send(call, {
+                to,
+                template: String(p.template),
+                language: lang,
+                vars: parseVars(p.vars),
+                ...(p.toName ? { toName: String(p.toName) } : {}),
+                ...(p.about ? { about: String(p.about) } : {}),
+                ...(p.ref ? { ref: String(p.ref) } : {}),
+              });
+              return { messageId: id };
+            },
+          },
+        },
+      });
 
       ctx.privacy.handle("client", {
         export: (_call, clientId) => {
@@ -271,6 +369,29 @@ export function createMessagingServer(options: MessagingOptions) {
               .all();
             const names = attachmentNames(rows.map((r) => r.id));
             return rows.map((r) => toDto(r, names.get(r.id)));
+          },
+          automation: automation.catalog,
+          context: (call, { refs = [], language }) => {
+            const cs = language === "cs";
+            return [...new Set(refs)].flatMap((ref) => {
+              const rows = db
+                .select()
+                .from(messagingMessage)
+                .where(and(eq(messagingMessage.orgId, orgOf(call)), or(eq(messagingMessage.subjectRef, ref), eq(messagingMessage.ref, ref))))
+                .orderBy(desc(messagingMessage.id))
+                .limit(10)
+                .all();
+              if (!rows.length) return [];
+              return [
+                {
+                  ref,
+                  title: cs ? "E-maily" : "Emails",
+                  facts: { [cs ? "počet" : "count"]: rows.length },
+                  text: rows.map((r) => `${iso(r.sentAt ?? r.createdAt).slice(0, 10)} ${r.status}: ${maskSecrets(r.subject, secretsOf(r))}`).join("\n"),
+                  link: null,
+                },
+              ];
+            });
           },
           templates: (call) => Object.keys(options.templates).flatMap((key) => options.languages.map((language) => templateOf(orgOf(call), key, language))),
         },
@@ -360,6 +481,7 @@ export function createMessagingServer(options: MessagingOptions) {
             await changed(call);
             return toDto(db.select().from(messagingMessage).where(eq(messagingMessage.id, id)).get()!, attachmentNames([id]).get(id));
           },
+          automate: automation.automate,
           deliver: async (call) => {
             const result = await pump();
             if (result.sent || result.failed) await changed(call);
