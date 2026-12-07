@@ -22,7 +22,7 @@ modules built on them. One repo, separately released packages.
 | `@hakeee/module-messaging` | Email outbox with templates per language and org, retries |
 | `@hakeee/module-calendar` | ICS feeds behind secret links |
 | `@hakeee/module-push` | Web Push |
-| `@hakeee/module-rules` | Event → condition → action automation |
+| `@hakeee/module-rules` | Automation: every module's events, dates and schedules → conditions → chained actions |
 | `@hakeee/module-ai` | AI drafting per org with recorded consent and a usage log |
 
 Contracts are also published as JSON Schema (`schemas/`), so services in other languages can call them.

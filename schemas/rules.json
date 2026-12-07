@@ -1,6 +1,6 @@
 {
   "id": "rules",
-  "version": 1,
+  "version": 2,
   "actions": [],
   "operations": {
     "catalog": {
@@ -11,7 +11,12 @@
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
-        "properties": {}
+        "properties": {
+          "language": {
+            "type": "string",
+            "pattern": "^[a-z]{2,3}$"
+          }
+        }
       },
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -28,17 +33,65 @@
                 "label": {
                   "type": "string"
                 },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "event",
+                    "date",
+                    "schedule"
+                  ]
+                },
                 "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "text",
+                          "longText",
+                          "number",
+                          "boolean",
+                          "person",
+                          "people",
+                          "choice",
+                          "ref",
+                          "language"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "label"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "idFrom": {
+                  "minItems": 1,
                   "type": "array",
                   "items": {
                     "type": "string"
                   }
+                },
+                "source": {
+                  "type": "string"
                 }
               },
               "required": [
                 "key",
                 "label",
-                "fields"
+                "kind",
+                "fields",
+                "idFrom",
+                "source"
               ],
               "additionalProperties": false
             }
@@ -57,14 +110,105 @@
                 "params": {
                   "type": "array",
                   "items": {
-                    "type": "string"
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "text",
+                          "longText",
+                          "number",
+                          "boolean",
+                          "person",
+                          "people",
+                          "choice",
+                          "ref",
+                          "language"
+                        ]
+                      },
+                      "required": {
+                        "type": "boolean"
+                      },
+                      "choices": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "label"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "help": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "label",
+                      "kind"
+                    ],
+                    "additionalProperties": false
                   }
+                },
+                "returns": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "text",
+                          "longText",
+                          "number",
+                          "boolean",
+                          "person",
+                          "people",
+                          "choice",
+                          "ref",
+                          "language"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "label"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "source": {
+                  "type": "string"
                 }
               },
               "required": [
                 "key",
                 "label",
-                "params"
+                "params",
+                "returns",
+                "source"
               ],
               "additionalProperties": false
             }
@@ -104,6 +248,38 @@
             },
             "trigger": {
               "type": "string"
+            },
+            "timing": {
+              "type": "object",
+              "properties": {
+                "every": {
+                  "type": "string",
+                  "enum": [
+                    "day",
+                    "week",
+                    "month"
+                  ]
+                },
+                "days": {
+                  "maxItems": 31,
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 31
+                  }
+                },
+                "time": {
+                  "type": "string",
+                  "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                },
+                "offsetDays": {
+                  "type": "integer",
+                  "minimum": -365,
+                  "maximum": 365
+                }
+              },
+              "additionalProperties": false
             },
             "conditions": {
               "type": "array",
@@ -163,7 +339,7 @@
                 "properties": {
                   "type": {
                     "type": "string",
-                    "maxLength": 60
+                    "maxLength": 80
                   },
                   "params": {
                     "type": "object",
@@ -183,6 +359,17 @@
             "failures": {
               "type": "number"
             },
+            "recent": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "failed",
+                  "skipped"
+                ]
+              }
+            },
             "createdBy": {
               "type": [
                 "number",
@@ -198,9 +385,11 @@
             "name",
             "enabled",
             "trigger",
+            "timing",
             "conditions",
             "actions",
             "failures",
+            "recent",
             "createdBy",
             "updatedAt"
           ],
@@ -275,6 +464,46 @@
         }
       }
     },
+    "upcoming": {
+      "kind": "query",
+      "path": "/rules/rpc/upcoming",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ruleId": {
+              "type": "number"
+            },
+            "at": {
+              "type": "string"
+            },
+            "count": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "ruleId",
+            "at"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
     "save": {
       "kind": "command",
       "path": "/rules/rpc/save",
@@ -294,7 +523,38 @@
           },
           "trigger": {
             "type": "string",
-            "maxLength": 60
+            "maxLength": 80
+          },
+          "timing": {
+            "type": "object",
+            "properties": {
+              "every": {
+                "type": "string",
+                "enum": [
+                  "day",
+                  "week",
+                  "month"
+                ]
+              },
+              "days": {
+                "maxItems": 31,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 31
+                }
+              },
+              "time": {
+                "type": "string",
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+              },
+              "offsetDays": {
+                "type": "integer",
+                "minimum": -365,
+                "maximum": 365
+              }
+            }
           },
           "conditions": {
             "maxItems": 20,
@@ -356,7 +616,7 @@
               "properties": {
                 "type": {
                   "type": "string",
-                  "maxLength": 60
+                  "maxLength": 80
                 },
                 "params": {
                   "type": "object",
@@ -395,6 +655,38 @@
           },
           "trigger": {
             "type": "string"
+          },
+          "timing": {
+            "type": "object",
+            "properties": {
+              "every": {
+                "type": "string",
+                "enum": [
+                  "day",
+                  "week",
+                  "month"
+                ]
+              },
+              "days": {
+                "maxItems": 31,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 31
+                }
+              },
+              "time": {
+                "type": "string",
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+              },
+              "offsetDays": {
+                "type": "integer",
+                "minimum": -365,
+                "maximum": 365
+              }
+            },
+            "additionalProperties": false
           },
           "conditions": {
             "type": "array",
@@ -454,7 +746,7 @@
               "properties": {
                 "type": {
                   "type": "string",
-                  "maxLength": 60
+                  "maxLength": 80
                 },
                 "params": {
                   "type": "object",
@@ -474,6 +766,17 @@
           "failures": {
             "type": "number"
           },
+          "recent": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "failed",
+                "skipped"
+              ]
+            }
+          },
           "createdBy": {
             "type": [
               "number",
@@ -489,9 +792,11 @@
           "name",
           "enabled",
           "trigger",
+          "timing",
           "conditions",
           "actions",
           "failures",
+          "recent",
           "createdBy",
           "updatedAt"
         ],
@@ -535,6 +840,38 @@
           "trigger": {
             "type": "string"
           },
+          "timing": {
+            "type": "object",
+            "properties": {
+              "every": {
+                "type": "string",
+                "enum": [
+                  "day",
+                  "week",
+                  "month"
+                ]
+              },
+              "days": {
+                "maxItems": 31,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 31
+                }
+              },
+              "time": {
+                "type": "string",
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+              },
+              "offsetDays": {
+                "type": "integer",
+                "minimum": -365,
+                "maximum": 365
+              }
+            },
+            "additionalProperties": false
+          },
           "conditions": {
             "type": "array",
             "items": {
@@ -593,7 +930,7 @@
               "properties": {
                 "type": {
                   "type": "string",
-                  "maxLength": 60
+                  "maxLength": 80
                 },
                 "params": {
                   "type": "object",
@@ -613,6 +950,17 @@
           "failures": {
             "type": "number"
           },
+          "recent": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "failed",
+                "skipped"
+              ]
+            }
+          },
           "createdBy": {
             "type": [
               "number",
@@ -628,9 +976,11 @@
           "name",
           "enabled",
           "trigger",
+          "timing",
           "conditions",
           "actions",
           "failures",
+          "recent",
           "createdBy",
           "updatedAt"
         ],
@@ -664,6 +1014,30 @@
         },
         "required": [
           "removed"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "tick": {
+      "kind": "command",
+      "path": "/rules/rpc/tick",
+      "locked": true,
+      "serverOnly": true,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "fired": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "fired"
         ],
         "additionalProperties": false
       }

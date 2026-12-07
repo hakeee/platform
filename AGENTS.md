@@ -30,14 +30,19 @@ libs/       pure libraries, no database
   ai          providers (Ollama, OpenAI-compatible, fake) and an assistant: consent for cloud, timeouts, redaction, usage events
   module-kit  what every module shares: orgOf, refs between modules, JSON columns; ./knowledge: the `knowledge` query a
               knowledge source declares (passages with links), BM25 ranking over accent-folded stems, and the `context`
-              query a context source declares (what it says about a record, `client:4`, for AI conversations)
+              query a context source declares (what it says about a record, `client:4`, for AI conversations);
+              ./automation: the `automation` query and `automate` command an automation source declares (triggers from
+              its events or dates, actions with typed params), `defineAutomation` to implement them
 modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; migrations/ from drizzle-kit;
             web parts in src/web.tsx + strings.ts (./web), shown through contract components
   each with a web part (./web); pages and the components other modules show:
+  every module is a context source for the ai module and an automation source for rules (calendar not yet);
   orgs (orgs pages, OrgSwitcher), snippets (the team's pages: tree, blocks, links/backlinks, favourites, per-org and
   shared libraries, a knowledge source; SnippetPicker), notes (NotesPanel; a context source), tasks (projects, boards
   with an editable timeline by person, column or task; projects timeline; MyTasks), files (FilesPanel), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
-  CalendarFeeds), push (PushToggle; ./sw for the app's service worker), rules (automation page), ai (settings, assistant
+  CalendarFeeds), push (PushToggle; ./sw for the app's service worker), rules (automation page: `automation: [contracts]`
+  plus the app's own triggers and actions, schedules, date triggers, `{last.x}` chaining; rules shown as flows with a
+  run strip, "coming up"), ai (settings, assistant
   and prompts pages, DraftButton, AskKnowledge, Assistant: system prompts built in, from the app's tasks or written per org
   or person, records attached as context, answers refined in turns; `knowledge: [contracts]` and `context: [contracts]`
   read as the caller)
@@ -128,7 +133,8 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
 - Web parts: every module has one. Gaps: tasks has no drag-and-drop test for the board, no column editor and no task
   dependencies on the timeline; files uploads are
   base64 RPCs within `maxBytes` (no streaming); ai's DraftButton and Assistant wait for the whole answer (the `/ai/stream`
-  route isn't used yet), and Assistant conversations live in the page only (not saved); membership attributes (orgs) and rule action params are plain text fields. Calendar links need
+  route isn't used yet), and Assistant conversations live in the page only (not saved); membership attributes (orgs) are plain text fields; rule conditions compare typed text (no pickers for values),
+  and there's no map of an org's rules or panel of the rules that act on a record yet. Calendar links need
   `createWebHost({ publicUrl })`. Every module now peers on module-host `^0.3.0`, so they release after it.
 - Knowledge base: word search only (BM25 on five-letter stems). Embeddings from a local model (Ollama) would add
   paraphrase and cross-language matches; the section passages are the unit to embed, merged with BM25 by rank.
