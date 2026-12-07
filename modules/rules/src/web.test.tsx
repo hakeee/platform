@@ -2,6 +2,7 @@ import { button, byLabel, click, mountWeb, submit, type, unmountWeb, until } fro
 import { defineContract } from "@hakeee/module-host";
 import { defineServerModule } from "@hakeee/module-host/server";
 import { createWebHost, memoryHistory } from "@hakeee/module-host/web";
+import { automateCommand, automationQuery, defineAutomation } from "@hakeee/module-kit/automation";
 import { createTestHost } from "@hakeee/testing";
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -22,6 +23,42 @@ const docs = defineServerModule({
   implement: (ctx) => ({ commands: { attach: async (call, p) => (await ctx.emit(call, "attached", p), {}) } }),
 });
 
+// A stand-in for an automation source (like tasks): an event with a person in it, and an action taking people.
+const jobsContract = defineContract({
+  id: "jobs",
+  version: 1,
+  queries: { automation: automationQuery },
+  commands: { automate: automateCommand },
+  events: { finished: z.object({ jobId: z.number(), orgId: z.number(), ownerId: z.number() }) },
+});
+let notified: Record<string, unknown>[] = [];
+const jobs = defineServerModule({
+  contract: jobsContract,
+  implement: () => {
+    const automation = defineAutomation({
+      triggers: {
+        finished: {
+          label: { en: "A job is finished", cs: "Práce je hotová" },
+          fields: [{ path: "ownerId", label: { en: "Owner", cs: "Vlastník" }, kind: "person" }],
+          idFrom: ["jobId"],
+        },
+      },
+      actions: {
+        notify: {
+          label: { en: "Notify people", cs: "Upozornit lidi" },
+          params: [
+            { key: "people", label: { en: "People", cs: "Komu" }, kind: "people", required: true },
+            { key: "body", label: { en: "Text", cs: "Text" }, kind: "longText" },
+            { key: "urgent", label: { en: "Urgent", cs: "Naléhavé" }, kind: "boolean" },
+          ],
+          run: (_call, params) => void notified.push(params),
+        },
+      },
+    });
+    return { queries: { automation: automation.catalog }, commands: { automate: automation.automate } };
+  },
+});
+
 let emailed: { to: string; text: string }[] = [];
 let failing = false;
 
@@ -29,11 +66,17 @@ afterEach(unmountWeb);
 
 function setup(access?: (caller: { userId: number }, action: string) => boolean) {
   emailed = [];
+  notified = [];
   failing = false;
   const t = createTestHost(
     [
       docs,
+      jobs,
       createRulesServer({
+        automation: [jobsContract],
+        tickMs: 0,
+        timeZone: "Europe/Prague",
+        now: () => Date.parse("2026-12-07T06:00:00Z"),
         triggers: {
           "docs.attached": {
             label: "Připojen dokument",
@@ -94,7 +137,7 @@ describe("rules page", () => {
     await choose(byLabel("Test", document.querySelector('[data-condition="1"]')!), "contains");
     await type(byLabel("Hodnota", document.querySelector('[data-condition="1"]')!), "smlouva");
     await choose(byLabel("Akce"), "email");
-    expect(text()).toContain("Pole ve složených závorkách, např. {ref}, se doplní z události. Pole: ref, name.");
+    expect(text()).toContain("Hodnoty z události nebo z předchozí akce doplníte ve složených závorkách, např. {ref}. K dispozici: {ref}, {name}.");
     await type(byLabel("to"), "{ref}@clients.example");
     await type(byLabel("text"), "Připojeno: {name}");
     await submit(byLabel("Název"));
@@ -110,7 +153,12 @@ describe("rules page", () => {
       ],
       actions: [{ type: "email", params: { to: "{ref}@clients.example", text: "Připojeno: {name}" } }],
     });
-    expect(rule(saved!.id).textContent).toContain("Když Připojen dokument · Jen pokud ref začíná na client:, name obsahuje smlouva · Pak Poslat e-mail");
+    const steps = [...rule(saved!.id).querySelectorAll("[data-step]")].map((s) => s.textContent);
+    expect(steps).toEqual([
+      "KdyžPřipojen dokumentAplikace",
+      "Jen pokudref začíná na client:, name obsahuje smlouva",
+      "PakPoslat e-mailto: {ref}@clients.example · text: Připojeno: {name}",
+    ]);
 
     await documents.commands.attach(as(2, 1), { id: 1, ref: "client:4", name: "Smlouva.pdf", orgId: 1 });
     await documents.commands.attach(as(2, 1), { id: 2, ref: "invoice:4", name: "Smlouva.pdf", orgId: 1 });
@@ -178,6 +226,62 @@ describe("rules page", () => {
     expect(text()).not.toContain("Nové pravidlo");
     expect(text()).not.toContain("Upravit");
     expect(byLabel<HTMLButtonElement>("Pravidlo Vše zapnuto").disabled).toBe(true);
+  });
+
+  it("offers a module's event fields for its params: the owner for people, a yes/no for flags", async () => {
+    const { rules, as } = setup();
+    await until(() => expect(text()).toContain("Zatím žádná pravidla."));
+    await click(button("Nové pravidlo"));
+    await type(byLabel("Název"), "Hotovo vlastníkovi");
+    await choose(byLabel("Událost"), "jobs.finished");
+    await choose(byLabel("Akce"), "jobs.notify");
+    await click(byLabel("Z události: Vlastník"));
+    await click(byLabel("User 3"));
+    await type(byLabel("Text"), "Práce {jobId} je hotová");
+    await choose(byLabel("Naléhavé"), "true");
+    await submit(byLabel("Název"));
+    await until(() => expect(text()).toContain("Hotovo vlastníkovi"));
+    const [saved] = await rules.queries.list(as(2, 1), {});
+    expect(saved!.actions).toEqual([{ type: "jobs.notify", params: { people: ["{ownerId}", "3"], body: "Práce {jobId} je hotová", urgent: "true" } }]);
+    expect(rule(saved!.id).textContent).toContain("Upozornit lidiKomu: {ownerId}, User 3 · Text: Práce {jobId} je hotová · Naléhavé: Ano");
+  });
+
+  it("writes a weekly schedule and shows when it runs next", async () => {
+    const { rules, as } = setup();
+    await until(() => expect(text()).toContain("Zatím žádná pravidla."));
+    await click(button("Nové pravidlo"));
+    await type(byLabel("Název"), "Pondělní přehled");
+    await choose(byLabel("Událost"), "rules.schedule");
+    await click(byLabel("St")); // Monday is ticked already; Wednesday too
+    await type(byLabel("V"), "09:30");
+    await choose(byLabel("Akce"), "email");
+    await type(byLabel("to"), "tym@example.com");
+    await type(byLabel("text"), "Přehled za {date}");
+    await submit(byLabel("Název"));
+    await until(() => expect(text()).toContain("Pondělní přehled"));
+    const [saved] = await rules.queries.list(as(2, 1), {});
+    expect(saved).toMatchObject({ trigger: "rules.schedule", timing: { every: "week", days: [0, 2], time: "09:30" } });
+    expect(rule(saved!.id).textContent).toContain("Každý týden (Po, St) v 09:30");
+    const coming = document.querySelector('[aria-label="Brzy poběží"]')!;
+    await until(() => expect(coming.querySelectorAll("li")).toHaveLength(2));
+    expect(coming.textContent).toContain("Pondělní přehled");
+  });
+
+  it("shows the latest runs as a strip", async () => {
+    const { rules, documents, as, web } = setup();
+    const saved = await rules.commands.save(as(2, 1), {
+      name: "Vše",
+      trigger: "docs.attached",
+      conditions: [],
+      actions: [{ type: "email", params: { to: "x", text: "y" } }],
+    });
+    await documents.commands.attach(as(2, 1), { id: 1, ref: "a", name: "a", orgId: 1 });
+    failing = true;
+    await documents.commands.attach(as(2, 1), { id: 2, ref: "a", name: "a", orgId: 1 });
+    web.remount();
+    await until(() => expect(rule(saved.id).querySelectorAll("[data-run]")).toHaveLength(2));
+    expect([...rule(saved.id).querySelectorAll("[data-run]")].map((r) => r.getAttribute("data-run"))).toEqual(["ok", "failed"]);
+    expect(rule(saved.id).textContent).toContain("Poslední běhy: 1 hotovo, 1 selhalo, 0 přeskočeno");
   });
 
   it("reads typed values as numbers, booleans and lists, and is translated completely", () => {

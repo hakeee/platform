@@ -8,6 +8,10 @@ export const rulesRule = sqliteTable(
     name: text("name").notNull(),
     enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
     trigger: text("trigger").notNull(),
+    /** Schedules and date triggers: when (JSON, see `timing` in the contract). */
+    timing: text("timing").notNull().default("{}"),
+    /** Schedules and date triggers: due times up to here are done. */
+    checkedAt: integer("checked_at"),
     conditions: text("conditions").notNull().default("[]"),
     actions: text("actions").notNull().default("[]"),
     failures: integer("failures").notNull().default(0),

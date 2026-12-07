@@ -1,14 +1,18 @@
 /**
- * The rules web part: the automation page, where admins combine the app's
- * triggers and actions into rules, switch them on and off and read their
- * runs. Install `rulesWeb` with the app's web modules.
+ * The rules web part: the automation page. Each rule shows as a flow (when
+ * → only if → then …) with its latest runs as a strip; the editor is the
+ * same flow made editable, with fields that fit each param (a person
+ * picker, a list, text with `{field}` placeholders); "Coming up" lists the
+ * next runs of schedules and date rules. Install `rulesWeb` with the app's
+ * web modules.
  */
 import { formatDateTime } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
-import { ModuleRpcError, useCan, webModule } from "@hakeee/module-host/web";
-import { Alert, AlertDescription, Badge, Button, Checkbox, Field, Input, StatusBadge, type StatusTone } from "@hakeee/ui";
-import { useState, type ReactNode, type SubmitEvent } from "react";
-import { rulesContract, type Condition, type Rule, type RuleAction } from "./contract.js";
+import { ModuleRpcError, useCan, usePeople, webModule } from "@hakeee/module-host/web";
+import type { AutomationField, AutomationParam } from "@hakeee/module-kit/automation";
+import { Alert, AlertDescription, Badge, Button, Checkbox, Field, Input, StatusBadge, Textarea, type StatusTone } from "@hakeee/ui";
+import { useState, type ReactElement, type ReactNode, type SubmitEvent } from "react";
+import { rulesContract, type Catalog, type CatalogAction, type CatalogTrigger, type Condition, type Rule, type RuleAction, type Timing } from "./contract.js";
 import { rulesStrings } from "./strings.js";
 
 export { rulesStrings } from "./strings.js";
@@ -16,10 +20,14 @@ export { rulesStrings } from "./strings.js";
 const mod = webModule({ contract: rulesContract, strings: rulesStrings });
 type T = ReturnType<typeof mod.useT>;
 type Op = Condition["op"];
+type RunStatus = Rule["recent"][number];
 const OPS: readonly Op[] = ["eq", "neq", "in", "contains", "startsWith", "exists"];
-const RUN_TONES: Record<"ok" | "failed" | "skipped", StatusTone> = { ok: "ok", failed: "error", skipped: "idle" };
+const RUN_TONES: Record<RunStatus, StatusTone> = { ok: "ok", failed: "error", skipped: "idle" };
+const RUN_COLOURS: Record<RunStatus, string> = { ok: "bg-emerald-500", failed: "bg-destructive", skipped: "bg-muted-foreground/30" };
 const selectClass = "h-9 rounded-md border border-input bg-background px-2 text-sm";
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+/** Sources whose names the page knows; any other shows its id. */
+const KNOWN_SOURCES = ["rules", "app", "tasks", "files", "notes", "messaging", "snippets", "orgs", "push", "ai", "calendar"] as const;
 
 function problemText(t: T, error: unknown): string {
   if (error instanceof ModuleRpcError) {
@@ -37,6 +45,9 @@ function Problem({ children }: { children: ReactNode }) {
     </Alert>
   ) : null;
 }
+
+const sourceName = (t: T, source: string) =>
+  (KNOWN_SOURCES as readonly string[]).includes(source) ? t(`source.${source as (typeof KNOWN_SOURCES)[number]}`) : source;
 
 /** What a person typed, as the value a condition compares: numbers and booleans as such, lists for "is one of". */
 export function parseValue(op: Op, text: string): Condition["value"] {
@@ -56,13 +67,114 @@ export function parseValue(op: Op, text: string): Condition["value"] {
 /** A condition's value as text in the editor. */
 const valueText = (value: Condition["value"]) => (Array.isArray(value) ? value.join(", ") : value === undefined ? "" : String(value));
 
+/** When a schedule or date rule runs, in words. */
+export function timingText(t: T, kind: CatalogTrigger["kind"] | undefined, timing: Timing): string | null {
+  const time = timing.time ?? "08:00";
+  if (kind === "schedule") {
+    if (timing.every === "day") return t("summary.day", { time });
+    if (timing.every === "week") return t("summary.week", { days: (timing.days ?? []).map((d) => t(`weekday.${d as 0}`)).join(", "), time });
+    if (timing.every === "month") return t("summary.month", { days: (timing.days ?? []).join(", "), time });
+    return null;
+  }
+  if (kind === "date") {
+    const offset = timing.offsetDays ?? 0;
+    return offset === 0 ? t("summary.on", { time }) : offset < 0 ? t.plural("summary.before", -offset, { time }) : t.plural("summary.after", offset, { time });
+  }
+  return null;
+}
+
+// --- the flow ---------------------------------------------------------------------------
+
+const STEP_STYLES = { when: "border-l-sky-500", if: "border-l-violet-500", then: "border-l-emerald-500" } as const;
+
+function Step({ kind, label, title, children }: { kind: keyof typeof STEP_STYLES; label: string; title: ReactNode; children?: ReactNode }) {
+  return (
+    <li className={`min-w-0 flex-1 basis-40 rounded-md border border-l-4 bg-card p-2.5 ${STEP_STYLES[kind]}`} data-step={kind}>
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
+      <div className="text-sm font-medium">{title}</div>
+      {children && <div className="mt-0.5 text-xs text-muted-foreground">{children}</div>}
+    </li>
+  );
+}
+
+/** Param values as short text for the flow: people by name, choices by label. */
+function paramSummary(t: T, action: CatalogAction | undefined, params: RuleAction["params"], names: Map<number, string>): string {
+  const shown = (p: AutomationParam | undefined, v: unknown): string => {
+    if (Array.isArray(v)) return v.map((x) => shown(p, x)).join(", ");
+    if (p?.kind === "person" || p?.kind === "people") {
+      const n = typeof v === "number" ? v : typeof v === "string" && /^\d+$/.test(v) ? Number(v) : NaN;
+      if (!Number.isNaN(n)) return names.get(n) ?? `#${n}`;
+    }
+    if (p?.kind === "choice") return p.choices?.find((c) => c.value === String(v))?.label ?? String(v);
+    if (p?.kind === "boolean") return v === true || v === "true" ? t("yes") : t("no");
+    return String(v);
+  };
+  return Object.entries(params)
+    .filter(([, v]) => v !== "" && v !== undefined && !(Array.isArray(v) && v.length === 0))
+    .map(([k, v]) => {
+      const p = action?.params.find((x) => x.key === k);
+      const text = shown(p, v);
+      return `${p?.label ?? k}: ${text.length > 60 ? `${text.slice(0, 57)}…` : text}`;
+    })
+    .join(" · ");
+}
+
+/** A rule as a row of cards: when → only if → then 1 → then 2. */
+export function RuleFlow({ rule, catalog }: { rule: Pick<Rule, "trigger" | "timing" | "conditions" | "actions">; catalog: Catalog | undefined }) {
+  const t = mod.useT();
+  const people = usePeople();
+  const names = new Map((people ?? []).map((p) => [p.id, p.name]));
+  const trigger = catalog?.triggers.find((x) => x.key === rule.trigger);
+  const label = (path: string) => trigger?.fields.find((f) => f.path === path)?.label ?? path;
+  return (
+    <ol className="flex flex-wrap gap-2" aria-label={t("flow")}>
+      <Step kind="when" label={t("when")} title={trigger?.label ?? rule.trigger}>
+        {[trigger && sourceName(t, trigger.source), timingText(t, trigger?.kind, rule.timing)].filter(Boolean).join(" · ")}
+      </Step>
+      {rule.conditions.length > 0 && (
+        <Step
+          kind="if"
+          label={t("if")}
+          title={rule.conditions.map((c) => `${label(c.path)} ${t(`op.${c.op}`)}${c.op === "exists" ? "" : ` ${valueText(c.value)}`}`).join(", ")}
+        />
+      )}
+      {rule.actions.map((a, i) => {
+        const action = catalog?.actions.find((x) => x.key === a.type);
+        return (
+          <Step key={i} kind="then" label={rule.actions.length > 1 ? t("thenN", { n: i + 1 }) : t("then")} title={action?.label ?? a.type}>
+            {paramSummary(t, action, a.params, names)}
+          </Step>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** The latest runs as small squares, oldest first. */
+function RunStrip({ recent }: { recent: readonly RunStatus[] }) {
+  const t = mod.useT();
+  if (recent.length === 0) return null;
+  const count = (s: RunStatus) => recent.filter((r) => r === s).length;
+  return (
+    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+      <span className="flex gap-0.5" role="img" aria-label={t("recent", { ok: count("ok"), failed: count("failed"), skipped: count("skipped") })}>
+        {[...recent].reverse().map((s, i) => (
+          <span key={i} className={`size-2.5 rounded-sm ${RUN_COLOURS[s]}`} data-run={s} />
+        ))}
+      </span>
+      {t("recent", { ok: count("ok"), failed: count("failed"), skipped: count("skipped") })}
+    </div>
+  );
+}
+
 // --- page -----------------------------------------------------------------------------
 
 function RulesPage() {
   const t = mod.useT();
+  const language = useLanguage();
   const rules = mod.useModule(rulesContract);
   const list = rules.queries.list.useQuery({});
-  const catalog = rules.queries.catalog.useQuery({});
+  const catalog = rules.queries.catalog.useQuery({ language });
   const mayEdit = useCan("rules:save");
   const [editing, setEditing] = useState<Rule | "new" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -98,23 +210,53 @@ function RulesPage() {
       ) : list.data.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("empty")}</p>
       ) : (
-        <ul className="divide-y rounded-lg border">
-          {list.data.map((rule) =>
-            editing !== "new" && editing?.id === rule.id && catalog.data ? (
-              <li key={rule.id} className="p-4" data-rule={rule.id}>
-                <RuleEditor rule={rule} catalog={catalog.data} onSave={save(rule.id)} onCancel={() => setEditing(null)} />
-              </li>
-            ) : (
-              <RuleItem key={rule.id} rule={rule} catalog={catalog.data} mayEdit={mayEdit} run={run} onEdit={() => setEditing(rule)} />
-            ),
-          )}
-        </ul>
+        <>
+          <ul className="divide-y rounded-lg border">
+            {list.data.map((rule) =>
+              editing !== "new" && editing?.id === rule.id && catalog.data ? (
+                <li key={rule.id} className="p-4" data-rule={rule.id}>
+                  <RuleEditor rule={rule} catalog={catalog.data} onSave={save(rule.id)} onCancel={() => setEditing(null)} />
+                </li>
+              ) : (
+                <RuleItem key={rule.id} rule={rule} catalog={catalog.data} mayEdit={mayEdit} run={run} onEdit={() => setEditing(rule)} />
+              ),
+            )}
+          </ul>
+          <ComingUp rules={list.data} />
+        </>
       )}
     </main>
   );
 }
 
-type Catalog = { triggers: { key: string; label: string; fields: string[] }[]; actions: { key: string; label: string; params: string[] }[] };
+/** The next runs of schedules and date rules. */
+function ComingUp({ rules: all }: { rules: readonly Rule[] }) {
+  const t = mod.useT();
+  const language = useLanguage();
+  const rules = mod.useModule(rulesContract);
+  const upcoming = rules.queries.upcoming.useQuery({ days: 7 });
+  const names = new Map(all.map((r) => [r.id, r.name]));
+  return (
+    <section className="space-y-2" aria-label={t("upcoming")}>
+      <h2 className="text-lg font-semibold">{t("upcoming")}</h2>
+      {upcoming.isPending ? null : upcoming.isError ? (
+        <Problem>{problemText(t, upcoming.error)}</Problem>
+      ) : upcoming.data.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("upcomingEmpty")}</p>
+      ) : (
+        <ul className="space-y-1 text-sm">
+          {upcoming.data.map((u, i) => (
+            <li key={i} className="flex flex-wrap gap-x-3">
+              <span className="w-40 text-muted-foreground">{formatDateTime(u.at, language, timeZone())}</span>
+              <span className="font-medium">{names.get(u.ruleId) ?? `#${u.ruleId}`}</span>
+              {u.count !== undefined && <span className="text-muted-foreground">{t.plural("upcomingCount", u.count)}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 function RuleItem({
   rule,
@@ -133,8 +275,6 @@ function RuleItem({
   const rules = mod.useModule(rulesContract);
   const [confirming, setConfirming] = useState(false);
   const [showRuns, setShowRuns] = useState(false);
-  const trigger = catalog?.triggers.find((x) => x.key === rule.trigger)?.label ?? rule.trigger;
-  const actions = rule.actions.map((a) => catalog?.actions.find((x) => x.key === a.type)?.label ?? a.type);
   return (
     <li className="space-y-2 p-4 text-sm" data-rule={rule.id}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -179,13 +319,10 @@ function RuleItem({
           )}
         </span>
       </div>
-      <p className="text-muted-foreground">
-        {t("when")} <span className="text-foreground">{trigger}</span>
-        {rule.conditions.length > 0 &&
-          ` · ${t("if")} ${rule.conditions.map((c) => `${c.path} ${t(`op.${c.op}`)}${c.op === "exists" ? "" : ` ${valueText(c.value)}`}`).join(", ")}`}
-        {" · "}
-        {t("then")} <span className="text-foreground">{actions.join(", ")}</span>
-      </p>
+      <div className={rule.enabled ? "" : "opacity-60"}>
+        <RuleFlow rule={rule} catalog={catalog} />
+      </div>
+      <RunStrip recent={rule.recent} />
       {showRuns && <Runs ruleId={rule.id} />}
     </li>
   );
@@ -217,11 +354,247 @@ function Runs({ ruleId }: { ruleId: number }) {
 interface RuleInput {
   name: string;
   trigger: string;
+  timing?: Timing;
   conditions: Condition[];
   actions: RuleAction[];
 }
 type ConditionDraft = { path: string; op: Op; value: string };
-type ActionDraft = { type: string; params: Record<string, string> };
+type ActionDraft = { type: string; params: Record<string, unknown> };
+
+/** A select with its options grouped by where they come from. */
+function SourceSelect({
+  label,
+  placeholder,
+  items,
+  value,
+  onChange,
+}: {
+  label: string;
+  placeholder: string;
+  items: readonly { key: string; label: string; source: string }[];
+  value: string;
+  onChange: (key: string) => void;
+}) {
+  const t = mod.useT();
+  const sources = [...new Set(items.map((x) => x.source))];
+  return (
+    <select aria-label={label} className={selectClass} value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{placeholder}</option>
+      {sources.map((s) => (
+        <optgroup key={s} label={sourceName(t, s)}>
+          {items
+            .filter((x) => x.source === s)
+            .map((x) => (
+              <option key={x.key} value={x.key}>
+                {x.label}
+              </option>
+            ))}
+        </optgroup>
+      ))}
+    </select>
+  );
+}
+
+function TimingEditor({ kind, timing, onChange }: { kind: "schedule" | "date"; timing: Timing; onChange: (timing: Timing) => void }) {
+  const t = mod.useT();
+  const time = (
+    <Field label={t("timing.time")}>
+      <Input type="time" className="h-9 w-32" value={timing.time ?? "08:00"} onChange={(e) => onChange({ ...timing, time: e.target.value })} />
+    </Field>
+  );
+  if (kind === "date")
+    return (
+      <div className="flex flex-wrap items-end gap-3">
+        <Field label={t("timing.offset")}>
+          <Input
+            type="number"
+            className="h-9 w-24"
+            min={-365}
+            max={365}
+            value={timing.offsetDays ?? 0}
+            onChange={(e) => onChange({ ...timing, offsetDays: Number(e.target.value) || 0 })}
+          />
+        </Field>
+        {time}
+        <p className="basis-full text-xs text-muted-foreground">{t("hint.offset")}</p>
+      </div>
+    );
+  const every = timing.every ?? "week";
+  const days = timing.days ?? [];
+  const toggle = (d: number) => onChange({ ...timing, every, days: days.includes(d) ? days.filter((x) => x !== d) : [...days, d].sort((a, b) => a - b) });
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-end gap-3">
+        <Field label={t("timing.every")}>
+          <select className={selectClass} value={every} onChange={(e) => onChange({ ...timing, every: e.target.value as Timing["every"], days: [] })}>
+            {(["day", "week", "month"] as const).map((x) => (
+              <option key={x} value={x}>
+                {t(`every.${x}`)}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {time}
+      </div>
+      {every === "week" && (
+        <div className="flex flex-wrap gap-3" role="group" aria-label={t("timing.days")}>
+          {[0, 1, 2, 3, 4, 5, 6].map((d) => (
+            <label key={d} className="flex items-center gap-1 text-sm">
+              <Checkbox checked={days.includes(d)} onCheckedChange={() => toggle(d)} />
+              {t(`weekday.${d as 0}`)}
+            </label>
+          ))}
+        </div>
+      )}
+      {every === "month" && (
+        <Field label={t("timing.monthDays")}>
+          <Input
+            className="h-9 w-48"
+            value={days.join(", ")}
+            placeholder="1, 15"
+            onChange={(e) =>
+              onChange({
+                ...timing,
+                every,
+                days: [
+                  ...new Set(
+                    e.target.value
+                      .split(",")
+                      .map((s) => Number(s.trim()))
+                      .filter((n) => Number.isInteger(n) && n >= 1 && n <= 31),
+                  ),
+                ],
+              })
+            }
+          />
+        </Field>
+      )}
+    </div>
+  );
+}
+
+/** A value from the event or an earlier action, offered where a param of that kind is wanted. */
+type Source = { value: string; label: string; kind?: AutomationField["kind"] };
+
+/** One param's field, fitting its kind; `{field}` placeholders from the event fit every kind. */
+function ParamInput({
+  param,
+  value,
+  onChange,
+  sources,
+}: {
+  param: AutomationParam;
+  value: unknown;
+  onChange: (v: unknown) => void;
+  sources: readonly Source[];
+}) {
+  const t = mod.useT();
+  const people = usePeople();
+  const fitting = sources.filter((s) => s.kind === param.kind || (param.kind === "people" && s.kind === "person"));
+  const text = typeof value === "string" ? value : value === undefined ? "" : String(value);
+  const label = `${param.label}${param.required ? " *" : ""}`;
+  const field = (control: ReactElement<{ id?: string }>, extra?: ReactNode) => (
+    <>
+      <Field label={label} {...(param.help ? { hint: param.help } : {})}>
+        {control}
+      </Field>
+      {extra}
+    </>
+  );
+
+  switch (param.kind) {
+    case "longText":
+      return field(<Textarea rows={3} value={text} onChange={(e) => onChange(e.target.value)} />);
+    case "choice":
+      return field(
+        <select className={selectClass} value={text} onChange={(e) => onChange(e.target.value)}>
+          <option value="">{t("choose")}</option>
+          {fitting.map((s) => (
+            <option key={s.value} value={s.value}>
+              {s.label}
+            </option>
+          ))}
+          {(param.choices ?? []).map((c) => (
+            <option key={c.value} value={c.value}>
+              {c.label}
+            </option>
+          ))}
+        </select>,
+      );
+    case "boolean":
+      return field(
+        <select className={selectClass} value={text} onChange={(e) => onChange(e.target.value)}>
+          <option value="" />
+          <option value="true">{t("yes")}</option>
+          <option value="false">{t("no")}</option>
+          {fitting.map((s) => (
+            <option key={s.value} value={s.value}>
+              {s.label}
+            </option>
+          ))}
+        </select>,
+      );
+    case "person":
+      return field(
+        <select className={selectClass} value={text} onChange={(e) => onChange(e.target.value)}>
+          <option value="">{t("choose")}</option>
+          {fitting.map((s) => (
+            <option key={s.value} value={s.value}>
+              {s.label}
+            </option>
+          ))}
+          {(people ?? []).map((p) => (
+            <option key={p.id} value={String(p.id)}>
+              {p.name}
+            </option>
+          ))}
+        </select>,
+      );
+    case "people": {
+      const chosen = (Array.isArray(value) ? value : text ? text.split(",") : []).map((v) => String(v).trim()).filter(Boolean);
+      const toggle = (v: string) => onChange(chosen.includes(v) ? chosen.filter((x) => x !== v) : [...chosen, v]);
+      const options = [...fitting.map((s) => ({ value: s.value, label: s.label })), ...(people ?? []).map((p) => ({ value: String(p.id), label: p.name }))];
+      return (
+        <fieldset className="space-y-1">
+          <legend className="text-sm font-medium">{label}</legend>
+          {options.length === 0 ? (
+            <Input aria-label={param.label} value={text} onChange={(e) => onChange(e.target.value)} />
+          ) : (
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              {options.map((o) => (
+                <label key={o.value} className="flex items-center gap-1 text-sm">
+                  <Checkbox checked={chosen.includes(o.value)} onCheckedChange={() => toggle(o.value)} />
+                  {o.label}
+                </label>
+              ))}
+            </div>
+          )}
+        </fieldset>
+      );
+    }
+    default: {
+      // Text, numbers, refs, languages: typed, with the fitting placeholders a click away.
+      const id = `p-${param.key}`;
+      return field(
+        <Input
+          value={text}
+          list={fitting.length ? id : undefined}
+          inputMode={param.kind === "number" ? "decimal" : undefined}
+          onChange={(e) => onChange(e.target.value)}
+        />,
+        fitting.length > 0 && (
+          <datalist id={id}>
+            {fitting.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </datalist>
+        ),
+      );
+    }
+  }
+}
 
 function RuleEditor({
   rule,
@@ -237,18 +610,31 @@ function RuleEditor({
   const t = mod.useT();
   const [name, setName] = useState(rule?.name ?? "");
   const [trigger, setTrigger] = useState(rule?.trigger ?? "");
+  const [timing, setTiming] = useState<Timing>(rule?.timing ?? {});
   const [conditions, setConditions] = useState<ConditionDraft[]>(rule?.conditions.map((c) => ({ path: c.path, op: c.op, value: valueText(c.value) })) ?? []);
-  const [actions, setActions] = useState<ActionDraft[]>(
-    rule?.actions.map((a) => ({ type: a.type, params: Object.fromEntries(Object.entries(a.params).map(([k, v]) => [k, String(v ?? "")])) })) ?? [
-      { type: "", params: {} },
-    ],
-  );
+  const [actions, setActions] = useState<ActionDraft[]>(rule?.actions.map((a) => ({ type: a.type, params: { ...a.params } })) ?? [{ type: "", params: {} }]);
   const [incomplete, setIncomplete] = useState(false);
   const [busy, setBusy] = useState(false);
-  const fields = catalog.triggers.find((x) => x.key === trigger)?.fields ?? [];
+  const chosenTrigger = catalog.triggers.find((x) => x.key === trigger);
+  const fields = chosenTrigger?.fields ?? [];
+  const timed = chosenTrigger?.kind === "schedule" || chosenTrigger?.kind === "date" ? chosenTrigger.kind : null;
 
   const setCondition = (i: number, change: Partial<ConditionDraft>) => setConditions(conditions.map((c, j) => (j === i ? { ...c, ...change } : c)));
   const setAction = (i: number, change: Partial<ActionDraft>) => setActions(actions.map((a, j) => (j === i ? { ...a, ...change } : a)));
+  /** What action `i` can fill in: the event's fields, then what earlier actions returned. */
+  const sourcesFor = (i: number): Source[] => {
+    const fromEvent = fields.map((f) => ({ value: `{${f.path}}`, label: t("fromEvent", { label: f.label }), ...(f.kind ? { kind: f.kind } : {}) }));
+    const earlier = actions.slice(0, i).flatMap((a, j) => {
+      const returns = catalog.actions.find((x) => x.key === a.type)?.returns ?? [];
+      // Only the latest result is `last`; earlier ones are `steps.<n>`.
+      return returns.map((f) => ({
+        value: j === i - 1 ? `{last.${f.path}}` : `{steps.${j}.${f.path}}`,
+        label: t("fromStep", { n: j + 1, label: f.label }),
+        ...(f.kind ? { kind: f.kind } : {}),
+      }));
+    });
+    return [...fromEvent, ...earlier];
+  };
 
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
@@ -259,12 +645,16 @@ function RuleEditor({
     await onSave({
       name: name.trim(),
       trigger,
+      ...(timed ? { timing } : {}),
       conditions: conditions
         .filter((c) => c.path.trim())
         .map((c) => ({ path: c.path.trim(), op: c.op, ...(c.op === "exists" ? {} : { value: parseValue(c.op, c.value) }) })),
       actions: chosen.map((a) => {
         const known = catalog.actions.find((x) => x.key === a.type)?.params ?? [];
-        return { type: a.type, params: Object.fromEntries(known.map((p) => [p, a.params[p] ?? ""])) };
+        return {
+          type: a.type,
+          params: Object.fromEntries(known.flatMap((p) => (a.params[p.key] === undefined || a.params[p.key] === "" ? [] : [[p.key, a.params[p.key]]]))),
+        };
       }),
     });
     setBusy(false);
@@ -276,29 +666,33 @@ function RuleEditor({
         <Input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
       </Field>
 
-      <fieldset className="space-y-2">
-        <legend className="text-sm font-semibold">{t("when")}</legend>
-        <select aria-label={t("trigger")} className={selectClass} value={trigger} onChange={(e) => setTrigger(e.target.value)}>
-          <option value="">{t("chooseTrigger")}</option>
-          {catalog.triggers.map((x) => (
-            <option key={x.key} value={x.key}>
-              {x.label}
-            </option>
-          ))}
-        </select>
+      <fieldset className="space-y-2 rounded-md border border-l-4 border-l-sky-500 p-3">
+        <legend className="px-1 text-sm font-semibold">{t("when")}</legend>
+        <SourceSelect
+          label={t("trigger")}
+          placeholder={t("chooseTrigger")}
+          items={catalog.triggers}
+          value={trigger}
+          onChange={(key) => {
+            setTrigger(key);
+            const kind = catalog.triggers.find((x) => x.key === key)?.kind;
+            setTiming(kind === "schedule" ? { every: "week", days: [0], time: "08:00" } : kind === "date" ? { offsetDays: 0, time: "08:00" } : {});
+          }}
+        />
+        {timed && <TimingEditor kind={timed} timing={timing} onChange={setTiming} />}
       </fieldset>
 
-      <fieldset className="space-y-2">
-        <legend className="text-sm font-semibold">{t("if")}</legend>
+      <fieldset className="space-y-2 rounded-md border border-l-4 border-l-violet-500 p-3">
+        <legend className="px-1 text-sm font-semibold">{t("if")}</legend>
         {conditions.length === 0 && <p className="text-sm text-muted-foreground">{t("noConditions")}</p>}
         {conditions.map((c, i) => (
           <div key={i} className="flex flex-wrap items-center gap-2" data-condition={i}>
-            {fields.length > 0 && !(c.path && !fields.includes(c.path)) ? (
+            {fields.length > 0 && !(c.path && !fields.some((f) => f.path === c.path)) ? (
               <select aria-label={t("field")} className={selectClass} value={c.path} onChange={(e) => setCondition(i, { path: e.target.value })}>
                 <option value="" />
                 {fields.map((f) => (
-                  <option key={f} value={f}>
-                    {f}
+                  <option key={f.path} value={f.path}>
+                    {f.label}
                   </option>
                 ))}
               </select>
@@ -327,47 +721,56 @@ function RuleEditor({
           </div>
         ))}
         {conditions.length > 0 && <p className="text-xs text-muted-foreground">{t("hint.value")}</p>}
-        <Button type="button" size="sm" variant="secondary" onClick={() => setConditions([...conditions, { path: fields[0] ?? "", op: "eq", value: "" }])}>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          onClick={() => setConditions([...conditions, { path: fields[0]?.path ?? "", op: "eq", value: "" }])}
+        >
           {t("addCondition")}
         </Button>
       </fieldset>
 
-      <fieldset className="space-y-3">
-        <legend className="text-sm font-semibold">{t("then")}</legend>
-        {actions.map((a, i) => {
-          const params = catalog.actions.find((x) => x.key === a.type)?.params ?? [];
-          return (
-            <div key={i} className="space-y-2 rounded-md border p-3" data-action={i}>
-              <div className="flex items-center gap-2">
-                <select aria-label={t("action")} className={selectClass} value={a.type} onChange={(e) => setAction(i, { type: e.target.value })}>
-                  <option value="">{t("chooseAction")}</option>
-                  {catalog.actions.map((x) => (
-                    <option key={x.key} value={x.key}>
-                      {x.label}
-                    </option>
-                  ))}
-                </select>
-                {actions.length > 1 && (
-                  <Button type="button" size="sm" variant="ghost" aria-label={t("removeAction")} onClick={() => setActions(actions.filter((_, j) => j !== i))}>
-                    ×
-                  </Button>
-                )}
-              </div>
-              {params.map((p) => (
-                <Field key={p} label={p}>
-                  <Input value={a.params[p] ?? ""} onChange={(e) => setAction(i, { params: { ...a.params, [p]: e.target.value } })} />
-                </Field>
-              ))}
-              {params.length > 0 && fields.length > 0 && (
-                <p className="text-xs text-muted-foreground">{t("hint.params", { example: `{${fields[0]}}`, fields: fields.join(", ") })}</p>
+      {actions.map((a, i) => {
+        const chosen = catalog.actions.find((x) => x.key === a.type);
+        const sources = sourcesFor(i);
+        return (
+          <fieldset key={i} className="space-y-2 rounded-md border border-l-4 border-l-emerald-500 p-3" data-action={i}>
+            <legend className="px-1 text-sm font-semibold">{actions.length > 1 ? t("thenN", { n: i + 1 }) : t("then")}</legend>
+            <div className="flex items-center gap-2">
+              <SourceSelect
+                label={t("action")}
+                placeholder={t("chooseAction")}
+                items={catalog.actions}
+                value={a.type}
+                onChange={(type) => setAction(i, { type, params: {} })}
+              />
+              {actions.length > 1 && (
+                <Button type="button" size="sm" variant="ghost" aria-label={t("removeAction")} onClick={() => setActions(actions.filter((_, j) => j !== i))}>
+                  ×
+                </Button>
               )}
             </div>
-          );
-        })}
-        <Button type="button" size="sm" variant="secondary" onClick={() => setActions([...actions, { type: "", params: {} }])} disabled={actions.length >= 10}>
-          {t("addAction")}
-        </Button>
-      </fieldset>
+            {chosen?.params.map((p) => (
+              <ParamInput
+                key={p.key}
+                param={p}
+                value={a.params[p.key]}
+                sources={sources}
+                onChange={(v) => setAction(i, { params: { ...a.params, [p.key]: v } })}
+              />
+            ))}
+            {chosen && chosen.params.length > 0 && sources.length > 0 && (
+              <p className="text-xs text-muted-foreground">
+                {t("hint.params", { example: sources[0]!.value, fields: sources.map((s) => s.value).join(", ") })}
+              </p>
+            )}
+          </fieldset>
+        );
+      })}
+      <Button type="button" size="sm" variant="secondary" onClick={() => setActions([...actions, { type: "", params: {} }])} disabled={actions.length >= 10}>
+        {t("addAction")}
+      </Button>
 
       {incomplete && <Problem>{t("incomplete")}</Problem>}
       <div className="flex gap-2">

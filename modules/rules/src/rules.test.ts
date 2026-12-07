@@ -1,12 +1,13 @@
 import { defineContract } from "@hakeee/module-host";
 import { defineServerModule } from "@hakeee/module-host/server";
+import { automateCommand, automationDueQuery, automationQuery, defineAutomation } from "@hakeee/module-kit/automation";
 import { createTestHost } from "@hakeee/testing";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { rulesContract } from "./contract.js";
-import { createRulesServer, fill, matches } from "./server.js";
+import { createRulesServer, dueTimes, fill, matches } from "./server.js";
 
-// A stand-in for the files module: "attach" emits `attached`.
+// A stand-in for the files module, wired up by the app (`triggers`): "attach" emits `attached`.
 const docsContract = defineContract({
   id: "docs",
   version: 1,
@@ -18,21 +19,79 @@ const docs = defineServerModule({
   implement: (ctx) => ({ commands: { attach: async (call, p) => (await ctx.emit(call, "attached", p), {}) } }),
 });
 
+// A stand-in for an automation source (like tasks): an event trigger, a date trigger and two actions.
+const job = z.object({ jobId: z.number(), orgId: z.number(), ownerId: z.number(), title: z.string() });
+const jobsContract = defineContract({
+  id: "jobs",
+  version: 1,
+  queries: { automation: automationQuery, automationDue: automationDueQuery },
+  commands: {
+    finish: { input: job, output: z.object({}), vault: false },
+    automate: automateCommand,
+  },
+  events: { finished: job, changed: { payload: z.object({}), live: true, invalidates: [] } },
+});
+const dueJobs: Record<string, { jobId: number; ownerId: number; title: string }[]> = {};
+const done: { as: number; action: string; params: Record<string, unknown> }[] = [];
+const jobs = defineServerModule({
+  contract: jobsContract,
+  implement: (ctx) => {
+    const automation = defineAutomation<{ userId: number; orgId?: number }>({
+      triggers: {
+        finished: {
+          label: { en: "A job is finished", cs: "Práce je hotová" },
+          fields: [{ path: "ownerId", label: "Owner", kind: "person" }],
+          idFrom: ["jobId"],
+        },
+        due: {
+          label: "A job is due",
+          kind: "date",
+          fields: [{ path: "title", label: "Title" }],
+          idFrom: ["jobId"],
+          due: (call, dates) => dates.flatMap((date) => (dueJobs[date] ?? []).map((j) => ({ ...j, orgId: call.orgId ?? 0, date }))),
+        },
+      },
+      actions: {
+        draft: {
+          label: "Draft a message",
+          params: [{ key: "about", label: "About", kind: "text", required: true }],
+          returns: [{ path: "text", label: "Text" }],
+          run: (call, params) => (done.push({ as: call.userId, action: "draft", params }), { text: `Draft about ${String(params.about)}` }),
+        },
+        notify: {
+          label: "Notify",
+          params: [
+            { key: "people", label: "People", kind: "people", required: true },
+            { key: "body", label: "Body", kind: "longText" },
+          ],
+          run: (call, params) => void done.push({ as: call.userId, action: "notify", params }),
+        },
+      },
+    });
+    return {
+      queries: { automation: automation.catalog, automationDue: automation.due },
+      commands: { finish: async (call, p) => (await ctx.emit(call, "finished", p), {}), automate: automation.automate },
+    };
+  },
+});
+
 const emailed: { as: number; to: string; text: string }[] = [];
 const disabled: string[] = [];
 let failing = false;
+let clock = Date.parse("2026-12-07T06:00:00Z"); // a Monday
 
 function setup() {
   const t = createTestHost([
     docs,
+    jobs,
     createRulesServer({
+      automation: [jobsContract],
       triggers: {
         "docs.attached": {
           label: "A document is attached",
           contract: docsContract,
           event: "attached",
           fields: ["ref", "name"],
-          orgOf: (p: { orgId: number }) => p.orgId,
           eventId: (p: { id: number; ref: string }) => `${p.id}@${p.ref}`,
         },
       },
@@ -46,16 +105,19 @@ function setup() {
           },
         },
       },
-      actorOf: (orgId) => (orgId === 1 ? { userId: 9, sessionId: "automation-1" } : null),
+      actorOf: (orgId) => (orgId === 1 ? { userId: 9, sessionId: "automation-1", orgId } : null),
       onDisabled: (rule, _org, error) => void disabled.push(`${rule.name}: ${error}`),
+      timeZone: "Europe/Prague",
+      tickMs: 0,
+      now: () => clock,
     }),
   ]);
-  return { ...t, rules: t.host.client(rulesContract), docs: t.host.client(docsContract) };
+  return { ...t, rules: t.host.client(rulesContract), docs: t.host.client(docsContract), jobs: t.host.client(jobsContract) };
 }
 
 describe("conditions and placeholders", () => {
   it("evaluates conditions on the payload and fills params", () => {
-    const p = { ref: "client:4", name: "Contract.pdf", task: { labels: ["urgent"] } };
+    const p = { ref: "client:4", name: "Contract.pdf", task: { labels: ["urgent"] }, people: [3, 4], n: 5 };
     expect(
       matches(
         [
@@ -75,11 +137,30 @@ describe("conditions and placeholders", () => {
       ),
     ).toBe(false);
     expect(matches([{ path: "ref", op: "in", value: ["client:4", "client:5"] }], p)).toBe(true);
-    expect(fill({ text: "New file {name} on {ref}", n: 3, unknown: "{nope}" }, p)).toEqual({
+    expect(fill({ text: "New file {name} on {ref}", n: 3, unknown: "{nope}", who: "{people}", count: "{n}", list: "To {people}" }, p)).toEqual({
       text: "New file Contract.pdf on client:4",
       n: 3,
       unknown: "{nope}",
+      who: [3, 4],
+      count: 5,
+      list: "To 3, 4",
     });
+  });
+
+  it("finds when schedules and date rules come due, in the time zone", () => {
+    const from = Date.parse("2026-12-06T23:00:00Z"); // Monday 00:00 in Prague
+    const to = from + 7 * 86_400_000;
+    const weekly = dueTimes({ every: "week", days: [0, 3], time: "08:00" }, "schedule", from, to, "Europe/Prague");
+    expect(weekly.map((t) => [t.date, new Date(t.at).toISOString()])).toEqual([
+      ["2026-12-07", "2026-12-07T07:00:00.000Z"],
+      ["2026-12-10", "2026-12-10T07:00:00.000Z"],
+    ]);
+    expect(
+      dueTimes({ every: "month", days: [1, 31], time: "09:30" }, "schedule", Date.parse("2026-12-01T00:00:00Z"), Date.parse("2027-01-02T00:00:00Z"), "UTC").map(
+        (t) => t.date,
+      ),
+    ).toEqual(["2026-12-01", "2026-12-31", "2027-01-01"]);
+    expect(dueTimes({ time: "08:00" }, "date", from, from + 86_400_000, "Europe/Prague").map((t) => t.date)).toEqual(["2026-12-07"]);
   });
 });
 
@@ -99,6 +180,7 @@ describe("rules", () => {
     await docs.commands.attach(as(2, 2), { id: 3, ref: "client:5", name: "Other org.pdf", orgId: 2 }); // no rule there
     expect(emailed).toEqual([{ as: 9, to: "client:4", text: "New document: Contract.pdf" }]);
     expect((await rules.queries.runs(as(1, 1), { ruleId: rule.id })).map((r) => r.status)).toEqual(["skipped", "ok"]);
+    expect((await rules.queries.list(as(1, 1), {}))[0]!.recent).toEqual(["skipped", "ok"]);
     await expect(rules.queries.runs(as(1, 2), { ruleId: rule.id })).rejects.toThrow(/no such rule/);
   });
 
@@ -124,7 +206,23 @@ describe("rules", () => {
     expect(emailed).toHaveLength(1);
   });
 
-  it("refuses unknown triggers and actions", async () => {
+  it("offers the modules' triggers and actions beside the app's, in the caller's language", async () => {
+    const { rules, as } = setup();
+    const catalog = await rules.queries.catalog(as(1, 1), { language: "cs" });
+    expect(catalog.triggers.map((t) => [t.key, t.label, t.kind, t.source])).toEqual([
+      ["rules.schedule", "Podle plánu", "schedule", "rules"],
+      ["docs.attached", "A document is attached", "event", "app"],
+      ["jobs.finished", "Práce je hotová", "event", "jobs"],
+      ["jobs.due", "A job is due", "date", "jobs"],
+    ]);
+    expect(catalog.actions.map((a) => a.key)).toEqual(["jobs.draft", "jobs.notify", "email"]);
+    expect(catalog.actions[2]!.params).toEqual([
+      { key: "to", label: "to", kind: "text" },
+      { key: "text", label: "text", kind: "text" },
+    ]);
+  });
+
+  it("refuses unknown triggers and actions, and schedules without a time plan", async () => {
     const { rules, as } = setup();
     await expect(rules.commands.save(as(1, 1), { name: "x", trigger: "nope", conditions: [], actions: [{ type: "email", params: {} }] })).rejects.toThrow(
       /unknown trigger/,
@@ -132,6 +230,99 @@ describe("rules", () => {
     await expect(
       rules.commands.save(as(1, 1), { name: "x", trigger: "docs.attached", conditions: [], actions: [{ type: "sms", params: {} }] }),
     ).rejects.toThrow(/unknown action/);
-    expect((await rules.queries.catalog(as(1, 1), {})).triggers[0]).toEqual({ key: "docs.attached", label: "A document is attached", fields: ["ref", "name"] });
+    await expect(
+      rules.commands.save(as(1, 1), { name: "x", trigger: "rules.schedule", conditions: [], actions: [{ type: "email", params: {} }] }),
+    ).rejects.toThrow(/needs `every`/);
+    await expect(
+      rules.commands.save(as(1, 1), {
+        name: "x",
+        trigger: "rules.schedule",
+        timing: { every: "week" },
+        conditions: [],
+        actions: [{ type: "email", params: {} }],
+      }),
+    ).rejects.toThrow(/days 0–6/);
+    const dated = await rules.commands.save(as(1, 1), { name: "x", trigger: "jobs.due", conditions: [], actions: [{ type: "email", params: {} }] });
+    expect(dated.timing).toEqual({ offsetDays: 0, time: "08:00" });
+  });
+
+  it("runs a module's actions on its events, each action's result there for the next", async () => {
+    done.length = 0;
+    const { rules, jobs, as } = setup();
+    await rules.commands.save(as(1, 1), {
+      name: "Tell the owner",
+      trigger: "jobs.finished",
+      conditions: [],
+      actions: [
+        { type: "jobs.draft", params: { about: "{title}" } },
+        { type: "jobs.notify", params: { people: "{ownerId}", body: "{last.text}" } },
+      ],
+    });
+    const finished = { jobId: 5, orgId: 1, ownerId: 3, title: "Hall booking" };
+    await jobs.commands.finish(as(2, 1), finished);
+    await jobs.commands.finish(as(2, 1), finished); // the same job again: once
+    expect(done).toEqual([
+      { as: 9, action: "draft", params: { about: "Hall booking" } },
+      { as: 9, action: "notify", params: { people: [3], body: "Draft about Hall booking" } },
+    ]);
+  });
+
+  it("records a module's refusal of a param as a failed run", async () => {
+    done.length = 0;
+    const { rules, jobs, as } = setup();
+    const rule = await rules.commands.save(as(1, 1), {
+      name: "Broken",
+      trigger: "jobs.finished",
+      conditions: [],
+      actions: [{ type: "jobs.notify", params: { people: "{nobody}" } }],
+    });
+    await jobs.commands.finish(as(2, 1), { jobId: 6, orgId: 1, ownerId: 3, title: "x" });
+    const [run] = await rules.queries.runs(as(1, 1), { ruleId: rule.id });
+    expect(run).toMatchObject({ status: "failed", error: expect.stringMatching(/not a valid people/) });
+    expect(done).toEqual([]);
+  });
+
+  it("runs schedules when they come due, once, and lists what's coming", async () => {
+    emailed.length = 0;
+    clock = Date.parse("2026-12-07T06:00:00Z"); // Monday 07:00 in Prague
+    const { rules, as } = setup();
+    const rule = await rules.commands.save(as(1, 1), {
+      name: "Monday digest",
+      trigger: "rules.schedule",
+      timing: { every: "week", days: [0], time: "08:00" },
+      conditions: [],
+      actions: [{ type: "email", params: { to: "team", text: "Week of {date}" } }],
+    });
+    expect(await rules.queries.upcoming(as(1, 1), { days: 14 })).toEqual([
+      { ruleId: rule.id, at: "2026-12-07T07:00:00.000Z" },
+      { ruleId: rule.id, at: "2026-12-14T07:00:00.000Z" },
+    ]);
+    expect((await rules.commands.tick(as(1, 1), {})).fired).toBe(0);
+    clock = Date.parse("2026-12-07T07:01:00Z");
+    expect((await rules.commands.tick(as(1, 1), {})).fired).toBe(1);
+    expect((await rules.commands.tick(as(1, 1), {})).fired).toBe(0);
+    expect(emailed).toEqual([{ as: 9, to: "team", text: "Week of 2026-12-07" }]);
+  });
+
+  it("runs date rules for each record due, offset from its date", async () => {
+    done.length = 0;
+    clock = Date.parse("2026-12-07T06:00:00Z");
+    const { rules, as } = setup();
+    dueJobs["2026-12-07"] = [{ jobId: 1, ownerId: 3, title: "Due today" }];
+    dueJobs["2026-12-05"] = [
+      { jobId: 2, ownerId: 4, title: "Two days late" },
+      { jobId: 3, ownerId: 5, title: "Also late" },
+    ];
+    const rule = await rules.commands.save(as(1, 1), {
+      name: "Overdue reminder",
+      trigger: "jobs.due",
+      timing: { offsetDays: 2, time: "08:00" },
+      conditions: [{ path: "ownerId", op: "neq", value: 5 }],
+      actions: [{ type: "jobs.notify", params: { people: "{ownerId}", body: "{title} is overdue" } }],
+    });
+    expect(await rules.queries.upcoming(as(1, 1), { days: 1 })).toEqual([{ ruleId: rule.id, at: "2026-12-07T07:00:00.000Z", count: 1 }]);
+    clock = Date.parse("2026-12-07T08:00:00Z");
+    expect((await rules.commands.tick(as(1, 1), {})).fired).toBe(1); // the other is skipped by the condition
+    expect(done).toEqual([{ as: 9, action: "notify", params: { people: [4], body: "Two days late is overdue" } }]);
   });
 });

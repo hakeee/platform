@@ -399,6 +399,9 @@ importers:
       '@hakeee/module-kit':
         specifier: workspace:*
         version: link:../../libs/module-kit
+      '@hakeee/schedule':
+        specifier: workspace:*
+        version: link:../../libs/schedule
     devDependencies:
       '@hakeee/i18n':
         specifier: workspace:*
