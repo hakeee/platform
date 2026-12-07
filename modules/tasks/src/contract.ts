@@ -1,4 +1,6 @@
 import { component, defineContract } from "@hakeee/module-host";
+import { automateCommand, automationDueQuery, automationQuery } from "@hakeee/module-kit/automation";
+import { contextQuery } from "@hakeee/module-kit/knowledge";
 import { z } from "zod";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -84,6 +86,27 @@ const taskFields = {
     .optional(),
 };
 
+/** What every task event says about the task, for rules' conditions and placeholders. */
+export const taskFacts = z.object({
+  orgId: z.number(),
+  taskId: z.number(),
+  /** `task:<id>`, for linking and for actions on it. */
+  ref: z.string(),
+  projectId: z.number(),
+  project: z.string(),
+  title: z.string(),
+  column: z.string(),
+  priority,
+  dueDate: z.string().nullable(),
+  assigneeIds: z.array(z.number()),
+  labels: z.array(z.string()),
+  links: z.array(z.string()),
+  createdBy: z.number().nullable(),
+  /** When it happened (ms), so the same change delivered twice runs a rule once. */
+  at: z.number(),
+});
+export type TaskFacts = z.infer<typeof taskFacts>;
+
 /**
  * Projects and their tasks, kept simple: a kanban board per project (columns
  * are data), one level of subtasks, checklists, labels, comments, and links to
@@ -92,7 +115,7 @@ const taskFields = {
  */
 export const tasksContract = defineContract({
   id: "tasks",
-  version: 1,
+  version: 2,
   actions: ["manageAll"],
   queries: {
     projects: { input: z.object({ includeArchived: z.boolean().optional(), divisionId: z.number().optional() }), output: z.array(projectDto), vault: false },
@@ -100,6 +123,15 @@ export const tasksContract = defineContract({
     /** Open tasks assigned to the caller in this org, soonest due first. */
     mine: { input: z.object({}), output: z.array(taskDto), vault: false },
     comments: { input: z.object({ taskId: z.number() }), output: z.array(commentDto), vault: false },
+    /**
+     * For AI conversations (`createAiServer({ context: [tasksContract] })`): a task (`task:<id>`: status,
+     * dates, description, checklist, latest comments), a project (`project:<id>`: its open tasks), or the
+     * tasks linked to any other record (`client:4`); with `query`, tasks and projects by name.
+     */
+    context: contextQuery,
+    /** For rules (`createRulesServer({ automation: [tasksContract] })`): task events, due dates, and actions on tasks. */
+    automation: automationQuery,
+    automationDue: automationDueQuery,
   },
   commands: {
     saveProject: {
@@ -147,6 +179,8 @@ export const tasksContract = defineContract({
       output: z.object({ created: z.number(), skipped: z.array(z.object({ row: z.number(), reason: z.string() })) }),
       vault: false,
     },
+    /** Rules' actions: create a task, comment, assign, move, complete. */
+    automate: automateCommand,
   },
   pages: {
     /** Projects of the org, with open and overdue counts. From `@hakeee/module-tasks/web`. */
@@ -160,6 +194,15 @@ export const tasksContract = defineContract({
   },
   events: {
     changed: { payload: z.object({ projectId: z.number() }), live: true, invalidates: ["projects", "board", "mine", "comments"] },
-    completed: z.object({ taskId: z.number(), projectId: z.number(), orgId: z.number() }),
+    /** A task was created (also by import). */
+    created: taskFacts,
+    /** Someone was added to a task's assignees (`assigneeId`), also when it's created with them. */
+    assigned: taskFacts.extend({ assigneeId: z.number(), by: z.number() }),
+    /** A task went to another column (`from` → `column`). */
+    moved: taskFacts.extend({ from: z.string(), by: z.number() }),
+    /** Someone commented on a task. */
+    commented: taskFacts.extend({ commentId: z.number(), authorId: z.number(), text: z.string() }),
+    /** A task reached the last column. */
+    completed: taskFacts.extend({ by: z.number() }),
   },
 });
