@@ -5,6 +5,7 @@
  */
 import { activityContract } from "@hakeee/module-activity/contract";
 import { aiContract } from "@hakeee/module-ai/contract";
+import { billingContract } from "@hakeee/module-billing/contract";
 import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
 import { filesContract } from "@hakeee/module-files/contract";
@@ -408,6 +409,13 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
     actions: [{ type: "push.notify", params: { people: ["3"], title: "New comment on {target}", body: "{text}" } }],
   });
   await rules.commands.save(owner, {
+    name: "Tell Hana three days after an invoice falls due unpaid",
+    trigger: "billing.due",
+    timing: { offsetDays: 3, time: "09:00" },
+    conditions: [],
+    actions: [{ type: "push.notify", params: { people: ["1"], title: "Unpaid: {number}", body: "{customer} still owes {due} {currency}." } }],
+  });
+  await rules.commands.save(owner, {
     name: "Monday digest of the spring course",
     trigger: "rules.schedule",
     timing: { every: "week", days: [0], time: "08:00" },
@@ -554,6 +562,44 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
     answers: { dog: "Rex", breed: "Border collie", born: "2024-03-14", goals: ["Recall", "Agility"], worries: "Barks at bicycles." },
   });
   await forms.commands.request(as(3, 1), { formId: waiver.id, about: "client:1", due: day(5) });
+
+  // --- billing: Praha pays VAT, Brno doesn't; Anna has a paid invoice, an overdue one and a draft ---
+  const billing = host.client(billingContract);
+  await billing.commands.saveSettings(owner, {
+    name: "Studio Praha s.r.o.",
+    address: "Hlavní 5\n110 00 Praha 1",
+    companyId: "27074358",
+    vatId: "CZ27074358",
+    vatPayer: true,
+    country: "CZ",
+    iban: "CZ6508000000192000145399",
+    footer: "Zapsáno v obchodním rejstříku u Městského soudu v Praze (made-up data).",
+  });
+  await billing.commands.saveSettings(as(1, brno.id), {
+    name: "Studio Brno",
+    address: "Dlouhá 2, 602 00 Brno",
+    country: "CZ",
+    vatPayer: false,
+    iban: "CZ6508000000192000145399",
+  });
+  const privateLesson = await billing.commands.saveItem(owner, { name: "Private lesson", unit: "h", unitPrice: 600, vatRate: 21 });
+  const agility = await billing.commands.saveItem(owner, { name: "Agility course (8 lessons)", unitPrice: 3200, vatRate: 21 });
+  await billing.commands.saveItem(owner, { name: "Training book", unit: "pc", unitPrice: 350, vatRate: 12 });
+  const line = (item: { name: string; unit: string; unitPrice: number; vatRate: number }, quantity = 1) => ({
+    text: item.name,
+    quantity,
+    unit: item.unit,
+    unitPrice: item.unitPrice,
+    vatRate: item.vatRate,
+  });
+  const paidInvoice = await billing.commands.issue(as(3, 1), {
+    id: (await billing.commands.saveDraft(as(3, 1), { about: "client:1", issueDate: day(-40), lines: [line(agility)] })).id,
+  });
+  await billing.commands.recordPayment(as(3, 1), { invoiceId: paidInvoice.id, amount: paidInvoice.total, date: day(-35), note: "Bank transfer" });
+  await billing.commands.issue(as(3, 1), {
+    id: (await billing.commands.saveDraft(as(3, 1), { about: "client:1", issueDate: day(-20), dueDate: day(-6), lines: [line(privateLesson, 2)] })).id,
+  });
+  await billing.commands.saveDraft(as(3, 1), { about: "client:1", lines: [line(privateLesson)] });
 
   // --- comments on Anna, one mentioning Jan (it lands in his bell) ---
   const activity = host.client(activityContract);

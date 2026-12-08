@@ -4,6 +4,7 @@ import { IamAccess } from "@hakeee/module-host/iam/web";
 import { createWebHost, LiveConnection, ModuleHostProvider } from "@hakeee/module-host/web";
 import { activityWeb } from "@hakeee/module-activity/web";
 import { aiWeb } from "@hakeee/module-ai/web";
+import { billingWeb } from "@hakeee/module-billing/web";
 import { bookingsWeb } from "@hakeee/module-bookings/web";
 import { calendarWeb } from "@hakeee/module-calendar/web";
 import { filesWeb } from "@hakeee/module-files/web";

@@ -6,6 +6,7 @@
 import { Link, PersonName, useMe, usePeople, webModule, type PageProps } from "@hakeee/module-host/web";
 import { activityContract } from "@hakeee/module-activity/contract";
 import { aiContract } from "@hakeee/module-ai/contract";
+import { billingContract } from "@hakeee/module-billing/contract";
 import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
 import { filesContract } from "@hakeee/module-files/contract";
@@ -53,6 +54,7 @@ export const demo = webModule({
     bookingsContract,
     formsContract,
     activityContract,
+    billingContract,
     notesContract,
     filesContract,
     messagingContract,
@@ -186,6 +188,7 @@ function ClientPage({ params }: PageProps<typeof demoContract.pages.client>) {
           <TabsTrigger value="notes">Notes</TabsTrigger>
           <TabsTrigger value="bookings">Bookings</TabsTrigger>
           <TabsTrigger value="forms">Forms</TabsTrigger>
+          <TabsTrigger value="invoices">Invoices</TabsTrigger>
           <TabsTrigger value="files">Files</TabsTrigger>
           <TabsTrigger value="emails">Emails</TabsTrigger>
           <TabsTrigger value="write">Write to them</TabsTrigger>
@@ -218,6 +221,15 @@ function ClientPage({ params }: PageProps<typeof demoContract.pages.client>) {
           <p className="text-sm text-muted-foreground">
             Anna has a liability waiver waiting in her portal (Portal tab: send her a link, it's printed in the API's console). When she signs it, a rule
             notifies Hana and Tereza. Forms are built under Forms in the menu.
+          </p>
+        </TabsContent>
+        <TabsContent value="invoices" className="space-y-4 pt-4">
+          <Code>{`<mod.Component of={billingContract.components.RecordInvoices} about="${ref}" />
+// server: createBillingServer({ access, customerOf: (ref) => ({ name, email }) })`}</Code>
+          <demo.Component of={billingContract.components.RecordInvoices} about={ref} />
+          <p className="text-sm text-muted-foreground">
+            Issued invoices show in the client's portal with what's due and the bank details, and in their activity. A rule tells Hana three days after one
+            falls due unpaid. The seller's details, numbering and price list are under Billing settings.
           </p>
         </TabsContent>
         <TabsContent value="files" className="space-y-4 pt-4">

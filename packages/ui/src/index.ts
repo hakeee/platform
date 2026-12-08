@@ -42,6 +42,7 @@ export * from "./components/AvailabilityGrid.js";
 export * from "./components/DateNavigator.js";
 export * from "./components/AgendaList.js";
 export * from "./components/FormFields.js";
+export * from "./components/QrCode.js";
 export * from "./lib/format.js";
 export * from "./lib/text.js";
 export * from "./lib/download.js";

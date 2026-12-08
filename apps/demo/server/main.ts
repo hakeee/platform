@@ -10,6 +10,8 @@ import { fakeProvider, ollamaProvider, openAiCompatibleProvider, type Provider }
 import { createActivityServer } from "@hakeee/module-activity/server";
 import { activityContract } from "@hakeee/module-activity/contract";
 import { createAiServer } from "@hakeee/module-ai/server";
+import { createBillingServer } from "@hakeee/module-billing/server";
+import { billingContract } from "@hakeee/module-billing/contract";
 import { createBookingsServer } from "@hakeee/module-bookings/server";
 import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { createCalendarServer } from "@hakeee/module-calendar/server";
@@ -206,6 +208,14 @@ const host = createServerHost({
     createBookingsServer({ timeZone: "Europe/Prague", access: anyClient }),
     // Intake forms and waivers, filled in by staff about a client or by the client in the portal.
     createFormsServer({ access: anyClient }),
+    // Invoices for clients: the customer's details come from the app's records.
+    createBillingServer({
+      access: anyClient,
+      customerOf: (ref) => {
+        const c = CLIENTS.find((x) => String(x.id) === ref.id);
+        return c ? { name: c.name, email: c.email } : null;
+      },
+    }),
     // Comments with @mentions on clients and tasks, and each client's history from the other modules' events.
     createActivityServer({
       access: anyClient,
@@ -252,6 +262,19 @@ const host = createServerHost({
           target: (p: { about: string | null }) => p.about,
           text: (p: { title: string; date: string }, lang) => `${lang === "cs" ? "Zrušeno" : "Cancelled"}: ${p.title}, ${p.date}`,
           actor: (p: { by: number }) => p.by,
+        },
+        {
+          contract: billingContract,
+          event: "issued",
+          target: (p: { about: string | null }) => p.about,
+          text: (p: { number: string; total: number; currency: string }, lang) =>
+            `${lang === "cs" ? "Faktura" : "Invoice"} ${p.number}: ${p.total} ${p.currency}`,
+        },
+        {
+          contract: billingContract,
+          event: "paid",
+          target: (p: { about: string | null }) => p.about,
+          text: (p: { number: string }, lang) => `${lang === "cs" ? "Uhrazena faktura" : "Invoice paid"} ${p.number}`,
         },
         {
           contract: formsContract,
@@ -355,6 +378,7 @@ const host = createServerHost({
         bookingsContract,
         formsContract,
         activityContract,
+        billingContract,
         filesContract,
         notesContract,
         messagingContract,
@@ -410,7 +434,7 @@ const host = createServerHost({
           access: anyClient.client,
         },
       },
-      sources: [notesContract, messagingContract, filesContract, bookingsContract, formsContract],
+      sources: [notesContract, messagingContract, filesContract, bookingsContract, formsContract, billingContract],
       sections: {
         dog: {
           label: { en: "Your dog", cs: "Váš pes" },

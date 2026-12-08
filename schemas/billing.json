@@ -1,0 +1,3548 @@
+{
+  "id": "billing",
+  "version": 1,
+  "actions": [
+    "billing:manage"
+  ],
+  "operations": {
+    "settings": {
+      "kind": "query",
+      "path": "/billing/rpc/settings",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "companyId": {
+            "type": "string"
+          },
+          "vatId": {
+            "type": "string"
+          },
+          "vatPayer": {
+            "type": "boolean"
+          },
+          "country": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "iban": {
+            "type": "string"
+          },
+          "bic": {
+            "type": "string"
+          },
+          "numberFormat": {
+            "type": "string"
+          },
+          "creditNumberFormat": {
+            "type": "string"
+          },
+          "dueDays": {
+            "type": "number"
+          },
+          "footer": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "address",
+          "companyId",
+          "vatId",
+          "vatPayer",
+          "country",
+          "currency",
+          "iban",
+          "bic",
+          "numberFormat",
+          "creditNumberFormat",
+          "dueDays",
+          "footer"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "vatRates": {
+      "kind": "query",
+      "path": "/billing/rpc/vatRates",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        },
+        "required": [
+          "date"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      }
+    },
+    "items": {
+      "kind": "query",
+      "path": "/billing/rpc/items",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "includeArchived": {
+            "type": "boolean"
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "number"
+            },
+            "name": {
+              "type": "string"
+            },
+            "unit": {
+              "type": "string"
+            },
+            "unitPrice": {
+              "type": "number"
+            },
+            "vatRate": {
+              "type": "number"
+            },
+            "archived": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "unit",
+            "unitPrice",
+            "vatRate",
+            "archived"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "invoices": {
+      "kind": "query",
+      "path": "/billing/rpc/invoices",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "about": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^[a-z][a-z0-9-]*:[^\\s:]+$"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "issued",
+              "paid",
+              "void"
+            ]
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "number"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "invoice",
+                "credit"
+              ]
+            },
+            "number": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "issued",
+                "paid",
+                "void"
+              ]
+            },
+            "about": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "customer": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "address": {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                "email": {
+                  "type": "string",
+                  "maxLength": 320
+                },
+                "companyId": {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "vatId": {
+                  "type": "string",
+                  "maxLength": 40
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false
+            },
+            "issueDate": {
+              "type": "string"
+            },
+            "taxableDate": {
+              "type": "string"
+            },
+            "dueDate": {
+              "type": "string"
+            },
+            "currency": {
+              "type": "string"
+            },
+            "lines": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "quantity": {
+                    "type": "number",
+                    "minimum": -100000,
+                    "maximum": 100000
+                  },
+                  "unit": {
+                    "type": "string"
+                  },
+                  "unitPrice": {
+                    "type": "number",
+                    "minimum": -100000000,
+                    "maximum": 100000000
+                  },
+                  "vatRate": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "base": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "text",
+                  "quantity",
+                  "unit",
+                  "unitPrice",
+                  "vatRate",
+                  "base"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "base": {
+              "type": "number"
+            },
+            "vat": {
+              "type": "number"
+            },
+            "total": {
+              "type": "number"
+            },
+            "byRate": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "rate": {
+                    "type": "number"
+                  },
+                  "base": {
+                    "type": "number"
+                  },
+                  "vat": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "rate",
+                  "base",
+                  "vat"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "paid": {
+              "type": "number"
+            },
+            "due": {
+              "type": "number"
+            },
+            "seller": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "address": {
+                  "type": "string"
+                },
+                "companyId": {
+                  "type": "string"
+                },
+                "vatId": {
+                  "type": "string"
+                },
+                "vatPayer": {
+                  "type": "boolean"
+                },
+                "iban": {
+                  "type": "string"
+                },
+                "bic": {
+                  "type": "string"
+                },
+                "footer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "address",
+                "companyId",
+                "vatId",
+                "vatPayer",
+                "iban",
+                "bic",
+                "footer"
+              ],
+              "additionalProperties": false
+            },
+            "creditFor": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "notes": {
+              "type": "string"
+            },
+            "reference": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "createdAt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "number",
+            "status",
+            "about",
+            "customer",
+            "issueDate",
+            "taxableDate",
+            "dueDate",
+            "currency",
+            "lines",
+            "base",
+            "vat",
+            "total",
+            "byRate",
+            "paid",
+            "due",
+            "seller",
+            "creditFor",
+            "notes",
+            "reference",
+            "createdAt"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "invoice": {
+      "kind": "query",
+      "path": "/billing/rpc/invoice",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "invoice": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "number"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "invoice",
+                  "credit"
+                ]
+              },
+              "number": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "draft",
+                  "issued",
+                  "paid",
+                  "void"
+                ]
+              },
+              "about": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "customer": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "address": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "email": {
+                    "type": "string",
+                    "maxLength": 320
+                  },
+                  "companyId": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "vatId": {
+                    "type": "string",
+                    "maxLength": 40
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              "issueDate": {
+                "type": "string"
+              },
+              "taxableDate": {
+                "type": "string"
+              },
+              "dueDate": {
+                "type": "string"
+              },
+              "currency": {
+                "type": "string"
+              },
+              "lines": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300
+                    },
+                    "quantity": {
+                      "type": "number",
+                      "minimum": -100000,
+                      "maximum": 100000
+                    },
+                    "unit": {
+                      "type": "string"
+                    },
+                    "unitPrice": {
+                      "type": "number",
+                      "minimum": -100000000,
+                      "maximum": 100000000
+                    },
+                    "vatRate": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "base": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "quantity",
+                    "unit",
+                    "unitPrice",
+                    "vatRate",
+                    "base"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "base": {
+                "type": "number"
+              },
+              "vat": {
+                "type": "number"
+              },
+              "total": {
+                "type": "number"
+              },
+              "byRate": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "rate": {
+                      "type": "number"
+                    },
+                    "base": {
+                      "type": "number"
+                    },
+                    "vat": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "rate",
+                    "base",
+                    "vat"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "paid": {
+                "type": "number"
+              },
+              "due": {
+                "type": "number"
+              },
+              "seller": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "address": {
+                    "type": "string"
+                  },
+                  "companyId": {
+                    "type": "string"
+                  },
+                  "vatId": {
+                    "type": "string"
+                  },
+                  "vatPayer": {
+                    "type": "boolean"
+                  },
+                  "iban": {
+                    "type": "string"
+                  },
+                  "bic": {
+                    "type": "string"
+                  },
+                  "footer": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "address",
+                  "companyId",
+                  "vatId",
+                  "vatPayer",
+                  "iban",
+                  "bic",
+                  "footer"
+                ],
+                "additionalProperties": false
+              },
+              "creditFor": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "notes": {
+                "type": "string"
+              },
+              "reference": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "createdAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "number",
+              "status",
+              "about",
+              "customer",
+              "issueDate",
+              "taxableDate",
+              "dueDate",
+              "currency",
+              "lines",
+              "base",
+              "vat",
+              "total",
+              "byRate",
+              "paid",
+              "due",
+              "seller",
+              "creditFor",
+              "notes",
+              "reference",
+              "createdAt"
+            ],
+            "additionalProperties": false
+          },
+          "payments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "number"
+                },
+                "invoiceId": {
+                  "type": "number"
+                },
+                "amount": {
+                  "type": "number"
+                },
+                "date": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "recordedBy": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "invoiceId",
+                "amount",
+                "date",
+                "note",
+                "recordedBy"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "invoice",
+          "payments"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "paymentQr": {
+      "kind": "query",
+      "path": "/billing/rpc/paymentQr",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "summary": {
+      "kind": "query",
+      "path": "/billing/rpc/summary",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "outstanding": {
+            "type": "number"
+          },
+          "overdue": {
+            "type": "number"
+          },
+          "drafts": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "outstanding",
+          "overdue",
+          "drafts",
+          "currency"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "lookup": {
+      "kind": "query",
+      "path": "/billing/rpc/lookup",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "pattern": "^[a-z][\\w-]*$"
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "refs": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][\\w-]*:[^\\s:]+$"
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^[a-z]{2,3}$"
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string"
+            },
+            "typeLabel": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "hint": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "ref",
+            "typeLabel",
+            "label"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "context": {
+      "kind": "query",
+      "path": "/billing/rpc/context",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "refs": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            }
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^[a-z]{2,3}$"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": [
+          "language"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "facts": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "text": {
+              "type": "string"
+            },
+            "link": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "module": {
+                      "type": "string"
+                    },
+                    "page": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "module",
+                    "page",
+                    "params"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "ref",
+            "title",
+            "facts",
+            "text"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "portal": {
+      "kind": "query",
+      "path": "/billing/rpc/portal",
+      "locked": true,
+      "serverOnly": true,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "pattern": "^[a-z][\\w-]*:[^\\s:]+$"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 320
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^[a-z]{2,3}$"
+          }
+        },
+        "required": [
+          "subject",
+          "language"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "section": {
+              "type": "string"
+            },
+            "sectionLabel": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "body": {
+              "type": "string"
+            },
+            "date": {
+              "type": "string"
+            },
+            "file": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "mimeType": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "name",
+                "mimeType",
+                "size"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "id",
+            "section",
+            "sectionLabel",
+            "title"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "automation": {
+      "kind": "query",
+      "path": "/billing/rpc/automation",
+      "locked": true,
+      "serverOnly": true,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "pattern": "^[a-z]{2,3}$"
+          }
+        },
+        "required": [
+          "language"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "triggers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "event",
+                    "date"
+                  ]
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "text",
+                          "longText",
+                          "number",
+                          "boolean",
+                          "person",
+                          "people",
+                          "choice",
+                          "ref",
+                          "language"
+                        ]
+                      },
+                      "choices": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "label"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "ref": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "label"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "idFrom": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "label",
+                "kind",
+                "fields",
+                "idFrom"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "params": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "text",
+                          "longText",
+                          "number",
+                          "boolean",
+                          "person",
+                          "people",
+                          "choice",
+                          "ref",
+                          "language"
+                        ]
+                      },
+                      "required": {
+                        "type": "boolean"
+                      },
+                      "choices": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "label"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "ref": {
+                        "type": "string"
+                      },
+                      "help": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "label",
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "returns": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "text",
+                          "longText",
+                          "number",
+                          "boolean",
+                          "person",
+                          "people",
+                          "choice",
+                          "ref",
+                          "language"
+                        ]
+                      },
+                      "choices": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "label"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "ref": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "label"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "label",
+                "params",
+                "returns"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "triggers",
+          "actions"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "automationDue": {
+      "kind": "query",
+      "path": "/billing/rpc/automationDue",
+      "locked": true,
+      "serverOnly": true,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "trigger": {
+            "type": "string"
+          },
+          "dates": {
+            "maxItems": 400,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          }
+        },
+        "required": [
+          "trigger",
+          "dates"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        }
+      }
+    },
+    "saveSettings": {
+      "kind": "command",
+      "path": "/billing/rpc/saveSettings",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "companyId": {
+            "type": "string"
+          },
+          "vatId": {
+            "type": "string"
+          },
+          "vatPayer": {
+            "type": "boolean"
+          },
+          "country": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "iban": {
+            "type": "string"
+          },
+          "bic": {
+            "type": "string"
+          },
+          "numberFormat": {
+            "type": "string"
+          },
+          "creditNumberFormat": {
+            "type": "string"
+          },
+          "dueDays": {
+            "type": "number"
+          },
+          "footer": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "companyId": {
+            "type": "string"
+          },
+          "vatId": {
+            "type": "string"
+          },
+          "vatPayer": {
+            "type": "boolean"
+          },
+          "country": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "iban": {
+            "type": "string"
+          },
+          "bic": {
+            "type": "string"
+          },
+          "numberFormat": {
+            "type": "string"
+          },
+          "creditNumberFormat": {
+            "type": "string"
+          },
+          "dueDays": {
+            "type": "number"
+          },
+          "footer": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "address",
+          "companyId",
+          "vatId",
+          "vatPayer",
+          "country",
+          "currency",
+          "iban",
+          "bic",
+          "numberFormat",
+          "creditNumberFormat",
+          "dueDays",
+          "footer"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "saveItem": {
+      "kind": "command",
+      "path": "/billing/rpc/saveItem",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 20
+          },
+          "unitPrice": {
+            "type": "number",
+            "minimum": -100000000,
+            "maximum": 100000000
+          },
+          "vatRate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "archived": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "unitPrice",
+          "vatRate"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "unitPrice": {
+            "type": "number"
+          },
+          "vatRate": {
+            "type": "number"
+          },
+          "archived": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "unit",
+          "unitPrice",
+          "vatRate",
+          "archived"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "saveDraft": {
+      "kind": "command",
+      "path": "/billing/rpc/saveDraft",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "about": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "pattern": "^[a-z][a-z0-9-]*:[^\\s:]+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "customer": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "address": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "email": {
+                "type": "string",
+                "maxLength": 320
+              },
+              "companyId": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "vatId": {
+                "type": "string",
+                "maxLength": 40
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "issueDate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "taxableDate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "dueDate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "lines": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "quantity": {
+                  "type": "number",
+                  "minimum": -100000,
+                  "maximum": 100000
+                },
+                "unit": {
+                  "type": "string",
+                  "maxLength": 20
+                },
+                "unitPrice": {
+                  "type": "number",
+                  "minimum": -100000000,
+                  "maximum": 100000000
+                },
+                "vatRate": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                }
+              },
+              "required": [
+                "text",
+                "quantity",
+                "unitPrice",
+                "vatRate"
+              ]
+            }
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "invoice",
+              "credit"
+            ]
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "issued",
+              "paid",
+              "void"
+            ]
+          },
+          "about": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "address": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "email": {
+                "type": "string",
+                "maxLength": 320
+              },
+              "companyId": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "vatId": {
+                "type": "string",
+                "maxLength": 40
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "issueDate": {
+            "type": "string"
+          },
+          "taxableDate": {
+            "type": "string"
+          },
+          "dueDate": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "quantity": {
+                  "type": "number",
+                  "minimum": -100000,
+                  "maximum": 100000
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "unitPrice": {
+                  "type": "number",
+                  "minimum": -100000000,
+                  "maximum": 100000000
+                },
+                "vatRate": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "base": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "text",
+                "quantity",
+                "unit",
+                "unitPrice",
+                "vatRate",
+                "base"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "base": {
+            "type": "number"
+          },
+          "vat": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "byRate": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rate": {
+                  "type": "number"
+                },
+                "base": {
+                  "type": "number"
+                },
+                "vat": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "rate",
+                "base",
+                "vat"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "paid": {
+            "type": "number"
+          },
+          "due": {
+            "type": "number"
+          },
+          "seller": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "address": {
+                "type": "string"
+              },
+              "companyId": {
+                "type": "string"
+              },
+              "vatId": {
+                "type": "string"
+              },
+              "vatPayer": {
+                "type": "boolean"
+              },
+              "iban": {
+                "type": "string"
+              },
+              "bic": {
+                "type": "string"
+              },
+              "footer": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "address",
+              "companyId",
+              "vatId",
+              "vatPayer",
+              "iban",
+              "bic",
+              "footer"
+            ],
+            "additionalProperties": false
+          },
+          "creditFor": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": "string"
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "number",
+          "status",
+          "about",
+          "customer",
+          "issueDate",
+          "taxableDate",
+          "dueDate",
+          "currency",
+          "lines",
+          "base",
+          "vat",
+          "total",
+          "byRate",
+          "paid",
+          "due",
+          "seller",
+          "creditFor",
+          "notes",
+          "reference",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "removeDraft": {
+      "kind": "command",
+      "path": "/billing/rpc/removeDraft",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "removed"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "issue": {
+      "kind": "command",
+      "path": "/billing/rpc/issue",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "invoice",
+              "credit"
+            ]
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "issued",
+              "paid",
+              "void"
+            ]
+          },
+          "about": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "address": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "email": {
+                "type": "string",
+                "maxLength": 320
+              },
+              "companyId": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "vatId": {
+                "type": "string",
+                "maxLength": 40
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "issueDate": {
+            "type": "string"
+          },
+          "taxableDate": {
+            "type": "string"
+          },
+          "dueDate": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "quantity": {
+                  "type": "number",
+                  "minimum": -100000,
+                  "maximum": 100000
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "unitPrice": {
+                  "type": "number",
+                  "minimum": -100000000,
+                  "maximum": 100000000
+                },
+                "vatRate": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "base": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "text",
+                "quantity",
+                "unit",
+                "unitPrice",
+                "vatRate",
+                "base"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "base": {
+            "type": "number"
+          },
+          "vat": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "byRate": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rate": {
+                  "type": "number"
+                },
+                "base": {
+                  "type": "number"
+                },
+                "vat": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "rate",
+                "base",
+                "vat"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "paid": {
+            "type": "number"
+          },
+          "due": {
+            "type": "number"
+          },
+          "seller": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "address": {
+                "type": "string"
+              },
+              "companyId": {
+                "type": "string"
+              },
+              "vatId": {
+                "type": "string"
+              },
+              "vatPayer": {
+                "type": "boolean"
+              },
+              "iban": {
+                "type": "string"
+              },
+              "bic": {
+                "type": "string"
+              },
+              "footer": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "address",
+              "companyId",
+              "vatId",
+              "vatPayer",
+              "iban",
+              "bic",
+              "footer"
+            ],
+            "additionalProperties": false
+          },
+          "creditFor": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": "string"
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "number",
+          "status",
+          "about",
+          "customer",
+          "issueDate",
+          "taxableDate",
+          "dueDate",
+          "currency",
+          "lines",
+          "base",
+          "vat",
+          "total",
+          "byRate",
+          "paid",
+          "due",
+          "seller",
+          "creditFor",
+          "notes",
+          "reference",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "recordPayment": {
+      "kind": "command",
+      "path": "/billing/rpc/recordPayment",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "invoiceId": {
+            "type": "number"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": -100000000,
+            "maximum": 100000000
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "invoiceId",
+          "amount",
+          "date"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "invoice",
+              "credit"
+            ]
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "issued",
+              "paid",
+              "void"
+            ]
+          },
+          "about": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "address": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "email": {
+                "type": "string",
+                "maxLength": 320
+              },
+              "companyId": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "vatId": {
+                "type": "string",
+                "maxLength": 40
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "issueDate": {
+            "type": "string"
+          },
+          "taxableDate": {
+            "type": "string"
+          },
+          "dueDate": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "quantity": {
+                  "type": "number",
+                  "minimum": -100000,
+                  "maximum": 100000
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "unitPrice": {
+                  "type": "number",
+                  "minimum": -100000000,
+                  "maximum": 100000000
+                },
+                "vatRate": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "base": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "text",
+                "quantity",
+                "unit",
+                "unitPrice",
+                "vatRate",
+                "base"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "base": {
+            "type": "number"
+          },
+          "vat": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "byRate": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rate": {
+                  "type": "number"
+                },
+                "base": {
+                  "type": "number"
+                },
+                "vat": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "rate",
+                "base",
+                "vat"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "paid": {
+            "type": "number"
+          },
+          "due": {
+            "type": "number"
+          },
+          "seller": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "address": {
+                "type": "string"
+              },
+              "companyId": {
+                "type": "string"
+              },
+              "vatId": {
+                "type": "string"
+              },
+              "vatPayer": {
+                "type": "boolean"
+              },
+              "iban": {
+                "type": "string"
+              },
+              "bic": {
+                "type": "string"
+              },
+              "footer": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "address",
+              "companyId",
+              "vatId",
+              "vatPayer",
+              "iban",
+              "bic",
+              "footer"
+            ],
+            "additionalProperties": false
+          },
+          "creditFor": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": "string"
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "number",
+          "status",
+          "about",
+          "customer",
+          "issueDate",
+          "taxableDate",
+          "dueDate",
+          "currency",
+          "lines",
+          "base",
+          "vat",
+          "total",
+          "byRate",
+          "paid",
+          "due",
+          "seller",
+          "creditFor",
+          "notes",
+          "reference",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "removePayment": {
+      "kind": "command",
+      "path": "/billing/rpc/removePayment",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "invoice",
+              "credit"
+            ]
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "issued",
+              "paid",
+              "void"
+            ]
+          },
+          "about": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "address": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "email": {
+                "type": "string",
+                "maxLength": 320
+              },
+              "companyId": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "vatId": {
+                "type": "string",
+                "maxLength": 40
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "issueDate": {
+            "type": "string"
+          },
+          "taxableDate": {
+            "type": "string"
+          },
+          "dueDate": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "quantity": {
+                  "type": "number",
+                  "minimum": -100000,
+                  "maximum": 100000
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "unitPrice": {
+                  "type": "number",
+                  "minimum": -100000000,
+                  "maximum": 100000000
+                },
+                "vatRate": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "base": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "text",
+                "quantity",
+                "unit",
+                "unitPrice",
+                "vatRate",
+                "base"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "base": {
+            "type": "number"
+          },
+          "vat": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "byRate": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rate": {
+                  "type": "number"
+                },
+                "base": {
+                  "type": "number"
+                },
+                "vat": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "rate",
+                "base",
+                "vat"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "paid": {
+            "type": "number"
+          },
+          "due": {
+            "type": "number"
+          },
+          "seller": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "address": {
+                "type": "string"
+              },
+              "companyId": {
+                "type": "string"
+              },
+              "vatId": {
+                "type": "string"
+              },
+              "vatPayer": {
+                "type": "boolean"
+              },
+              "iban": {
+                "type": "string"
+              },
+              "bic": {
+                "type": "string"
+              },
+              "footer": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "address",
+              "companyId",
+              "vatId",
+              "vatPayer",
+              "iban",
+              "bic",
+              "footer"
+            ],
+            "additionalProperties": false
+          },
+          "creditFor": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": "string"
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "number",
+          "status",
+          "about",
+          "customer",
+          "issueDate",
+          "taxableDate",
+          "dueDate",
+          "currency",
+          "lines",
+          "base",
+          "vat",
+          "total",
+          "byRate",
+          "paid",
+          "due",
+          "seller",
+          "creditFor",
+          "notes",
+          "reference",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "credit": {
+      "kind": "command",
+      "path": "/billing/rpc/credit",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "invoiceId": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "invoiceId"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "invoice",
+              "credit"
+            ]
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "issued",
+              "paid",
+              "void"
+            ]
+          },
+          "about": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "address": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "email": {
+                "type": "string",
+                "maxLength": 320
+              },
+              "companyId": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "vatId": {
+                "type": "string",
+                "maxLength": 40
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "issueDate": {
+            "type": "string"
+          },
+          "taxableDate": {
+            "type": "string"
+          },
+          "dueDate": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "quantity": {
+                  "type": "number",
+                  "minimum": -100000,
+                  "maximum": 100000
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "unitPrice": {
+                  "type": "number",
+                  "minimum": -100000000,
+                  "maximum": 100000000
+                },
+                "vatRate": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "base": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "text",
+                "quantity",
+                "unit",
+                "unitPrice",
+                "vatRate",
+                "base"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "base": {
+            "type": "number"
+          },
+          "vat": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "byRate": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rate": {
+                  "type": "number"
+                },
+                "base": {
+                  "type": "number"
+                },
+                "vat": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "rate",
+                "base",
+                "vat"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "paid": {
+            "type": "number"
+          },
+          "due": {
+            "type": "number"
+          },
+          "seller": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "address": {
+                "type": "string"
+              },
+              "companyId": {
+                "type": "string"
+              },
+              "vatId": {
+                "type": "string"
+              },
+              "vatPayer": {
+                "type": "boolean"
+              },
+              "iban": {
+                "type": "string"
+              },
+              "bic": {
+                "type": "string"
+              },
+              "footer": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "address",
+              "companyId",
+              "vatId",
+              "vatPayer",
+              "iban",
+              "bic",
+              "footer"
+            ],
+            "additionalProperties": false
+          },
+          "creditFor": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": "string"
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "number",
+          "status",
+          "about",
+          "customer",
+          "issueDate",
+          "taxableDate",
+          "dueDate",
+          "currency",
+          "lines",
+          "base",
+          "vat",
+          "total",
+          "byRate",
+          "paid",
+          "due",
+          "seller",
+          "creditFor",
+          "notes",
+          "reference",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "void": {
+      "kind": "command",
+      "path": "/billing/rpc/void",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "invoice",
+              "credit"
+            ]
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "issued",
+              "paid",
+              "void"
+            ]
+          },
+          "about": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "address": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "email": {
+                "type": "string",
+                "maxLength": 320
+              },
+              "companyId": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "vatId": {
+                "type": "string",
+                "maxLength": 40
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "issueDate": {
+            "type": "string"
+          },
+          "taxableDate": {
+            "type": "string"
+          },
+          "dueDate": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "quantity": {
+                  "type": "number",
+                  "minimum": -100000,
+                  "maximum": 100000
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "unitPrice": {
+                  "type": "number",
+                  "minimum": -100000000,
+                  "maximum": 100000000
+                },
+                "vatRate": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "base": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "text",
+                "quantity",
+                "unit",
+                "unitPrice",
+                "vatRate",
+                "base"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "base": {
+            "type": "number"
+          },
+          "vat": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "byRate": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rate": {
+                  "type": "number"
+                },
+                "base": {
+                  "type": "number"
+                },
+                "vat": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "rate",
+                "base",
+                "vat"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "paid": {
+            "type": "number"
+          },
+          "due": {
+            "type": "number"
+          },
+          "seller": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "address": {
+                "type": "string"
+              },
+              "companyId": {
+                "type": "string"
+              },
+              "vatId": {
+                "type": "string"
+              },
+              "vatPayer": {
+                "type": "boolean"
+              },
+              "iban": {
+                "type": "string"
+              },
+              "bic": {
+                "type": "string"
+              },
+              "footer": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "address",
+              "companyId",
+              "vatId",
+              "vatPayer",
+              "iban",
+              "bic",
+              "footer"
+            ],
+            "additionalProperties": false
+          },
+          "creditFor": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": "string"
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "number",
+          "status",
+          "about",
+          "customer",
+          "issueDate",
+          "taxableDate",
+          "dueDate",
+          "currency",
+          "lines",
+          "base",
+          "vat",
+          "total",
+          "byRate",
+          "paid",
+          "due",
+          "seller",
+          "creditFor",
+          "notes",
+          "reference",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "automate": {
+      "kind": "command",
+      "path": "/billing/rpc/automate",
+      "locked": true,
+      "serverOnly": true,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "params": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          },
+          "payload": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^[a-z]{2,3}$"
+          },
+          "ruleId": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "action",
+          "params",
+          "payload",
+          "language",
+          "ruleId"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "events": {
+    "changed": {
+      "live": true,
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      }
+    },
+    "issued": {
+      "live": false,
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "orgId": {
+            "type": "number"
+          },
+          "invoiceId": {
+            "type": "number"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "invoice",
+              "credit"
+            ]
+          },
+          "number": {
+            "type": "string"
+          },
+          "about": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total": {
+            "type": "number"
+          },
+          "due": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "dueDate": {
+            "type": "string"
+          },
+          "at": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "orgId",
+          "invoiceId",
+          "ref",
+          "kind",
+          "number",
+          "about",
+          "customer",
+          "email",
+          "total",
+          "due",
+          "currency",
+          "dueDate",
+          "at"
+        ]
+      }
+    },
+    "paid": {
+      "live": false,
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "orgId": {
+            "type": "number"
+          },
+          "invoiceId": {
+            "type": "number"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "invoice",
+              "credit"
+            ]
+          },
+          "number": {
+            "type": "string"
+          },
+          "about": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total": {
+            "type": "number"
+          },
+          "due": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "dueDate": {
+            "type": "string"
+          },
+          "at": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "orgId",
+          "invoiceId",
+          "ref",
+          "kind",
+          "number",
+          "about",
+          "customer",
+          "email",
+          "total",
+          "due",
+          "currency",
+          "dueDate",
+          "at"
+        ]
+      }
+    },
+    "voided": {
+      "live": false,
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "orgId": {
+            "type": "number"
+          },
+          "invoiceId": {
+            "type": "number"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "invoice",
+              "credit"
+            ]
+          },
+          "number": {
+            "type": "string"
+          },
+          "about": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total": {
+            "type": "number"
+          },
+          "due": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "dueDate": {
+            "type": "string"
+          },
+          "at": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "orgId",
+          "invoiceId",
+          "ref",
+          "kind",
+          "number",
+          "about",
+          "customer",
+          "email",
+          "total",
+          "due",
+          "currency",
+          "dueDate",
+          "at"
+        ]
+      }
+    }
+  }
+}

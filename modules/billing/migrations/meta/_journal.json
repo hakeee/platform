@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1796764379624,
+      "tag": "0000_fantastic_sir_ram",
+      "breakpoints": true
+    }
+  ]
+}

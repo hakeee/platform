@@ -3,6 +3,7 @@ import type { PageRef } from "@hakeee/module-host";
 import { Link, useCan } from "@hakeee/module-host/web";
 import { activityContract } from "@hakeee/module-activity/contract";
 import { aiContract } from "@hakeee/module-ai/contract";
+import { billingContract } from "@hakeee/module-billing/contract";
 import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
 import { formsContract } from "@hakeee/module-forms/contract";
@@ -215,6 +216,29 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
     server:
       'createActivityServer({ access, notify: (call, m) => …, sources: [{ contract: notesContract, event: "added", target: (p) => p.target, text: (p, lang) => "Note" }] })',
     notes: ["People change their own comments; activity:manageAll removes anyone's."],
+  },
+  {
+    id: "billing",
+    name: "@hakeee/module-billing",
+    what: "Invoices and credit notes for whatever the app bills: drafts with lines from a price list, VAT from the seller's country on the taxable date (@hakeee/business), numbers from a series when issued, payments and what's still due, the payment QR banking apps read (QR Platba, EPC). A source for rules (issued, paid, voided, a due date), the assistant, the portal and pickers.",
+    pages: [
+      { page: billingContract.pages.invoices, label: "Invoices" },
+      { page: billingContract.pages.settings, label: "Billing settings" },
+      { page: demoContract.pages.client, label: "On a client", params: { id: 1 } },
+    ],
+    components: [
+      {
+        name: "RecordInvoices",
+        what: "A record's invoices with what's due, and a new draft for it.",
+        code: '<mod.Component of={billingContract.components.RecordInvoices} about="client:4" />',
+      },
+    ],
+    server: 'createBillingServer({ access, customerOf: (ref, orgId) => ({ name, email, address }), country: "CZ" })',
+    notes: [
+      "billing:manage edits the seller's details, numbering and price list, and voids invoices; issued invoices never change (credit notes correct them).",
+      "Erasing a client removes drafts only: issued invoices are accounting records the seller must keep.",
+      "VAT rates and QR formats are data in @hakeee/business: check them with an accountant before production.",
+    ],
   },
   {
     id: "push",

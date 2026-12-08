@@ -7,4 +7,5 @@ export { LockedNotice, UnlockProvider, useUnlock, type VaultInfo } from "./Unloc
 export { LoginPasswordCard, PassphraseCard, PasskeysCard, RecoveryKeyCard, SecurityPage } from "./Security.js";
 export { AddPasskey } from "./AddPasskey.js";
 export { InviteScreen, inviteTokenFrom } from "./Invite.js";
-export { MfaSetupScreen, MfaVerifyScreen, QrCode, RecoveryCodes, TwoStepLoginCard } from "./TwoStep.js";
+export { MfaSetupScreen, MfaVerifyScreen, RecoveryCodes, TwoStepLoginCard } from "./TwoStep.js";
+export { QrCode } from "../components/QrCode.js";

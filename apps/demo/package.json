@@ -17,6 +17,7 @@
     "@hakeee/i18n": "workspace:*",
     "@hakeee/module-activity": "workspace:*",
     "@hakeee/module-ai": "workspace:*",
+    "@hakeee/module-billing": "workspace:*",
     "@hakeee/module-bookings": "workspace:*",
     "@hakeee/module-calendar": "workspace:*",
     "@hakeee/module-files": "workspace:*",
