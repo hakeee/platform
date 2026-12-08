@@ -11,11 +11,13 @@ import { operationsOf, type AnyContract } from "@hakeee/module-host";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 import { aiContract } from "../modules/ai/src/contract.js";
+import { bookingsContract } from "../modules/bookings/src/contract.js";
 import { calendarContract } from "../modules/calendar/src/contract.js";
 import { filesContract } from "../modules/files/src/contract.js";
 import { messagingContract } from "../modules/messaging/src/contract.js";
 import { notesContract } from "../modules/notes/src/contract.js";
 import { orgsContract } from "../modules/orgs/src/contract.js";
+import { portalContract } from "../modules/portal/src/contract.js";
 import { pushContract } from "../modules/push/src/contract.js";
 import { rulesContract } from "../modules/rules/src/contract.js";
 import { snippetsContract } from "../modules/snippets/src/contract.js";
@@ -23,11 +25,13 @@ import { tasksContract } from "../modules/tasks/src/contract.js";
 
 const contracts: AnyContract[] = [
   aiContract,
+  bookingsContract,
   calendarContract,
   filesContract,
   messagingContract,
   notesContract,
   orgsContract,
+  portalContract,
   pushContract,
   rulesContract,
   snippetsContract,

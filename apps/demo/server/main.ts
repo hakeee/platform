@@ -8,6 +8,8 @@
  */
 import { fakeProvider, ollamaProvider, openAiCompatibleProvider, type Provider } from "@hakeee/ai";
 import { createAiServer } from "@hakeee/module-ai/server";
+import { createBookingsServer } from "@hakeee/module-bookings/server";
+import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { createCalendarServer } from "@hakeee/module-calendar/server";
 import { createFilesServer } from "@hakeee/module-files/server";
 import { createIam } from "@hakeee/module-host/iam/server";
@@ -196,6 +198,8 @@ const host = createServerHost({
     clientsServer,
     createNotesServer({ access: anyClient }),
     createTasksServer(),
+    // Rooms and equipment; bookings can be about a client (anyClient decides who may see which).
+    createBookingsServer({ timeZone: "Europe/Prague", access: anyClient }),
     createFilesServer({ dir: mkdtempSync(join(tmpdir(), "platform-demo-files-")), access: anyClient, maxBytes: 5 * 1024 * 1024 }),
     createMessagingServer({
       templates: {
@@ -283,7 +287,18 @@ const host = createServerHost({
     push,
     createRulesServer({
       // Every module's triggers and actions: tasks, files, notes, emails, pages, memberships, notifications, AI.
-      automation: [tasksContract, filesContract, notesContract, messagingContract, snippetsContract, orgsContract, pushContract, aiContract, portalContract],
+      automation: [
+        tasksContract,
+        bookingsContract,
+        filesContract,
+        notesContract,
+        messagingContract,
+        snippetsContract,
+        orgsContract,
+        pushContract,
+        aiContract,
+        portalContract,
+      ],
       // Records to pick and name in rules beside the modules' own: the app's clients.
       lookup: [clientsContract],
       // Rules act as the owner here; a real app gives them their own account.
@@ -330,7 +345,7 @@ const host = createServerHost({
           access: anyClient.client,
         },
       },
-      sources: [notesContract, messagingContract, filesContract],
+      sources: [notesContract, messagingContract, filesContract, bookingsContract],
       sections: {
         dog: {
           label: { en: "Your dog", cs: "Váš pes" },
@@ -370,7 +385,7 @@ const host = createServerHost({
       // The team's pages are the knowledge base: drafts can draw on them, and "Ask" answers from them.
       knowledge: [snippetsContract],
       // Conversations about a client get the client's facts and their latest shared notes.
-      context: [clientsContract, notesContract, tasksContract, filesContract, messagingContract, snippetsContract, orgsContract],
+      context: [clientsContract, notesContract, tasksContract, bookingsContract, filesContract, messagingContract, snippetsContract, orgsContract],
     }),
   ],
   db: db as never,

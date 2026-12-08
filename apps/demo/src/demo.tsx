@@ -5,6 +5,7 @@
  */
 import { Link, PersonName, useMe, usePeople, webModule, type PageProps } from "@hakeee/module-host/web";
 import { aiContract } from "@hakeee/module-ai/contract";
+import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
 import { filesContract } from "@hakeee/module-files/contract";
 import { messagingContract } from "@hakeee/module-messaging/contract";
@@ -47,6 +48,7 @@ export const demo = webModule({
   requires: [
     orgsContract,
     tasksContract,
+    bookingsContract,
     notesContract,
     filesContract,
     messagingContract,
@@ -123,6 +125,15 @@ function HomePage() {
           </CardContent>
         </Card>
       </section>
+      <section className="space-y-3">
+        <h2 className="text-xl font-semibold">Your bookings</h2>
+        <Code>{`<mod.Component of={bookingsContract.components.MyBookings} limit={5} />`}</Code>
+        <Card>
+          <CardContent className="pt-6">
+            <demo.Component of={bookingsContract.components.MyBookings} limit={5} />
+          </CardContent>
+        </Card>
+      </section>
     </main>
   );
 }
@@ -168,6 +179,7 @@ function ClientPage({ params }: PageProps<typeof demoContract.pages.client>) {
       <Tabs defaultValue="notes">
         <TabsList>
           <TabsTrigger value="notes">Notes</TabsTrigger>
+          <TabsTrigger value="bookings">Bookings</TabsTrigger>
           <TabsTrigger value="files">Files</TabsTrigger>
           <TabsTrigger value="emails">Emails</TabsTrigger>
           <TabsTrigger value="write">Write to them</TabsTrigger>
@@ -177,6 +189,13 @@ function ClientPage({ params }: PageProps<typeof demoContract.pages.client>) {
         <TabsContent value="notes" className="space-y-4 pt-4">
           <Code>{`<mod.Component of={notesContract.components.NotesPanel} target="${ref}" />`}</Code>
           <demo.Component of={notesContract.components.NotesPanel} target={ref} />
+        </TabsContent>
+        <TabsContent value="bookings" className="space-y-4 pt-4">
+          <Code>{`<mod.Component of={bookingsContract.components.RecordBookings} about="${ref}" defaultTitle="Private lesson: ${client.name.split(" ")[0]}" />`}</Code>
+          <demo.Component of={bookingsContract.components.RecordBookings} about={ref} defaultTitle={`Private lesson: ${client.name.split(" ")[0]}`} />
+          <p className="text-sm text-muted-foreground">
+            Bookings about a client show in their portal too. The whole week, by resource, is under Bookings in the menu.
+          </p>
         </TabsContent>
         <TabsContent value="files" className="space-y-4 pt-4">
           <Code>{`<mod.Component of={filesContract.components.FilesPanel} target="${ref}" share />`}</Code>

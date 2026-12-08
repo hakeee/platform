@@ -3,6 +3,7 @@ import { LanguageProvider } from "@hakeee/i18n/react";
 import { IamAccess } from "@hakeee/module-host/iam/web";
 import { createWebHost, LiveConnection, ModuleHostProvider } from "@hakeee/module-host/web";
 import { aiWeb } from "@hakeee/module-ai/web";
+import { bookingsWeb } from "@hakeee/module-bookings/web";
 import { calendarWeb } from "@hakeee/module-calendar/web";
 import { filesWeb } from "@hakeee/module-files/web";
 import { messagingWeb } from "@hakeee/module-messaging/web";
@@ -24,7 +25,22 @@ import { Shell } from "./Shell.js";
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
 
 const host = createWebHost({
-  modules: [demoWeb, accessWeb, orgsWeb, tasksWeb, notesWeb, filesWeb, snippetsWeb, messagingWeb, calendarWeb, pushWeb, rulesWeb, aiWeb, portalWeb],
+  modules: [
+    demoWeb,
+    accessWeb,
+    orgsWeb,
+    tasksWeb,
+    bookingsWeb,
+    notesWeb,
+    filesWeb,
+    snippetsWeb,
+    messagingWeb,
+    calendarWeb,
+    pushWeb,
+    rulesWeb,
+    aiWeb,
+    portalWeb,
+  ],
   baseUrl: "/m",
   publicUrl: "/p",
   liveUrl: `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/m/_live`,

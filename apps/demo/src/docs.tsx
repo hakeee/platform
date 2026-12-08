@@ -2,6 +2,7 @@
 import type { PageRef } from "@hakeee/module-host";
 import { Link, useCan } from "@hakeee/module-host/web";
 import { aiContract } from "@hakeee/module-ai/contract";
+import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
 import { messagingContract } from "@hakeee/module-messaging/contract";
 import { orgsContract } from "@hakeee/module-orgs/contract";
@@ -147,6 +148,29 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
     ],
     server: "createCalendarServer({ kinds: { mine: { label, name, events } }, timeZoneOf })",
     notes: ["Needs createWebHost({ publicUrl }) and host.publicRoutes mounted outside the login."],
+  },
+  {
+    id: "bookings",
+    name: "@hakeee/module-bookings",
+    what: "Rooms, halls and equipment and their bookings: capacity (how many may overlap), opening hours, weekly repeats, a waitlist that confirms itself when a place frees up, and people's double bookings flagged. A booking can be about any record (client:4); a source for rules, the assistant, the portal and pickers.",
+    pages: [
+      { page: bookingsContract.pages.calendar, label: "Bookings" },
+      { page: bookingsContract.pages.resources, label: "Resources" },
+      { page: demoContract.pages.client, label: "On a client", params: { id: 1 } },
+    ],
+    components: [
+      {
+        name: "RecordBookings",
+        what: "Upcoming bookings about a record, and booking one for it.",
+        code: '<mod.Component of={bookingsContract.components.RecordBookings} about="client:4" defaultTitle="Private lesson" />',
+      },
+      { name: "MyBookings", what: "The caller's upcoming bookings.", code: "<mod.Component of={bookingsContract.components.MyBookings} limit={5} />" },
+    ],
+    server: 'createBookingsServer({ timeZone: "Europe/Prague", access: { client: (call, ref, mode) => … } })',
+    notes: [
+      "bookings:manageResources changes resources; bookings:manageAll changes anyone's booking (others change their own, or ones they're on).",
+      "Bookings about a record the caller can't see show only as busy time.",
+    ],
   },
   {
     id: "push",

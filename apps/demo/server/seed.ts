@@ -4,6 +4,7 @@
  * to today, so the demo always looks current.
  */
 import { aiContract } from "@hakeee/module-ai/contract";
+import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
 import { filesContract } from "@hakeee/module-files/contract";
 import { iamContract } from "@hakeee/module-host/iam";
@@ -387,6 +388,12 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
     ],
   });
   await rules.commands.save(owner, {
+    name: "Tell people when a waitlisted booking gets its place",
+    trigger: "bookings.confirmed",
+    conditions: [],
+    actions: [{ type: "push.notify", params: { people: ["{bookedBy}"], title: "You got the {resource}", body: "{title} on {date} at {time} is confirmed." } }],
+  });
+  await rules.commands.save(owner, {
     name: "Monday digest of the spring course",
     trigger: "rules.schedule",
     timing: { every: "week", days: [0], time: "08:00" },
@@ -434,6 +441,60 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
     scope: "mine",
     knowledge: true,
   });
+
+  // --- bookings: rooms and equipment per studio, a weekly course, a lesson for Anna, a clash and a waitlist ---
+  const bookings = host.client(bookingsContract);
+  const everyDay = [0, 1, 2, 3, 4, 5, 6];
+  const hall = await bookings.commands.saveResource(owner, {
+    name: "Big hall",
+    kind: "room",
+    capacity: 1,
+    color: "teal",
+    open: { from: "07:00", to: "21:00", days: everyDay },
+  });
+  const field = await bookings.commands.saveResource(owner, {
+    name: "Agility field",
+    kind: "outdoor",
+    description: "Two full agility courses side by side.",
+    capacity: 2,
+    color: "olive",
+    open: { from: "07:00", to: "20:00", days: everyDay },
+  });
+  await bookings.commands.saveResource(owner, {
+    name: "Seminar room",
+    kind: "room",
+    capacity: 1,
+    color: "indigo",
+    open: { from: "08:00", to: "18:00", days: [0, 1, 2, 3, 4] },
+  });
+  await bookings.commands.book(as(3, 1), {
+    resourceId: field.id,
+    date: day(1),
+    time: "17:00",
+    durationMinutes: 60,
+    title: "Agility A (course)",
+    people: [3],
+    repeat: { everyWeeks: 1, until: day(1 + 7 * 7) },
+  });
+  await bookings.commands.book(as(3, 1), {
+    resourceId: hall.id,
+    date: day(2),
+    time: "10:00",
+    durationMinutes: 60,
+    title: "Private lesson: Anna and Rex",
+    about: "client:1",
+    people: [3],
+  });
+  // Tereza is on both: the calendar flags the clash.
+  await bookings.commands.book(as(2, 1), { resourceId: hall.id, date: day(1), time: "17:30", durationMinutes: 60, title: "Puppy class", people: [3] });
+  // The hall is taken then: Jan waits for a place.
+  await bookings.commands.book(as(2, 1), { resourceId: hall.id, date: day(2), time: "10:30", durationMinutes: 90, title: "Grooming workshop", waitlist: true });
+  const brnoHall = await bookings.commands.saveResource(as(1, brno.id), {
+    name: "Training hall",
+    kind: "room",
+    open: { from: "08:00", to: "20:00", days: everyDay },
+  });
+  await bookings.commands.book(as(5, brno.id), { resourceId: brnoHall.id, date: day(3), time: "09:00", durationMinutes: 60, title: "Obedience", people: [5] });
 
   // --- notifications (the bell): what rules and the app sent, some already read ---
   const push = host.client(pushContract);

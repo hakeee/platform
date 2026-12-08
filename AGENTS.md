@@ -43,7 +43,9 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   each with a web part (./web); pages and the components other modules show:
   every module is a context source for the ai module and an automation source for rules (calendar has only subscriptions: dates on
   the app's own records, a lesson or a renewal, are the app's date triggers, `createRulesServer({ triggers: { x: { kind: "date", due } } })`);
-  orgs (orgs pages, OrgSwitcher), snippets (the team's pages: tree, blocks, links/backlinks, favourites, per-org and
+  orgs (orgs pages, OrgSwitcher), bookings (resources with capacity and opening hours, bookings about any record,
+  weekly repeats, a waitlist confirmed when a place frees up, people's clashes; the week calendar, RecordBookings,
+  MyBookings; a portal source), snippets (the team's pages: tree, blocks, links/backlinks, favourites, per-org and
   shared libraries, a knowledge source; SnippetPicker), notes (NotesPanel; a context source), tasks (projects, boards
   with an editable timeline by person, column or task; projects timeline; MyTasks), files (FilesPanel), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
   CalendarFeeds), push (an inbox per person and org of what `notify` sent: NotificationBell for the header, a
