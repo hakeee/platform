@@ -35,7 +35,9 @@ libs/       pure libraries, no database
               its events or dates, fields with values to pick, actions with typed params), `defineAutomation` to implement them (pass `contract`: event triggers'
               fields are checked against the event's payload, kinds taken from it);
               ./records: the `lookup` query a module with records declares (search by name, labels for refs, as
-              the caller), `defineRecords` to implement it; fields and params name the type they hold (`ref: "project"`)
+              the caller), `defineRecords` to implement it; fields and params name the type they hold (`ref: "project"`);
+              ./portal: the `portal` and `portalFile` queries a module declares to show the app's clients what's theirs
+              (server-only, read as the org's automation account)
 modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; migrations/ from drizzle-kit;
             web parts in src/web.tsx + strings.ts (./web), shown through contract components
   each with a web part (./web); pages and the components other modules show:
@@ -47,7 +49,11 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   CalendarFeeds), push (PushToggle; ./sw for the app's service worker), rules (automation page: `automation: [contracts]`
   plus the app's own triggers (events, or dates on its records) and actions, schedules, date triggers, `{last.x}` chaining; rules shown as flows with a
   run strip, "coming up" and a map of what starts what; RecordRules: the rules naming one record; records picked by searching the modules' `lookup`; typing `{` in a text param offers the values available there,
-  and a rule using one that won't be there is refused, src/placeholders.ts), ai (settings, assistant
+  and a rule using one that won't be there is refused, src/placeholders.ts), portal (clients, who aren't users, get a
+  magic link by email, once and for 15 minutes, to the address the app has for them; a client session behind an HttpOnly
+  cookie reaches only the portal's public routes; PortalAccess for staff, PortalApp for the client's own page; sources:
+  notes (final notes for the client), messaging (emails sent to their address), files (shared on their record), plus the
+  app's sections), ai (settings, assistant
   and prompts pages, DraftButton, AskKnowledge, Assistant: system prompts built in, from the app's tasks or written per org
   or person, records attached as context, answers refined in turns; `knowledge: [contracts]` and `context: [contracts]`
   read as the caller)

@@ -1,6 +1,7 @@
 import { component, defineContract } from "@hakeee/module-host";
 import { automateCommand, automationQuery } from "@hakeee/module-kit/automation";
 import { contextQuery } from "@hakeee/module-kit/knowledge";
+import { portalQuery } from "@hakeee/module-kit/portal";
 import { z } from "zod";
 
 export const messageStatus = z.enum(["queued", "sent", "failed", "held"]);
@@ -91,6 +92,8 @@ export const messagingContract = defineContract({
     templates: { input: z.object({}), output: z.array(templateDto), vault: false },
     /** For AI conversations (`createAiServer({ context: [messagingContract] })`): the latest emails about each of `refs` (subjects and status, never the text). */
     context: contextQuery,
+    /** For the client portal (`createPortalServer({ sources: [messagingContract] })`): emails sent to the client's own address about them. */
+    portal: portalQuery,
     /** For rules (`createRulesServer({ automation: [messagingContract] })`): emails sent or given up on, and sending a template. */
     automation: automationQuery,
   },

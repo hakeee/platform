@@ -52,7 +52,7 @@ async function base64Of(file: Blob): Promise<string> {
 }
 
 /** Lists, uploads and manages the files attached to one record. */
-export function FilesPanel({ target, title, accept }: FilesPanelProps) {
+export function FilesPanel({ target, title, accept, share = false }: FilesPanelProps) {
   const t = mod.useT();
   const files = mod.useModule(filesContract);
   const [includeArchived, setIncludeArchived] = useState(false);
@@ -163,7 +163,7 @@ export function FilesPanel({ target, title, accept }: FilesPanelProps) {
       ) : (
         <ul className="divide-y rounded-lg border">
           {items.map((file) => (
-            <FileItem key={file.id} file={file} target={target} run={run} />
+            <FileItem key={file.id} file={file} target={target} run={run} share={share} />
           ))}
         </ul>
       )}
@@ -171,7 +171,7 @@ export function FilesPanel({ target, title, accept }: FilesPanelProps) {
   );
 }
 
-function FileItem({ file, target, run }: { file: FileInfo; target: string; run: (action: () => Promise<unknown>) => Promise<boolean> }) {
+function FileItem({ file, target, run, share }: { file: FileInfo; target: string; run: (action: () => Promise<unknown>) => Promise<boolean>; share: boolean }) {
   const t = mod.useT();
   const language = useLanguage();
   const host = useWebHost();
@@ -189,6 +189,7 @@ function FileItem({ file, target, run }: { file: FileInfo; target: string; run: 
         {file.name}
       </a>
       {file.archived && <Badge variant="outline">{t("archived")}</Badge>}
+      {file.shared.includes(target) && <Badge variant="secondary">{t("shared")}</Badge>}
       <span className="text-muted-foreground">{formatSize(file.size, language)}</span>
       <span className="text-muted-foreground">
         {formatDateTime(file.createdAt, language, Intl.DateTimeFormat().resolvedOptions().timeZone)} · {t("uploadedBy", { name: who })}
@@ -206,6 +207,15 @@ function FileItem({ file, target, run }: { file: FileInfo; target: string; run: 
           </>
         ) : (
           <>
+            {share && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => void run(() => files.commands.setShared.call({ id: file.id, ref: target, shared: !file.shared.includes(target) }))}
+              >
+                {file.shared.includes(target) ? t("unshare") : t("share")}
+              </Button>
+            )}
             {mayArchive && (
               <Button size="sm" variant="ghost" onClick={() => void run(() => files.commands.setArchived.call({ id: file.id, archived: !file.archived }))}>
                 {file.archived ? t("restore") : t("archive")}

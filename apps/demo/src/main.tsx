@@ -8,6 +8,7 @@ import { filesWeb } from "@hakeee/module-files/web";
 import { messagingWeb } from "@hakeee/module-messaging/web";
 import { notesWeb } from "@hakeee/module-notes/web";
 import { orgsWeb } from "@hakeee/module-orgs/web";
+import { PortalApp, portalWeb } from "@hakeee/module-portal/web";
 import { pushWeb } from "@hakeee/module-push/web";
 import { rulesWeb } from "@hakeee/module-rules/web";
 import { snippetsWeb } from "@hakeee/module-snippets/web";
@@ -23,7 +24,7 @@ import { Shell } from "./Shell.js";
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
 
 const host = createWebHost({
-  modules: [demoWeb, accessWeb, orgsWeb, tasksWeb, notesWeb, filesWeb, snippetsWeb, messagingWeb, calendarWeb, pushWeb, rulesWeb, aiWeb],
+  modules: [demoWeb, accessWeb, orgsWeb, tasksWeb, notesWeb, filesWeb, snippetsWeb, messagingWeb, calendarWeb, pushWeb, rulesWeb, aiWeb, portalWeb],
   baseUrl: "/m",
   publicUrl: "/p",
   liveUrl: `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/m/_live`,
@@ -56,8 +57,14 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+/** The client portal: its own page, outside the staff app and its login (the link from the email opens it). */
+function Portal() {
+  const language = localStorage.getItem("demo-language") ?? "en";
+  return (
+    <LanguageProvider language={language} fallbacks={LANGUAGES.filter((l) => l !== language)}>
+      <PortalApp baseUrl="/p/portal" />
+    </LanguageProvider>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(<StrictMode>{location.pathname.startsWith("/portal") ? <Portal /> : <App />}</StrictMode>);

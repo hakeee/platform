@@ -79,6 +79,24 @@ describe("messaging", () => {
     expect(await messaging.queries.messages(as(1, 1), {})).toEqual([]);
   });
 
+  it("shows the client in the portal what was sent to their own address about them, secrets hidden", async () => {
+    const { transport } = recorder();
+    const { messaging, as } = setup(transport);
+    const send = (to: string, about: string) =>
+      messaging.commands.send(as(1, 2), { to, template: "invite", language: "en", vars: { name: "Jana", link: "https://x/invite/SECRET" }, about });
+    await send("jana@example.com", "client:4");
+    await send("office@b.example", "client:4"); // about her, to the office
+    await send("jana@example.com", "client:5");
+    const portal = (email?: string) => messaging.queries.portal(as(9, 2), { subject: "client:4", language: "en", ...(email === undefined ? {} : { email }) });
+    expect(await portal("Jana@Example.com")).toEqual([]); // not sent yet
+    await messaging.commands.deliver(as(1, 2), {});
+    const items = await portal("Jana@Example.com");
+    expect(items.map((i) => [i.section, i.sectionLabel])).toEqual([["emails", "Emails from us"]]);
+    expect(items[0]!.body).not.toContain("SECRET");
+    expect(await portal()).toEqual([]);
+    expect(await messaging.queries.portal(as(9, 1), { subject: "client:4", email: "jana@example.com", language: "en" })).toEqual([]);
+  });
+
   it("holds email without a mail server and retries failures with backoff", async () => {
     const held = setup(null);
     expect(

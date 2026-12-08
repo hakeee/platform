@@ -5,6 +5,7 @@ import { aiContract } from "@hakeee/module-ai/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
 import { messagingContract } from "@hakeee/module-messaging/contract";
 import { orgsContract } from "@hakeee/module-orgs/contract";
+import { portalContract } from "@hakeee/module-portal/contract";
 import { rulesContract } from "@hakeee/module-rules/contract";
 import { snippetsContract } from "@hakeee/module-snippets/contract";
 import { tasksContract } from "@hakeee/module-tasks/contract";
@@ -171,6 +172,26 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
       },
     ],
     server: "createRulesServer({ automation: [tasksContract, filesContract, …], actorOf, timeZone })",
+  },
+  {
+    id: "portal",
+    name: "@hakeee/module-portal",
+    what: "A portal for clients, who aren't users: staff or a rule email a magic link (once, 15 minutes) to the address the app has for the client; it opens a client session that reaches only the portal. The portal shows what the modules decide is theirs (final notes written for them, emails sent to their address, files shared with them) and the app's own sections.",
+    pages: [{ page: demoContract.pages.client, label: "On a client", params: { id: 1 } }],
+    components: [
+      {
+        name: "PortalAccess",
+        what: "On a client's page: email a portal link, see their sessions and links, end access.",
+        code: '<mod.Component of={portalContract.components.PortalAccess} subject="client:1" />',
+      },
+      {
+        name: "PortalApp",
+        what: 'The client\'s portal, a page of its own outside the staff app: <PortalApp baseUrl="/p/portal" /> in a LanguageProvider.',
+        code: '<PortalApp baseUrl="/p/portal" />',
+      },
+    ],
+    server:
+      "createPortalServer({ subjects: { client: { contact, access } }, sources: [notesContract, messagingContract, filesContract], actorOf, deliver, url })",
   },
   {
     id: "ai",

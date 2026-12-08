@@ -10,6 +10,7 @@ import { filesContract } from "@hakeee/module-files/contract";
 import { messagingContract } from "@hakeee/module-messaging/contract";
 import { notesContract } from "@hakeee/module-notes/contract";
 import { orgsContract } from "@hakeee/module-orgs/contract";
+import { portalContract } from "@hakeee/module-portal/contract";
 import { pushContract } from "@hakeee/module-push/contract";
 import { rulesContract } from "@hakeee/module-rules/contract";
 import { snippetsContract } from "@hakeee/module-snippets/contract";
@@ -54,6 +55,7 @@ export const demo = webModule({
     calendarContract,
     pushContract,
     rulesContract,
+    portalContract,
   ],
 });
 
@@ -169,6 +171,7 @@ function ClientPage({ params }: PageProps<typeof demoContract.pages.client>) {
           <TabsTrigger value="files">Files</TabsTrigger>
           <TabsTrigger value="emails">Emails</TabsTrigger>
           <TabsTrigger value="write">Write to them</TabsTrigger>
+          <TabsTrigger value="portal">Portal</TabsTrigger>
           <TabsTrigger value="rules">Automation</TabsTrigger>
         </TabsList>
         <TabsContent value="notes" className="space-y-4 pt-4">
@@ -176,8 +179,8 @@ function ClientPage({ params }: PageProps<typeof demoContract.pages.client>) {
           <demo.Component of={notesContract.components.NotesPanel} target={ref} />
         </TabsContent>
         <TabsContent value="files" className="space-y-4 pt-4">
-          <Code>{`<mod.Component of={filesContract.components.FilesPanel} target="${ref}" />`}</Code>
-          <demo.Component of={filesContract.components.FilesPanel} target={ref} />
+          <Code>{`<mod.Component of={filesContract.components.FilesPanel} target="${ref}" share />`}</Code>
+          <demo.Component of={filesContract.components.FilesPanel} target={ref} share />
         </TabsContent>
         <TabsContent value="emails" className="space-y-4 pt-4">
           <Code>{`<mod.Component of={messagingContract.components.MessageHistory} about="${ref}" />`}</Code>
@@ -185,6 +188,14 @@ function ClientPage({ params }: PageProps<typeof demoContract.pages.client>) {
         </TabsContent>
         <TabsContent value="write" className="space-y-4 pt-4">
           <Writer client={client} />
+        </TabsContent>
+        <TabsContent value="portal" className="space-y-4 pt-4">
+          <Code>{`<mod.Component of={portalContract.components.PortalAccess} subject="${ref}" />`}</Code>
+          <demo.Component of={portalContract.components.PortalAccess} subject={ref} />
+          <p className="text-sm text-muted-foreground">
+            The demo has no real mail: the link is printed in the API's console. It opens /portal, the client's own page, which shows the notes written for
+            them, emails sent to their address, files shared with them (Files tab) and the app's own section about their dog.
+          </p>
         </TabsContent>
         <TabsContent value="rules" className="space-y-4 pt-4">
           <Code>{`<mod.Component of={rulesContract.components.RecordRules} record="${ref}" />`}</Code>

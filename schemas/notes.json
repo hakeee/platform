@@ -254,6 +254,88 @@
         }
       }
     },
+    "portal": {
+      "kind": "query",
+      "path": "/notes/rpc/portal",
+      "locked": true,
+      "serverOnly": true,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "pattern": "^[a-z][\\w-]*:[^\\s:]+$"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 320
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^[a-z]{2,3}$"
+          }
+        },
+        "required": [
+          "subject",
+          "language"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "section": {
+              "type": "string"
+            },
+            "sectionLabel": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "body": {
+              "type": "string"
+            },
+            "date": {
+              "type": "string"
+            },
+            "file": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "mimeType": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "name",
+                "mimeType",
+                "size"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "id",
+            "section",
+            "sectionLabel",
+            "title"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
     "summaries": {
       "kind": "query",
       "path": "/notes/rpc/summaries",

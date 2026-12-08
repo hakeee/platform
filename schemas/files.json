@@ -63,6 +63,12 @@
                 "type": "string"
               }
             },
+            "shared": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "archived": {
               "type": "boolean"
             }
@@ -76,6 +82,7 @@
             "uploadedBy",
             "createdAt",
             "links",
+            "shared",
             "archived"
           ],
           "additionalProperties": false
@@ -133,6 +140,12 @@
               "type": "string"
             }
           },
+          "shared": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "archived": {
             "type": "boolean"
           }
@@ -146,6 +159,7 @@
           "uploadedBy",
           "createdAt",
           "links",
+          "shared",
           "archived"
         ],
         "additionalProperties": false
@@ -658,6 +672,132 @@
         "additionalProperties": false
       }
     },
+    "portal": {
+      "kind": "query",
+      "path": "/files/rpc/portal",
+      "locked": true,
+      "serverOnly": true,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "pattern": "^[a-z][\\w-]*:[^\\s:]+$"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 320
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^[a-z]{2,3}$"
+          }
+        },
+        "required": [
+          "subject",
+          "language"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "section": {
+              "type": "string"
+            },
+            "sectionLabel": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "body": {
+              "type": "string"
+            },
+            "date": {
+              "type": "string"
+            },
+            "file": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "mimeType": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "name",
+                "mimeType",
+                "size"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "id",
+            "section",
+            "sectionLabel",
+            "title"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "portalFile": {
+      "kind": "query",
+      "path": "/files/rpc/portalFile",
+      "locked": true,
+      "serverOnly": true,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "pattern": "^[a-z][\\w-]*:[^\\s:]+$"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "base64": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "mimeType",
+          "base64"
+        ],
+        "additionalProperties": false
+      }
+    },
     "upload": {
       "kind": "command",
       "path": "/files/rpc/upload",
@@ -726,6 +866,12 @@
               "type": "string"
             }
           },
+          "shared": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "archived": {
             "type": "boolean"
           }
@@ -739,6 +885,7 @@
           "uploadedBy",
           "createdAt",
           "links",
+          "shared",
           "archived"
         ],
         "additionalProperties": false
@@ -801,6 +948,12 @@
               "type": "string"
             }
           },
+          "shared": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "archived": {
             "type": "boolean"
           }
@@ -814,6 +967,7 @@
           "uploadedBy",
           "createdAt",
           "links",
+          "shared",
           "archived"
         ],
         "additionalProperties": false
@@ -876,6 +1030,12 @@
               "type": "string"
             }
           },
+          "shared": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "archived": {
             "type": "boolean"
           }
@@ -889,6 +1049,7 @@
           "uploadedBy",
           "createdAt",
           "links",
+          "shared",
           "archived"
         ],
         "additionalProperties": false
@@ -949,6 +1110,12 @@
               "type": "string"
             }
           },
+          "shared": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "archived": {
             "type": "boolean"
           }
@@ -962,6 +1129,93 @@
           "uploadedBy",
           "createdAt",
           "links",
+          "shared",
+          "archived"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "setShared": {
+      "kind": "command",
+      "path": "/files/rpc/setShared",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "ref": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^[a-z][a-z0-9-]*:.+$"
+          },
+          "shared": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "ref",
+          "shared"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "size": {
+            "type": "number"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "uploadedBy": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "shared": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "archived": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "mimeType",
+          "size",
+          "sha256",
+          "uploadedBy",
+          "createdAt",
+          "links",
+          "shared",
           "archived"
         ],
         "additionalProperties": false

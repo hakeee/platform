@@ -15,6 +15,8 @@ import { createServerHost, type Caller } from "@hakeee/module-host/server";
 import { createMessagingServer, type Transport } from "@hakeee/module-messaging/server";
 import { createNotesServer } from "@hakeee/module-notes/server";
 import { createOrgsServer } from "@hakeee/module-orgs/server";
+import { createPortalServer } from "@hakeee/module-portal/server";
+import { portalContract } from "@hakeee/module-portal/contract";
 import { createPushServer } from "@hakeee/module-push/server";
 import { createRulesServer } from "@hakeee/module-rules/server";
 import { snippetsContract } from "@hakeee/module-snippets/contract";
@@ -222,6 +224,21 @@ const host = createServerHost({
             cs: { subject: "Tento týden v {business}", body: "{text}\n\n{business}" },
           },
         },
+        portalLink: {
+          label: "Portal link",
+          placeholders: ["name", "url", "business"],
+          secret: ["url"],
+          defaults: {
+            en: {
+              subject: "Your portal at {business}",
+              body: "Hello {name},\n\nyour notes, emails and documents from us: {url}\n\nThe link works once, for 15 minutes.\n\n{business}",
+            },
+            cs: {
+              subject: "Váš portál v {business}",
+              body: "Dobrý den, {name},\n\nvaše poznámky, e-maily a dokumenty od nás: {url}\n\nOdkaz funguje jednou, 15 minut.\n\n{business}",
+            },
+          },
+        },
         fileAdded: {
           label: "A document was added",
           placeholders: ["name", "file", "business"],
@@ -266,7 +283,7 @@ const host = createServerHost({
     push,
     createRulesServer({
       // Every module's triggers and actions: tasks, files, notes, emails, pages, memberships, notifications, AI.
-      automation: [tasksContract, filesContract, notesContract, messagingContract, snippetsContract, orgsContract, pushContract, aiContract],
+      automation: [tasksContract, filesContract, notesContract, messagingContract, snippetsContract, orgsContract, pushContract, aiContract, portalContract],
       // Records to pick and name in rules beside the modules' own: the app's clients.
       lookup: [clientsContract],
       // Rules act as the owner here; a real app gives them their own account.
@@ -301,6 +318,41 @@ const host = createServerHost({
       },
       actorOf: (orgId) => ({ userId: 1, sessionId: sessionOf(1), orgId }),
       timeZone: "Europe/Prague",
+    }),
+    // The client portal: clients get a magic link by email and see what's theirs to see.
+    createPortalServer({
+      subjects: {
+        client: {
+          contact: (ref) => {
+            const c = CLIENTS.find((x) => String(x.id) === ref.id);
+            return c ? { email: c.email, name: c.name.split(" ")[0]! } : null;
+          },
+          access: anyClient.client,
+        },
+      },
+      sources: [notesContract, messagingContract, filesContract],
+      sections: {
+        dog: {
+          label: { en: "Your dog", cs: "Váš pes" },
+          items: (ref) =>
+            CLIENTS.filter((c) => String(c.id) === ref.id).map((c) => ({ id: "dog", title: `${c.dog}, ${c.breed}`, body: `${c.course}\n${c.goals}` })),
+        },
+      },
+      actorOf: (orgId) => ({ userId: 1, sessionId: sessionOf(1), orgId }),
+      deliver: async (call, m) => {
+        await host.client(messagingContract).commands.send(call, {
+          to: m.to,
+          toName: m.name,
+          template: "portalLink",
+          language: m.language,
+          vars: { name: m.name, url: m.url },
+          about: m.subject,
+        });
+        // The demo has no real mail: the link goes to the console so you can open it. Never do this in an app.
+        console.log(`[portal] link for ${m.subject}: ${m.url}`);
+      },
+      url: () => `${WEB_ORIGIN}/portal`,
+      title: (orgId) => (orgId === 2 ? "Studio Brno" : "Studio Praha"),
     }),
     createAiServer({
       providers,

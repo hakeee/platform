@@ -97,4 +97,35 @@ describe("files for rules and AI", () => {
     expect(item!.text).toMatch(/^- contract\.pdf \(application\/pdf, 1 kB, \d{4}-\d{2}-\d{2}\)$/);
     expect(await files.queries.context(as(3, 1), { refs: ["client:4"], language: "en" })).toEqual([]);
   });
+
+  it("shares a file with the client in the portal on one record only, for those who may change that record", async () => {
+    const { files, as } = setup();
+    const a = await files.commands.upload(as(2, 1), { ref: "client:4", name: "plan.pdf", mimeType: "application/pdf", base64: b64("%PDF plan") });
+    await files.commands.link(as(2, 1), { id: a.id, ref: "task:9" });
+    const portal = (subject: string) => files.queries.portal(as(9, 1), { subject, language: "en" });
+    expect(await portal("client:4")).toEqual([]);
+
+    await expect(files.commands.setShared(as(3, 1), { id: a.id, ref: "client:4", shared: true })).rejects.toThrow(/no such record/);
+    await expect(files.commands.setShared(as(2, 1), { id: a.id, ref: "client:5", shared: true })).rejects.toThrow(/isn't attached/);
+    expect((await files.commands.setShared(as(2, 1), { id: a.id, ref: "client:4", shared: true })).shared).toEqual(["client:4"]);
+
+    expect(await portal("client:4")).toEqual([
+      {
+        id: String(a.id),
+        section: "files",
+        sectionLabel: "Files",
+        title: "plan.pdf",
+        date: a.createdAt,
+        file: { name: "plan.pdf", mimeType: "application/pdf", size: 9 },
+      },
+    ]);
+    // Shared on the client, not on the task; and nothing for other clients or orgs.
+    expect(await portal("task:9")).toEqual([]);
+    expect(await files.queries.portal(as(9, 2), { subject: "client:4", language: "en" })).toEqual([]);
+    expect(Buffer.from((await files.queries.portalFile(as(9, 1), { subject: "client:4", id: String(a.id) })).base64, "base64").toString()).toBe("%PDF plan");
+    await expect(files.queries.portalFile(as(9, 1), { subject: "client:5", id: String(a.id) })).rejects.toThrow(/no such file/);
+
+    await files.commands.setArchived(as(2, 1), { id: a.id, archived: true });
+    expect(await portal("client:4")).toEqual([]);
+  });
 });

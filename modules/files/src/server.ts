@@ -73,6 +73,10 @@ export function createFilesServer(options: FilesOptions) {
           .filter((l) => l.fileId === r.id)
           .map((l) => l.ref)
           .sort(),
+        shared: links
+          .filter((l) => l.fileId === r.id && l.shared)
+          .map((l) => l.ref)
+          .sort(),
         archived: r.archived,
       });
       const mayAccess = async (call: Caller, ref: string, mode: "read" | "write") => {
@@ -97,6 +101,23 @@ export function createFilesServer(options: FilesOptions) {
         if (row.uploadedBy === call.userId || (await ctx.can(call, "files:manageAll"))) return true;
         for (const l of linksOf([row.id])) if (await mayAccess(call, l.ref, "read")) return true;
         return false;
+      };
+      /** Files shared on a client's record, for the portal: in the org, not archived, newest first. */
+      const sharedFiles = (call: Caller, subject: string) => {
+        const ids = db
+          .select()
+          .from(filesLink)
+          .where(and(eq(filesLink.ref, subject), eq(filesLink.orgId, orgOf(call)), eq(filesLink.shared, true)))
+          .all()
+          .map((l) => l.fileId);
+        return ids.length
+          ? db
+              .select()
+              .from(filesFile)
+              .where(and(inArray(filesFile.id, ids), eq(filesFile.orgId, orgOf(call)), eq(filesFile.archived, false)))
+              .orderBy(desc(filesFile.createdAt))
+              .all()
+          : [];
       };
       /** Files by name for pickers: the caller's org, not archived, only those they may read. */
       const records = defineRecords<Caller>({
@@ -294,6 +315,22 @@ export function createFilesServer(options: FilesOptions) {
           },
           automation: automation.catalog,
           lookup: records.lookup,
+          portal: (call, { subject, language }) => {
+            const cs = language === "cs";
+            return sharedFiles(call, subject).map((r) => ({
+              id: String(r.id),
+              section: "files",
+              sectionLabel: cs ? "Soubory" : "Files",
+              title: r.name,
+              date: iso(r.createdAt),
+              file: { name: r.name, mimeType: r.mimeType, size: r.size },
+            }));
+          },
+          portalFile: (call, { subject, id }) => {
+            const row = sharedFiles(call, subject).find((r) => String(r.id) === id);
+            if (!row) throw new OperationError(404, "no such file");
+            return { name: row.name, mimeType: row.mimeType, base64: readFileSync(pathOf(row.orgId, row.sha256)).toString("base64") };
+          },
           context: async (call, { refs = [], language }) => {
             const cs = language === "cs";
             const items = [];
@@ -368,6 +405,18 @@ export function createFilesServer(options: FilesOptions) {
             db.delete(filesLink)
               .where(and(eq(filesLink.fileId, id), eq(filesLink.ref, ref)))
               .run();
+            await changed(call, ref);
+            return toDto(row);
+          },
+          setShared: async (call, { id, ref, shared }) => {
+            await requireRef(call, ref, "write");
+            const row = await fileFor(call, id);
+            const done = db
+              .update(filesLink)
+              .set({ shared })
+              .where(and(eq(filesLink.fileId, id), eq(filesLink.ref, ref)))
+              .run().changes;
+            if (!done) throw new OperationError(404, "the file isn't attached to that record");
             await changed(call, ref);
             return toDto(row);
           },

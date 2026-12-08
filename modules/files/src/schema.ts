@@ -24,6 +24,8 @@ export const filesLink = sqliteTable(
       .references(() => filesFile.id, { onDelete: "cascade" }),
     orgId: integer("org_id").notNull(),
     ref: text("ref").notNull(),
+    /** Shown to the client this record is (or is about) in the portal. */
+    shared: integer("shared", { mode: "boolean" }).notNull().default(false),
   },
   (t) => [primaryKey({ columns: [t.fileId, t.ref] }), index("files_link_ref_idx").on(t.ref)],
 );

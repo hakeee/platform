@@ -1,6 +1,7 @@
 import { component, defineContract } from "@hakeee/module-host";
 import { automateCommand, automationQuery } from "@hakeee/module-kit/automation";
 import { contextQuery } from "@hakeee/module-kit/knowledge";
+import { portalFileQuery, portalQuery } from "@hakeee/module-kit/portal";
 import { lookupQuery } from "@hakeee/module-kit/records";
 import { z } from "zod";
 
@@ -19,6 +20,8 @@ export const fileDto = z.object({
   createdAt: z.string(),
   /** Records the file is attached to (`task:12`, `client:4`). */
   links: z.array(z.string()),
+  /** The records it's shared on: the client sees it in the portal (`@hakeee/module-portal`). */
+  shared: z.array(z.string()),
   archived: z.boolean(),
 });
 export type FileInfo = z.infer<typeof fileDto>;
@@ -31,6 +34,8 @@ export interface FilesPanelProps {
   title?: string;
   /** Hint for the file picker (`accept`), e.g. `"image/*,application/pdf"`. The server's type list still decides. */
   accept?: string;
+  /** Offer "Share with the client" on each file: for records with a portal (a client's page). */
+  share?: boolean;
 }
 
 /**
@@ -62,6 +67,9 @@ export const filesContract = defineContract({
     lookup: lookupQuery,
     /** For rules (`createRulesServer({ automation: [filesContract] })`): "a file is attached", and attaching a file to another record. */
     automation: automationQuery,
+    /** For the client portal (`createPortalServer({ sources: [filesContract] })`): files shared on the client's record, and downloading them. */
+    portal: portalQuery,
+    portalFile: portalFileQuery,
   },
   commands: {
     /** Uploads (base64; the size cap applies) and attaches the file to `ref`. The same bytes uploaded twice are stored once. */
@@ -73,6 +81,8 @@ export const filesContract = defineContract({
     link: { input: z.object({ id: z.number(), ref }), output: fileDto, vault: false },
     unlink: { input: z.object({ id: z.number(), ref }), output: fileDto, vault: false },
     setArchived: { input: z.object({ id: z.number(), archived: z.boolean() }), output: fileDto, vault: false },
+    /** Shows the file to the client in the portal, on one record it's attached to (or stops). */
+    setShared: { input: z.object({ id: z.number(), ref, shared: z.boolean() }), output: fileDto, vault: false },
     /** Rules' actions: attach a file to another record. */
     automate: automateCommand,
   },

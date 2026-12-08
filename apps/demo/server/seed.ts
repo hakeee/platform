@@ -301,16 +301,23 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
     status: "draft",
     text: "Great progress today! Practise recall twice a day, five minutes each, on the long line.",
   });
+  await notes.commands.add(as(3, 1), {
+    target: "client:1",
+    visibility: "client",
+    text: "Lesson 3: Rex held a sit-stay for 20 seconds with a bike passing at ten metres. Next time we'll halve the distance.",
+  });
   await notes.commands.addPrivate(owner, { target: "client:1", text: "Ask about the second dog before offering the family discount." });
 
   // --- files on client 1 ---
   const files = host.client(filesContract);
-  await files.commands.upload(as(3, 1), {
+  const plan = await files.commands.upload(as(3, 1), {
     ref: "client:1",
     name: "training-plan.txt",
     mimeType: "text/plain",
     base64: b64("Week 1: name game, hand target\nWeek 2: recall on a long line\n"),
   });
+  // Shown to Anna in the portal; the contract and photo stay with staff.
+  await files.commands.setShared(as(3, 1), { id: plan.id, ref: "client:1", shared: true });
   await files.commands.upload(as(2, 1), { ref: "client:1", name: "contract.pdf", mimeType: "application/pdf", base64: PDF });
   await files.commands.upload(as(3, 1), { ref: "client:1", name: "rex.png", mimeType: "image/png", base64: PNG });
 

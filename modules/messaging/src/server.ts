@@ -372,6 +372,26 @@ export function createMessagingServer(options: MessagingOptions) {
             return rows.map((r) => toDto(r, names.get(r.id)));
           },
           automation: automation.catalog,
+          portal: (call, { subject, email, language }) => {
+            // Only what went to the client's own address: an email to the office about them isn't theirs to read.
+            if (!email) return [];
+            return db
+              .select()
+              .from(messagingMessage)
+              .where(and(eq(messagingMessage.orgId, orgOf(call)), eq(messagingMessage.subjectRef, subject), eq(messagingMessage.status, "sent")))
+              .orderBy(desc(messagingMessage.sentAt))
+              .limit(50)
+              .all()
+              .filter((r) => r.to.trim().toLowerCase() === email.trim().toLowerCase())
+              .map((r) => ({
+                id: String(r.id),
+                section: "emails",
+                sectionLabel: language === "cs" ? "E-maily od nás" : "Emails from us",
+                title: maskSecrets(r.subject, secretsOf(r)),
+                body: maskSecrets(r.text, secretsOf(r)),
+                date: iso(r.sentAt ?? r.createdAt),
+              }));
+          },
           context: (call, { refs = [], language }) => {
             const cs = language === "cs";
             return [...new Set(refs)].flatMap((ref) => {

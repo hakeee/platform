@@ -71,6 +71,18 @@ describe("notes", () => {
     await expect(notes.commands.update(as(2, 1), { id: draft.id, text: "changed" })).rejects.toThrow(/already sent/);
   });
 
+  it("shows the client in the portal only final notes written for them", async () => {
+    const { notes, as } = setup();
+    await notes.commands.add(as(2, 1), { target: "client:4", visibility: "client", text: "Great lesson today\nPractise recall twice a day." });
+    await notes.commands.add(as(2, 1), { target: "client:4", visibility: "client", status: "draft", text: "Not finished" });
+    await notes.commands.add(as(2, 1), { target: "client:4", visibility: "staff", text: "Owner seems tired" });
+    const items = await notes.queries.portal(as(9, 1), { subject: "client:4", language: "cs" });
+    expect(items.map((i) => [i.title, i.body, i.sectionLabel])).toEqual([
+      ["Great lesson today", "Great lesson today\nPractise recall twice a day.", "Poznámky pro vás"],
+    ]);
+    expect(await notes.queries.portal(as(9, 2), { subject: "client:4", language: "cs" })).toEqual([]);
+  });
+
   it("lets only the author or a manager change shared notes, and erases by subject", async () => {
     const { notes, as, host } = setup();
     const n = await notes.commands.add(as(2, 1), { target: "client:4", visibility: "staff", text: "x" });

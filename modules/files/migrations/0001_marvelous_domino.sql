@@ -1,0 +1,1 @@
+ALTER TABLE `files_link` ADD `shared` integer DEFAULT false NOT NULL;

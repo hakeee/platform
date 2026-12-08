@@ -1,6 +1,7 @@
 import { component, defineContract } from "@hakeee/module-host";
 import { automateCommand, automationQuery } from "@hakeee/module-kit/automation";
 import { contextQuery } from "@hakeee/module-kit/knowledge";
+import { portalQuery } from "@hakeee/module-kit/portal";
 import { z } from "zod";
 
 /** A record another module owns, as `type:id` (`client:4`, `entry:88`, `session:12:2026-11-30`). */
@@ -91,6 +92,8 @@ export const notesContract = defineContract({
      * notes on each of `refs` the caller may read, newest first. Private notes are never included.
      */
     context: contextQuery,
+    /** For the client portal (`createPortalServer({ sources: [notesContract] })`): final notes written for the client. */
+    portal: portalQuery,
     /** Counts per target, for badges like "note missing / draft / sent". Counts only what the caller may see. */
     summaries: { input: z.object({ targets: z.array(target).max(500) }), output: z.array(targetSummary), vault: false },
     /** For rules (`createRulesServer({ automation: [notesContract] })`): shared notes added or finished, and adding a note. */

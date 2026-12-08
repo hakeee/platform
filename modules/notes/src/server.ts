@@ -214,6 +214,26 @@ export function createNotesServer(options: NotesOptions) {
                   .map((r) => ({ id: r.id, text: call.vault.decryptString(CONTEXT, r.ciphertext!) }))
               : [],
           automation: automation.catalog,
+          portal: (call, { subject, language }) =>
+            db
+              .select()
+              .from(notesNote)
+              .where(and(eq(notesNote.orgId, orgOf(call)), eq(notesNote.target, subject), eq(notesNote.visibility, "client"), eq(notesNote.status, "final")))
+              .orderBy(desc(notesNote.updatedAt))
+              .limit(50)
+              .all()
+              .map((r) => {
+                const text = r.text ?? "";
+                const first = text.split("\n").find((l) => l.trim()) ?? "";
+                return {
+                  id: String(r.id),
+                  section: "notes",
+                  sectionLabel: language === "cs" ? "Poznámky pro vás" : "Notes for you",
+                  title: first.length > 80 ? `${first.slice(0, 77)}…` : first,
+                  body: text,
+                  date: iso(r.sentAt ?? r.updatedAt),
+                };
+              }),
           context: async (call, { refs = [], language }) => {
             const items = [];
             for (const target of new Set(refs)) {
