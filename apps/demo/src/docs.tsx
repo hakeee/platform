@@ -12,6 +12,7 @@ import { orgsContract } from "@hakeee/module-orgs/contract";
 import { portalContract } from "@hakeee/module-portal/contract";
 import { pushContract } from "@hakeee/module-push/contract";
 import { rulesContract } from "@hakeee/module-rules/contract";
+import { searchContract } from "@hakeee/module-search/contract";
 import { snippetsContract } from "@hakeee/module-snippets/contract";
 import { tasksContract } from "@hakeee/module-tasks/contract";
 import { iamContract } from "@hakeee/module-host/iam";
@@ -239,6 +240,21 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
       "Erasing a client removes drafts only: issued invoices are accounting records the seller must keep.",
       "VAT rates and QR formats are data in @hakeee/business: check them with an accountant before production.",
     ],
+  },
+  {
+    id: "search",
+    name: "@hakeee/module-search",
+    what: "Search across the app: the records of every module with a lookup query (and the app's own), asked as the caller, ranked by where the words fall in the name; the CommandPalette (Ctrl+K) adds the app's pages. Stores nothing.",
+    pages: [],
+    components: [
+      {
+        name: "CommandPalette",
+        what: "A search button for the header, also Ctrl+K / ⌘K: pages and records, opened with Enter.",
+        code: '<mod.Component of={searchContract.components.CommandPalette} hrefOf={(ref) => (ref.startsWith("client:") ? `/clients/${ref.slice(7)}` : null)} />',
+      },
+    ],
+    server: "createSearchServer({ lookup: [clientsContract, tasksContract, snippetsContract, …] })",
+    notes: ["Try it in the demo's header: type a client's, project's or page's name."],
   },
   {
     id: "push",

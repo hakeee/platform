@@ -23,6 +23,7 @@ import { orgsContract } from "../modules/orgs/src/contract.js";
 import { portalContract } from "../modules/portal/src/contract.js";
 import { pushContract } from "../modules/push/src/contract.js";
 import { rulesContract } from "../modules/rules/src/contract.js";
+import { searchContract } from "../modules/search/src/contract.js";
 import { snippetsContract } from "../modules/snippets/src/contract.js";
 import { tasksContract } from "../modules/tasks/src/contract.js";
 
@@ -40,6 +41,7 @@ const contracts: AnyContract[] = [
   portalContract,
   pushContract,
   rulesContract,
+  searchContract,
   snippetsContract,
   tasksContract,
 ];

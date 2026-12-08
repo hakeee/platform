@@ -15,6 +15,7 @@ import { orgsWeb } from "@hakeee/module-orgs/web";
 import { PortalApp, portalWeb } from "@hakeee/module-portal/web";
 import { pushWeb } from "@hakeee/module-push/web";
 import { rulesWeb } from "@hakeee/module-rules/web";
+import { searchWeb } from "@hakeee/module-search/web";
 import { snippetsWeb } from "@hakeee/module-snippets/web";
 import { tasksWeb } from "@hakeee/module-tasks/web";
 import { ConfirmProvider } from "@hakeee/ui";

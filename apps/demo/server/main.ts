@@ -27,6 +27,7 @@ import { createPortalServer } from "@hakeee/module-portal/server";
 import { portalContract } from "@hakeee/module-portal/contract";
 import { createPushServer } from "@hakeee/module-push/server";
 import { createRulesServer } from "@hakeee/module-rules/server";
+import { createSearchServer } from "@hakeee/module-search/server";
 import { snippetsContract } from "@hakeee/module-snippets/contract";
 import { orgsContract } from "@hakeee/module-orgs/contract";
 import { aiContract } from "@hakeee/module-ai/contract";
@@ -404,6 +405,10 @@ const host = createServerHost({
       },
     }),
     push,
+    // Ctrl+K: every module's records and the app's clients, found as the caller.
+    createSearchServer({
+      lookup: [clientsContract, tasksContract, snippetsContract, bookingsContract, formsContract, billingContract, filesContract, orgsContract],
+    }),
     createRulesServer({
       // Every module's triggers and actions: tasks, files, notes, emails, pages, memberships, notifications, AI.
       automation: [

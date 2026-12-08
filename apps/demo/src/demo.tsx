@@ -17,6 +17,7 @@ import { orgsContract } from "@hakeee/module-orgs/contract";
 import { portalContract } from "@hakeee/module-portal/contract";
 import { pushContract } from "@hakeee/module-push/contract";
 import { rulesContract } from "@hakeee/module-rules/contract";
+import { searchContract } from "@hakeee/module-search/contract";
 import { snippetsContract } from "@hakeee/module-snippets/contract";
 import { tasksContract } from "@hakeee/module-tasks/contract";
 import {
@@ -55,6 +56,7 @@ export const demo = webModule({
     formsContract,
     activityContract,
     billingContract,
+    searchContract,
     notesContract,
     filesContract,
     messagingContract,

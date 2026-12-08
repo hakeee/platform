@@ -122,6 +122,8 @@ describe("bookings", () => {
     });
     expect(course.bookings.map((b) => b.date)).toEqual(["2026-12-01", "2026-12-08", "2026-12-22", "2026-12-29"]);
     expect(course.skipped).toEqual([{ date: "2026-12-15", reason: "full" }]);
+    // Pickers and search show the series once, at its next occurrence.
+    expect((await bookings.queries.lookup(as(3, 1), { type: "booking", query: "agility" })).map((r) => r.ref)).toEqual([`booking:${course.bookings[0]!.id}`]);
     const seriesId = course.bookings[0]!.id;
     expect(course.bookings.every((b) => b.seriesId === seriesId)).toBe(true);
     expect(events.at(-1)).toEqual({ name: "booked", bookingId: seriesId, extra: 4 });

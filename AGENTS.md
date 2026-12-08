@@ -52,7 +52,8 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   replies and @mentions on any record, mentions told through the app's `notify`; a record's history from the other
   modules' events the app maps to it, `sources`; Comments, ActivityFeed), billing (invoices and credit notes for whatever
   the app bills: price list, VAT per country and date from libs/business, numbering, payments, payment QR; the app
-  gives the customer, `customerOf`; issued invoices are kept on erasure; RecordInvoices), snippets (the team's pages: tree, blocks, links/backlinks, favourites, per-org and
+  gives the customer, `customerOf`; issued invoices are kept on erasure; RecordInvoices), search (the modules'
+  `lookup` queries asked as the caller and ranked, stores nothing; CommandPalette, Ctrl+K, with the app's `hrefOf`), snippets (the team's pages: tree, blocks, links/backlinks, favourites, per-org and
   shared libraries, a knowledge source; SnippetPicker), notes (NotesPanel; a context source), tasks (projects, boards
   with an editable timeline by person, column or task; projects timeline; MyTasks), files (FilesPanel), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
   CalendarFeeds), push (an inbox per person and org of what `notify` sent: NotificationBell for the header, a

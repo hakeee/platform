@@ -1,6 +1,7 @@
 import { languages as languageInfo } from "@hakeee/i18n";
 import { orgsContract } from "@hakeee/module-orgs/contract";
 import { pushContract } from "@hakeee/module-push/contract";
+import { searchContract } from "@hakeee/module-search/contract";
 import { RouterOutlet, useMe, useNav, useNavigateHref } from "@hakeee/module-host/web";
 import { cn, PaletteSelect, ThemeToggle } from "@hakeee/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -56,6 +57,26 @@ function useIdentity() {
   };
 }
 
+/** Where the search palette opens a record: the demo's own client pages and the modules' pages. */
+const hrefOf = (ref: string) => {
+  const [type, id] = ref.split(":");
+  return type === "client"
+    ? `/demo/clients/${id}`
+    : type === "project"
+      ? `/tasks/projects/${id}`
+      : type === "snippet"
+        ? `/snippets/${id}`
+        : type === "invoice"
+          ? `/billing/invoices/${id}`
+          : type === "form"
+            ? `/forms/${id}`
+            : type === "booking"
+              ? "/bookings"
+              : type === "resource"
+                ? "/bookings/resources"
+                : null;
+};
+
 const selectClass = "h-9 rounded-md border border-input bg-background px-2 text-sm";
 
 export function Shell({ language, languages, onLanguage }: { language: string; languages: readonly string[]; onLanguage: (language: string) => void }) {
@@ -78,6 +99,7 @@ export function Shell({ language, languages, onLanguage }: { language: string; l
         <a href="/" onClick={go("/")} className="font-semibold">
           Platform demo
         </a>
+        {me !== undefined && <demo.Component of={searchContract.components.CommandPalette} hrefOf={hrefOf} />}
         <span className="ml-auto flex flex-wrap items-center gap-2 text-sm">
           <label className="flex items-center gap-1">
             <span className="text-muted-foreground">You are</span>

@@ -354,8 +354,11 @@ export function createBookingsServer(options: BookingsOptions = {}) {
               .orderBy(asc(bookingsBooking.startsAt))
               .limit(500)
               .all();
+            // A weekly series is one result: its next occurrence.
+            const seen = new Set<number>();
             return (await visible(call, rows))
               .filter((b) => b.title && matchesQuery(b.title, query))
+              .filter((b) => b.seriesId === null || (!seen.has(b.seriesId) && seen.add(b.seriesId)))
               .slice(0, limit)
               .map((b) => ({ id: b.id, label: b.title, hint: `${names.get(b.resourceId) ?? ""} · ${b.date} ${b.time}` }));
           },

@@ -30,6 +30,7 @@
     "@hakeee/module-portal": "workspace:*",
     "@hakeee/module-push": "workspace:*",
     "@hakeee/module-rules": "workspace:*",
+    "@hakeee/module-search": "workspace:*",
     "@hakeee/module-snippets": "workspace:*",
     "@hakeee/module-tasks": "workspace:*",
     "@hakeee/ui": "workspace:*",
