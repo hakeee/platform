@@ -6,6 +6,7 @@ import { aiContract } from "@hakeee/module-ai/contract";
 import { billingContract } from "@hakeee/module-billing/contract";
 import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
+import { fieldsContract } from "@hakeee/module-fields/contract";
 import { formsContract } from "@hakeee/module-forms/contract";
 import { messagingContract } from "@hakeee/module-messaging/contract";
 import { orgsContract } from "@hakeee/module-orgs/contract";
@@ -255,6 +256,24 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
     ],
     server: "createSearchServer({ lookup: [clientsContract, tasksContract, snippetsContract, …] })",
     notes: ["Try it in the demo's header: type a client's, project's or page's name."],
+  },
+  {
+    id: "fields",
+    name: "@hakeee/module-fields",
+    what: "Custom fields: each organization adds its own fields (text, number, date, choices, yes/no) to the kinds of record the app offers, and fills them in per record. Removing a field hides its values until it's back. A source for rules (a record's fields changed; set a field) and the assistant (as facts).",
+    pages: [
+      { page: fieldsContract.pages.settings, label: "Custom fields" },
+      { page: demoContract.pages.client, label: "On a client", params: { id: 1 } },
+    ],
+    components: [
+      {
+        name: "CustomFields",
+        what: "A record's custom fields, edited in place.",
+        code: '<mod.Component of={fieldsContract.components.CustomFields} target="client:4" />',
+      },
+    ],
+    server: 'createFieldsServer({ types: { client: { label: { en: "Client", cs: "Klient" }, access: (call, ref, mode) => … } } })',
+    notes: ["fields:manage defines the fields; the app's access rule for the type decides who reads and changes a record's values."],
   },
   {
     id: "push",

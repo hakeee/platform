@@ -8,6 +8,7 @@ import { aiContract } from "@hakeee/module-ai/contract";
 import { billingContract } from "@hakeee/module-billing/contract";
 import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
+import { fieldsContract } from "@hakeee/module-fields/contract";
 import { filesContract } from "@hakeee/module-files/contract";
 import { formsContract } from "@hakeee/module-forms/contract";
 import { iamContract } from "@hakeee/module-host/iam";
@@ -605,6 +606,23 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
     id: (await billing.commands.saveDraft(as(3, 1), { about: "client:1", issueDate: day(-20), dueDate: day(-6), lines: [line(privateLesson, 2)] })).id,
   });
   await billing.commands.saveDraft(as(3, 1), { about: "client:1", lines: [line(privateLesson)] });
+
+  // --- custom fields: Praha keeps a client's level, membership, newsletter and emergency contact ---
+  const fields = host.client(fieldsContract);
+  await fields.commands.saveDefinitions(owner, {
+    type: "client",
+    fields: [
+      { key: "level", label: "Level", kind: "choice", choices: ["Beginner", "Intermediate", "Advanced"] },
+      { key: "member_since", label: "Member since", kind: "date" },
+      { key: "newsletter", label: "Newsletter", kind: "yesNo" },
+      { key: "emergency", label: "Emergency contact", kind: "text", help: "Name and phone." },
+    ],
+  });
+  await fields.commands.saveDefinitions(owner, { type: "task", fields: [{ key: "estimate", label: "Estimate (hours)", kind: "number" }] });
+  await fields.commands.setValues(as(3, 1), {
+    ref: "client:1",
+    values: { level: "Intermediate", member_since: "2024-03-14", newsletter: true, emergency: "Petr Malý, 777 123 456" },
+  });
 
   // --- comments on Anna, one mentioning Jan (it lands in his bell) ---
   const activity = host.client(activityContract);

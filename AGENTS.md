@@ -22,7 +22,7 @@ packages/   the platform itself
                         DataTable (TanStack Table + virtual rows: sort, filters, resize, reorder, hide, pin, selection,
                         row actions; kept as an import in dist, see vite.config.ts), Popover, DropdownMenu; BlockEditor
                         (Notion-style blocks: / menu, markdown shortcuts, [[ page links, nesting, toggles, drag); FormFields
-                        (forms as data), QrCode, Toast (ToastProvider, useToast: a no-op without a provider)
+                        and FormFieldsEditor (forms as data), QrCode, Toast (ToastProvider, useToast: a no-op without a provider)
 libs/       pure libraries, no database
   i18n        typed catalogs (Czech plurals etc.), translated fields { cs, en }, languages as data, Intl formatting, React hooks (./react)
   business    money, VAT per date, IBAN, document numbering; country profiles ./cz (IČO, accounts, QR Platba), ./sk, ./se, ./eu (EPC QR)
@@ -54,7 +54,8 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   modules' events the app maps to it, `sources`; Comments, ActivityFeed), billing (invoices and credit notes for whatever
   the app bills: price list, VAT per country and date from libs/business, numbering, payments, payment QR; the app
   gives the customer, `customerOf`; issued invoices are kept on erasure; RecordInvoices), search (the modules'
-  `lookup` queries asked as the caller and ranked, stores nothing; CommandPalette, Ctrl+K, with the app's `hrefOf`), snippets (the team's pages: tree, blocks, links/backlinks, favourites, per-org and
+  `lookup` queries asked as the caller and ranked, stores nothing; CommandPalette, Ctrl+K, with the app's `hrefOf`),
+  fields (custom fields per org on the record types the app offers, as form fields; CustomFields), snippets (the team's pages: tree, blocks, links/backlinks, favourites, per-org and
   shared libraries, a knowledge source; SnippetPicker), notes (NotesPanel; a context source), tasks (projects, boards
   with an editable timeline by person, column or task; projects timeline; MyTasks), files (FilesPanel), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
   CalendarFeeds), push (an inbox per person and org of what `notify` sent: NotificationBell for the header, a

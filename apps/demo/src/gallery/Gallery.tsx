@@ -102,6 +102,7 @@ import {
   AgendaList,
   AvailabilityGrid,
   FormFields,
+  FormFieldsEditor,
   useToast,
   type FormFieldSpec,
   type FormValues,
@@ -126,7 +127,7 @@ const SECTIONS = [
   ["cards", "Card, StatTile, EmptyState"],
   ["forms", "Input, Textarea, Field, Label"],
   ["number", "NumberInput"],
-  ["formfields", "FormFields (forms as data)"],
+  ["formfields", "FormFields, FormFieldsEditor (forms as data)"],
   ["toast", "Toast, useToast"],
   ["choices", "Checkbox, Select, SegmentedControl, ChoiceTile"],
   ["combobox", "Combobox"],
@@ -689,10 +690,12 @@ const INTAKE: FormFieldSpec[] = [
 
 function FormFieldsSection() {
   const [values, setValues] = useState<FormValues>({ dog: "Rex" });
+  const [built, setBuilt] = useState<FormFieldSpec[]>(INTAKE.slice(1, 4));
+  const [tried, setTried] = useState<FormValues>({});
   return (
     <Section
       id="formfields"
-      title="FormFields"
+      title="FormFields, FormFieldsEditor"
       intro="A form from data, for forms people build themselves (the forms module's builder, the portal's forms): each field's control by its kind. A required yes/no is a box to tick; a signature is the typed full name. @hakeee/module-kit/forms checks the answers the same way on the server."
     >
       <Example
@@ -702,6 +705,15 @@ function FormFieldsSection() {
         <div className="grid gap-6 md:grid-cols-2">
           <FormFields fields={INTAKE} values={values} onChange={setValues} errors={values.dog ? {} : { dog: "Please fill this in." }} />
           <pre className="overflow-auto rounded-md bg-muted p-3 text-xs">{JSON.stringify(values, null, 2)}</pre>
+        </div>
+      </Example>
+      <Example
+        title="FormFieldsEditor: building the fields"
+        code={`<FormFieldsEditor fields={fields} onChange={setFields} kinds={["text", "number", "date", "choice"]} />   // fieldsComplete(fields) before saving`}
+      >
+        <div className="grid gap-6 md:grid-cols-2">
+          <FormFieldsEditor fields={built} onChange={setBuilt} />
+          <FormFields fields={built.filter((f) => f.label.trim())} values={tried} onChange={setTried} />
         </div>
       </Example>
     </Section>

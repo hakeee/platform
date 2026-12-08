@@ -9,6 +9,7 @@ import { aiContract } from "@hakeee/module-ai/contract";
 import { billingContract } from "@hakeee/module-billing/contract";
 import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
+import { fieldsContract } from "@hakeee/module-fields/contract";
 import { filesContract } from "@hakeee/module-files/contract";
 import { formsContract } from "@hakeee/module-forms/contract";
 import { messagingContract } from "@hakeee/module-messaging/contract";
@@ -58,6 +59,7 @@ export const demo = webModule({
     activityContract,
     billingContract,
     searchContract,
+    fieldsContract,
     notesContract,
     filesContract,
     messagingContract,
@@ -185,6 +187,12 @@ function ClientPage({ params }: PageProps<typeof demoContract.pages.client>) {
         <Badge variant="secondary">{client.dog}</Badge>
         <span className="text-sm text-muted-foreground">{client.email}</span>
       </header>
+      <div className="rounded-lg border p-4">
+        <demo.Component of={fieldsContract.components.CustomFields} target={ref} />
+        <p className="pt-2 text-xs text-muted-foreground">
+          <code>{`<mod.Component of={fieldsContract.components.CustomFields} target="${ref}" />`}</code>: the studio's own fields, defined under Custom fields.
+        </p>
+      </div>
       <Tabs defaultValue="activity">
         <TabsList>
           <TabsTrigger value="activity">Activity</TabsTrigger>

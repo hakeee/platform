@@ -15,6 +15,7 @@ import { aiContract } from "../modules/ai/src/contract.js";
 import { billingContract } from "../modules/billing/src/contract.js";
 import { bookingsContract } from "../modules/bookings/src/contract.js";
 import { calendarContract } from "../modules/calendar/src/contract.js";
+import { fieldsContract } from "../modules/fields/src/contract.js";
 import { filesContract } from "../modules/files/src/contract.js";
 import { formsContract } from "../modules/forms/src/contract.js";
 import { messagingContract } from "../modules/messaging/src/contract.js";
@@ -33,6 +34,7 @@ const contracts: AnyContract[] = [
   billingContract,
   bookingsContract,
   calendarContract,
+  fieldsContract,
   filesContract,
   formsContract,
   messagingContract,

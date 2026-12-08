@@ -7,6 +7,7 @@ import { aiWeb } from "@hakeee/module-ai/web";
 import { billingWeb } from "@hakeee/module-billing/web";
 import { bookingsWeb } from "@hakeee/module-bookings/web";
 import { calendarWeb } from "@hakeee/module-calendar/web";
+import { fieldsWeb } from "@hakeee/module-fields/web";
 import { filesWeb } from "@hakeee/module-files/web";
 import { formsWeb } from "@hakeee/module-forms/web";
 import { messagingWeb } from "@hakeee/module-messaging/web";

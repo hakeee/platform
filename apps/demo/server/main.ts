@@ -15,6 +15,8 @@ import { billingContract } from "@hakeee/module-billing/contract";
 import { createBookingsServer } from "@hakeee/module-bookings/server";
 import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { createCalendarServer } from "@hakeee/module-calendar/server";
+import { createFieldsServer } from "@hakeee/module-fields/server";
+import { fieldsContract } from "@hakeee/module-fields/contract";
 import { createFilesServer } from "@hakeee/module-files/server";
 import { createFormsServer } from "@hakeee/module-forms/server";
 import { formsContract } from "@hakeee/module-forms/contract";
@@ -233,6 +235,13 @@ const host = createServerHost({
     createBookingsServer({ timeZone: "Europe/Prague", access: anyClient }),
     // Intake forms and waivers, filled in by staff about a client or by the client in the portal.
     createFormsServer({ access: anyClient }),
+    // Each studio's own fields on clients and tasks.
+    createFieldsServer({
+      types: {
+        client: { label: { en: "Client", cs: "Klient" }, access: anyClient.client },
+        task: { label: { en: "Task", cs: "Úkol" }, access: anyClient.task },
+      },
+    }),
     // Invoices for clients: the customer's details come from the app's records.
     createBillingServer({
       access: anyClient,
@@ -287,6 +296,13 @@ const host = createServerHost({
           event: "cancelled",
           target: (p: { about: string | null }) => p.about,
           text: (p: { title: string; date: string }, lang) => `${lang === "cs" ? "Zrušeno" : "Cancelled"}: ${p.title}, ${p.date}`,
+          actor: (p: { by: number }) => p.by,
+        },
+        {
+          contract: fieldsContract,
+          event: "updated",
+          target: (p: { ref: string }) => p.ref,
+          text: (p: { changed: string[] }, lang) => `${lang === "cs" ? "Změněné údaje" : "Details changed"} (${p.changed.length})`,
           actor: (p: { by: number }) => p.by,
         },
         {
@@ -417,6 +433,7 @@ const host = createServerHost({
         formsContract,
         activityContract,
         billingContract,
+        fieldsContract,
         filesContract,
         notesContract,
         messagingContract,

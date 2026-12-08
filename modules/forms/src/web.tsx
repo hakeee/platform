@@ -25,6 +25,8 @@ import {
   EmptyState,
   Field,
   FormFields,
+  FormFieldsEditor,
+  fieldsComplete,
   Input,
   Tabs,
   TabsContent,
@@ -48,6 +50,20 @@ function problemText(t: T, error: unknown): string {
   if (error instanceof ModuleRpcError && error.status === 403) return t("error.forbidden");
   return t("error.other");
 }
+const editorLabels = (t: T) => ({
+  kinds: Object.fromEntries(FIELD_KINDS.map((k) => [k, t(`kind.${k}`)])) as Record<FieldKind, string>,
+  label: t("label"),
+  choices: t("choices"),
+  help: t("help"),
+  helpInfo: t("helpInfo"),
+  required: t("required"),
+  kind: t("kind"),
+  add: t("addField"),
+  up: t("up"),
+  down: t("down"),
+  remove: t("removeField"),
+  empty: t("noFields"),
+});
 const fieldLabels = (t: T) => ({ required: t("form.required"), signHint: t("form.signHint"), choose: t("form.choose"), yes: t("form.yes"), no: t("form.no") });
 
 function Problem({ text }: { text: string | null }) {
@@ -353,22 +369,11 @@ function Builder({ form }: { form: Form }) {
   const api = mod.useModule(formsContract);
   const [draft, setDraft] = useState({ name: form.name, description: form.description, portal: form.portal, archived: form.archived });
   const [fields, setFields] = useState<FormField[]>(form.fields);
-  const [kind, setKind] = useState<FieldKind>("text");
   const [preview, setPreview] = useState<FormValues>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
-  const nextKey = () => {
-    for (let n = fields.length + 1; ; n++) if (!fields.some((f) => f.key === `q${n}`)) return `q${n}`;
-  };
-  const change = (i: number, patch: Partial<FormField>) => setFields(fields.map((f, j) => (j === i ? { ...f, ...patch } : f)));
-  const move = (i: number, by: number) => {
-    const next = [...fields];
-    const [f] = next.splice(i, 1);
-    next.splice(i + by, 0, f!);
-    setFields(next);
-  };
-  const usable = fields.every((f) => f.label.trim() && (!(f.kind === "choice" || f.kind === "multiChoice") || f.choices?.length));
+  const usable = fieldsComplete(fields);
   const save = async () => {
     setProblem(null);
     setSaved(false);
@@ -403,90 +408,7 @@ function Builder({ form }: { form: Form }) {
         </label>
 
         <h2 className="pt-2 text-lg font-semibold">{t("fields")}</h2>
-        {!fields.length && <p className="text-sm text-muted-foreground">{t("noFields")}</p>}
-        <ol className="space-y-3">
-          {fields.map((f, i) => (
-            <li key={f.key} className="space-y-2 rounded-lg border p-3" aria-label={f.label || t(`kind.${f.kind}`)}>
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="outline">{t(`kind.${f.kind}`)}</Badge>
-                <span className="ml-auto flex gap-1">
-                  <Button size="sm" variant="ghost" className="h-7 px-2" aria-label={t("up")} disabled={i === 0} onClick={() => move(i, -1)}>
-                    ↑
-                  </Button>
-                  <Button size="sm" variant="ghost" className="h-7 px-2" aria-label={t("down")} disabled={i === fields.length - 1} onClick={() => move(i, 1)}>
-                    ↓
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 px-2"
-                    aria-label={t("removeField")}
-                    onClick={() => setFields(fields.filter((_, j) => j !== i))}
-                  >
-                    ×
-                  </Button>
-                </span>
-              </div>
-              <Field label={t("label")}>
-                <Input value={f.label} onChange={(e) => change(i, { label: e.target.value })} maxLength={300} />
-              </Field>
-              {(f.kind === "choice" || f.kind === "multiChoice") && (
-                <Field label={t("choices")}>
-                  <Textarea
-                    rows={3}
-                    value={(f.choices ?? []).join("\n")}
-                    onChange={(e) => {
-                      const choices = e.target.value.split("\n").map((c) => c.trim());
-                      change(i, { choices: e.target.value.endsWith("\n") ? choices : choices.filter(Boolean) });
-                    }}
-                  />
-                </Field>
-              )}
-              <Field label={f.kind === "info" ? t("helpInfo") : t("help")}>
-                <Textarea
-                  rows={f.kind === "info" ? 3 : 1}
-                  value={f.help ?? ""}
-                  onChange={(e) => change(i, { help: e.target.value || undefined })}
-                  maxLength={5000}
-                />
-              </Field>
-              {f.kind !== "info" && (
-                <label className="flex items-center gap-2 text-sm">
-                  <Checkbox checked={!!f.required} onCheckedChange={(v) => change(i, { required: v === true || undefined })} />
-                  {t("required")}
-                </label>
-              )}
-            </li>
-          ))}
-        </ol>
-        <div className="flex flex-wrap items-end gap-2">
-          <Field label={t("kind")}>
-            <select className={selectClass} value={kind} onChange={(e) => setKind(e.target.value as FieldKind)}>
-              {FIELD_KINDS.map((k) => (
-                <option key={k} value={k}>
-                  {t(`kind.${k}`)}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Button
-            variant="secondary"
-            onClick={() =>
-              setFields([
-                ...fields,
-                {
-                  key: nextKey(),
-                  label: "",
-                  kind,
-                  ...(kind === "choice" || kind === "multiChoice" ? { choices: [] } : {}),
-                  ...(kind === "signature" ? { required: true } : {}),
-                },
-              ])
-            }
-          >
-            {t("addField")}
-          </Button>
-        </div>
+        <FormFieldsEditor fields={fields} onChange={(f) => setFields(f as FormField[])} labels={editorLabels(t)} />
         <p className="text-xs text-muted-foreground">{t("versionNote")}</p>
         <Problem text={problem} />
         <div className="flex items-center gap-3">
