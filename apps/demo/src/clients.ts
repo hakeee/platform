@@ -1,5 +1,6 @@
 import { defineContract } from "@hakeee/module-host";
 import { contextQuery } from "@hakeee/module-kit/knowledge";
+import { lookupQuery } from "@hakeee/module-kit/records";
 
 /** The app's own records; in a real app another module owns them. */
 export const CLIENTS = [
@@ -50,4 +51,4 @@ export const CLIENTS = [
  * asks it what it knows about `client:1` (or for clients by name, to attach),
  * the same way a real app's clients module would.
  */
-export const clientsContract = defineContract({ id: "clients", version: 1, queries: { context: contextQuery } });
+export const clientsContract = defineContract({ id: "clients", version: 1, queries: { context: contextQuery, lookup: lookupQuery } });

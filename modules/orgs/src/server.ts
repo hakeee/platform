@@ -2,6 +2,7 @@ import { OperationError } from "@hakeee/module-host";
 import { defineServerModule, type Caller } from "@hakeee/module-host/server";
 import { defaultOrgOf as orgOf, json, parseRef } from "@hakeee/module-kit";
 import { defineAutomation, type Label } from "@hakeee/module-kit/automation";
+import { defineRecords, matchesQuery } from "@hakeee/module-kit/records";
 import { and, eq, inArray } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { orgsContract, type Division, type Member, type Org } from "./contract.js";
@@ -128,8 +129,32 @@ export function createOrgsServer(options: { now?: () => number } = {}) {
         erase: (_call, userId) => ({ removed: db.delete(orgsMember).where(eq(orgsMember.userId, userId)).run().changes }),
       });
 
+      const visibleOrgs = async (call: Caller) =>
+        orgsByIds(
+          (await manager(call))
+            ? db
+                .select({ id: orgsOrg.id })
+                .from(orgsOrg)
+                .all()
+                .map((o) => o.id)
+            : membersWhere(eq(orgsMember.userId, call.userId)).map((m) => m.orgId),
+        );
+      const records = defineRecords<Caller>({
+        org: {
+          label: { en: "Organization", cs: "Organizace" },
+          search: async (call, query, limit) =>
+            (await visibleOrgs(call))
+              .filter((o) => !o.archived && matchesQuery(o.name, query))
+              .sort((a, b) => a.name.localeCompare(b.name))
+              .slice(0, limit)
+              .map((o) => ({ id: o.id, label: o.name })),
+          get: async (call, ids) => (await visibleOrgs(call)).filter((o) => ids.includes(String(o.id))).map((o) => ({ id: o.id, label: o.name })),
+        },
+      });
+
       return {
         queries: {
+          lookup: records.lookup,
           mine: async (call, { includeArchived }) => {
             const memberships = membersWhere(eq(orgsMember.userId, call.userId));
             const ids = (await manager(call))

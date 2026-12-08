@@ -3,7 +3,8 @@ import { defineServerModule, type Caller } from "@hakeee/module-host/server";
 import { iso, isoOrNull, json, parseRef, resolveOptions, type ModuleOptions } from "@hakeee/module-kit";
 import { defineAutomation, type FieldSpec, type Label } from "@hakeee/module-kit/automation";
 import type { ContextItem } from "@hakeee/module-kit/knowledge";
-import { and, eq, inArray, isNull, like, or } from "drizzle-orm";
+import { defineRecords, matchesQuery } from "@hakeee/module-kit/records";
+import { and, desc, eq, inArray, isNull, like, or } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_COLUMNS, tasksContract, type Project, type Task, type TaskFacts } from "./contract.js";
 import * as schema from "./schema.js";
@@ -184,12 +185,7 @@ export function createTasksServer(options: ModuleOptions = {}) {
       /** The fields every task trigger offers. */
       const TASK_FIELDS: readonly FieldSpec<Caller>[] = [
         { path: "title", label: L("Title", "Název") },
-        {
-          path: "projectId",
-          label: L("Project", "Projekt"),
-          kind: "choice",
-          choices: (call) => openProjects(call).map((p) => ({ value: String(p.id), label: p.name })),
-        },
+        { path: "projectId", label: L("Project", "Projekt"), kind: "number", ref: "project" },
         { path: "project", label: L("Project name", "Název projektu") },
         { path: "column", label: L("Column", "Sloupec"), choices: columnChoices },
         {
@@ -206,13 +202,14 @@ export function createTasksServer(options: ModuleOptions = {}) {
         { path: "dueDate", label: L("Due date", "Termín") },
         { path: "assigneeIds", label: L("Assignees", "Řešitelé"), kind: "people" },
         { path: "createdBy", label: L("Created by", "Vytvořil(a)"), kind: "person" },
-        { path: "ref", label: L("The task", "Úkol"), kind: "ref" },
+        { path: "ref", label: L("The task", "Úkol"), kind: "ref", ref: "task" },
         { path: "links", label: L("Linked records", "Propojené záznamy") },
       ];
       const taskParam = {
         key: "task",
         label: L("Task", "Úkol"),
         kind: "ref" as const,
+        ref: "task",
         required: true,
         help: L("Usually {ref}: the task of the event.", "Obvykle {ref}: úkol z události."),
       };
@@ -280,9 +277,9 @@ export function createTasksServer(options: ModuleOptions = {}) {
               {
                 key: "project",
                 label: L("Project", "Projekt"),
-                kind: "choice",
+                kind: "number",
+                ref: "project",
                 required: true,
-                choices: (call) => openProjects(call).map((p) => ({ value: String(p.id), label: p.name })),
               },
               { key: "title", label: L("Title", "Název"), kind: "text", required: true },
               { key: "description", label: L("Description", "Popis"), kind: "longText" },
@@ -296,7 +293,7 @@ export function createTasksServer(options: ModuleOptions = {}) {
               },
             ],
             returns: [
-              { path: "ref", label: L("The new task", "Nový úkol"), kind: "ref" },
+              { path: "ref", label: L("The new task", "Nový úkol"), kind: "ref", ref: "task" },
               { path: "title", label: L("Its title", "Jeho název") },
             ],
             run: async (call, p) => {
@@ -346,6 +343,70 @@ export function createTasksServer(options: ModuleOptions = {}) {
               const { task, project } = taskOfRef(call, p.task);
               if (task.completedAt === null) await self.commands.moveTask(call, { id: task.id, column: doneColumn(project), position: 0 });
             },
+          },
+        },
+      });
+
+      /** Projects and tasks for pickers: the org's, open projects first, newest tasks first. */
+      const records = defineRecords<Caller>({
+        project: {
+          label: L("Project", "Projekt"),
+          search: (call, query, limit) =>
+            db
+              .select()
+              .from(tasksProject)
+              .where(eq(tasksProject.orgId, orgOf(call)))
+              .all()
+              .filter((p) => matchesQuery(p.name, query))
+              .sort((a, b) => Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name))
+              .slice(0, limit)
+              .map((p) => ({ id: p.id, label: p.name })),
+          get: (call, ids) =>
+            db
+              .select()
+              .from(tasksProject)
+              .where(and(eq(tasksProject.orgId, orgOf(call)), inArray(tasksProject.id, ids.map(Number).filter(Number.isInteger))))
+              .all()
+              .map((p) => ({ id: p.id, label: p.name })),
+        },
+        task: {
+          label: L("Task", "Úkol"),
+          search: (call, query, limit) => {
+            const projects = new Map(
+              db
+                .select()
+                .from(tasksProject)
+                .where(eq(tasksProject.orgId, orgOf(call)))
+                .all()
+                .map((p) => [p.id, p.name]),
+            );
+            if (!projects.size) return [];
+            return db
+              .select()
+              .from(tasksTask)
+              .where(and(inArray(tasksTask.projectId, [...projects.keys()]), like(tasksTask.title, `%${query.trim()}%`)))
+              .orderBy(desc(tasksTask.id))
+              .limit(limit)
+              .all()
+              .map((t) => ({ id: t.id, label: t.title, hint: projects.get(t.projectId)! }));
+          },
+          get: (call, ids) => {
+            const projects = new Map(
+              db
+                .select()
+                .from(tasksProject)
+                .where(eq(tasksProject.orgId, orgOf(call)))
+                .all()
+                .map((p) => [p.id, p.name]),
+            );
+            const wanted = ids.map(Number).filter(Number.isInteger);
+            if (!projects.size || !wanted.length) return [];
+            return db
+              .select()
+              .from(tasksTask)
+              .where(and(inArray(tasksTask.projectId, [...projects.keys()]), inArray(tasksTask.id, wanted)))
+              .all()
+              .map((t) => ({ id: t.id, label: t.title, hint: projects.get(t.projectId)! }));
           },
         },
       });
@@ -531,6 +592,7 @@ export function createTasksServer(options: ModuleOptions = {}) {
           automation: automation.catalog,
           automationDue: automation.due,
           context: (call, input) => context(call, input),
+          lookup: records.lookup,
           comments: (call, { taskId }) => {
             taskFor(call, taskId);
             return db

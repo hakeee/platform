@@ -32,7 +32,9 @@ libs/       pure libraries, no database
               knowledge source declares (passages with links), BM25 ranking over accent-folded stems, and the `context`
               query a context source declares (what it says about a record, `client:4`, for AI conversations);
               ./automation: the `automation` query and `automate` command an automation source declares (triggers from
-              its events or dates, fields with values to pick, actions with typed params), `defineAutomation` to implement them
+              its events or dates, fields with values to pick, actions with typed params), `defineAutomation` to implement them;
+              ./records: the `lookup` query a module with records declares (search by name, labels for refs, as
+              the caller), `defineRecords` to implement it; fields and params name the type they hold (`ref: "project"`)
 modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; migrations/ from drizzle-kit;
             web parts in src/web.tsx + strings.ts (./web), shown through contract components
   each with a web part (./web); pages and the components other modules show:
@@ -43,7 +45,7 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   with an editable timeline by person, column or task; projects timeline; MyTasks), files (FilesPanel), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
   CalendarFeeds), push (PushToggle; ./sw for the app's service worker), rules (automation page: `automation: [contracts]`
   plus the app's own triggers (events, or dates on its records) and actions, schedules, date triggers, `{last.x}` chaining; rules shown as flows with a
-  run strip, "coming up" and a map of what starts what; RecordRules: the rules naming one record), ai (settings, assistant
+  run strip, "coming up" and a map of what starts what; RecordRules: the rules naming one record; records picked by searching the modules' `lookup`), ai (settings, assistant
   and prompts pages, DraftButton, AskKnowledge, Assistant: system prompts built in, from the app's tasks or written per org
   or person, records attached as context, answers refined in turns; `knowledge: [contracts]` and `context: [contracts]`
   read as the caller)

@@ -1,6 +1,7 @@
 import { component, defineContract } from "@hakeee/module-host";
 import { automateCommand, automationDueQuery, automationQuery } from "@hakeee/module-kit/automation";
 import { contextQuery } from "@hakeee/module-kit/knowledge";
+import { lookupQuery } from "@hakeee/module-kit/records";
 import { z } from "zod";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -129,6 +130,8 @@ export const tasksContract = defineContract({
      * tasks linked to any other record (`client:4`); with `query`, tasks and projects by name.
      */
     context: contextQuery,
+    /** Projects and tasks by name, for pickers elsewhere (rules, the assistant) and their labels (`@hakeee/module-kit/records`). */
+    lookup: lookupQuery,
     /** For rules (`createRulesServer({ automation: [tasksContract] })`): task events, due dates, and actions on tasks. */
     automation: automationQuery,
     automationDue: automationDueQuery,

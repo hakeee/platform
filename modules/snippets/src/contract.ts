@@ -2,6 +2,7 @@ import { component, defineContract } from "@hakeee/module-host";
 import { z } from "zod";
 import { automateCommand, automationQuery } from "@hakeee/module-kit/automation";
 import { contextQuery, knowledgeQuery } from "@hakeee/module-kit/knowledge";
+import { lookupQuery } from "@hakeee/module-kit/records";
 import { blocksSchema } from "./blocks.js";
 
 export { BLOCK_TYPES, blockSchema, type Block, type BlockType } from "./blocks.js";
@@ -101,6 +102,8 @@ export const snippetsContract = defineContract({
     knowledge: knowledgeQuery,
     /** For AI conversations (`createAiServer({ context: [snippetsContract] })`): a page's text (`snippet:<id>`); with `query`, pages by title. */
     context: contextQuery,
+    /** Pages by title, for pickers elsewhere and their labels. */
+    lookup: lookupQuery,
     /** For rules (`createRulesServer({ automation: [snippetsContract] })`): pages created or changed, and creating a page. */
     automation: automationQuery,
   },

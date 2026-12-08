@@ -53,6 +53,9 @@ describe("orgs", () => {
     await orgs.commands.saveMember(as(1), { orgId: a.id, userId: 2 });
     expect((await orgs.queries.mine(as(2), {})).map((m) => m.org.slug)).toEqual(["a"]);
     expect((await orgs.queries.mine(as(1), {})).map((m) => m.org.slug)).toEqual(["a", "b"]);
+    expect((await orgs.queries.lookup(as(2), { query: "" })).map((o) => o.label)).toEqual(["A"]);
+    expect(await orgs.queries.lookup(as(2), { refs: [`org:${b.id}`] })).toEqual([]);
+    expect((await orgs.queries.lookup(as(1), { query: "b", language: "cs" }))[0]).toEqual({ ref: `org:${b.id}`, typeLabel: "Organizace", label: "B" });
     await expect(orgs.queries.get(as(2), { orgId: b.id })).rejects.toThrow(/no such org/);
     await expect(orgs.queries.members(as(3), { orgId: a.id })).rejects.toThrow(/no such org/);
     expect(await orgs.commands.removeMember(as(1), { orgId: a.id, userId: 2 })).toEqual({ removed: true });

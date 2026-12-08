@@ -3,6 +3,7 @@ import { defineContract } from "@hakeee/module-host";
 import { defineServerModule } from "@hakeee/module-host/server";
 import { createWebHost, memoryHistory, webModule, type PageProps } from "@hakeee/module-host/web";
 import { automateCommand, automationQuery, defineAutomation } from "@hakeee/module-kit/automation";
+import { defineRecords, lookupQuery, matchesQuery } from "@hakeee/module-kit/records";
 import { createTestHost } from "@hakeee/testing";
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -27,9 +28,9 @@ const docs = defineServerModule({
 const jobsContract = defineContract({
   id: "jobs",
   version: 1,
-  queries: { automation: automationQuery },
+  queries: { automation: automationQuery, lookup: lookupQuery },
   commands: { automate: automateCommand },
-  events: { finished: z.object({ jobId: z.number(), orgId: z.number(), ownerId: z.number() }) },
+  events: { finished: z.object({ jobId: z.number(), orgId: z.number(), ownerId: z.number(), siteId: z.number() }) },
 });
 let notified: Record<string, unknown>[] = [];
 const jobs = defineServerModule({
@@ -41,6 +42,7 @@ const jobs = defineServerModule({
           label: { en: "A job is finished", cs: "Práce je hotová" },
           fields: [
             { path: "ownerId", label: { en: "Owner", cs: "Vlastník" }, kind: "person" },
+            { path: "siteId", label: { en: "Site", cs: "Místo" }, kind: "number", ref: "site" },
             {
               path: "size",
               label: { en: "Size", cs: "Velikost" },
@@ -60,12 +62,24 @@ const jobs = defineServerModule({
             { key: "people", label: { en: "People", cs: "Komu" }, kind: "people", required: true },
             { key: "body", label: { en: "Text", cs: "Text" }, kind: "longText" },
             { key: "urgent", label: { en: "Urgent", cs: "Naléhavé" }, kind: "boolean" },
+            { key: "site", label: { en: "At site", cs: "Na místě" }, kind: "number", ref: "site" },
           ],
           run: (_call, params) => void notified.push(params),
         },
       },
     });
-    return { queries: { automation: automation.catalog }, commands: { automate: automation.automate } };
+    const sites = [
+      { id: 1, label: "Brno hall" },
+      { id: 2, label: "Praha garden" },
+    ];
+    const records = defineRecords({
+      site: {
+        label: { en: "Site", cs: "Místo" },
+        search: (_call, query) => sites.filter((x) => matchesQuery(x.label, query)),
+        get: (_call, ids) => sites.filter((x) => ids.includes(String(x.id))),
+      },
+    });
+    return { queries: { automation: automation.catalog, lookup: records.lookup }, commands: { automate: automation.automate } };
   },
 });
 
@@ -139,6 +153,7 @@ function setup(access?: (caller: { userId: number }, action: string) => boolean,
 }
 
 const text = () => document.body.textContent ?? "";
+const option = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.startsWith(label));
 const rule = (id: number) => document.querySelector<HTMLElement>(`[data-rule="${id}"]`)!;
 async function choose(select: HTMLSelectElement, value: string) {
   await act(async () => {
@@ -300,6 +315,31 @@ describe("rules page", () => {
       { path: "size", op: "in", value: ["s", "l"] },
     ]);
     expect(rule(saved!.id).querySelector('[data-step="if"]')?.textContent).toContain("Vlastník je User 3, Velikost je jedno z Malá, Velká");
+  });
+
+  it("searches records for params and conditions, and shows them by name", async () => {
+    const { rules, as } = setup();
+    await until(() => expect(text()).toContain("Zatím žádná pravidla."));
+    await click(button("Nové pravidlo"));
+    await type(byLabel("Název"), "Brno");
+    await choose(byLabel("Událost"), "jobs.finished");
+    await click(button("Přidat podmínku"));
+    await choose(byLabel("Pole"), "siteId");
+    await type(byLabel("Hledat: Hodnota"), "brno");
+    await until(() => expect(option("Brno hall")).toBeTruthy());
+    await click(option("Brno hall")!);
+    await choose(byLabel("Akce"), "jobs.notify");
+    await click(byLabel("User 3"));
+    await act(async () => byLabel("Hledat: Na místě").focus());
+    await until(() => expect(option("Z události: Místo")).toBeTruthy());
+    await click(option("Z události: Místo")!);
+    await submit(byLabel("Název"));
+    await until(() => expect(text()).toContain("Brno"));
+    const [saved] = await rules.queries.list(as(2, 1), {});
+    expect(saved!.conditions).toEqual([{ path: "siteId", op: "eq", value: 1 }]);
+    expect(saved!.actions[0]!.params).toMatchObject({ site: "{siteId}" });
+    await until(() => expect(rule(saved!.id).querySelector('[data-step="if"]')?.textContent).toContain("Místo je Brno hall"));
+    expect(await rules.queries.lookup(as(2, 1), { refs: ["site:2", "client:4"] })).toEqual([{ ref: "site:2", typeLabel: "Site", label: "Praha garden" }]);
   });
 
   it("writes a weekly schedule and shows when it runs next", async () => {

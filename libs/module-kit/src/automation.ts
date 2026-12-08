@@ -46,6 +46,8 @@ export const automationParam = z.object({
   required: z.boolean().optional(),
   /** For `choice`: the values to pick from (in the caller's org and language). */
   choices: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
+  /** The record type it holds, picked by searching the modules' `lookup` (`@hakeee/module-kit/records`): the whole ref for kind `ref`, else the bare id. */
+  ref: z.string().optional(),
   help: z.string().optional(),
 });
 export type AutomationParam = z.infer<typeof automationParam>;
@@ -61,6 +63,8 @@ export const automationField = z.object({
   label: z.string(),
   kind: paramKind.optional(),
   choices: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
+  /** The record type it holds (see `automationParam.ref`): a condition's value is then searched for, and shown by name. */
+  ref: z.string().optional(),
 });
 export type AutomationField = z.infer<typeof automationField>;
 
@@ -138,6 +142,8 @@ export interface ParamSpec<C> {
   kind: ParamKind;
   required?: boolean;
   choices?: Choices<C>;
+  /** The record type it holds: the editor searches the modules' `lookup` for it. */
+  ref?: string;
   help?: Label;
 }
 export interface FieldSpec<C = unknown> {
@@ -146,6 +152,8 @@ export interface FieldSpec<C = unknown> {
   kind?: ParamKind;
   /** The values it can hold, for picking a condition's value (`value` as the payload has it, in text: `"4"` for 4). */
   choices?: Choices<C>;
+  /** The record type it holds (`projectId` holds a project's id). */
+  ref?: string;
 }
 export interface TriggerSpec<C> {
   label: Label;
@@ -236,6 +244,7 @@ export function defineAutomation<C>(spec: { triggers?: Readonly<Record<string, T
       path: f.path,
       label: say(f.label, lang),
       ...(f.kind ? { kind: f.kind } : {}),
+      ...(f.ref ? { ref: f.ref } : {}),
       ...(choices ? { choices: choices.map((c) => ({ value: c.value, label: say(c.label, lang) })) } : {}),
     };
   };
@@ -264,6 +273,7 @@ export function defineAutomation<C>(spec: { triggers?: Readonly<Record<string, T
                 kind: p.kind,
                 ...(p.required ? { required: true } : {}),
                 ...(choices ? { choices: choices.map((c) => ({ value: c.value, label: say(c.label, lang) })) } : {}),
+                ...(p.ref ? { ref: p.ref } : {}),
                 ...(p.help ? { help: say(p.help, lang) } : {}),
               };
             }),

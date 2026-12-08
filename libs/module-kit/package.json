@@ -1,7 +1,7 @@
 {
   "name": "@hakeee/module-kit",
   "version": "0.1.0",
-  "description": "Helpers shared by the platform's modules: org scoping, time, JSON columns, knowledge and context sources, automation sources",
+  "description": "Helpers shared by the platform's modules: org scoping, time, JSON columns, knowledge and context sources, automation sources, record lookups",
   "type": "module",
   "license": "MIT",
   "exports": {
@@ -19,6 +19,11 @@
       "types": "./src/automation.ts",
       "development": "./src/automation.ts",
       "default": "./dist/automation.js"
+    },
+    "./records": {
+      "types": "./src/records.ts",
+      "development": "./src/records.ts",
+      "default": "./dist/records.js"
     }
   },
   "files": [
@@ -44,6 +49,10 @@
       "./automation": {
         "types": "./dist/automation.d.ts",
         "default": "./dist/automation.js"
+      },
+      "./records": {
+        "types": "./dist/records.d.ts",
+        "default": "./dist/records.js"
       }
     }
   },

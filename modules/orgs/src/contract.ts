@@ -1,6 +1,7 @@
 import { component, defineContract } from "@hakeee/module-host";
 import { automationQuery } from "@hakeee/module-kit/automation";
 import { contextQuery } from "@hakeee/module-kit/knowledge";
+import { lookupQuery } from "@hakeee/module-kit/records";
 import { z } from "zod";
 
 const slug = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/, "lowercase letters, digits and dashes");
@@ -102,6 +103,8 @@ export const orgsContract = defineContract({
      * members), as far as the caller may read them.
      */
     context: contextQuery,
+    /** Organizations the caller belongs to (all for managers) by name, for pickers elsewhere and their labels. */
+    lookup: lookupQuery,
     /** For rules (`createRulesServer({ automation: [orgsContract] })`): people joining and leaving an org. */
     automation: automationQuery,
   },

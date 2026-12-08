@@ -81,7 +81,11 @@ describe("files for rules and AI", () => {
     expect(catalog.triggers.map((t) => [t.key, t.label])).toEqual([["attached", "Soubor se připojí k záznamu"]]);
     expect(catalog.actions.map((x) => x.key)).toEqual(["link"]);
 
+    // Pickers find only files the caller may read: user 3 can't see client 4's until it's on task 9 too.
+    expect(await files.queries.lookup(as(2, 1), { query: "contr" })).toEqual([{ ref: `file:${a.id}`, typeLabel: "File", label: "contract.pdf", hint: "1 kB" }]);
+    expect(await files.queries.lookup(as(3, 1), { query: "contr" })).toEqual([]);
     await files.commands.automate(as(1, 1), { action: "link", params: { file: String(a.id), to: "task:9" }, payload: {}, language: "en", ruleId: 1 });
+    expect((await files.queries.lookup(as(3, 1), { refs: [`file:${a.id}`] })).map((f) => f.label)).toEqual(["contract.pdf"]);
     expect((await files.queries.get(as(1, 1), { id: a.id })).links).toEqual(["client:4", "task:9"]);
     // User 3 sees the file through task 9 now, but not client 5.
     await expect(

@@ -2,6 +2,7 @@ import { OperationError, type AnyContract } from "@hakeee/module-host";
 import { defineServerModule, type Caller } from "@hakeee/module-host/server";
 import { iso, json, resolveOptions, type ModuleOptions } from "@hakeee/module-kit";
 import type { AutomateInput, AutomationCatalog, AutomationDueInput, AutomationField, AutomationParam } from "@hakeee/module-kit/automation";
+import type { LookupInput, LookupItem } from "@hakeee/module-kit/records";
 import { addDays, todayIn, weekdayOf, zonedToUtc } from "@hakeee/schedule";
 import { and, desc, eq } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
@@ -68,6 +69,8 @@ export interface RulesOptions extends ModuleOptions {
    * actions show up as `<contract id>.<key>`.
    */
   automation?: readonly AnyContract[];
+  /** More record sources for pickers and labels (the app's own, like clients), beside the automation sources that have a `lookup` query. */
+  lookup?: readonly AnyContract[];
   /** The app's own triggers, beside the modules'. */
   triggers?: Readonly<Record<string, TriggerDef>>;
   /** The app's own actions, beside the modules'. */
@@ -216,7 +219,8 @@ export function createRulesServer(options: RulesOptions) {
   }
   const appEvents = Object.entries(appTriggers).flatMap(([key, t]) => (t.kind === "date" ? [] : [[key, t] as const]));
   const appDates = new Map(Object.entries(appTriggers).flatMap(([key, t]) => (t.kind === "date" ? [[key, t] as const] : [])));
-  const contracts = [...new Set([...appEvents.map(([, t]) => t.contract), ...sources.values()])];
+  const lookups = [...new Set([...sources.values(), ...(options.lookup ?? [])])].filter((c) => "lookup" in ((c as { queries?: object }).queries ?? {}));
+  const contracts = [...new Set([...appEvents.map(([, t]) => t.contract), ...sources.values(), ...lookups])];
   const languageOf = (orgId: number) => options.language?.(orgId) ?? "en";
 
   return defineServerModule({
@@ -514,6 +518,16 @@ export function createRulesServer(options: RulesOptions) {
               .where(eq(rulesRule.orgId, orgOf(call)))
               .all()
               .map(toDto),
+          lookup: async (call, input) => {
+            const found = await Promise.all(
+              lookups.map((c) =>
+                (ctx.use as unknown as (c: AnyContract) => { queries: { lookup: (call: Caller, i: LookupInput) => Promise<LookupItem[]> } })(c)
+                  .queries.lookup(call, input)
+                  .catch(() => [] as LookupItem[]),
+              ),
+            );
+            return found.flat().slice(0, input.refs ? 100 : (input.limit ?? 10));
+          },
           about: (call, { ref }) =>
             db
               .select()

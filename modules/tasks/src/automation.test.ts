@@ -44,7 +44,7 @@ describe("tasks for rules", () => {
     expect(heard[4]!.payload).toMatchObject({ text: "Booked!", authorId: 4 });
   });
 
-  it("describes its triggers and actions, with the org's projects to pick from", async () => {
+  it("describes its triggers and actions; projects and tasks are looked up by name, in the caller's org", async () => {
     const { tasks, as } = setup();
     await tasks.commands.saveProject(as(2, 1), { name: "Seminar" });
     await tasks.commands.saveProject(as(2, 2), { name: "Other company" });
@@ -52,11 +52,21 @@ describe("tasks for rules", () => {
     expect(catalog.triggers.map((t) => t.key)).toEqual(["created", "assigned", "moved", "commented", "completed", "due"]);
     expect(catalog.triggers.find((t) => t.key === "due")).toMatchObject({ kind: "date", label: "Termín úkolu (nedokončené úkoly)" });
     expect(catalog.actions.map((a) => a.key)).toEqual(["create", "comment", "assign", "move", "complete"]);
-    expect(catalog.actions[0]!.params[0]!.choices).toEqual([{ value: "1", label: "Seminar" }]);
+    expect(catalog.actions[0]!.params[0]).toMatchObject({ key: "project", kind: "number", ref: "project" });
     const fields = catalog.triggers.find((t) => t.key === "moved")!.fields;
-    expect(fields.find((f) => f.path === "projectId")!.choices).toEqual([{ value: "1", label: "Seminar" }]);
+    expect(fields.find((f) => f.path === "projectId")).toMatchObject({ kind: "number", ref: "project" });
     expect(fields.find((f) => f.path === "from")!.choices!.length).toBeGreaterThan(1);
     expect(fields.find((f) => f.path === "priority")!.choices!.map((c) => c.label)).toEqual(["Nízká", "Normální", "Vysoká", "Naléhavá"]);
+
+    const seminar = (await tasks.queries.projects(as(2, 1), {}))[0]!;
+    const task = await tasks.commands.createTask(as(2, 1), { projectId: seminar.id, title: "Book the hall" });
+    expect(await tasks.queries.lookup(as(2, 1), { query: "semi", language: "cs" })).toEqual([
+      { ref: `project:${seminar.id}`, typeLabel: "Projekt", label: "Seminar" },
+    ]);
+    expect(await tasks.queries.lookup(as(2, 1), { type: "task", query: "hall" })).toEqual([
+      { ref: `task:${task.id}`, typeLabel: "Task", label: "Book the hall", hint: "Seminar" },
+    ]);
+    expect(await tasks.queries.lookup(as(2, 2), { refs: [`project:${seminar.id}`, `task:${task.id}`] })).toEqual([]);
   });
 
   it("acts on tasks as the automation account", async () => {

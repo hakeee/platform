@@ -95,8 +95,10 @@ function optionsFor(
 }
 
 /** A condition's value in words: a project's name instead of its id, a person's name. */
-function conditionValueText(value: Condition["value"], options: Option[] | null): string {
-  const one = (v: string | number | boolean) => options?.find((o) => o.value === String(v))?.label ?? String(v);
+function conditionValueText(value: Condition["value"], options: Option[] | null, field?: AutomationField, labels?: Map<string, string>): string {
+  const record = (v: string | number | boolean) =>
+    field?.ref || field?.kind === "ref" ? labels?.get(refOf(field.ref, field.kind !== "ref", v) ?? "") : undefined;
+  const one = (v: string | number | boolean) => record(v) ?? options?.find((o) => o.value === String(v))?.label ?? String(v);
   return Array.isArray(value) ? value.map(one).join(", ") : value === undefined ? "" : one(value);
 }
 
@@ -131,9 +133,19 @@ function Step({ kind, label, title, children }: { kind: keyof typeof STEP_STYLES
 }
 
 /** Param values as short text for the flow: people by name, choices by label. */
-function paramSummary(t: T, action: CatalogAction | undefined, params: RuleAction["params"], names: Map<number, string>): string {
+function paramSummary(
+  t: T,
+  action: CatalogAction | undefined,
+  params: RuleAction["params"],
+  names: Map<number, string>,
+  labels: Map<string, string> = new Map(),
+): string {
   const shown = (p: AutomationParam | undefined, v: unknown): string => {
     if (Array.isArray(v)) return v.map((x) => shown(p, x)).join(", ");
+    if (p?.ref || p?.kind === "ref") {
+      const r = refOf(p.ref, p.kind !== "ref", v);
+      if (r && labels.has(r)) return labels.get(r)!;
+    }
     if (p?.kind === "person" || p?.kind === "people") {
       const n = typeof v === "number" ? v : typeof v === "string" && /^\d+$/.test(v) ? Number(v) : NaN;
       if (!Number.isNaN(n)) return names.get(n) ?? `#${n}`;
@@ -160,7 +172,22 @@ export function RuleFlow({ rule, catalog }: { rule: Pick<Rule, "trigger" | "timi
   const trigger = catalog?.triggers.find((x) => x.key === rule.trigger);
   const fieldOf = (path: string) => trigger?.fields.find((f) => f.path === path);
   const label = (path: string) => fieldOf(path)?.label ?? path;
-  const shown = (c: Condition) => conditionValueText(c.value, optionsFor(fieldOf(c.path), people, [t("yes"), t("no")]));
+  const actions = rule.actions.map((a) => catalog?.actions.find((x) => x.key === a.type));
+  // Records the rule names, to show by name.
+  const refs = [
+    ...rule.conditions.flatMap((c) => {
+      const f = fieldOf(c.path);
+      return f?.ref || f?.kind === "ref" ? [c.value].flat().map((v) => refOf(f.ref, f.kind !== "ref", v)) : [];
+    }),
+    ...rule.actions.flatMap((a, i) =>
+      Object.entries(a.params).flatMap(([k, v]) => {
+        const p = actions[i]?.params.find((x) => x.key === k);
+        return p?.ref || p?.kind === "ref" ? [v].flat().map((x) => refOf(p.ref, p.kind !== "ref", x)) : [];
+      }),
+    ),
+  ].filter((r): r is string => !!r);
+  const labels = useRecordLabels(refs);
+  const shown = (c: Condition) => conditionValueText(c.value, optionsFor(fieldOf(c.path), people, [t("yes"), t("no")]), fieldOf(c.path), labels);
   return (
     <ol className="flex flex-wrap gap-2" aria-label={t("flow")}>
       <Step kind="when" label={t("when")} title={trigger?.label ?? rule.trigger}>
@@ -174,10 +201,10 @@ export function RuleFlow({ rule, catalog }: { rule: Pick<Rule, "trigger" | "timi
         />
       )}
       {rule.actions.map((a, i) => {
-        const action = catalog?.actions.find((x) => x.key === a.type);
+        const action = actions[i];
         return (
           <Step key={i} kind="then" label={rule.actions.length > 1 ? t("thenN", { n: i + 1 }) : t("then")} title={action?.label ?? a.type}>
-            {paramSummary(t, action, a.params, names)}
+            {paramSummary(t, action, a.params, names, labels)}
           </Step>
         );
       })}
@@ -710,9 +737,161 @@ function TimingEditor({ kind, timing, onChange }: { kind: "schedule" | "date"; t
 }
 
 /** A value from the event or an earlier action, offered where a param of that kind is wanted. */
-type Source = { value: string; label: string; kind?: AutomationField["kind"] };
+type Source = { value: string; label: string; kind?: AutomationField["kind"]; ref?: string };
 
-/** One param's field, fitting its kind; `{field}` placeholders from the event fit every kind. */
+const REF = /^[a-z][\w-]*:[^\s:]+$/i;
+/** The ref a picked value stands for: the value itself, or `type:id` for a bare id; none for placeholders. */
+function refOf(type: string | undefined, asId: boolean, v: unknown): string | null {
+  const s = String(v).trim();
+  if (!s || s.startsWith("{")) return null;
+  if (!asId) return REF.test(s) ? s : null;
+  return type && /^[^\s:,]+$/.test(s) ? `${type}:${s}` : null;
+}
+
+/** Names of records (`project:4` → "Spring course"), from the modules' lookups as the caller. */
+function useRecordLabels(refs: readonly string[]): Map<string, string> {
+  const language = useLanguage();
+  const rules = mod.useModule(rulesContract);
+  const unique = [...new Set(refs)].sort().slice(0, 100);
+  const q = rules.queries.lookup.useQuery({ refs: unique, language }, { enabled: unique.length > 0 });
+  return new Map((q.data ?? []).map((i) => [i.ref, i.label]));
+}
+
+/**
+ * Records picked by searching the modules' lookups: one, or several with
+ * `multiple` (kept as "4, 7"). With `asId` the value is the bare id ("4"),
+ * else the ref ("project:4"). Values from the event or earlier actions
+ * (`sources`) are offered beside the results, and typed text can be used
+ * as it is.
+ */
+export function RecordPicker({
+  type,
+  label,
+  value,
+  onChange,
+  asId = false,
+  multiple = false,
+  sources = [],
+}: {
+  type?: string | undefined;
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  asId?: boolean;
+  multiple?: boolean;
+  sources?: readonly Source[];
+}) {
+  const t = mod.useT();
+  const language = useLanguage();
+  const rules = mod.useModule(rulesContract);
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const chosen = multiple
+    ? value
+        .split(",")
+        .map((v) => v.trim())
+        .filter(Boolean)
+    : value.trim()
+      ? [value.trim()]
+      : [];
+  const labels = useRecordLabels(chosen.map((v) => refOf(type, asId, v)).filter((r): r is string => !!r));
+  const results = rules.queries.lookup.useQuery({ ...(type ? { type } : {}), query, language, limit: 8 }, { enabled: open });
+  const display = (v: string) => sources.find((s) => s.value === v)?.label ?? labels.get(refOf(type, asId, v) ?? "") ?? v;
+  const pick = (v: string) => {
+    onChange(multiple ? [...chosen.filter((x) => x !== v), v].join(", ") : v);
+    setQuery("");
+    if (!multiple) setOpen(false);
+  };
+  const fitting = sources.filter((s) => !query || s.label.toLowerCase().includes(query.toLowerCase()));
+  const found = (results.data ?? []).filter((r) => !type || r.ref.startsWith(`${type}:`));
+  return (
+    <fieldset className="space-y-1" data-picker={type ?? "any"}>
+      <legend className="text-sm font-medium">{label}</legend>
+      {chosen.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {chosen.map((v) => (
+            <Badge key={v} variant="secondary" className="gap-1" data-picked={v}>
+              {display(v)}
+              <button type="button" aria-label={t("unpick", { name: display(v) })} onClick={() => onChange(chosen.filter((x) => x !== v).join(", "))}>
+                ×
+              </button>
+            </Badge>
+          ))}
+        </div>
+      )}
+      <Input
+        aria-label={t("search", { label })}
+        value={query}
+        className="h-9"
+        placeholder={t("searchHint")}
+        onFocus={() => setOpen(true)}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setOpen(true);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setOpen(false);
+          if (e.key === "Enter") {
+            e.preventDefault();
+            const first = fitting[0]?.value ?? (found[0] && (asId ? found[0].ref.slice(found[0].ref.indexOf(":") + 1) : found[0].ref)) ?? query.trim();
+            if (first) pick(first);
+          }
+        }}
+      />
+      {open && (
+        <ul className="max-h-60 overflow-auto rounded-md border bg-popover p-1 text-sm shadow-sm" role="listbox" aria-label={label}>
+          {fitting.map((s) => (
+            <li key={s.value}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={chosen.includes(s.value)}
+                className="w-full rounded px-2 py-1 text-left hover:bg-accent"
+                onClick={() => pick(s.value)}
+              >
+                {s.label}
+              </button>
+            </li>
+          ))}
+          {found.map((r) => (
+            <li key={r.ref}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={chosen.includes(asId ? r.ref.slice(r.ref.indexOf(":") + 1) : r.ref)}
+                className="w-full rounded px-2 py-1 text-left hover:bg-accent"
+                onClick={() => pick(asId ? r.ref.slice(r.ref.indexOf(":") + 1) : r.ref)}
+              >
+                {r.label}
+                <span className="ml-2 text-xs text-muted-foreground">
+                  {r.typeLabel}
+                  {r.hint ? ` · ${r.hint}` : ""}
+                </span>
+              </button>
+            </li>
+          ))}
+          {query.trim() && (
+            <li>
+              <button
+                type="button"
+                role="option"
+                aria-selected={false}
+                className="w-full rounded px-2 py-1 text-left text-muted-foreground hover:bg-accent"
+                onClick={() => pick(query.trim())}
+              >
+                {t("useTyped", { text: query.trim() })}
+              </button>
+            </li>
+          )}
+          {!query.trim() && fitting.length === 0 && found.length === 0 && !results.isPending && (
+            <li className="px-2 py-1 text-muted-foreground">{t("noMatches")}</li>
+          )}
+        </ul>
+      )}
+    </fieldset>
+  );
+}
+
 /**
  * A condition's value, picked to fit the field: one of its values from a
  * list (several for "is one of"), a person, yes/no; text otherwise. Kept as
@@ -722,6 +901,8 @@ function ConditionValue({ field, op, value, onChange }: { field: AutomationField
   const t = mod.useT();
   const people = usePeople();
   const options = optionsFor(field, people, [t("yes"), t("no")]);
+  if ((field?.ref || field?.kind === "ref") && (op === "eq" || op === "neq" || op === "in"))
+    return <RecordPicker type={field.ref} label={t("value")} value={value} onChange={onChange} asId={field.kind !== "ref"} multiple={op === "in"} />;
   const text = () => <Input aria-label={t("value")} value={value} className="h-9 w-48" onChange={(e) => onChange(e.target.value)} />;
   if (op === "exists") return null;
   if (!options || op === "startsWith" || (op === "contains" && field?.kind !== "people")) return text();
@@ -756,6 +937,7 @@ function ConditionValue({ field, op, value, onChange }: { field: AutomationField
   );
 }
 
+/** One param's field, fitting its kind; `{field}` placeholders from the event fit every kind. */
 function ParamInput({
   param,
   value,
@@ -769,7 +951,9 @@ function ParamInput({
 }) {
   const t = mod.useT();
   const people = usePeople();
-  const fitting = sources.filter((s) => s.kind === param.kind || (param.kind === "people" && s.kind === "person"));
+  const fitting = sources.filter((s) =>
+    param.ref ? s.ref === param.ref : s.kind === param.kind || (param.kind === "people" && s.kind === "person") || (param.kind === "ref" && !!s.ref),
+  );
   const text = typeof value === "string" ? value : value === undefined ? "" : String(value);
   const label = `${param.label}${param.required ? " *" : ""}`;
   const field = (control: ReactElement<{ id?: string }>, extra?: ReactNode) => (
@@ -781,6 +965,8 @@ function ParamInput({
     </>
   );
 
+  if (param.ref || param.kind === "ref")
+    return <RecordPicker type={param.ref} label={label} value={text} onChange={onChange} asId={param.kind !== "ref"} sources={fitting} />;
   switch (param.kind) {
     case "longText":
       return field(<Textarea rows={3} value={text} onChange={(e) => onChange(e.target.value)} />);
@@ -902,7 +1088,12 @@ function RuleEditor({
   const setAction = (i: number, change: Partial<ActionDraft>) => setActions(actions.map((a, j) => (j === i ? { ...a, ...change } : a)));
   /** What action `i` can fill in: the event's fields, then what earlier actions returned. */
   const sourcesFor = (i: number): Source[] => {
-    const fromEvent = fields.map((f) => ({ value: `{${f.path}}`, label: t("fromEvent", { label: f.label }), ...(f.kind ? { kind: f.kind } : {}) }));
+    const fromEvent = fields.map((f) => ({
+      value: `{${f.path}}`,
+      label: t("fromEvent", { label: f.label }),
+      ...(f.kind ? { kind: f.kind } : {}),
+      ...(f.ref ? { ref: f.ref } : {}),
+    }));
     const earlier = actions.slice(0, i).flatMap((a, j) => {
       const returns = catalog.actions.find((x) => x.key === a.type)?.returns ?? [];
       // Only the latest result is `last`; earlier ones are `steps.<n>`.
@@ -910,6 +1101,7 @@ function RuleEditor({
         value: j === i - 1 ? `{last.${f.path}}` : `{steps.${j}.${f.path}}`,
         label: t("fromStep", { n: j + 1, label: f.label }),
         ...(f.kind ? { kind: f.kind } : {}),
+        ...(f.ref ? { ref: f.ref } : {}),
       }));
     });
     return [...fromEvent, ...earlier];

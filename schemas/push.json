@@ -134,6 +134,9 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "ref": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -219,6 +222,9 @@
                           "additionalProperties": false
                         }
                       },
+                      "ref": {
+                        "type": "string"
+                      },
                       "help": {
                         "type": "string"
                       }
@@ -274,6 +280,9 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "ref": {
+                        "type": "string"
                       }
                     },
                     "required": [

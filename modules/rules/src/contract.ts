@@ -1,5 +1,6 @@
 import { component, defineContract } from "@hakeee/module-host";
 import { automationAction, automationTrigger } from "@hakeee/module-kit/automation";
+import { lookupInput, lookupItem } from "@hakeee/module-kit/records";
 import { z } from "zod";
 
 export const condition = z.object({
@@ -125,6 +126,11 @@ export const rulesContract = defineContract({
      * `projectId eq 4` for `project:4`). Rules that act on every record of
      * a kind don't name it, so they aren't here.
      */
+    /**
+     * Records to pick in the editor, or labels for refs: asks every source
+     * with a `lookup` query (`@hakeee/module-kit/records`) as the caller.
+     */
+    lookup: { input: lookupInput, output: z.array(lookupItem), vault: false },
     about: { input: z.object({ ref: z.string().regex(/^[a-z][\w-]*:[^\s:]+$/i) }), output: z.array(ruleDto), vault: false },
   },
   commands: {

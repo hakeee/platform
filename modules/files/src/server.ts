@@ -2,7 +2,8 @@ import { OperationError } from "@hakeee/module-host";
 import { defineServerModule, type Caller } from "@hakeee/module-host/server";
 import { iso, parseRef, resolveOptions, type ModuleOptions, type RefAccess } from "@hakeee/module-kit";
 import { defineAutomation, type Label } from "@hakeee/module-kit/automation";
-import { and, eq, inArray } from "drizzle-orm";
+import { defineRecords } from "@hakeee/module-kit/records";
+import { and, desc, eq, inArray, like } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
@@ -89,12 +90,45 @@ export function createFilesServer(options: FilesOptions) {
           .from(filesFile)
           .where(and(eq(filesFile.id, id), eq(filesFile.orgId, orgOf(call))))
           .get();
-        if (row) {
-          if (row.uploadedBy === call.userId || (await ctx.can(call, "files:manageAll"))) return row;
-          for (const l of linksOf([id])) if (await mayAccess(call, l.ref, "read")) return row;
-        }
+        if (row && (await readable(call, row))) return row;
         throw new OperationError(404, "no such file");
       };
+      const readable = async (call: Caller, row: Row) => {
+        if (row.uploadedBy === call.userId || (await ctx.can(call, "files:manageAll"))) return true;
+        for (const l of linksOf([row.id])) if (await mayAccess(call, l.ref, "read")) return true;
+        return false;
+      };
+      /** Files by name for pickers: the caller's org, not archived, only those they may read. */
+      const records = defineRecords<Caller>({
+        file: {
+          label: { en: "File", cs: "Soubor" },
+          search: async (call, query, limit) => {
+            const rows = db
+              .select()
+              .from(filesFile)
+              .where(and(eq(filesFile.orgId, orgOf(call)), eq(filesFile.archived, false), like(filesFile.name, `%${query.trim()}%`)))
+              .orderBy(desc(filesFile.id))
+              .limit(limit * 5)
+              .all();
+            const out = [];
+            for (const r of rows) if (out.length < limit && (await readable(call, r))) out.push({ id: r.id, label: r.name, hint: sizeText(r.size) });
+            return out;
+          },
+          get: async (call, ids) => {
+            const wanted = ids.map(Number).filter(Number.isInteger);
+            const rows = wanted.length
+              ? db
+                  .select()
+                  .from(filesFile)
+                  .where(and(eq(filesFile.orgId, orgOf(call)), inArray(filesFile.id, wanted)))
+                  .all()
+              : [];
+            const out = [];
+            for (const r of rows) if (await readable(call, r)) out.push({ id: r.id, label: r.name });
+            return out;
+          },
+        },
+      });
       const bytesUsed = (orgId: number) => {
         // Stored once per hash, so count each hash once.
         const rows = db.select({ sha: filesFile.sha256, size: filesFile.size }).from(filesFile).where(eq(filesFile.orgId, orgId)).all();
@@ -143,7 +177,7 @@ export function createFilesServer(options: FilesOptions) {
               { path: "mimeType", label: L("File type", "Typ souboru") },
               { path: "size", label: L("Size (bytes)", "Velikost (bajty)"), kind: "number" },
               { path: "by", label: L("Attached by", "Připojil(a)"), kind: "person" },
-              { path: "fileId", label: L("The file", "Soubor"), kind: "number" },
+              { path: "fileId", label: L("The file", "Soubor"), kind: "number", ref: "file" },
             ],
             idFrom: ["fileId", "ref"],
           },
@@ -156,6 +190,7 @@ export function createFilesServer(options: FilesOptions) {
                 key: "file",
                 label: L("File", "Soubor"),
                 kind: "number",
+                ref: "file",
                 required: true,
                 help: L("Usually {fileId}: the file of the event.", "Obvykle {fileId}: soubor z události."),
               },
@@ -257,6 +292,7 @@ export function createFilesServer(options: FilesOptions) {
             return { name: row.name, mimeType: row.mimeType, base64: readFileSync(pathOf(row.orgId, row.sha256)).toString("base64") };
           },
           automation: automation.catalog,
+          lookup: records.lookup,
           context: async (call, { refs = [], language }) => {
             const cs = language === "cs";
             const items = [];

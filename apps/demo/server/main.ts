@@ -267,6 +267,8 @@ const host = createServerHost({
     createRulesServer({
       // Every module's triggers and actions: tasks, files, notes, emails, pages, memberships, notifications, AI.
       automation: [tasksContract, filesContract, notesContract, messagingContract, snippetsContract, orgsContract, pushContract, aiContract],
+      // Records to pick and name in rules beside the modules' own: the app's clients.
+      lookup: [clientsContract],
       // Rules act as the owner here; a real app gives them their own account.
       // A date on the app's own records: rules can run on, before or after it.
       triggers: {

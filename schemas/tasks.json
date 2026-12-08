@@ -687,6 +687,70 @@
         }
       }
     },
+    "lookup": {
+      "kind": "query",
+      "path": "/tasks/rpc/lookup",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "pattern": "^[a-z][\\w-]*$"
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "refs": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][\\w-]*:[^\\s:]+$"
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^[a-z]{2,3}$"
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string"
+            },
+            "typeLabel": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "hint": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "ref",
+            "typeLabel",
+            "label"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
     "automation": {
       "kind": "query",
       "path": "/tasks/rpc/automation",
@@ -770,6 +834,9 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "ref": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -855,6 +922,9 @@
                           "additionalProperties": false
                         }
                       },
+                      "ref": {
+                        "type": "string"
+                      },
                       "help": {
                         "type": "string"
                       }
@@ -910,6 +980,9 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "ref": {
+                        "type": "string"
                       }
                     },
                     "required": [

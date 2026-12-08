@@ -1,6 +1,7 @@
 import { component, defineContract } from "@hakeee/module-host";
 import { automateCommand, automationQuery } from "@hakeee/module-kit/automation";
 import { contextQuery } from "@hakeee/module-kit/knowledge";
+import { lookupQuery } from "@hakeee/module-kit/records";
 import { z } from "zod";
 
 export const ref = z
@@ -57,6 +58,8 @@ export const filesContract = defineContract({
     usage: { input: z.object({}), output: z.object({ bytes: z.number(), files: z.number(), quota: z.number().nullable() }), vault: false },
     /** For AI conversations (`createAiServer({ context: [filesContract] })`): the files on each of `refs` the caller may see (names, types, dates; never the contents). */
     context: contextQuery,
+    /** Files by name that the caller may read, for pickers elsewhere and their labels. */
+    lookup: lookupQuery,
     /** For rules (`createRulesServer({ automation: [filesContract] })`): "a file is attached", and attaching a file to another record. */
     automation: automationQuery,
   },

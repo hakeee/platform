@@ -3,6 +3,7 @@ import { defineServerModule, type Caller } from "@hakeee/module-host/server";
 import { iso, json, refOf, resolveOptions, type ModuleOptions } from "@hakeee/module-kit";
 import { defineAutomation, type Label } from "@hakeee/module-kit/automation";
 import { rankPassages, type ContextItem } from "@hakeee/module-kit/knowledge";
+import { defineRecords, matchesQuery } from "@hakeee/module-kit/records";
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { blocksToText, textToBlocks, type Block } from "./blocks.js";
@@ -127,7 +128,7 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
         { path: "tags", label: L("Tags", "Štítky") },
         { path: "shared", label: L("In the shared library", "Ve sdílené knihovně"), kind: "boolean" as const },
         { path: "by", label: L("By", "Kdo"), kind: "person" as const },
-        { path: "ref", label: L("The page", "Stránka"), kind: "ref" as const },
+        { path: "ref", label: L("The page", "Stránka"), kind: "ref" as const, ref: "snippet" },
       ];
       const automation = defineAutomation<Caller>({
         triggers: {
@@ -146,7 +147,7 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
               { key: "text", label: L("Text", "Text"), kind: "longText" },
               { key: "tags", label: L("Tags (comma separated)", "Štítky (oddělené čárkou)"), kind: "text" },
             ],
-            returns: [{ path: "ref", label: L("The new page", "Nová stránka"), kind: "ref" }],
+            returns: [{ path: "ref", label: L("The new page", "Nová stránka"), kind: "ref", ref: "snippet" }],
             run: async (call, p, { language }) => {
               const self = (ctx.use as unknown as (c: typeof snippetsContract) => Client<typeof snippetsContract>)(snippetsContract);
               const page = await self.commands.create(call, {
@@ -253,6 +254,20 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
               .sort((a, b) => Number(a.shared) - Number(b.shared) || a.sort - b.sort || a.id - b.id);
           },
           automation: automation.catalog,
+          lookup: defineRecords<Caller>({
+            snippet: {
+              label: { en: "Page", cs: "Stránka" },
+              search: (call, query, limit, language) =>
+                visibleRows(call)
+                  .filter((r) => !r.archived && Object.values(json<Text>(r.title, {})).some((t) => matchesQuery(t, query)))
+                  .slice(0, limit)
+                  .map((r) => ({ id: r.id, label: titleIn(json<Text>(r.title, {}), language) })),
+              get: (call, ids, language) =>
+                visibleRows(call)
+                  .filter((r) => ids.includes(String(r.id)))
+                  .map((r) => ({ id: r.id, label: titleIn(json<Text>(r.title, {}), language) })),
+            },
+          }).lookup,
           context: (call, { refs = [], query, language, limit = 10 }): ContextItem[] => {
             const rows = visibleRows(call).filter((r) => !r.archived);
             if (query !== undefined && !refs.length) {
