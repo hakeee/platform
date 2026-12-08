@@ -34,7 +34,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { notesContract } from "@hakeee/module-notes/contract";
-import { clientsContract } from "../src/clients.js";
+import { CLIENTS, clientsContract } from "../src/clients.js";
 import { clientsServer } from "./clients.js";
 import { PEOPLE, seed } from "./seed.js";
 
@@ -268,6 +268,35 @@ const host = createServerHost({
       // Every module's triggers and actions: tasks, files, notes, emails, pages, memberships, notifications, AI.
       automation: [tasksContract, filesContract, notesContract, messagingContract, snippetsContract, orgsContract, pushContract, aiContract],
       // Rules act as the owner here; a real app gives them their own account.
+      // A date on the app's own records: rules can run on, before or after it.
+      triggers: {
+        "clients.anniversary": {
+          kind: "date",
+          label: "A client's anniversary with us",
+          fields: [
+            { path: "ref", label: "The client", kind: "ref" },
+            { path: "name", label: "Name" },
+            { path: "dog", label: "Dog" },
+            { path: "email", label: "Email" },
+            { path: "years", label: "Years with us", kind: "number" },
+          ],
+          idFrom: ["clientId"],
+          due: (_call, dates) =>
+            CLIENTS.flatMap((c) =>
+              dates
+                .filter((d) => d.slice(5) === c.since.slice(5) && d > c.since)
+                .map((date) => ({
+                  clientId: c.id,
+                  ref: `client:${c.id}`,
+                  name: c.name,
+                  dog: c.dog,
+                  email: c.email,
+                  years: Number(date.slice(0, 4)) - Number(c.since.slice(0, 4)),
+                  date,
+                })),
+            ),
+        },
+      },
       actorOf: (orgId) => ({ userId: 1, sessionId: sessionOf(1), orgId }),
       timeZone: "Europe/Prague",
     }),

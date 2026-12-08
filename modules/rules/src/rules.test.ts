@@ -94,6 +94,13 @@ function setup() {
           fields: ["ref", "name"],
           eventId: (p: { id: number; ref: string }) => `${p.id}@${p.ref}`,
         },
+        lesson: {
+          kind: "date",
+          label: "A lesson",
+          fields: ["client", "room"],
+          idFrom: ["lessonId"],
+          due: (_call, dates, orgId) => lessons.filter((l) => l.orgId === orgId && dates.includes(l.date)),
+        },
       },
       actions: {
         email: {
@@ -182,6 +189,9 @@ describe("conditions and placeholders", () => {
   });
 });
 
+// The app's own lessons, for a date trigger of the app's.
+let lessons: { lessonId: number; orgId: number; date: string; client: string; room: string }[] = [];
+
 describe("rules", () => {
   it("runs matching rules once per event, as the org's service actor", async () => {
     emailed.length = 0;
@@ -230,6 +240,7 @@ describe("rules", () => {
     expect(catalog.triggers.map((t) => [t.key, t.label, t.kind, t.source])).toEqual([
       ["rules.schedule", "Podle plánu", "schedule", "rules"],
       ["docs.attached", "A document is attached", "event", "app"],
+      ["lesson", "A lesson", "date", "app"],
       ["jobs.finished", "Práce je hotová", "event", "jobs"],
       ["jobs.due", "A job is due", "date", "jobs"],
     ]);
@@ -358,5 +369,28 @@ describe("rules", () => {
     clock = Date.parse("2026-12-07T08:00:00Z");
     expect((await rules.commands.tick(as(1, 1), {})).fired).toBe(1); // the other is skipped by the condition
     expect(done).toEqual([{ as: 9, action: "notify", params: { people: [4], body: "Two days late is overdue" } }]);
+  });
+
+  it("runs date rules on the app's own records, before their date", async () => {
+    clock = Date.parse("2026-12-07T06:00:00Z");
+    const { rules, as } = setup();
+    emailed.length = 0;
+    lessons = [
+      { lessonId: 1, orgId: 1, date: "2026-12-09", client: "Anna", room: "Hall" },
+      { lessonId: 2, orgId: 2, date: "2026-12-09", client: "Other org", room: "Hall" },
+      { lessonId: 3, orgId: 1, date: "2026-12-10", client: "Too late", room: "Hall" },
+    ];
+    const rule = await rules.commands.save(as(1, 1), {
+      name: "Lesson reminder",
+      trigger: "lesson",
+      timing: { offsetDays: -2, time: "18:00" },
+      conditions: [],
+      actions: [{ type: "email", params: { to: "{client}", text: "See you on {date} in the {room}" } }],
+    });
+    expect(await rules.queries.upcoming(as(1, 1), { days: 1 })).toEqual([{ ruleId: rule.id, at: "2026-12-07T17:00:00.000Z", count: 1 }]);
+    clock = Date.parse("2026-12-07T17:30:00Z");
+    expect((await rules.commands.tick(as(1, 1), {})).fired).toBe(1);
+    expect((await rules.commands.tick(as(1, 1), {})).fired).toBe(0);
+    expect(emailed).toEqual([{ as: 9, to: "Anna", text: "See you on 2026-12-09 in the Hall" }]);
   });
 });

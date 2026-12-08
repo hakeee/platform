@@ -388,6 +388,16 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
       { type: "messaging.send", params: { template: "digest", to: "office@praha.example", vars: "text = {last.text}" } },
     ],
   });
+  await rules.commands.save(owner, {
+    name: "Congratulate clients on their anniversary with us",
+    trigger: "clients.anniversary",
+    timing: { offsetDays: 0, time: "09:00" },
+    conditions: [{ path: "years", op: "in", value: [1, 2, 5, 10] }],
+    actions: [
+      { type: "ai.write", params: { instruction: "A short, warm note to {name} and {dog}: {years} years of training with us.", about: "{ref}" } },
+      { type: "messaging.send", params: { template: "note", to: "{email}", vars: "name = {name}\nnote = {last.text}", about: "{ref}" } },
+    ],
+  });
   const ai = host.client(aiContract);
   await ai.commands.draft(as(3, 1), { task: "sessionNote", language: "en", facts: { client: "Anna and Rex", topic: "recall" } });
 

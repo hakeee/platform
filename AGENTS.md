@@ -36,12 +36,13 @@ libs/       pure libraries, no database
 modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; migrations/ from drizzle-kit;
             web parts in src/web.tsx + strings.ts (./web), shown through contract components
   each with a web part (./web); pages and the components other modules show:
-  every module is a context source for the ai module and an automation source for rules (calendar not yet);
+  every module is a context source for the ai module and an automation source for rules (calendar has only subscriptions: dates on
+  the app's own records, a lesson or a renewal, are the app's date triggers, `createRulesServer({ triggers: { x: { kind: "date", due } } })`);
   orgs (orgs pages, OrgSwitcher), snippets (the team's pages: tree, blocks, links/backlinks, favourites, per-org and
   shared libraries, a knowledge source; SnippetPicker), notes (NotesPanel; a context source), tasks (projects, boards
   with an editable timeline by person, column or task; projects timeline; MyTasks), files (FilesPanel), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
   CalendarFeeds), push (PushToggle; ./sw for the app's service worker), rules (automation page: `automation: [contracts]`
-  plus the app's own triggers and actions, schedules, date triggers, `{last.x}` chaining; rules shown as flows with a
+  plus the app's own triggers (events, or dates on its records) and actions, schedules, date triggers, `{last.x}` chaining; rules shown as flows with a
   run strip, "coming up" and a map of what starts what; RecordRules: the rules naming one record), ai (settings, assistant
   and prompts pages, DraftButton, AskKnowledge, Assistant: system prompts built in, from the app's tasks or written per org
   or person, records attached as context, answers refined in turns; `knowledge: [contracts]` and `context: [contracts]`

@@ -12,8 +12,12 @@ const { rulesRule, rulesRun } = schema;
 type Row = typeof rulesRule.$inferSelect;
 type Payload = Record<string, unknown>;
 
-/** A trigger the app wires up itself (an event of one of its own modules). Modules offer theirs through `automation`. */
-export interface TriggerDef<P = any> {
+/** A trigger the app wires up itself: an event of one of its own modules, or a date on its records (`DateTriggerDef`). Modules offer theirs through `automation`. */
+export type TriggerDef<P = any> = EventTriggerDef<P> | DateTriggerDef;
+
+/** An event of one of the app's own modules. */
+export interface EventTriggerDef<P = any> {
+  kind?: "event";
   label: string;
   contract: AnyContract;
   event: string;
@@ -23,6 +27,21 @@ export interface TriggerDef<P = any> {
   orgOf?: (payload: P) => number;
   /** A stable id per event occurrence, so a rule runs once per event even if it's delivered twice. */
   eventId: (payload: P) => string;
+}
+
+/**
+ * A date on the app's records ("2 days before a lesson", "on a client's
+ * anniversary"): rules pick an offset and a time, and `due` says which
+ * records fall on the dates asked about, like a module's `automationDue`.
+ */
+export interface DateTriggerDef {
+  kind: "date";
+  label: string;
+  fields?: readonly (string | AutomationField)[];
+  /** Payload fields that make one record unique (with the date). */
+  idFrom: readonly string[];
+  /** The records on these dates (`YYYY-MM-DD`) in the org, as `call` (the org's automation account), each with its `date`. */
+  due: (call: Caller, dates: readonly string[], orgId: number) => readonly Payload[] | Promise<readonly Payload[]>;
 }
 
 /** An action the app offers itself. Modules offer theirs through `automation`. */
@@ -195,7 +214,9 @@ export function createRulesServer(options: RulesOptions) {
     if (!("automation" in (ops.queries ?? {}))) throw new Error(`automation source "${c.id}" has no automation query`);
     sources.set(c.id, c);
   }
-  const contracts = [...new Set([...Object.values(appTriggers).map((t) => t.contract), ...sources.values()])];
+  const appEvents = Object.entries(appTriggers).flatMap(([key, t]) => (t.kind === "date" ? [] : [[key, t] as const]));
+  const appDates = new Map(Object.entries(appTriggers).flatMap(([key, t]) => (t.kind === "date" ? [[key, t] as const] : [])));
+  const contracts = [...new Set([...appEvents.map(([, t]) => t.contract), ...sources.values()])];
   const languageOf = (orgId: number) => options.language?.(orgId) ?? "en";
 
   return defineServerModule({
@@ -249,7 +270,14 @@ export function createRulesServer(options: RulesOptions) {
         const triggers: Catalog["triggers"] = [scheduleTrigger(lang)];
         const actions: Catalog["actions"] = [];
         for (const [key, t] of Object.entries(appTriggers))
-          triggers.push({ key, label: t.label, kind: "event", fields: (t.fields ?? []).map(toField), idFrom: ["_"], source: "app" });
+          triggers.push({
+            key,
+            label: t.label,
+            kind: t.kind === "date" ? "date" : "event",
+            fields: (t.fields ?? []).map(toField),
+            idFrom: t.kind === "date" ? [...t.idFrom] : ["_"],
+            source: "app",
+          });
         for (const [id, c] of sources) {
           let cat: AutomationCatalog;
           try {
@@ -283,7 +311,13 @@ export function createRulesServer(options: RulesOptions) {
 
       /** The trigger's kind, or undefined when nobody offers it any more. */
       const kindOf = async (key: string, call: Caller): Promise<"event" | "date" | "schedule" | undefined> =>
-        key === SCHEDULE ? "schedule" : appTriggers[key] ? "event" : (await sourceTrigger(key, call).catch(() => undefined))?.trigger.kind;
+        key === SCHEDULE
+          ? "schedule"
+          : appTriggers[key]
+            ? appTriggers[key].kind === "date"
+              ? "date"
+              : "event"
+            : (await sourceTrigger(key, call).catch(() => undefined))?.trigger.kind;
 
       /** Checks a rule against what's on offer; fills in timing defaults. */
       async function validate(call: Caller, trigger: string, timing: Timing | undefined, actions: readonly RuleAction[]): Promise<Timing> {
@@ -376,7 +410,7 @@ export function createRulesServer(options: RulesOptions) {
       }
 
       async function onAppEvent(key: string, call: Caller, payload: Payload) {
-        const trigger = appTriggers[key]!;
+        const trigger = appTriggers[key] as EventTriggerDef;
         const orgId = trigger.orgOf ? trigger.orgOf(payload) : orgIn(payload, call);
         const rules = enabledRules(orgId, key);
         if (!rules.length) return;
@@ -391,17 +425,27 @@ export function createRulesServer(options: RulesOptions) {
         const times = dueTimes(timing, kind, from, to, timeZone);
         if (!times.length) return [];
         if (kind === "schedule") return times.map((t) => ({ rule, at: t.at, payload: { orgId: rule.orgId, date: t.date, at: iso(t.at) }, eventId: t.date }));
-        const found = await sourceTrigger(rule.trigger, call);
-        if (!found) return [];
         const offset = timing.offsetDays ?? 0;
         const byRecordDate = new Map(times.map((t) => [addDays(t.date, -offset), t.at]));
-        const key = rule.trigger.slice(rule.trigger.indexOf(".") + 1);
-        const payloads = await source(found.contract).queries.automationDue(call, { trigger: key, dates: [...byRecordDate.keys()] });
+        const dates = [...byRecordDate.keys()];
+        let payloads: readonly Payload[];
+        let idFrom: readonly string[];
+        const app = appDates.get(rule.trigger);
+        if (app) {
+          payloads = await app.due(call, dates, rule.orgId);
+          idFrom = app.idFrom;
+        } else {
+          const found = await sourceTrigger(rule.trigger, call);
+          if (!found) return [];
+          const key = rule.trigger.slice(rule.trigger.indexOf(".") + 1);
+          payloads = await source(found.contract).queries.automationDue(call, { trigger: key, dates });
+          idFrom = found.trigger.idFrom;
+        }
         return payloads.flatMap((p) => {
           const when = byRecordDate.get(String(p.date));
           return when === undefined
             ? []
-            : [{ rule, at: when, payload: { orgId: rule.orgId, ...p, at: iso(when) }, eventId: `${idOf(found.trigger.idFrom, p)}@${String(p.date)}` }];
+            : [{ rule, at: when, payload: { orgId: rule.orgId, ...p, at: iso(when) }, eventId: `${idOf(idFrom, p)}@${String(p.date)}` }];
         });
       }
 
@@ -441,7 +485,7 @@ export function createRulesServer(options: RulesOptions) {
         for (const event of Object.keys((c as { events?: object }).events ?? {}))
           on(c, event, (call, payload) => onSourceEvent(`${id}.${event}`, call, payload));
       }
-      for (const [key, t] of Object.entries(appTriggers)) on(t.contract, t.event, (call, payload) => onAppEvent(key, call, payload));
+      for (const [key, t] of appEvents) on(t.contract, t.event, (call, payload) => onAppEvent(key, call, payload));
 
       const tickMs = options.tickMs ?? 60_000;
       if (tickMs > 0) {
