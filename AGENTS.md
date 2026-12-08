@@ -37,7 +37,9 @@ libs/       pure libraries, no database
               ./records: the `lookup` query a module with records declares (search by name, labels for refs, as
               the caller), `defineRecords` to implement it; fields and params name the type they hold (`ref: "project"`);
               ./portal: the `portal` and `portalFile` queries a module declares to show the app's clients what's theirs
-              (server-only, read as the org's automation account)
+              (server-only, read as the org's automation account);
+              `portalForms` and `portalSubmit` for forms the client fills in there; ./forms: form fields as data and
+              `checkAnswers` (ui's `FormFields` renders them)
 modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; migrations/ from drizzle-kit;
             web parts in src/web.tsx + strings.ts (./web), shown through contract components
   each with a web part (./web); pages and the components other modules show:

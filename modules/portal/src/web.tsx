@@ -12,10 +12,11 @@
  * <LanguageProvider language="cs"><PortalApp baseUrl="/p/portal" /></LanguageProvider>
  * ```
  */
-import { formatDateTime } from "@hakeee/i18n";
+import { formatDate, formatDateTime } from "@hakeee/i18n";
 import { useLanguage, useT } from "@hakeee/i18n/react";
 import { ModuleRpcError, useCan, webModule } from "@hakeee/module-host/web";
-import { Alert, AlertDescription, Button } from "@hakeee/ui";
+import { checkAnswers, type FormField } from "@hakeee/module-kit/forms";
+import { Alert, AlertDescription, Button, FormFields, type FormValues } from "@hakeee/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { portalContract, type PortalAccessProps } from "./contract.js";
 import { portalStrings } from "./strings.js";
@@ -180,12 +181,91 @@ interface PortalSectionData {
   label: string;
   items: PortalEntry[];
 }
+interface PortalFormData {
+  id: string;
+  source: string;
+  title: string;
+  description?: string;
+  fields: FormField[];
+  due?: string;
+}
 type State =
   | { kind: "loading" }
   | { kind: "expired" }
   | { kind: "signedOut" }
   | { kind: "error" }
-  | { kind: "in"; me: { name: string; title: string }; sections: PortalSectionData[] };
+  | { kind: "in"; me: { name: string; title: string }; sections: PortalSectionData[]; forms: PortalFormData[] };
+
+/** One form waiting for the client: opens to the fields, checked here as the server will, then sent. */
+function PortalFormItem({ form, baseUrl, onSent }: { form: PortalFormData; baseUrl: string; onSent: () => void }) {
+  const t = useT(portalStrings);
+  const language = useLanguage();
+  const [open, setOpen] = useState(false);
+  const [values, setValues] = useState<FormValues>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const send = async () => {
+    const { problems } = checkAnswers(form.fields, values);
+    setErrors(Object.fromEntries(problems.map((p) => [p.key, t(p.problem === "required" ? "form.missing" : "form.invalid")])));
+    if (problems.length) return setProblem(t("form.fix"));
+    setBusy(true);
+    setProblem(null);
+    try {
+      const r = await fetch(`${baseUrl}/forms/submit`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ source: form.source, id: form.id, answers: values, language }),
+        credentials: "same-origin",
+      });
+      if (!r.ok) throw new Error(String(r.status));
+      onSent();
+    } catch {
+      setProblem(t("form.error"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <li className="space-y-3 rounded-lg border bg-card p-4">
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <span className="font-medium">{form.title}</span>
+        {form.due && <span className="text-sm text-muted-foreground">{t("due", { date: formatDate(form.due, language) })}</span>}
+        {!open && (
+          <Button size="sm" className="ml-auto" onClick={() => setOpen(true)}>
+            {t("fillIn")}
+          </Button>
+        )}
+      </div>
+      {form.description && <p className="whitespace-pre-wrap text-sm text-muted-foreground">{form.description}</p>}
+      {open && (
+        <form
+          className="space-y-4"
+          aria-label={form.title}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send();
+          }}
+        >
+          <FormFields
+            fields={form.fields}
+            values={values}
+            onChange={setValues}
+            errors={errors}
+            disabled={busy}
+            labels={{ required: t("form.required"), signHint: t("form.signHint"), choose: t("form.choose"), yes: t("form.yes"), no: t("form.no") }}
+          />
+          <Problem>{problem}</Problem>
+          <Button type="submit" disabled={busy}>
+            {t("send")}
+          </Button>
+        </form>
+      )}
+    </li>
+  );
+}
 
 const sizeText = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} kB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
@@ -198,6 +278,8 @@ export function PortalApp({ baseUrl }: { baseUrl: string }) {
   const t = useT(portalStrings);
   const language = useLanguage();
   const [state, setState] = useState<State>({ kind: "loading" });
+  const [reload, setReload] = useState(0);
+  const [thanks, setThanks] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -214,19 +296,26 @@ export function PortalApp({ baseUrl }: { baseUrl: string }) {
           if (!still.ok) return live && setState({ kind: r.status === 410 ? "expired" : "error" });
         }
       }
-      const [me, items] = await Promise.all([
+      const [me, items, forms] = await Promise.all([
         fetch(`${baseUrl}/me?language=${language}`, { credentials: "same-origin" }),
         fetch(`${baseUrl}/items?language=${language}`, { credentials: "same-origin" }),
+        fetch(`${baseUrl}/forms?language=${language}`, { credentials: "same-origin" }),
       ]);
       if (!live) return;
       if (me.status === 401) return setState({ kind: "signedOut" });
       if (!me.ok || !items.ok) return setState({ kind: "error" });
-      setState({ kind: "in", me: await me.json(), sections: ((await items.json()) as { sections: PortalSectionData[] }).sections });
+      setState({
+        kind: "in",
+        me: await me.json(),
+        sections: ((await items.json()) as { sections: PortalSectionData[] }).sections,
+        // A portal without form sources still works.
+        forms: forms.ok ? ((await forms.json()) as { forms: PortalFormData[] }).forms : [],
+      });
     })().catch(() => live && setState({ kind: "error" }));
     return () => {
       live = false;
     };
-  }, [baseUrl, language]);
+  }, [baseUrl, language, reload]);
 
   const signOut = async () => {
     await fetch(`${baseUrl}/logout`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", credentials: "same-origin" }).catch(
@@ -257,7 +346,30 @@ export function PortalApp({ baseUrl }: { baseUrl: string }) {
           {t("signOut")}
         </Button>
       </header>
-      {state.sections.length === 0 && <p className="text-muted-foreground">{t("nothing")}</p>}
+      {thanks && (
+        <Alert variant="success">
+          <AlertDescription>{t("thanks")}</AlertDescription>
+        </Alert>
+      )}
+      {state.forms.length > 0 && (
+        <section className="space-y-2" aria-label={t("toFill")} data-section="forms">
+          <h2 className="text-lg font-semibold">{t("toFill")}</h2>
+          <ul className="space-y-3">
+            {state.forms.map((form) => (
+              <PortalFormItem
+                key={`${form.source}:${form.id}`}
+                form={form}
+                baseUrl={baseUrl}
+                onSent={() => {
+                  setThanks(true);
+                  setReload((n) => n + 1);
+                }}
+              />
+            ))}
+          </ul>
+        </section>
+      )}
+      {state.sections.length === 0 && state.forms.length === 0 && <p className="text-muted-foreground">{t("nothing")}</p>}
       {state.sections.map((section) => (
         <section key={section.key} className="space-y-2" aria-label={section.label} data-section={section.key}>
           <h2 className="text-lg font-semibold">{section.label}</h2>

@@ -1,6 +1,8 @@
 import { button, click, mountWeb, unmountWeb, until } from "@hakeee/testing/web";
 import { LanguageProvider } from "@hakeee/i18n/react";
 import { defineContract } from "@hakeee/module-host";
+import { defineServerModule } from "@hakeee/module-host/server";
+import { portalFormsQuery, portalQuery, portalSubmitCommand } from "@hakeee/module-kit/portal";
 import { createWebHost, memoryHistory, webModule, type PageProps } from "@hakeee/module-host/web";
 import { createTestHost } from "@hakeee/testing";
 import Fastify from "fastify";
@@ -34,10 +36,45 @@ afterEach(() => {
   history.replaceState(null, "", "/");
 });
 
+// A form for the client to sign, like the forms module's.
+const consentContract = defineContract({
+  id: "consent",
+  version: 1,
+  queries: { portal: portalQuery, portalForms: portalFormsQuery },
+  commands: { portalSubmit: portalSubmitCommand },
+});
+const signed: unknown[] = [];
+const consent = defineServerModule({
+  contract: consentContract,
+  implement: () => ({
+    queries: {
+      portal: () => [],
+      portalForms: () =>
+        signed.length
+          ? []
+          : [
+              {
+                id: "1",
+                title: "Souhlas s focením",
+                description: "Fotky z lekcí na našem webu.",
+                fields: [
+                  { key: "ok", label: "Souhlasím", kind: "yesNo" as const, required: true },
+                  { key: "sign", label: "Podpis", kind: "signature" as const, required: true },
+                ],
+              },
+            ],
+    },
+    commands: { portalSubmit: (_c, { answers }) => (signed.push(answers), { ok: true as const }) },
+  }),
+});
+
 function setup() {
   const sent: PortalMessage[] = [];
+  signed.length = 0;
   const t = createTestHost([
+    consent,
     createPortalServer({
+      sources: [consentContract],
       subjects: { client: { contact: (ref) => (ref.id === "4" ? { email: "anna@example.com", name: "Anna" } : null), access: () => true } },
       sections: {
         profile: { label: { en: "Your dog", cs: "Váš pes" }, items: () => [{ id: "dog", title: "Rex", body: "Border collie\nRecall: 8 of 10" }] },
@@ -125,6 +162,35 @@ describe("the client's portal", () => {
 
     await click(button("Odhlásit se"));
     await until(() => expect(document.body.textContent).toContain("Jste odhlášeni."));
+  });
+
+  it("lets the client fill in and sign a form, checked before it's sent", async () => {
+    const t = setup();
+    await browser(t);
+    await t.portal.commands.invite(t.as(2, 1), { subject: "client:4" });
+    await open(`#${t.sent[0]!.url.split("#")[1]}`);
+    const section = await until(() => {
+      const found = document.querySelector('[data-section="forms"]');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(section.textContent).toContain("K vyplněníSouhlas s focením");
+    await click(button("Vyplnit"));
+    await click(button("Odeslat"));
+    await until(() => expect(document.body.textContent).toContain("Některé odpovědi je potřeba opravit."));
+    expect(document.body.textContent).toContain("Vyplňte prosím.");
+    expect(signed).toEqual([]);
+
+    await click(document.querySelector('[role="checkbox"]')!);
+    const name = document.querySelector<HTMLInputElement>('input[autocomplete="name"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "Anna Malá");
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(button("Odeslat"));
+    await until(() => expect(document.body.textContent).toContain("Děkujeme, máme to."));
+    expect(signed).toEqual([{ ok: true, sign: "Anna Malá" }]);
+    await until(() => expect(document.querySelector('[data-section="forms"]')).toBeNull());
   });
 
   it("says when a link has expired or was used", async () => {

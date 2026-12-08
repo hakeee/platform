@@ -6,6 +6,7 @@
  *
  * ```ts
  * queries: { portal: portalQuery, portalFile: portalFileQuery }   // portalFile only with files to download
+ * queries: { portalForms: portalFormsQuery }, commands: { portalSubmit: portalSubmitCommand }   // forms for the client to fill in
  * ```
  *
  * Clients aren't users: the portal calls these as the org's automation
@@ -15,6 +16,7 @@
  * with them. Server-only, so nobody calls them over the network.
  */
 import { z } from "zod";
+import { answers, formField } from "./forms.js";
 
 const ref = z.string().regex(/^[a-z][\w-]*:[^\s:]+$/i);
 const language = z.string().regex(/^[a-z]{2,3}$/);
@@ -53,6 +55,36 @@ export type PortalFileInput = z.infer<typeof portalFileInput>;
 export const portalFileQuery = {
   input: portalFileInput,
   output: z.object({ name: z.string(), mimeType: z.string(), base64: z.string() }),
+  vault: false as const,
+  serverOnly: true as const,
+};
+
+// --- forms the client fills in --------------------------------------------------------
+
+/** A form waiting for the client: what the staff asked them to fill in (and sign). */
+export const portalForm = z.object({
+  /** Unique within the source; the client sends it back with the answers. */
+  id: z.string(),
+  title: z.string(),
+  description: z.string().optional(),
+  fields: z.array(formField),
+  /** When the staff would like it back (ISO date), if they said. */
+  due: z.string().optional(),
+});
+export type PortalForm = z.infer<typeof portalForm>;
+
+/** The `portalForms` query: forms waiting for the client, oldest first. */
+export const portalFormsQuery = { input: portalInput, output: z.array(portalForm), vault: false as const, serverOnly: true as const };
+
+export const portalSubmitInput = z.object({ subject: ref, id: z.string(), answers, language });
+export type PortalSubmitInput = z.infer<typeof portalSubmitInput>;
+/**
+ * The `portalSubmit` command: the client's answers to one of their forms. Throws 404 when it isn't
+ * theirs or is already done, 400 with the problems (`checkAnswers`) when an answer doesn't pass.
+ */
+export const portalSubmitCommand = {
+  input: portalSubmitInput,
+  output: z.object({ ok: z.literal(true) }),
   vault: false as const,
   serverOnly: true as const,
 };

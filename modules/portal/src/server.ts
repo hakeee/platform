@@ -2,7 +2,7 @@ import { OperationError, type AnyContract } from "@hakeee/module-host";
 import { defineServerModule, type Caller } from "@hakeee/module-host/server";
 import { iso, isoOrNull, parseRef, resolveOptions, type ModuleOptions, type Ref, type RefAccess } from "@hakeee/module-kit";
 import { defineAutomation, say, type Label } from "@hakeee/module-kit/automation";
-import type { PortalFileInput, PortalInput, PortalItem } from "@hakeee/module-kit/portal";
+import type { PortalFileInput, PortalForm, PortalInput, PortalItem, PortalSubmitInput } from "@hakeee/module-kit/portal";
 import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { createHash, randomBytes } from "node:crypto";
@@ -82,8 +82,12 @@ type SourceClient = {
   queries: {
     portal(call: Caller, input: PortalInput): Promise<PortalItem[]>;
     portalFile(call: Caller, input: PortalFileInput): Promise<{ name: string; mimeType: string; base64: string }>;
+    portalForms(call: Caller, input: PortalInput): Promise<PortalForm[]>;
   };
+  commands: { portalSubmit(call: Caller, input: PortalSubmitInput): Promise<{ ok: true }> };
 };
+const has = (c: AnyContract, kind: "queries" | "commands", name: string) =>
+  name in (((c as unknown as Record<string, object | undefined>)[kind] ?? {}) as object);
 
 export function createPortalServer(options: PortalOptions) {
   const { orgOf, now } = resolveOptions(options);
@@ -304,6 +308,41 @@ export function createPortalServer(options: PortalOptions) {
             .header("x-content-type-options", "nosniff")
             .header("content-disposition", `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`)
             .send(Buffer.from(file.base64, "base64"));
+        });
+
+        // Forms the client was asked to fill in, from the sources that have them.
+        app.get<{ Querystring: { language?: string } }>("/forms", async (request) => {
+          const s = requireSession(request);
+          const ref = parseRef(s.subject)!;
+          const language = /^[a-z]{2,3}$/.test(request.query.language ?? "") ? request.query.language! : languageOf(s.orgId);
+          const call = await actor(s.orgId);
+          const email = (await options.subjects[ref.type]?.contact(ref, s.orgId))?.email;
+          const lists = await Promise.all(
+            sources
+              .filter((c) => has(c, "queries", "portalForms") && has(c, "commands", "portalSubmit"))
+              .map((c) =>
+                source(c)
+                  .queries.portalForms(call, { subject: s.subject, language, ...(email ? { email } : {}) })
+                  .then(
+                    (forms) => forms.map((f) => ({ ...f, source: c.id })),
+                    () => [],
+                  ),
+              ),
+          );
+          return { forms: lists.flat() };
+        });
+
+        app.post<{ Body: { source?: unknown; id?: unknown; answers?: unknown; language?: unknown } }>("/forms/submit", async (request) => {
+          requireJson(request);
+          const s = requireSession(request);
+          const c = sources.find((x) => x.id === request.body?.source && has(x, "commands", "portalSubmit"));
+          const id = request.body?.id;
+          const answers = request.body?.answers;
+          if (!c || typeof id !== "string" || !answers || typeof answers !== "object" || Array.isArray(answers)) throw new OperationError(404, "no such form");
+          const language =
+            typeof request.body?.language === "string" && /^[a-z]{2,3}$/.test(request.body.language) ? request.body.language : languageOf(s.orgId);
+          await source(c).commands.portalSubmit(await actor(s.orgId), { subject: s.subject, id, answers: answers as PortalSubmitInput["answers"], language });
+          return { ok: true };
         });
 
         app.post("/logout", async (request, reply) => {

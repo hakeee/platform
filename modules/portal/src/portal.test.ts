@@ -1,6 +1,6 @@
 import { defineContract, OperationError } from "@hakeee/module-host";
 import { defineServerModule, type Caller, type ServerContext } from "@hakeee/module-host/server";
-import { portalFileQuery, portalQuery } from "@hakeee/module-kit/portal";
+import { portalFileQuery, portalFormsQuery, portalQuery, portalSubmitCommand } from "@hakeee/module-kit/portal";
 import { createTestHost } from "@hakeee/testing";
 import Fastify from "fastify";
 import { describe, expect, it } from "vitest";
@@ -45,6 +45,35 @@ const docs = defineServerModule({
   }),
 });
 
+// A source with a form for client 4 to fill in, like the forms module.
+const intakeContract = defineContract({
+  id: "intake",
+  version: 1,
+  queries: { portal: portalQuery, portalForms: portalFormsQuery },
+  commands: { portalSubmit: portalSubmitCommand },
+});
+const received: { subject: string; id: string; answers: unknown; as: Caller }[] = [];
+const intake = defineServerModule({
+  contract: intakeContract,
+  implement: () => ({
+    queries: {
+      portal: () => [],
+      portalForms: (_call, { subject }) =>
+        subject === "client:4" && !received.length
+          ? [{ id: "r1", title: "Intake", fields: [{ key: "dog", label: "Dog", kind: "text" as const, required: true }], due: "2026-12-10" }]
+          : [],
+    },
+    commands: {
+      portalSubmit: (call, { subject, id, answers }) => {
+        if (subject !== "client:4" || id !== "r1") throw new OperationError(404, "no such form");
+        if (!answers.dog) throw new OperationError(400, "answers don't pass: dog required");
+        received.push({ subject, id, answers, as: call });
+        return { ok: true as const };
+      },
+    },
+  }),
+});
+
 // Runs privacy hooks, like the app's coordinator.
 let privacy: ServerContext<any, any, any>["privacy"];
 const coordinator = defineServerModule({ id: "coord", setup: (ctx) => void (privacy = ctx.privacy) });
@@ -54,8 +83,10 @@ const CLIENTS: Record<string, { email: string; name: string } | null> = { "4": {
 async function setup(extra: { linksPerHour?: number } = {}) {
   let clock = Date.parse("2026-12-08T10:00:00Z");
   const sent: PortalMessage[] = [];
+  received.length = 0;
   const t = createTestHost([
     docs,
+    intake,
     coordinator,
     createPortalServer({
       subjects: {
@@ -65,7 +96,7 @@ async function setup(extra: { linksPerHour?: number } = {}) {
           access: (call) => call.userId !== 3,
         },
       },
-      sources: [docsContract],
+      sources: [docsContract, intakeContract],
       sections: {
         profile: { label: { en: "Your dog", cs: "Váš pes" }, items: (ref) => (ref.id === "4" ? [{ id: "dog", title: "Rex", body: "Border collie" }] : []) },
       },
@@ -170,6 +201,33 @@ describe("the client's portal", () => {
     expect(file.body).toBe("%PDF");
     expect((await get("/file?source=docs&id=8", cookie)).statusCode).toBe(404);
     expect((await get("/file?source=portal&id=7", cookie)).statusCode).toBe(404);
+  });
+
+  it("lists the forms the client was asked to fill in and passes their answers to the source", async () => {
+    const { portal, as, sent, redeem, tokenOf, cookieOf, get, app } = await setup();
+    expect((await get("/forms")).statusCode).toBe(401);
+    await portal.commands.invite(as(2, 1), { subject: "client:4" });
+    const cookie = cookieOf(await redeem(tokenOf(sent[0]!)));
+    expect((await get("/forms", cookie)).json()).toEqual({
+      forms: [{ id: "r1", source: "intake", title: "Intake", due: "2026-12-10", fields: [{ key: "dog", label: "Dog", kind: "text", required: true }] }],
+    });
+    const submit = (payload: object, headers: Record<string, string> = {}) =>
+      app.inject({ method: "POST", url: "/p/portal/forms/submit", headers: { cookie, ...headers }, payload });
+    expect((await submit({ source: "intake", id: "r1", answers: {} })).statusCode).toBe(400);
+    expect((await submit({ source: "docs", id: "r1", answers: { dog: "Rex" } })).statusCode).toBe(404);
+    expect((await submit({ source: "intake", id: "r2", answers: { dog: "Rex" } })).statusCode).toBe(404);
+    const form = await app.inject({
+      method: "POST",
+      url: "/p/portal/forms/submit",
+      headers: { cookie, "content-type": "application/x-www-form-urlencoded" },
+      payload: "source=intake&id=r1&answers=x",
+    });
+    // Refused before the route runs (Fastify has no parser for it), so nothing reaches the source.
+    expect(form.statusCode).toBeGreaterThanOrEqual(400);
+    expect(received).toEqual([]);
+    expect((await submit({ source: "intake", id: "r1", answers: { dog: "Rex" }, language: "cs" })).json()).toEqual({ ok: true });
+    expect(received).toEqual([{ subject: "client:4", id: "r1", answers: { dog: "Rex" }, as: { userId: 9, sessionId: "automation", orgId: 1 } }]);
+    expect((await get("/forms", cookie)).json()).toEqual({ forms: [] });
   });
 
   it("needs a session, which ends on signing out, when staff revoke it, or after a week", async () => {
