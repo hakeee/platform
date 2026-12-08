@@ -8,11 +8,21 @@
  */
 import { formatDateTime } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
-import { ModuleRpcError, useCan, usePeople, webModule } from "@hakeee/module-host/web";
+import { Link, ModuleRpcError, useCan, usePeople, webModule } from "@hakeee/module-host/web";
 import type { AutomationField, AutomationParam } from "@hakeee/module-kit/automation";
 import { Alert, AlertDescription, Badge, Button, Checkbox, Field, Input, StatusBadge, Textarea, type StatusTone } from "@hakeee/ui";
 import { useState, type ReactElement, type ReactNode, type SubmitEvent } from "react";
-import { rulesContract, type Catalog, type CatalogAction, type CatalogTrigger, type Condition, type Rule, type RuleAction, type Timing } from "./contract.js";
+import {
+  rulesContract,
+  type Catalog,
+  type RecordRulesProps,
+  type CatalogAction,
+  type CatalogTrigger,
+  type Condition,
+  type Rule,
+  type RuleAction,
+  type Timing,
+} from "./contract.js";
 import { rulesStrings } from "./strings.js";
 
 export { rulesStrings } from "./strings.js";
@@ -178,6 +188,7 @@ function RulesPage() {
   const mayEdit = useCan("rules:save");
   const [editing, setEditing] = useState<Rule | "new" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [view, setView] = useState<"list" | "map">("list");
 
   const run = async (action: () => Promise<unknown>) => {
     setProblem(null);
@@ -200,7 +211,16 @@ function RulesPage() {
         <h1 className="text-2xl font-semibold">{t("title")}</h1>
         <p className="text-sm text-muted-foreground">{t("intro")}</p>
       </header>
-      {mayEdit && editing === null && <Button onClick={() => setEditing("new")}>{t("new")}</Button>}
+      <div className="flex flex-wrap items-center gap-2">
+        {mayEdit && editing === null && view === "list" && <Button onClick={() => setEditing("new")}>{t("new")}</Button>}
+        <div className="ml-auto flex gap-1" role="group" aria-label={t("view")}>
+          {(["list", "map"] as const).map((v) => (
+            <Button key={v} size="sm" variant={view === v ? "secondary" : "ghost"} aria-pressed={view === v} onClick={() => setView(v)}>
+              {v === "list" ? t("viewList") : t("viewMap")}
+            </Button>
+          ))}
+        </div>
+      </div>
       <Problem>{problem}</Problem>
       {editing === "new" && catalog.data && <RuleEditor catalog={catalog.data} onSave={save(undefined)} onCancel={() => setEditing(null)} />}
       {list.isPending || catalog.isPending ? (
@@ -209,6 +229,8 @@ function RulesPage() {
         <Problem>{problemText(t, list.error)}</Problem>
       ) : list.data.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("empty")}</p>
+      ) : view === "map" ? (
+        <RulesMap rules={list.data} catalog={catalog.data ?? { triggers: [], actions: [] }} />
       ) : (
         <>
           <ul className="divide-y rounded-lg border">
@@ -226,6 +248,195 @@ function RulesPage() {
         </>
       )}
     </main>
+  );
+}
+
+// --- the map ---------------------------------------------------------------------------
+
+type Picked = { kind: "trigger" | "rule" | "action"; key: string } | null;
+
+/** Which events, rules and actions belong with the one picked: an event's rules and what they do, a rule's event and actions, an action's rules and their events. */
+export function connected(rules: readonly Pick<Rule, "id" | "trigger" | "actions">[], picked: Picked) {
+  const lit = { triggers: new Set<string>(), rules: new Set<number>(), actions: new Set<string>() };
+  if (!picked) return null;
+  const chosen = rules.filter((r) =>
+    picked.kind === "rule" ? String(r.id) === picked.key : picked.kind === "trigger" ? r.trigger === picked.key : r.actions.some((a) => a.type === picked.key),
+  );
+  for (const r of chosen) {
+    lit.rules.add(r.id);
+    lit.triggers.add(r.trigger);
+    for (const a of r.actions) lit.actions.add(a.type);
+  }
+  return lit;
+}
+
+/** One column of the map: items grouped by the module they come from. */
+function MapColumn<I extends { key: string; source?: string }>({
+  title,
+  step,
+  items,
+  label,
+  count,
+  lit,
+  picked,
+  onPick,
+}: {
+  title: string;
+  step: keyof typeof STEP_STYLES;
+  items: readonly I[];
+  label: (item: I) => ReactNode;
+  count?: (item: I) => number;
+  lit: (item: I) => boolean | null;
+  picked: (item: I) => boolean;
+  onPick: (item: I) => void;
+}) {
+  const t = mod.useT();
+  const groups = new Map<string, I[]>();
+  for (const item of items) groups.set(item.source ?? "", [...(groups.get(item.source ?? "") ?? []), item]);
+  return (
+    <section className="min-w-0 flex-1 basis-56 space-y-2" aria-label={title}>
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h2>
+      {[...groups].map(([source, group]) => (
+        <div key={source} className="space-y-1">
+          {source && <div className="text-xs text-muted-foreground">{sourceName(t, source)}</div>}
+          {group.map((item) => {
+            const on = lit(item);
+            return (
+              <button
+                key={item.key}
+                type="button"
+                aria-pressed={picked(item)}
+                data-map={step}
+                data-key={item.key}
+                data-lit={on === null ? undefined : String(on)}
+                onClick={() => onPick(item)}
+                className={`flex w-full items-center gap-2 rounded-md border border-l-4 bg-card px-2.5 py-1.5 text-left text-sm transition-opacity ${STEP_STYLES[step]} ${
+                  on === false ? "opacity-30" : ""
+                } ${picked(item) ? "ring-2 ring-ring" : ""}`}
+              >
+                <span className="min-w-0 flex-1">{label(item)}</span>
+                {count && <span className="shrink-0 text-xs text-muted-foreground">{t.plural("usedBy", count(item))}</span>}
+              </button>
+            );
+          })}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/**
+ * The org's rules at a glance, in three columns: the events that start
+ * them, the rules, and the actions they take, each grouped by module.
+ * Picking one lights up what it's connected to.
+ */
+export function RulesMap({ rules, catalog }: { rules: readonly Rule[]; catalog: Catalog }) {
+  const t = mod.useT();
+  const [picked, setPicked] = useState<Picked>(null);
+  const lit = connected(rules, picked);
+  const pick = (kind: NonNullable<Picked>["kind"], key: string) => setPicked(picked?.kind === kind && picked.key === key ? null : { kind, key });
+  const usedTriggers = new Set(rules.map((r) => r.trigger));
+  const usedActions = new Set(rules.flatMap((r) => r.actions.map((a) => a.type)));
+  const known = <X extends { key: string }>(list: readonly X[], used: Set<string>, unknown: (key: string) => X) => [
+    ...list.filter((x) => used.has(x.key)),
+    ...[...used].filter((k) => !list.some((x) => x.key === k)).map(unknown),
+  ];
+  const triggers = known(catalog.triggers, usedTriggers, (key) => ({ key, label: key, source: "" }) as CatalogTrigger);
+  const actions = known(catalog.actions, usedActions, (key) => ({ key, label: key, source: "" }) as CatalogAction);
+  const ruleItems = rules.map((r) => ({ key: String(r.id), rule: r }));
+
+  return (
+    <div className="space-y-3" role="region" aria-label={t("map")}>
+      <div className="flex items-center gap-3 text-sm text-muted-foreground">
+        <span>{t("mapHint")}</span>
+        {picked && (
+          <Button size="sm" variant="ghost" onClick={() => setPicked(null)}>
+            {t("clearSelection")}
+          </Button>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-6">
+        <MapColumn
+          title={t("when")}
+          step="when"
+          items={triggers}
+          label={(x) => x.label}
+          count={(x) => rules.filter((r) => r.trigger === x.key).length}
+          lit={(x) => (lit ? lit.triggers.has(x.key) : null)}
+          picked={(x) => picked?.kind === "trigger" && picked.key === x.key}
+          onPick={(x) => pick("trigger", x.key)}
+        />
+        <MapColumn
+          title={t("mapRules")}
+          step="if"
+          items={ruleItems}
+          label={({ rule }) => (
+            <span className={rule.enabled ? "" : "text-muted-foreground line-through"}>
+              {rule.name}
+              {timingText(t, catalog.triggers.find((x) => x.key === rule.trigger)?.kind, rule.timing) && (
+                <span className="block text-xs font-normal text-muted-foreground no-underline">
+                  {timingText(t, catalog.triggers.find((x) => x.key === rule.trigger)?.kind, rule.timing)}
+                </span>
+              )}
+            </span>
+          )}
+          lit={(x) => (lit ? lit.rules.has(x.rule.id) : null)}
+          picked={(x) => picked?.kind === "rule" && picked.key === x.key}
+          onPick={(x) => pick("rule", x.key)}
+        />
+        <MapColumn
+          title={t("then")}
+          step="then"
+          items={actions}
+          label={(x) => x.label}
+          count={(x) => rules.filter((r) => r.actions.some((a) => a.type === x.key)).length}
+          lit={(x) => (lit ? lit.actions.has(x.key) : null)}
+          picked={(x) => picked?.kind === "action" && picked.key === x.key}
+          onPick={(x) => pick("action", x.key)}
+        />
+      </div>
+    </div>
+  );
+}
+
+// --- on a record ------------------------------------------------------------------------
+
+/** The rules that mention one record (`project:4`), as flows with their latest runs; for a record's page. */
+function RecordRules({ record, title }: RecordRulesProps) {
+  const t = mod.useT();
+  const language = useLanguage();
+  const rules = mod.useModule(rulesContract);
+  const about = rules.queries.about.useQuery({ ref: record });
+  const catalog = rules.queries.catalog.useQuery({ language });
+  return (
+    <section className="space-y-2" aria-label={title ?? t("aboutTitle")}>
+      {title && <h2 className="text-lg font-semibold">{title}</h2>}
+      {about.isPending ? (
+        <p className="text-sm text-muted-foreground">{t("loading")}</p>
+      ) : about.isError ? (
+        <Problem>{problemText(t, about.error)}</Problem>
+      ) : about.data.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("aboutEmpty")}</p>
+      ) : (
+        <ul className="space-y-3">
+          {about.data.map((rule) => (
+            <li key={rule.id} className="space-y-1.5 text-sm" data-rule={rule.id}>
+              <div className="flex items-center gap-2">
+                <span className="font-medium">{rule.name}</span>
+                {!rule.enabled && <Badge variant="outline">{t("off")}</Badge>}
+              </div>
+              <div className={rule.enabled ? "" : "opacity-60"}>
+                <RuleFlow rule={rule} catalog={catalog.data} />
+              </div>
+              <RunStrip recent={rule.recent} />
+            </li>
+          ))}
+        </ul>
+      )}
+      <Link to={rulesContract.pages.rules} params={{}} className="text-sm text-muted-foreground hover:underline">
+        {t("aboutAll")}
+      </Link>
+    </section>
   );
 }
 
@@ -785,9 +996,10 @@ function RuleEditor({
   );
 }
 
-/** The rules web module: the automation page and a nav entry. */
+/** The rules web module: the automation page, a nav entry and `RecordRules` for other modules' pages. */
 export const rulesWeb = mod.define({
   pages: { rules: RulesPage },
+  components: { RecordRules },
   nav: [{ label: (t) => t("nav"), to: rulesContract.pages.rules, order: 80 }],
 });
 export default rulesWeb;

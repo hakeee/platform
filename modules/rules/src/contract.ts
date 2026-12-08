@@ -1,4 +1,4 @@
-import { defineContract } from "@hakeee/module-host";
+import { component, defineContract } from "@hakeee/module-host";
 import { automationAction, automationTrigger } from "@hakeee/module-kit/automation";
 import { z } from "zod";
 
@@ -82,6 +82,14 @@ export const upcomingDto = z.object({
 });
 export type Upcoming = z.infer<typeof upcomingDto>;
 
+/** Props of `RecordRules`: the rules that mention one record. */
+export interface RecordRulesProps {
+  /** The record, `type:id` (`project:4`, `client:9`). */
+  record: string;
+  /** A heading over the list; none by default. */
+  title?: string;
+}
+
 const ruleInput = {
   name: z.string().trim().min(1).max(120),
   trigger: z.string().max(80),
@@ -111,6 +119,13 @@ export const rulesContract = defineContract({
     runs: { input: z.object({ ruleId: z.number(), limit: z.number().int().min(1).max(500).optional() }), output: z.array(runDto), vault: false },
     /** When schedule and date rules run next, within `days` (default 7). */
     upcoming: { input: z.object({ days: z.number().int().min(1).max(31).optional() }), output: z.array(upcomingDto), vault: false },
+    /**
+     * The rules that mention a record: a condition or an action param holds
+     * `ref` itself, or its id under the type's name (`project: "4"`,
+     * `projectId eq 4` for `project:4`). Rules that act on every record of
+     * a kind don't name it, so they aren't here.
+     */
+    about: { input: z.object({ ref: z.string().regex(/^[a-z][\w-]*:[^\s:]+$/i) }), output: z.array(ruleDto), vault: false },
   },
   commands: {
     save: { input: z.object({ id: z.number().optional(), ...ruleInput }), output: ruleDto, vault: false },
@@ -123,11 +138,15 @@ export const rulesContract = defineContract({
      */
     tick: { input: z.object({}), output: z.object({ fired: z.number() }), vault: false, serverOnly: true },
   },
+  components: {
+    /** The rules that mention one record, as flows with their latest runs, linking to the rules page. From `@hakeee/module-rules/web`. */
+    RecordRules: component<RecordRulesProps>(),
+  },
   pages: {
     /** The org's rules: write them from the catalog, switch them on and off, see their runs and what's coming. From `@hakeee/module-rules/web`. */
     rules: { path: "/rules", params: z.object({}) },
   },
   events: {
-    changed: { payload: z.object({}), live: true, invalidates: ["list", "runs", "upcoming"] },
+    changed: { payload: z.object({}), live: true, invalidates: ["list", "runs", "upcoming", "about"] },
   },
 });

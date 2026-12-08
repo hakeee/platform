@@ -99,6 +99,26 @@ export function matches(conditions: readonly Condition[], payload: unknown): boo
  * people); inside text, values become text (lists joined with commas).
  * Unknown placeholders stay as they are.
  */
+/**
+ * Whether a rule names a record: a condition or action param holds `ref`
+ * (`project:4`), or the bare id under the type's name: a param `project`
+ * with "4", a condition on `projectId` or `project.id` equal to 4.
+ */
+export function mentions(rule: { conditions: readonly Condition[]; actions: readonly RuleAction[] }, ref: string): boolean {
+  const [type, id] = [ref.slice(0, ref.indexOf(":")), ref.slice(ref.indexOf(":") + 1)];
+  const named = (key: string) => {
+    const last = key.split(".").slice(-2).join(".").toLowerCase();
+    const t = type.toLowerCase();
+    return last === t || last === `${t}id` || last === `${t}.id` || last.endsWith(`.${t}`) || last.endsWith(`.${t}id`);
+  };
+  const holds = (v: unknown, key: string): boolean =>
+    Array.isArray(v) ? v.some((x) => holds(x, key)) : v === ref || (named(key) && (typeof v === "string" || typeof v === "number") && String(v) === id);
+  return (
+    rule.conditions.some((c) => c.op !== "exists" && c.op !== "neq" && holds(c.value, c.path)) ||
+    rule.actions.some((a) => Object.entries(a.params).some(([k, v]) => holds(v, k)))
+  );
+}
+
 export function fill(params: Readonly<Record<string, unknown>>, payload: unknown): Record<string, unknown> {
   const text = (v: unknown) => (Array.isArray(v) ? v.join(", ") : typeof v === "object" && v !== null ? JSON.stringify(v) : String(v));
   const sub = (v: unknown): unknown => {
@@ -447,6 +467,14 @@ export function createRulesServer(options: RulesOptions) {
               .where(eq(rulesRule.orgId, orgOf(call)))
               .all()
               .map(toDto),
+          about: (call, { ref }) =>
+            db
+              .select()
+              .from(rulesRule)
+              .where(eq(rulesRule.orgId, orgOf(call)))
+              .all()
+              .map(toDto)
+              .filter((r) => mentions(r, ref)),
           runs: (call, { ruleId, limit = 100 }) => {
             ruleFor(call, ruleId);
             return db

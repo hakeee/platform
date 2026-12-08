@@ -1,7 +1,7 @@
 import { button, byLabel, click, mountWeb, submit, type, unmountWeb, until } from "@hakeee/testing/web";
 import { defineContract } from "@hakeee/module-host";
 import { defineServerModule } from "@hakeee/module-host/server";
-import { createWebHost, memoryHistory } from "@hakeee/module-host/web";
+import { createWebHost, memoryHistory, webModule, type PageProps } from "@hakeee/module-host/web";
 import { automateCommand, automationQuery, defineAutomation } from "@hakeee/module-kit/automation";
 import { createTestHost } from "@hakeee/testing";
 import { act } from "react";
@@ -59,12 +59,24 @@ const jobs = defineServerModule({
   },
 });
 
+// An app's client page showing the rules that name the client.
+const clientsContract = defineContract({
+  id: "clients",
+  version: 1,
+  pages: { detail: { path: "/clients/:id", params: z.object({ id: z.coerce.number() }) } },
+});
+const clients = webModule({ contract: clientsContract, requires: [rulesContract] });
+function ClientPage({ params }: PageProps<typeof clientsContract.pages.detail>) {
+  return <clients.Component of={rulesContract.components.RecordRules} record={`client:${params.id}`} title="Pravidla klienta" />;
+}
+const clientsWeb = clients.define({ pages: { detail: ClientPage } });
+
 let emailed: { to: string; text: string }[] = [];
 let failing = false;
 
 afterEach(unmountWeb);
 
-function setup(access?: (caller: { userId: number }, action: string) => boolean) {
+function setup(access?: (caller: { userId: number }, action: string) => boolean, path = "/rules") {
   emailed = [];
   notified = [];
   failing = false;
@@ -105,7 +117,14 @@ function setup(access?: (caller: { userId: number }, action: string) => boolean)
   );
   const rules = t.host.client(rulesContract);
   const documents = t.host.client(docsContract);
-  const web = mountWeb(t, { serve: [rulesContract], modules: [rulesWeb], path: "/rules", language: "cs", userId: 2, ...(access ? { access } : {}) });
+  const web = mountWeb(t, {
+    serve: [rulesContract],
+    modules: [rulesWeb, clientsWeb],
+    path,
+    language: "cs",
+    userId: 2,
+    ...(access ? { access } : {}),
+  });
   return { ...t, rules, documents, web };
 }
 
@@ -282,6 +301,66 @@ describe("rules page", () => {
     await until(() => expect(rule(saved.id).querySelectorAll("[data-run]")).toHaveLength(2));
     expect([...rule(saved.id).querySelectorAll("[data-run]")].map((r) => r.getAttribute("data-run"))).toEqual(["ok", "failed"]);
     expect(rule(saved.id).textContent).toContain("Poslední běhy: 1 hotovo, 1 selhalo, 0 přeskočeno");
+  });
+
+  it("maps the rules: picking an event lights up its rules and what they do", async () => {
+    const { rules, as, web } = setup();
+    const email = await rules.commands.save(as(2, 1), {
+      name: "E-mail klientovi",
+      trigger: "docs.attached",
+      conditions: [],
+      actions: [{ type: "email", params: { to: "x", text: "y" } }],
+    });
+    const notify = await rules.commands.save(as(2, 1), {
+      name: "Upozornit vlastníka",
+      trigger: "jobs.finished",
+      conditions: [],
+      actions: [{ type: "jobs.notify", params: { people: "{ownerId}" } }],
+    });
+    web.remount();
+    await until(() => expect(rule(email.id)).toBeTruthy());
+    await click(button("Mapa"));
+    const node = (step: string, key: string | number) => document.querySelector<HTMLElement>(`[data-map="${step}"][data-key="${key}"]`)!;
+    await until(() => expect(node("when", "docs.attached")).toBeTruthy());
+    expect(node("when", "docs.attached").textContent).toContain("1 pravidlo");
+    expect(node("then", "jobs.notify").textContent).toContain("Upozornit lidi");
+    expect(node("if", email.id).getAttribute("data-lit")).toBeNull();
+
+    await click(node("when", "jobs.finished"));
+    expect(node("if", notify.id).getAttribute("data-lit")).toBe("true");
+    expect(node("then", "jobs.notify").getAttribute("data-lit")).toBe("true");
+    expect(node("if", email.id).getAttribute("data-lit")).toBe("false");
+    expect(node("then", "email").getAttribute("data-lit")).toBe("false");
+
+    await click(node("then", "email"));
+    expect(node("when", "docs.attached").getAttribute("data-lit")).toBe("true");
+    expect(node("when", "jobs.finished").getAttribute("data-lit")).toBe("false");
+    await click(button("Zobrazit vše"));
+    expect(node("when", "jobs.finished").getAttribute("data-lit")).toBeNull();
+  });
+
+  it("shows the rules that name a record on its page", async () => {
+    const { rules, as, web } = setup(undefined, "/clients/4");
+    await until(() => expect(text()).toContain("Žádné pravidlo tento záznam nezmiňuje."));
+    const mine = await rules.commands.save(as(2, 1), {
+      name: "Smlouvy klienta 4",
+      trigger: "docs.attached",
+      conditions: [{ path: "ref", op: "eq", value: "client:4" }],
+      actions: [{ type: "email", params: { to: "x", text: "{name}" } }],
+    });
+    await rules.commands.save(as(2, 1), {
+      name: "Klient 5",
+      trigger: "docs.attached",
+      conditions: [{ path: "ref", op: "eq", value: "client:5" }],
+      actions: [{ type: "email", params: { to: "x", text: "y" } }],
+    });
+    web.remount();
+    await until(() => expect(rule(mine.id)).toBeTruthy());
+    expect(text()).toContain("Pravidla klienta");
+    expect(text()).not.toContain("Klient 5");
+    expect(rule(mine.id).querySelector('[data-step="when"]')?.textContent).toContain("Připojen dokument");
+    expect(rule(mine.id).querySelector('[data-step="then"]')?.textContent).toContain("Poslat e-mail");
+    expect(document.querySelector('a[href$="/rules"]')?.textContent).toBe("Všechna pravidla");
   });
 
   it("reads typed values as numbers, booleans and lists, and is translated completely", () => {

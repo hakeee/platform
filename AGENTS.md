@@ -42,7 +42,7 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   with an editable timeline by person, column or task; projects timeline; MyTasks), files (FilesPanel), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
   CalendarFeeds), push (PushToggle; ./sw for the app's service worker), rules (automation page: `automation: [contracts]`
   plus the app's own triggers and actions, schedules, date triggers, `{last.x}` chaining; rules shown as flows with a
-  run strip, "coming up"), ai (settings, assistant
+  run strip, "coming up" and a map of what starts what; RecordRules: the rules naming one record), ai (settings, assistant
   and prompts pages, DraftButton, AskKnowledge, Assistant: system prompts built in, from the app's tasks or written per org
   or person, records attached as context, answers refined in turns; `knowledge: [contracts]` and `context: [contracts]`
   read as the caller)
@@ -134,7 +134,7 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
   dependencies on the timeline; files uploads are
   base64 RPCs within `maxBytes` (no streaming); ai's DraftButton and Assistant wait for the whole answer (the `/ai/stream`
   route isn't used yet), and Assistant conversations live in the page only (not saved); membership attributes (orgs) are plain text fields; rule conditions compare typed text (no pickers for values),
-  and there's no map of an org's rules or panel of the rules that act on a record yet. Calendar links need
+  and RecordRules finds rules that name a record (`client:4`, or `project: "4"`), not ones that act on every record of a kind. Calendar links need
   `createWebHost({ publicUrl })`. Every module now peers on module-host `^0.3.0`, so they release after it.
 - Knowledge base: word search only (BM25 on five-letter stems). Embeddings from a local model (Ollama) would add
   paraphrase and cross-language matches; the section passages are the unit to embed, merged with BM25 by rank.

@@ -5,7 +5,7 @@ import { createTestHost } from "@hakeee/testing";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { rulesContract } from "./contract.js";
-import { createRulesServer, dueTimes, fill, matches } from "./server.js";
+import { createRulesServer, dueTimes, fill, matches, mentions } from "./server.js";
 
 // A stand-in for the files module, wired up by the app (`triggers`): "attach" emits `attached`.
 const docsContract = defineContract({
@@ -147,6 +147,22 @@ describe("conditions and placeholders", () => {
     });
   });
 
+  it("finds the records a rule names, as refs or ids under the type's name", () => {
+    const rule = (conditions: Parameters<typeof mentions>[0]["conditions"], params: Record<string, unknown> = {}) => ({
+      conditions,
+      actions: [{ type: "x", params }],
+    });
+    expect(mentions(rule([{ path: "ref", op: "eq", value: "client:4" }]), "client:4")).toBe(true);
+    expect(mentions(rule([{ path: "ref", op: "in", value: ["client:3", "client:4"] }]), "client:4")).toBe(true);
+    expect(mentions(rule([{ path: "ref", op: "neq", value: "client:4" }]), "client:4")).toBe(false);
+    expect(mentions(rule([{ path: "task.projectId", op: "eq", value: 4 }]), "project:4")).toBe(true);
+    expect(mentions(rule([{ path: "task.projectId", op: "eq", value: 4 }]), "client:4")).toBe(false);
+    expect(mentions(rule([], { project: "4", title: "Call" }), "project:4")).toBe(true);
+    expect(mentions(rule([], { about: "project:4" }), "project:4")).toBe(true);
+    expect(mentions(rule([], { about: "project:41", count: 4 }), "project:4")).toBe(false);
+    expect(mentions(rule([], { about: "{ref}" }), "project:4")).toBe(false);
+  });
+
   it("finds when schedules and date rules come due, in the time zone", () => {
     const from = Date.parse("2026-12-06T23:00:00Z"); // Monday 00:00 in Prague
     const to = from + 7 * 86_400_000;
@@ -220,6 +236,22 @@ describe("rules", () => {
       { key: "to", label: "to", kind: "text" },
       { key: "text", label: "text", kind: "text" },
     ]);
+  });
+
+  it("lists the rules that name a record, in the caller's org", async () => {
+    const { rules, as } = setup();
+    const save = (org: number, name: string, ref: string) =>
+      rules.commands.save(as(1, org), {
+        name,
+        trigger: "docs.attached",
+        conditions: [{ path: "ref", op: "eq", value: ref }],
+        actions: [{ type: "email", params: { to: "a@b.c", text: "{name}" } }],
+      });
+    await save(1, "Client 4", "client:4");
+    await save(1, "Client 5", "client:5");
+    await save(2, "Other org", "client:4");
+    expect((await rules.queries.about(as(1, 1), { ref: "client:4" })).map((r) => r.name)).toEqual(["Client 4"]);
+    await expect(rules.queries.about(as(1, 1), { ref: "nonsense" })).rejects.toThrow();
   });
 
   it("refuses unknown triggers and actions, and schedules without a time plan", async () => {

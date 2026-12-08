@@ -11,6 +11,7 @@ import { messagingContract } from "@hakeee/module-messaging/contract";
 import { notesContract } from "@hakeee/module-notes/contract";
 import { orgsContract } from "@hakeee/module-orgs/contract";
 import { pushContract } from "@hakeee/module-push/contract";
+import { rulesContract } from "@hakeee/module-rules/contract";
 import { snippetsContract } from "@hakeee/module-snippets/contract";
 import { tasksContract } from "@hakeee/module-tasks/contract";
 import {
@@ -42,7 +43,18 @@ import { GalleryPage } from "./gallery/Gallery.js";
 
 export const demo = webModule({
   contract: demoContract,
-  requires: [orgsContract, tasksContract, notesContract, filesContract, messagingContract, snippetsContract, aiContract, calendarContract, pushContract],
+  requires: [
+    orgsContract,
+    tasksContract,
+    notesContract,
+    filesContract,
+    messagingContract,
+    snippetsContract,
+    aiContract,
+    calendarContract,
+    pushContract,
+    rulesContract,
+  ],
 });
 
 export { CLIENTS } from "./clients.js";
@@ -157,6 +169,7 @@ function ClientPage({ params }: PageProps<typeof demoContract.pages.client>) {
           <TabsTrigger value="files">Files</TabsTrigger>
           <TabsTrigger value="emails">Emails</TabsTrigger>
           <TabsTrigger value="write">Write to them</TabsTrigger>
+          <TabsTrigger value="rules">Automation</TabsTrigger>
         </TabsList>
         <TabsContent value="notes" className="space-y-4 pt-4">
           <Code>{`<mod.Component of={notesContract.components.NotesPanel} target="${ref}" />`}</Code>
@@ -172,6 +185,10 @@ function ClientPage({ params }: PageProps<typeof demoContract.pages.client>) {
         </TabsContent>
         <TabsContent value="write" className="space-y-4 pt-4">
           <Writer client={client} />
+        </TabsContent>
+        <TabsContent value="rules" className="space-y-4 pt-4">
+          <Code>{`<mod.Component of={rulesContract.components.RecordRules} record="${ref}" />`}</Code>
+          <demo.Component of={rulesContract.components.RecordRules} record={ref} />
         </TabsContent>
       </Tabs>
     </main>

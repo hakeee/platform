@@ -357,6 +357,12 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
     actions: [{ type: "messaging.send", params: { template: "fileAdded", to: "office@praha.example", vars: "file = {name}", about: "{ref}" } }],
   });
   await rules.commands.save(owner, {
+    name: "Tell Hana about new notes on Anna",
+    trigger: "notes.added",
+    conditions: [{ path: "target", op: "eq", value: "client:1" }],
+    actions: [{ type: "push.notify", params: { people: ["1"], title: "A new note on Anna", body: "{text}" } }],
+  });
+  await rules.commands.save(owner, {
     name: "Tell Hana when a course task is done",
     trigger: "tasks.completed",
     conditions: [{ path: "projectId", op: "eq", value: course.id }],

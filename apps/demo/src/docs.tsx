@@ -158,10 +158,19 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
   {
     id: "rules",
     name: "@hakeee/module-rules",
-    what: "Automation: when an event happens and conditions hold, run the app's actions, as the org's automation account.",
-    pages: [{ page: rulesContract.pages.rules, label: "Automation" }],
-    components: [],
-    server: "createRulesServer({ triggers, actions, actorOf })",
+    what: "Automation: when a module's event happens (or on a schedule, or days before or after a record's date) and conditions hold, run the modules' and the app's actions, each able to use the one before's result, as the org's automation account. Rules show as flows with their latest runs, on a map of what starts what, and what's coming up.",
+    pages: [
+      { page: rulesContract.pages.rules, label: "Automation" },
+      { page: demoContract.pages.client, label: "On a client", params: { id: 1 } },
+    ],
+    components: [
+      {
+        name: "RecordRules",
+        what: "The rules that name one record (in a condition or an action), as flows with their latest runs.",
+        code: '<mod.Component of={rulesContract.components.RecordRules} record="client:1" />',
+      },
+    ],
+    server: "createRulesServer({ automation: [tasksContract, filesContract, …], actorOf, timeZone })",
   },
   {
     id: "ai",
