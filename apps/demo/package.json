@@ -21,6 +21,7 @@
     "@hakeee/module-bookings": "workspace:*",
     "@hakeee/module-calendar": "workspace:*",
     "@hakeee/module-fields": "workspace:*",
+    "@hakeee/module-time": "workspace:*",
     "@hakeee/module-files": "workspace:*",
     "@hakeee/module-forms": "workspace:*",
     "@hakeee/module-host": "workspace:*",

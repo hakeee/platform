@@ -7,6 +7,7 @@ import { billingContract } from "@hakeee/module-billing/contract";
 import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
 import { fieldsContract } from "@hakeee/module-fields/contract";
+import { timeContract } from "@hakeee/module-time/contract";
 import { formsContract } from "@hakeee/module-forms/contract";
 import { messagingContract } from "@hakeee/module-messaging/contract";
 import { orgsContract } from "@hakeee/module-orgs/contract";
@@ -256,6 +257,24 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
     ],
     server: "createSearchServer({ lookup: [clientsContract, tasksContract, snippetsContract, …] })",
     notes: ["Try it in the demo's header: type a client's, project's or page's name."],
+  },
+  {
+    id: "time",
+    name: "@hakeee/module-time",
+    what: "Time tracking: people log time on a day (1:30, 1.5 or 90m), optionally on any record, or run a timer that stops into an entry. Totals by person, record or day, and a CSV for payroll or invoicing. A source for rules (time logged; log time) and the assistant (hours on a record).",
+    pages: [{ page: timeContract.pages.week, label: "Time" }],
+    components: [
+      {
+        name: "RecordTime",
+        what: "Everyone's time on a record: total, entries, logging and the timer.",
+        code: '<mod.Component of={timeContract.components.RecordTime} about="client:4" />',
+      },
+    ],
+    server: 'createTimeServer({ access: { client: (call, ref, mode) => … }, timeZone: "Europe/Prague", personName: (id) => … })',
+    notes: [
+      "People see and change their own time; time:manageAll sees and changes everyone's and gets the team's totals and CSV.",
+      "Everyone who may see a record sees all the time on it. Erasing a client keeps the time (it's the staff's work) without the link or the note.",
+    ],
   },
   {
     id: "fields",

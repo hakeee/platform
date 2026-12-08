@@ -19,6 +19,7 @@ import { rulesWeb } from "@hakeee/module-rules/web";
 import { searchWeb } from "@hakeee/module-search/web";
 import { snippetsWeb } from "@hakeee/module-snippets/web";
 import { tasksWeb } from "@hakeee/module-tasks/web";
+import { timeWeb } from "@hakeee/module-time/web";
 import { ConfirmProvider, ToastProvider } from "@hakeee/ui";
 import { accessWeb } from "@hakeee/ui/access";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -35,6 +36,7 @@ const host = createWebHost({
     accessWeb,
     orgsWeb,
     tasksWeb,
+    timeWeb,
     bookingsWeb,
     notesWeb,
     filesWeb,

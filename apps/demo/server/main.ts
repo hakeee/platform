@@ -17,6 +17,8 @@ import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { createCalendarServer } from "@hakeee/module-calendar/server";
 import { createFieldsServer } from "@hakeee/module-fields/server";
 import { fieldsContract } from "@hakeee/module-fields/contract";
+import { createTimeServer } from "@hakeee/module-time/server";
+import { timeContract } from "@hakeee/module-time/contract";
 import { createFilesServer } from "@hakeee/module-files/server";
 import { createFormsServer } from "@hakeee/module-forms/server";
 import { formsContract } from "@hakeee/module-forms/contract";
@@ -242,6 +244,8 @@ const host = createServerHost({
         task: { label: { en: "Task", cs: "Úkol" }, access: anyClient.task },
       },
     }),
+    // Time on clients and tasks, a timer per person; the CSV names people.
+    createTimeServer({ timeZone: "Europe/Prague", access: anyClient, personName: (id) => PEOPLE.find((p) => p.id === id)?.name ?? `#${id}` }),
     // Invoices for clients: the customer's details come from the app's records.
     createBillingServer({
       access: anyClient,
@@ -297,6 +301,14 @@ const host = createServerHost({
           target: (p: { about: string | null }) => p.about,
           text: (p: { title: string; date: string }, lang) => `${lang === "cs" ? "Zrušeno" : "Cancelled"}: ${p.title}, ${p.date}`,
           actor: (p: { by: number }) => p.by,
+        },
+        {
+          contract: timeContract,
+          event: "logged",
+          target: (p: { about: string | null }) => p.about,
+          text: (p: { minutes: number; note: string }, lang) =>
+            `${lang === "cs" ? "Čas" : "Time"}: ${Math.floor(p.minutes / 60)}:${String(p.minutes % 60).padStart(2, "0")}${p.note ? `, ${p.note}` : ""}`,
+          actor: (p: { userId: number }) => p.userId,
         },
         {
           contract: fieldsContract,
@@ -434,6 +446,7 @@ const host = createServerHost({
         activityContract,
         billingContract,
         fieldsContract,
+        timeContract,
         filesContract,
         notesContract,
         messagingContract,
@@ -535,6 +548,7 @@ const host = createServerHost({
         tasksContract,
         bookingsContract,
         formsContract,
+        timeContract,
         filesContract,
         messagingContract,
         snippetsContract,

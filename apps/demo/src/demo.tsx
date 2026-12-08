@@ -10,6 +10,7 @@ import { billingContract } from "@hakeee/module-billing/contract";
 import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
 import { fieldsContract } from "@hakeee/module-fields/contract";
+import { timeContract } from "@hakeee/module-time/contract";
 import { filesContract } from "@hakeee/module-files/contract";
 import { formsContract } from "@hakeee/module-forms/contract";
 import { messagingContract } from "@hakeee/module-messaging/contract";
@@ -60,6 +61,7 @@ export const demo = webModule({
     billingContract,
     searchContract,
     fieldsContract,
+    timeContract,
     notesContract,
     filesContract,
     messagingContract,
@@ -200,6 +202,7 @@ function ClientPage({ params }: PageProps<typeof demoContract.pages.client>) {
           <TabsTrigger value="bookings">Bookings</TabsTrigger>
           <TabsTrigger value="forms">Forms</TabsTrigger>
           <TabsTrigger value="invoices">Invoices</TabsTrigger>
+          <TabsTrigger value="time">Time</TabsTrigger>
           <TabsTrigger value="files">Files</TabsTrigger>
           <TabsTrigger value="emails">Emails</TabsTrigger>
           <TabsTrigger value="write">Write to them</TabsTrigger>
@@ -232,6 +235,15 @@ function ClientPage({ params }: PageProps<typeof demoContract.pages.client>) {
           <p className="text-sm text-muted-foreground">
             Anna has a liability waiver waiting in her portal (Portal tab: send her a link, it's printed in the API's console). When she signs it, a rule
             notifies Hana and Tereza. Forms are built under Forms in the menu.
+          </p>
+        </TabsContent>
+        <TabsContent value="time" className="space-y-4 pt-4">
+          <Code>{`<mod.Component of={timeContract.components.RecordTime} about="${ref}" />
+// server: createTimeServer({ access, timeZone: "Europe/Prague", personName })`}</Code>
+          <demo.Component of={timeContract.components.RecordTime} about={ref} />
+          <p className="text-sm text-muted-foreground">
+            Everyone's time on the client, with a timer that stops into an entry. Each person's week, and the team's totals with a CSV for those who may manage
+            everyone's time, are under Time.
           </p>
         </TabsContent>
         <TabsContent value="invoices" className="space-y-4 pt-4">

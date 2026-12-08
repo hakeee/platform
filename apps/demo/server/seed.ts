@@ -9,6 +9,7 @@ import { billingContract } from "@hakeee/module-billing/contract";
 import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
 import { fieldsContract } from "@hakeee/module-fields/contract";
+import { timeContract } from "@hakeee/module-time/contract";
 import { filesContract } from "@hakeee/module-files/contract";
 import { formsContract } from "@hakeee/module-forms/contract";
 import { iamContract } from "@hakeee/module-host/iam";
@@ -623,6 +624,19 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
     ref: "client:1",
     values: { level: "Intermediate", member_since: "2024-03-14", newsletter: true, emergency: "Petr Malý, 777 123 456" },
   });
+
+  // --- time: Tereza's lessons and prep with Anna this week and last, Jan's admin; Tereza's timer runs ---
+  const time = host.client(timeContract);
+  for (const [user, offset, minutes, about, note, billable] of [
+    [3, -8, 60, "client:1", "Private lesson", true],
+    [3, -7, 30, "client:1", "Training plan", false],
+    [3, -1, 90, "client:1", "Private lesson + recall", true],
+    [3, 0, 45, "client:2", "Puppy class", true],
+    [2, -2, 120, null, "Course schedule", false],
+    [2, 0, 30, "client:1", "Call about the agility course", false],
+  ] as const)
+    await time.commands.log(as(user, 1), { date: day(offset), minutes, about, note, billable });
+  await time.commands.start(as(3, 1), { about: "client:2", note: "Puppy class prep" });
 
   // --- comments on Anna, one mentioning Jan (it lands in his bell) ---
   const activity = host.client(activityContract);
