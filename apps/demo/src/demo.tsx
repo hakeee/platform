@@ -8,6 +8,7 @@ import { aiContract } from "@hakeee/module-ai/contract";
 import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
 import { filesContract } from "@hakeee/module-files/contract";
+import { formsContract } from "@hakeee/module-forms/contract";
 import { messagingContract } from "@hakeee/module-messaging/contract";
 import { notesContract } from "@hakeee/module-notes/contract";
 import { orgsContract } from "@hakeee/module-orgs/contract";
@@ -49,6 +50,7 @@ export const demo = webModule({
     orgsContract,
     tasksContract,
     bookingsContract,
+    formsContract,
     notesContract,
     filesContract,
     messagingContract,
@@ -180,6 +182,7 @@ function ClientPage({ params }: PageProps<typeof demoContract.pages.client>) {
         <TabsList>
           <TabsTrigger value="notes">Notes</TabsTrigger>
           <TabsTrigger value="bookings">Bookings</TabsTrigger>
+          <TabsTrigger value="forms">Forms</TabsTrigger>
           <TabsTrigger value="files">Files</TabsTrigger>
           <TabsTrigger value="emails">Emails</TabsTrigger>
           <TabsTrigger value="write">Write to them</TabsTrigger>
@@ -195,6 +198,14 @@ function ClientPage({ params }: PageProps<typeof demoContract.pages.client>) {
           <demo.Component of={bookingsContract.components.RecordBookings} about={ref} defaultTitle={`Private lesson: ${client.name.split(" ")[0]}`} />
           <p className="text-sm text-muted-foreground">
             Bookings about a client show in their portal too. The whole week, by resource, is under Bookings in the menu.
+          </p>
+        </TabsContent>
+        <TabsContent value="forms" className="space-y-4 pt-4">
+          <Code>{`<mod.Component of={formsContract.components.RecordForms} about="${ref}" />`}</Code>
+          <demo.Component of={formsContract.components.RecordForms} about={ref} />
+          <p className="text-sm text-muted-foreground">
+            Anna has a liability waiver waiting in her portal (Portal tab: send her a link, it's printed in the API's console). When she signs it, a rule
+            notifies Hana and Tereza. Forms are built under Forms in the menu.
           </p>
         </TabsContent>
         <TabsContent value="files" className="space-y-4 pt-4">

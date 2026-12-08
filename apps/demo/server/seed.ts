@@ -7,6 +7,7 @@ import { aiContract } from "@hakeee/module-ai/contract";
 import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
 import { filesContract } from "@hakeee/module-files/contract";
+import { formsContract } from "@hakeee/module-forms/contract";
 import { iamContract } from "@hakeee/module-host/iam";
 import type { Iam } from "@hakeee/module-host/iam/server";
 import type { ServerHost } from "@hakeee/module-host/server";
@@ -394,6 +395,12 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
     actions: [{ type: "push.notify", params: { people: ["{bookedBy}"], title: "You got the {resource}", body: "{title} on {date} at {time} is confirmed." } }],
   });
   await rules.commands.save(owner, {
+    name: "Tell the trainers when a client signs a form in the portal",
+    trigger: "forms.submitted",
+    conditions: [{ path: "via", op: "eq", value: "portal" }],
+    actions: [{ type: "push.notify", params: { people: ["1", "3"], title: "{form} is back", body: "Signed by {signedBy}" } }],
+  });
+  await rules.commands.save(owner, {
     name: "Monday digest of the spring course",
     trigger: "rules.schedule",
     timing: { every: "week", days: [0], time: "08:00" },
@@ -495,6 +502,51 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
     open: { from: "08:00", to: "20:00", days: everyDay },
   });
   await bookings.commands.book(as(5, brno.id), { resourceId: brnoHall.id, date: day(3), time: "09:00", durationMinutes: 60, title: "Obedience", people: [5] });
+
+  // --- forms: an intake questionnaire filled in for Anna, a waiver waiting for her in the portal, and feedback ---
+  const forms = host.client(formsContract);
+  const intake = await forms.commands.saveForm(owner, {
+    name: "Intake questionnaire",
+    description: "Before the first lesson: so the trainer knows the dog.",
+    portal: true,
+    fields: [
+      { key: "dog", label: "Dog's name", kind: "text", required: true },
+      { key: "breed", label: "Breed", kind: "text" },
+      { key: "born", label: "Born", kind: "date" },
+      { key: "goals", label: "What to work on", kind: "multiChoice", choices: ["Recall", "Lead walking", "Calm at home", "Agility"], required: true },
+      { key: "worries", label: "Anything the trainer should know?", kind: "longText", help: "Fears, injuries, other dogs at home." },
+    ],
+  });
+  const waiver = await forms.commands.saveForm(owner, {
+    name: "Liability waiver",
+    description: "Please read and sign before the first lesson.",
+    portal: true,
+    fields: [
+      {
+        key: "terms",
+        label: "Terms",
+        kind: "info",
+        help: "Dogs stay on the lead outside the training area. The owner is responsible for the dog at all times.",
+      },
+      { key: "vaccinated", label: "My dog is vaccinated", kind: "yesNo", required: true },
+      { key: "photos", label: "Photos from lessons may go on the studio's website", kind: "yesNo" },
+      { key: "agree", label: "I've read and agree to the terms", kind: "yesNo", required: true },
+      { key: "sign", label: "Signature", kind: "signature", required: true },
+    ],
+  });
+  await forms.commands.saveForm(owner, {
+    name: "Lesson feedback",
+    fields: [
+      { key: "rating", label: "How was it?", kind: "choice", choices: ["Great", "Good", "Could be better"], required: true },
+      { key: "comment", label: "Anything to add?", kind: "longText" },
+    ],
+  });
+  await forms.commands.submit(as(3, 1), {
+    formId: intake.id,
+    about: "client:1",
+    answers: { dog: "Rex", breed: "Border collie", born: "2024-03-14", goals: ["Recall", "Agility"], worries: "Barks at bicycles." },
+  });
+  await forms.commands.request(as(3, 1), { formId: waiver.id, about: "client:1", due: day(5) });
 
   // --- notifications (the bell): what rules and the app sent, some already read ---
   const push = host.client(pushContract);

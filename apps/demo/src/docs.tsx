@@ -4,6 +4,7 @@ import { Link, useCan } from "@hakeee/module-host/web";
 import { aiContract } from "@hakeee/module-ai/contract";
 import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
+import { formsContract } from "@hakeee/module-forms/contract";
 import { messagingContract } from "@hakeee/module-messaging/contract";
 import { orgsContract } from "@hakeee/module-orgs/contract";
 import { portalContract } from "@hakeee/module-portal/contract";
@@ -170,6 +171,27 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
     notes: [
       "bookings:manageResources changes resources; bookings:manageAll changes anyone's booking (others change their own, or ones they're on).",
       "Bookings about a record the caller can't see show only as busy time.",
+    ],
+  },
+  {
+    id: "forms",
+    name: "@hakeee/module-forms",
+    what: "Forms people build themselves (intake questionnaires, consents and waivers, feedback): filled in by staff about a record, or by the client in the portal when asked. Signatures are the typed full name; each submission keeps its fields and a SHA-256 fingerprint, so later edits show. A source for rules, the assistant, the portal and pickers.",
+    pages: [
+      { page: formsContract.pages.forms, label: "Forms" },
+      { page: demoContract.pages.client, label: "On a client", params: { id: 1 } },
+    ],
+    components: [
+      {
+        name: "RecordForms",
+        what: "What was filled in about a record, filling one in, asking the client to in their portal.",
+        code: '<mod.Component of={formsContract.components.RecordForms} about="client:4" />',
+      },
+    ],
+    server: "createFormsServer({ access: { client: (call, ref, mode) => … } })",
+    notes: [
+      "forms:manage builds forms; forms:manageAll removes what was filled in.",
+      "Add formsContract to createPortalServer({ sources }) so clients see the forms they were asked to fill in.",
     ],
   },
   {

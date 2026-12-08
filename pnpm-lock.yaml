@@ -86,6 +86,9 @@ importers:
       '@hakeee/module-files':
         specifier: workspace:*
         version: link:../../modules/files
+      '@hakeee/module-forms':
+        specifier: workspace:*
+        version: link:../../modules/forms
       '@hakeee/module-host':
         specifier: workspace:*
         version: link:../../packages/module-host

@@ -24,6 +24,16 @@
       "types": "./src/server.ts",
       "development": "./src/server.ts",
       "default": "./dist/server.js"
+    },
+    "./strings": {
+      "types": "./src/strings.ts",
+      "development": "./src/strings.ts",
+      "default": "./dist/strings.js"
+    },
+    "./web": {
+      "types": "./src/web.tsx",
+      "development": "./src/web.tsx",
+      "default": "./dist/web.js"
     }
   },
   "files": [
@@ -54,6 +64,14 @@
       "./server": {
         "types": "./dist/server.d.ts",
         "default": "./dist/server.js"
+      },
+      "./strings": {
+        "types": "./dist/strings.d.ts",
+        "default": "./dist/strings.js"
+      },
+      "./web": {
+        "types": "./dist/web.d.ts",
+        "default": "./dist/web.js"
       }
     }
   },

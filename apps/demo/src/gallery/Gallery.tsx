@@ -101,6 +101,9 @@ import {
   type SwatchColor,
   AgendaList,
   AvailabilityGrid,
+  FormFields,
+  type FormFieldSpec,
+  type FormValues,
   DateNavigator,
   HATCH,
   Timeline,
@@ -122,6 +125,7 @@ const SECTIONS = [
   ["cards", "Card, StatTile, EmptyState"],
   ["forms", "Input, Textarea, Field, Label"],
   ["number", "NumberInput"],
+  ["formfields", "FormFields (forms as data)"],
   ["choices", "Checkbox, Select, SegmentedControl, ChoiceTile"],
   ["combobox", "Combobox"],
   ["dates", "DateRangePicker, MonthGrid"],
@@ -193,6 +197,7 @@ export function GalleryPage() {
       <Cards />
       <Forms />
       <Numbers />
+      <FormFieldsSection />
       <Choices />
       <ComboboxSection />
       <Dates />
@@ -622,6 +627,38 @@ function Numbers() {
           <Field label="Price">
             <NumberInput value={price} onValueChange={setPrice} min={0} suffix="Kč" />
           </Field>
+        </div>
+      </Example>
+    </Section>
+  );
+}
+
+const INTAKE: FormFieldSpec[] = [
+  { key: "intro", label: "Before the first lesson", kind: "info", help: "A few questions so the trainer knows your dog. Two minutes." },
+  { key: "dog", label: "Dog's name", kind: "text", required: true },
+  { key: "born", label: "Born", kind: "date" },
+  { key: "size", label: "Size", kind: "choice", choices: ["Small", "Medium", "Large"] },
+  { key: "goals", label: "What to work on", kind: "multiChoice", choices: ["Recall", "Lead walking", "Calm at home", "Agility"] },
+  { key: "photos", label: "Photos from lessons on our website?", kind: "yesNo" },
+  { key: "agree", label: "I've read and agree to the studio's terms", kind: "yesNo", required: true },
+  { key: "sign", label: "Signature", kind: "signature", required: true },
+];
+
+function FormFieldsSection() {
+  const [values, setValues] = useState<FormValues>({ dog: "Rex" });
+  return (
+    <Section
+      id="formfields"
+      title="FormFields"
+      intro="A form from data, for forms people build themselves (the forms module's builder, the portal's forms): each field's control by its kind. A required yes/no is a box to tick; a signature is the typed full name. @hakeee/module-kit/forms checks the answers the same way on the server."
+    >
+      <Example
+        code={`<FormFields fields={fields} values={values} onChange={setValues} errors={{ dog: "Please fill this in." }}
+  labels={{ required: "required", signHint: "Type your full name to sign.", choose: "Choose…", yes: "Yes", no: "No" }} />`}
+      >
+        <div className="grid gap-6 md:grid-cols-2">
+          <FormFields fields={INTAKE} values={values} onChange={setValues} errors={values.dog ? {} : { dog: "Please fill this in." }} />
+          <pre className="overflow-auto rounded-md bg-muted p-3 text-xs">{JSON.stringify(values, null, 2)}</pre>
         </div>
       </Example>
     </Section>
