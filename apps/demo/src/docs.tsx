@@ -6,6 +6,7 @@ import { calendarContract } from "@hakeee/module-calendar/contract";
 import { messagingContract } from "@hakeee/module-messaging/contract";
 import { orgsContract } from "@hakeee/module-orgs/contract";
 import { portalContract } from "@hakeee/module-portal/contract";
+import { pushContract } from "@hakeee/module-push/contract";
 import { rulesContract } from "@hakeee/module-rules/contract";
 import { snippetsContract } from "@hakeee/module-snippets/contract";
 import { tasksContract } from "@hakeee/module-tasks/contract";
@@ -150,11 +151,24 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
   {
     id: "push",
     name: "@hakeee/module-push",
-    what: "Web Push to the user's browsers; other modules and rules notify through it.",
-    pages: [{ page: demoContract.pages.settings, label: "Settings" }],
-    components: [{ name: "PushToggle", what: "Notifications on or off in this browser.", code: "<mod.Component of={pushContract.components.PushToggle} />" }],
-    server: 'createPushServer({ subject: "mailto:admin@example.com" })',
-    notes: ['In the service worker: import { handlePush } from "@hakeee/module-push/sw"; handlePush(self);'],
+    what: "Notifications: an in-app inbox per person and org, and Web Push to their browsers; other modules and rules notify through it.",
+    pages: [
+      { page: pushContract.pages.notifications, label: "Notifications" },
+      { page: demoContract.pages.settings, label: "Settings" },
+    ],
+    components: [
+      {
+        name: "NotificationBell",
+        what: "For the app's header: the unread count, the latest ones, mark all read, a link to the page.",
+        code: "<mod.Component of={pushContract.components.NotificationBell} />",
+      },
+      { name: "PushToggle", what: "Notifications on or off in this browser.", code: "<mod.Component of={pushContract.components.PushToggle} />" },
+    ],
+    server: 'createPushServer({ subject: "mailto:admin@example.com", keepReadDays: 90 })',
+    notes: [
+      "notify(caller, { userIds, title, body, url }) keeps it in their inboxes in the caller's org (inbox: false for push only) and pushes to their browsers.",
+      'In the service worker: import { handlePush } from "@hakeee/module-push/sw"; handlePush(self);',
+    ],
   },
   {
     id: "rules",

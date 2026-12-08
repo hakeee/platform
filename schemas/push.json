@@ -1,6 +1,6 @@
 {
   "id": "push",
-  "version": 2,
+  "version": 3,
   "actions": [],
   "operations": {
     "publicKey": {
@@ -47,6 +47,96 @@
         },
         "required": [
           "devices"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "inbox": {
+      "kind": "query",
+      "path": "/push/rpc/inbox",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "limit": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "before": {
+            "type": "number"
+          },
+          "unread": {
+            "type": "boolean"
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "number"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "tag": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "createdAt": {
+                  "type": "number"
+                },
+                "readAt": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "body",
+                "url",
+                "tag",
+                "createdAt",
+                "readAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "unread": {
+            "type": "number"
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "unread",
+          "more"
         ],
         "additionalProperties": false
       }
@@ -425,6 +515,9 @@
           "tag": {
             "type": "string",
             "maxLength": 60
+          },
+          "inbox": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -451,6 +544,114 @@
           "sent",
           "removed",
           "failed"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "markRead": {
+      "kind": "command",
+      "path": "/push/rpc/markRead",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ids": {
+                "minItems": 1,
+                "maxItems": 200,
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            },
+            "required": [
+              "ids"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "all": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "all"
+            ]
+          }
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "unread": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "unread"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "remove": {
+      "kind": "command",
+      "path": "/push/rpc/remove",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ids": {
+                "minItems": 1,
+                "maxItems": 200,
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            },
+            "required": [
+              "ids"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "read": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "read"
+            ]
+          }
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "number"
+          },
+          "unread": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "removed",
+          "unread"
         ],
         "additionalProperties": false
       }
@@ -513,5 +714,14 @@
       }
     }
   },
-  "events": {}
+  "events": {
+    "inboxChanged": {
+      "live": true,
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      }
+    }
+  }
 }

@@ -1,3 +1,4 @@
+import { defineServerModule, type ServerContext } from "@hakeee/module-host/server";
 import { createTestHost } from "@hakeee/testing";
 import { describe, expect, it } from "vitest";
 import { pushContract } from "./contract.js";
@@ -73,5 +74,80 @@ describe("push for rules", () => {
     });
     expect(result).toEqual({ sent: 1 });
     expect(JSON.parse(sent.at(-1)!.payload)).toEqual({ title: "Task overdue", body: "Book the hall" });
+  });
+});
+
+describe("the inbox", () => {
+  it("keeps what notify sent per person and org, unread until marked, removable", async () => {
+    const { push, as } = setup();
+    // No browser subscribed: it's still in the inbox.
+    expect(await push.commands.notify(as(1, 1), { userIds: [2, 3, 2], title: "Lesson moved", body: "To 10:00", url: "/lessons/4" })).toEqual({
+      sent: 0,
+      removed: 0,
+      failed: 0,
+    });
+    await push.commands.notify(as(1, 1), { userIds: [2], title: "Second", body: "" });
+    await push.commands.notify(as(1, 2), { userIds: [2], title: "Other studio", body: "" });
+    await push.commands.notify(as(1, 1), { userIds: [2], title: "Browser only", body: "", inbox: false });
+
+    const inbox = await push.queries.inbox(as(2, 1), {});
+    expect(inbox.unread).toBe(2);
+    expect(inbox.items.map((i) => [i.title, i.url, i.readAt])).toEqual([
+      ["Second", null, null],
+      ["Lesson moved", "/lessons/4", null],
+    ]);
+    expect((await push.queries.inbox(as(2, 2), {})).items.map((i) => i.title)).toEqual(["Other studio"]);
+    expect((await push.queries.inbox(as(3, 1), {})).unread).toBe(1);
+    expect((await push.queries.inbox(as(2, 1), { limit: 1 })).more).toBe(true);
+
+    // Someone else's ids do nothing.
+    const [second, first] = inbox.items;
+    expect(await push.commands.markRead(as(3, 1), { ids: [second!.id] })).toEqual({ unread: 1 });
+    expect(await push.commands.markRead(as(2, 1), { ids: [second!.id] })).toEqual({ unread: 1 });
+    expect((await push.queries.inbox(as(2, 1), { unread: true })).items.map((i) => i.id)).toEqual([first!.id]);
+    expect(await push.commands.remove(as(2, 1), { read: true })).toEqual({ removed: 1, unread: 1 });
+    expect(await push.commands.markRead(as(2, 1), { all: true })).toEqual({ unread: 0 });
+    expect(await push.commands.remove(as(2, 1), { ids: [first!.id] })).toEqual({ removed: 1, unread: 0 });
+    expect((await push.queries.inbox(as(2, 1), {})).items).toEqual([]);
+    expect((await push.queries.inbox(as(2, 2), {})).unread).toBe(1);
+  });
+
+  it("drops read notifications past keepReadDays when new ones come", async () => {
+    let clock = 0;
+    const t = createTestHost([
+      createPushServer({ subject: "mailto:a@example.com", sender: () => ({ send: async () => {} }), now: () => clock, keepReadDays: 1 }),
+    ]);
+    const push = t.host.client(pushContract);
+    await push.commands.notify(t.as(1), { userIds: [2], title: "Old, read", body: "" });
+    await push.commands.notify(t.as(1), { userIds: [2], title: "Old, unread", body: "" });
+    const old = (await push.queries.inbox(t.as(2), {})).items.find((i) => i.title === "Old, read")!;
+    await push.commands.markRead(t.as(2), { ids: [old.id] });
+    clock = 2 * 86_400_000;
+    await push.commands.notify(t.as(1), { userIds: [2], title: "New", body: "" });
+    expect((await push.queries.inbox(t.as(2), {})).items.map((i) => i.title)).toEqual(["New", "Old, unread"]);
+  });
+
+  it("files rules' notifications under the rule's org", async () => {
+    const { push, as } = setup();
+    await push.commands.automate(as(9, 2), { action: "notify", params: { people: "3", title: "Overdue", body: "" }, payload: {}, language: "en", ruleId: 1 });
+    expect((await push.queries.inbox(as(3, 2), {})).items.map((i) => i.title)).toEqual(["Overdue"]);
+    expect((await push.queries.inbox(as(3, 1), {})).items).toEqual([]);
+  });
+});
+
+describe("push privacy", () => {
+  it("exports and erases a person's devices and notifications", async () => {
+    // biome-ignore lint: any contract
+    let privacy: ServerContext<any, any, any>["privacy"];
+    const coordinator = defineServerModule({ id: "coord", setup: (ctx) => void (privacy = ctx.privacy) });
+    const t = createTestHost([createPushServer({ subject: "mailto:a@example.com", sender: () => ({ send: async () => {} }), now: () => 5 }), coordinator]);
+    const push = t.host.client(pushContract);
+    await push.commands.subscribe(t.as(2), { endpoint: "https://fcm.googleapis.com/p", keys });
+    await push.commands.notify(t.as(1, 1), { userIds: [2], title: "Hi", body: "There" });
+    expect(await privacy!.run("export", t.as(1), "user", 2)).toEqual([
+      { module: "push", result: { pushDevices: 1, notifications: [{ title: "Hi", body: "There", url: null, createdAt: 5, readAt: null }] } },
+    ]);
+    expect(await privacy!.run("erase", t.as(1), "user", 2)).toEqual([{ module: "push", result: { removed: 1, notifications: 1 } }]);
+    expect(await privacy!.run("export", t.as(1), "user", 2)).toEqual([]);
   });
 });

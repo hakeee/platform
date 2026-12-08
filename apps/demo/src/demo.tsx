@@ -3,7 +3,7 @@
  * way a real app's pages would (a client record with notes, files, emails and
  * an editor with snippets and AI), next to the ui gallery and the docs.
  */
-import { Link, PersonName, useMe, webModule, type PageProps } from "@hakeee/module-host/web";
+import { Link, PersonName, useMe, usePeople, webModule, type PageProps } from "@hakeee/module-host/web";
 import { aiContract } from "@hakeee/module-ai/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
 import { filesContract } from "@hakeee/module-files/contract";
@@ -74,7 +74,7 @@ function HomePage() {
       title: "A client record",
       text: "One app page composed from module components: notes, files, emails, snippets and AI drafts.",
     },
-    { to: demoContract.pages.settings, title: "Settings", text: "Notifications in this browser and calendar subscriptions." },
+    { to: demoContract.pages.settings, title: "Settings", text: "Notifications: the bell, the inbox, this browser's push; calendar subscriptions." },
   ] as const;
   return (
     <main className="space-y-8">
@@ -252,30 +252,70 @@ function Writer({ client }: { client: (typeof CLIENTS)[number] }) {
 function SettingsPage() {
   const tasks = demo.useModule(tasksContract);
   const projects = tasks.queries.projects.useQuery({});
+  const push = demo.useModule(pushContract);
+  const people = usePeople() ?? [];
+  const me = useMe();
   const [sent, setSent] = useState<string | null>(null);
+  const [to, setTo] = useState<number | undefined>(undefined);
   const project = projects.data?.[0];
+  const send = async (target: number | undefined) => {
+    const result = (await (await fetch(`/demo-api/notify-me${target ? `?to=${target}` : ""}`, { method: "POST" })).json()) as { sent: number };
+    await push.queries.inbox.invalidate();
+    const whose = target && target !== me ? `${people.find((p) => p.id === target)?.name ?? "Their"}'s inbox` : "your inbox (the bell at the top)";
+    setSent(`In ${whose}; pushed to ${result.sent} browser(s).`);
+  };
   return (
     <main className="space-y-10">
       <h1 className="text-2xl font-semibold">Settings</h1>
       <section className="space-y-3">
+        <h2 className="text-lg font-semibold">Notifications in the app</h2>
+        <p className="text-sm text-muted-foreground">
+          Everything push.notify sends, from the app or a rule's "Notify people" action, also lands in the person's inbox in the current studio, whether or not
+          a browser is subscribed. The bell sits in this demo's header; its panel links to the full page. Other people's bells look for new ones every 30
+          seconds and when the tab gets focus. Petr (viewer) may read his but not mark them read.
+        </p>
+        <Code>{`<mod.Component of={pushContract.components.NotificationBell} />          // the header: unread count, latest, mark all read
+<Link to={pushContract.pages.notifications}>Notifications</Link>            // the page: filter, mark, remove, older ones
+// server: push.commands.notify(caller, { userIds, title, body, url: "/lessons/4" })  (inbox: false for push only)`}</Code>
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border p-3">
+          <span className="text-sm text-muted-foreground">Here, as a stand-alone bell:</span>
+          <demo.Component of={pushContract.components.NotificationBell} limit={5} />
+          <Link to={pushContract.pages.notifications} className="text-sm underline">
+            All notifications
+          </Link>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="secondary" size="sm" onClick={() => void send(undefined)}>
+            Send me a test notification
+          </Button>
+          <select
+            aria-label="Send to a colleague"
+            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+            value={to ?? ""}
+            onChange={(e) => setTo(e.target.value ? Number(e.target.value) : undefined)}
+          >
+            <option value="">A colleague…</option>
+            {people
+              .filter((p) => p.id !== me)
+              .map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+          </select>
+          <Button variant="secondary" size="sm" disabled={!to} onClick={() => void send(to)}>
+            Send to them
+          </Button>
+          {sent && <span className="text-sm text-muted-foreground">{sent}</span>}
+        </div>
+      </section>
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold">Notifications in this browser</h2>
         <Code>{`<mod.Component of={pushContract.components.PushToggle} description="…" />`}</Code>
         <demo.Component
           of={pushContract.components.PushToggle}
           description="Reminders and news from your rules (see Automation). The demo's service worker is public/sw.js."
         />
-        <div className="flex items-center gap-3">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={async () => {
-              const result = (await (await fetch("/demo-api/notify-me", { method: "POST" })).json()) as { sent: number };
-              setSent(result.sent ? `Sent to ${result.sent} browser(s).` : "No browser of yours is subscribed yet: turn notifications on first.");
-            }}
-          >
-            Send me a test notification
-          </Button>
-          {sent && <span className="text-sm text-muted-foreground">{sent}</span>}
-        </div>
       </section>
       {project && (
         <section className="space-y-3">

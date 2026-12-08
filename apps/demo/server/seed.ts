@@ -12,6 +12,7 @@ import type { ServerHost } from "@hakeee/module-host/server";
 import { messagingContract } from "@hakeee/module-messaging/contract";
 import { notesContract } from "@hakeee/module-notes/contract";
 import { orgsContract } from "@hakeee/module-orgs/contract";
+import { pushContract } from "@hakeee/module-push/contract";
 import { rulesContract } from "@hakeee/module-rules/contract";
 import type { Block } from "@hakeee/module-snippets/blocks";
 import { snippetsContract } from "@hakeee/module-snippets/contract";
@@ -433,4 +434,15 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
     scope: "mine",
     knowledge: true,
   });
+
+  // --- notifications (the bell): what rules and the app sent, some already read ---
+  const push = host.client(pushContract);
+  const notify = (orgId: number, userIds: number[], title: string, body: string, url?: string) =>
+    push.commands.notify(as(1, orgId), { userIds, title, body, ...(url ? { url } : {}) });
+  await notify(praha.id, [1, 2, 3, 4], "Welcome to Studio Praha", "Notifications from the app and its rules land here.", "/demo/settings");
+  await push.commands.markRead(as(1, praha.id), { all: true });
+  await notify(praha.id, [1, 3], "A task is done", "Book the hall for the seminar in Seminars", "/tasks");
+  await notify(praha.id, [1, 2], "A new note on Anna", "Recall is much better; practise the stay at home.", "/demo/clients/1");
+  await notify(praha.id, [1, 2, 3], "Overdue: Order new agility tunnels", "It was due two days ago.");
+  await notify(brno.id, [1, 5], "Welcome to Studio Brno", "Each studio has its own notifications: switch the studio at the top.");
 }

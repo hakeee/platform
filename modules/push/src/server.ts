@@ -1,13 +1,14 @@
 import { OperationError } from "@hakeee/module-host";
 import { defineServerModule, type Caller } from "@hakeee/module-host/server";
 import { defineAutomation, type Label } from "@hakeee/module-kit/automation";
-import { and, eq, inArray } from "drizzle-orm";
+import { defaultOrgOf } from "@hakeee/module-kit";
+import { and, count, desc, eq, inArray, isNotNull, isNull, lt, type SQL } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { generateVAPIDKeys, sendNotification } from "web-push";
 import { pushContract } from "./contract.js";
 import * as schema from "./schema.js";
 
-const { pushVapid, pushSubscription } = schema;
+const { pushVapid, pushSubscription, pushNotification } = schema;
 
 /**
  * The push services browsers use (Chrome/Edge via FCM, Firefox, Safari, Windows). The server posts to the
@@ -38,10 +39,14 @@ export interface PushOptions {
   /** For tests: replaces web-push. */
   sender?: (keys: { publicKey: string; privateKey: string }) => PushSender;
   now?: () => number;
+  /** Days a read notification stays in the inbox; default 90. Unread ones stay until read or removed. */
+  keepReadDays?: number;
 }
 
 export function createPushServer(options: PushOptions) {
   const now = options.now ?? Date.now;
+  const orgOf = defaultOrgOf;
+  const keepReadMs = (options.keepReadDays ?? 90) * 86_400_000;
   return defineServerModule({
     contract: pushContract,
     schema,
@@ -63,9 +68,9 @@ export function createPushServer(options: PushOptions) {
               { key: "url", label: L("Link (a path in the app)", "Odkaz (cesta v aplikaci)"), kind: "text" },
             ],
             returns: [{ path: "sent", label: L("Browsers reached", "Zasažené prohlížeče"), kind: "number" }],
-            run: async (_call, p) => {
+            run: async (call, p) => {
               const url = typeof p.url === "string" && p.url.startsWith("/") ? p.url : undefined;
-              const result = await notify({
+              const result = await notify(call, {
                 userIds: (p.people as number[]).slice(0, 1000),
                 title: String(p.title).slice(0, 120),
                 body: String(p.body ?? "").slice(0, 500),
@@ -103,9 +108,36 @@ export function createPushServer(options: PushOptions) {
       };
       const devices = (userId: number) => db.select({ id: pushSubscription.id }).from(pushSubscription).where(eq(pushSubscription.userId, userId)).all().length;
 
+      const mineIn = (call: Caller): SQL => and(eq(pushNotification.userId, call.userId), eq(pushNotification.orgId, orgOf(call)))!;
+      const unread = (call: Caller) =>
+        db
+          .select({ n: count() })
+          .from(pushNotification)
+          .where(and(mineIn(call), isNull(pushNotification.readAt)))
+          .get()!.n;
+      const changed = (call: Caller) => ctx.emit(call, "inboxChanged", {});
+
       ctx.privacy.handle("user", {
-        export: (_call, userId) => (devices(userId) ? { pushDevices: devices(userId) } : undefined),
-        erase: (_call, userId) => ({ removed: db.delete(pushSubscription).where(eq(pushSubscription.userId, userId)).run().changes }),
+        export: (_call, userId) => {
+          const notifications = db
+            .select({
+              title: pushNotification.title,
+              body: pushNotification.body,
+              url: pushNotification.url,
+              createdAt: pushNotification.createdAt,
+              readAt: pushNotification.readAt,
+            })
+            .from(pushNotification)
+            .where(eq(pushNotification.userId, userId))
+            .orderBy(pushNotification.id)
+            .all();
+          if (!devices(userId) && !notifications.length) return undefined;
+          return { pushDevices: devices(userId), notifications };
+        },
+        erase: (_call, userId) => ({
+          removed: db.delete(pushSubscription).where(eq(pushSubscription.userId, userId)).run().changes,
+          notifications: db.delete(pushNotification).where(eq(pushNotification.userId, userId)).run().changes,
+        }),
       });
 
       return {
@@ -113,6 +145,22 @@ export function createPushServer(options: PushOptions) {
           automation: automation.catalog,
           publicKey: () => ({ key: ready().keys.publicKey }),
           mine: (call) => ({ devices: devices(call.userId) }),
+          inbox: (call, { limit, before, unread: onlyUnread }) => {
+            const rows = db
+              .select()
+              .from(pushNotification)
+              .where(
+                and(mineIn(call), before !== undefined ? lt(pushNotification.id, before) : undefined, onlyUnread ? isNull(pushNotification.readAt) : undefined),
+              )
+              .orderBy(desc(pushNotification.id))
+              .limit(limit + 1)
+              .all();
+            return {
+              items: rows.slice(0, limit).map(({ id, title, body, url, tag, createdAt, readAt }) => ({ id, title, body, url, tag, createdAt, readAt })),
+              unread: unread(call),
+              more: rows.length > limit,
+            };
+          },
         },
         commands: {
           subscribe: (call, { endpoint, keys: k }) => {
@@ -130,11 +178,46 @@ export function createPushServer(options: PushOptions) {
               .run();
             return { devices: devices(call.userId) };
           },
+          markRead: async (call, input) => {
+            const which = "ids" in input ? inArray(pushNotification.id, input.ids) : undefined;
+            const changes = db
+              .update(pushNotification)
+              .set({ readAt: now() })
+              .where(and(mineIn(call), isNull(pushNotification.readAt), which))
+              .run().changes;
+            if (changes) await changed(call);
+            return { unread: unread(call) };
+          },
+          remove: async (call, input) => {
+            const which = "ids" in input ? inArray(pushNotification.id, input.ids) : isNotNull(pushNotification.readAt);
+            const removed = db
+              .delete(pushNotification)
+              .where(and(mineIn(call), which))
+              .run().changes;
+            if (removed) await changed(call);
+            return { removed, unread: unread(call) };
+          },
           automate: automation.automate,
-          notify: (_call, input) => notify(input),
+          notify: (call, input) => notify(call, input),
         },
       };
-      async function notify({ userIds, title, body, url, tag }: { userIds: number[]; title: string; body: string; url?: string; tag?: string }) {
+      async function notify(
+        call: Caller,
+        { userIds, title, body, url, tag, inbox = true }: { userIds: number[]; title: string; body: string; url?: string; tag?: string; inbox?: boolean },
+      ) {
+        if (inbox) {
+          const at = now();
+          const orgId = orgOf(call);
+          const people = [...new Set(userIds)];
+          // Read notifications past their time go when new ones come, so the inbox doesn't grow forever.
+          db.delete(pushNotification)
+            .where(and(inArray(pushNotification.userId, people), lt(pushNotification.readAt, at - keepReadMs)))
+            .run();
+          db.insert(pushNotification)
+            .values(people.map((userId) => ({ orgId, userId, title, body, url: url ?? null, tag: tag ?? null, createdAt: at })))
+            .run();
+          if (people.includes(call.userId)) await changed(call);
+        }
         const { sender } = ready();
         const subs = db.select().from(pushSubscription).where(inArray(pushSubscription.userId, userIds)).all();
         const payload = JSON.stringify({ title, body, ...(url ? { url } : {}), ...(tag ? { tag } : {}) });

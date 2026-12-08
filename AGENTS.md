@@ -46,7 +46,8 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   orgs (orgs pages, OrgSwitcher), snippets (the team's pages: tree, blocks, links/backlinks, favourites, per-org and
   shared libraries, a knowledge source; SnippetPicker), notes (NotesPanel; a context source), tasks (projects, boards
   with an editable timeline by person, column or task; projects timeline; MyTasks), files (FilesPanel), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
-  CalendarFeeds), push (PushToggle; ./sw for the app's service worker), rules (automation page: `automation: [contracts]`
+  CalendarFeeds), push (an inbox per person and org of what `notify` sent: NotificationBell for the header, a
+  notifications page; PushToggle; ./sw for the app's service worker), rules (automation page: `automation: [contracts]`
   plus the app's own triggers (events, or dates on its records) and actions, schedules, date triggers, `{last.x}` chaining; rules shown as flows with a
   run strip, "coming up" and a map of what starts what; RecordRules: the rules naming one record; records picked by searching the modules' `lookup`; typing `{` in a text param offers the values available there,
   and a rule using one that won't be there is refused, src/placeholders.ts), portal (clients, who aren't users, get a

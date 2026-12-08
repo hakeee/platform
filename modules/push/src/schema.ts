@@ -20,3 +20,23 @@ export const pushSubscription = sqliteTable(
   },
   (t) => [index("push_subscription_user_idx").on(t.userId)],
 );
+
+/**
+ * The in-app inbox: what `notify` sent, kept per person and org so the app can show it (`NotificationBell`,
+ * the notifications page) whether or not a browser was subscribed.
+ */
+export const pushNotification = sqliteTable(
+  "push_notification",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    orgId: integer("org_id").notNull(),
+    userId: integer("user_id").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    url: text("url"),
+    tag: text("tag"),
+    createdAt: integer("created_at").notNull(),
+    readAt: integer("read_at"),
+  },
+  (t) => [index("push_notification_user_idx").on(t.userId, t.orgId, t.createdAt)],
+);

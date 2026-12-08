@@ -403,14 +403,20 @@ await app.register(import("@fastify/websocket"));
 await app.register(host.routes, { prefix: "/m" });
 await app.register(host.publicRoutes, { prefix: "/p" });
 
-/** Demo-only: who's who, and a push to yourself (push.notify is server-only). */
+/** Demo-only: who's who, and a notification to yourself or a colleague (push.notify is server-only). */
 app.get("/demo/people", async () => PEOPLE.map(({ id, name, title }) => ({ id, name, title, orgs: orgsOf([id]).get(id) ?? [] })));
 app.post("/demo/notify-me", async (request) => {
   const userId = userOf(request);
-  const caller: Caller = { userId, sessionId: sessionOf(userId) };
-  return host
-    .client(pushContract)
-    .commands.notify(caller, { userIds: [userId], title: "Hello from the demo", body: "Push notifications work in this browser.", url: "/demo/settings" });
+  const org = Number(cookie(request, "demo_org"));
+  const caller: Caller = { userId, sessionId: sessionOf(userId), ...(org && memberOf(userId, org) ? { orgId: org } : {}) };
+  const to = Number((request.query as { to?: string }).to ?? userId);
+  const sender = PEOPLE.find((p) => p.id === userId)!.name;
+  return host.client(pushContract).commands.notify(caller, {
+    userIds: [PEOPLE.some((p) => p.id === to) ? to : userId],
+    title: to === userId ? "Hello from the demo" : `${sender} says hello`,
+    body: to === userId ? "This is in your inbox (the bell), and in your browsers if notifications are on." : "Sent from the demo's Settings page.",
+    url: "/demo/settings",
+  });
 });
 
 host.jobs.start({ pollMs: 1000 });

@@ -1,5 +1,6 @@
 import { languages as languageInfo } from "@hakeee/i18n";
 import { orgsContract } from "@hakeee/module-orgs/contract";
+import { pushContract } from "@hakeee/module-push/contract";
 import { RouterOutlet, useMe, useNav, useNavigateHref } from "@hakeee/module-host/web";
 import { cn, PaletteSelect, ThemeToggle } from "@hakeee/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -89,6 +90,7 @@ export function Shell({ language, languages, onLanguage }: { language: string; l
             </select>
           </label>
           {me !== undefined && <demo.Component of={orgsContract.components.OrgSwitcher} current={identity.orgId} onSwitch={identity.switchOrg} />}
+          {me !== undefined && <demo.Component of={pushContract.components.NotificationBell} />}
           <select aria-label="Language" className={selectClass} value={language} onChange={(e) => onLanguage(e.target.value)}>
             {languageInfo(languages).map((l) => (
               <option key={l.code} value={l.code}>

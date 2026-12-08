@@ -12,7 +12,16 @@ import { keyBytes, pushWeb } from "./web.js";
 // An app's settings page with the switch on it.
 const settingsContract = defineContract({ id: "settings", version: 1, pages: { home: { path: "/settings", params: z.object({}) } } });
 const settings = webModule({ contract: settingsContract, requires: [pushContract] });
-const settingsWeb = settings.define({ pages: { home: () => <settings.Component of={pushContract.components.PushToggle} description="Připomínky lekcí." /> } });
+const settingsWeb = settings.define({
+  pages: {
+    home: () => (
+      <>
+        <settings.Component of={pushContract.components.NotificationBell} pollMs={0} />
+        <settings.Component of={pushContract.components.PushToggle} description="Připomínky lekcí." />
+      </>
+    ),
+  },
+});
 
 /** A browser with a service worker and push: what the page's code sees. */
 function fakeBrowser({
@@ -109,6 +118,42 @@ describe("PushToggle", () => {
   it("is translated completely", () => {
     const host = createWebHost({ modules: [pushWeb], baseUrl: "/m", history: memoryHistory("/") });
     expect(host.missingStrings(["en", "cs"])).toEqual({});
+  });
+});
+
+describe("the inbox", () => {
+  it("counts unread on the bell, lists them, opens one in the app and marks all read", async () => {
+    const { push, as, mount } = setup();
+    await push.commands.notify(as(1, 1), { userIds: [2], title: "Lekce přesunuta", body: "Na 10:00", url: "/notifications" });
+    await push.commands.notify(as(1, 1), { userIds: [2], title: "Nový úkol", body: "" });
+    mount();
+    const bell = await until(() => button("Oznámení, 2 nepřečtená"));
+    await click(bell);
+    await until(() => expect(text()).toContain("Lekce přesunuta"));
+    expect(text()).toContain("Na 10:00");
+
+    // Opening the one with a link marks it read and goes to the notifications page.
+    const link = Array.from(document.querySelectorAll("a")).find((a) => a.textContent?.includes("Lekce přesunuta"))!;
+    await click(link);
+    await until(() => expect(document.querySelector("h1")?.textContent).toBe("Oznámení"));
+    await until(async () => expect((await push.queries.inbox(as(2, 1), {})).unread).toBe(1));
+
+    await click(
+      await until(() => {
+        const markAll = button("Označit vše jako přečtené");
+        expect(markAll.disabled).toBe(false);
+        return markAll;
+      }),
+    );
+    await until(async () => expect((await push.queries.inbox(as(2, 1), {})).unread).toBe(0));
+    await click(
+      await until(() => {
+        const removeRead = button("Odstranit přečtená");
+        expect(removeRead.disabled).toBe(false);
+        return removeRead;
+      }),
+    );
+    await until(() => expect(text()).toContain("Nic nového."));
   });
 });
 
