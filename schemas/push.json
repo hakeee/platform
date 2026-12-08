@@ -1,6 +1,6 @@
 {
   "id": "push",
-  "version": 3,
+  "version": 4,
   "actions": [],
   "operations": {
     "publicKey": {
@@ -23,6 +23,99 @@
         },
         "required": [
           "key"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "preferences": {
+      "kind": "query",
+      "path": "/push/rpc/preferences",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "maxLength": 5
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "kinds": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "inbox": {
+                  "type": "boolean"
+                },
+                "push": {
+                  "type": "boolean"
+                },
+                "email": {
+                  "type": "boolean"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "inbox",
+                "push",
+                "email",
+                "key",
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "emailAvailable": {
+            "type": "boolean"
+          },
+          "quiet": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  },
+                  "to": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  },
+                  "timeZone": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  }
+                },
+                "required": [
+                  "from",
+                  "to",
+                  "timeZone"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kinds",
+          "emailAvailable",
+          "quiet"
         ],
         "additionalProperties": false
       }
@@ -516,6 +609,10 @@
             "type": "string",
             "maxLength": 60
           },
+          "kind": {
+            "type": "string",
+            "maxLength": 40
+          },
           "inbox": {
             "type": "boolean"
           }
@@ -538,12 +635,163 @@
           },
           "failed": {
             "type": "number"
+          },
+          "emailed": {
+            "type": "number"
           }
         },
         "required": [
           "sent",
           "removed",
-          "failed"
+          "failed",
+          "emailed"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "savePreferences": {
+      "kind": "command",
+      "path": "/push/rpc/savePreferences",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "kinds": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "inbox": {
+                  "type": "boolean"
+                },
+                "push": {
+                  "type": "boolean"
+                },
+                "email": {
+                  "type": "boolean"
+                },
+                "key": {
+                  "type": "string",
+                  "maxLength": 40
+                }
+              },
+              "required": [
+                "inbox",
+                "push",
+                "email",
+                "key"
+              ]
+            }
+          },
+          "quiet": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  },
+                  "to": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  },
+                  "timeZone": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  }
+                },
+                "required": [
+                  "from",
+                  "to",
+                  "timeZone"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "kinds": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "inbox": {
+                  "type": "boolean"
+                },
+                "push": {
+                  "type": "boolean"
+                },
+                "email": {
+                  "type": "boolean"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "inbox",
+                "push",
+                "email",
+                "key",
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "emailAvailable": {
+            "type": "boolean"
+          },
+          "quiet": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  },
+                  "to": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  },
+                  "timeZone": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  }
+                },
+                "required": [
+                  "from",
+                  "to",
+                  "timeZone"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kinds",
+          "emailAvailable",
+          "quiet"
         ],
         "additionalProperties": false
       }

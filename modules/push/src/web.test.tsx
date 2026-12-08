@@ -157,6 +157,41 @@ describe("the inbox", () => {
   });
 });
 
+describe("NotificationSettings", () => {
+  it("changes a kind's channel and sets quiet hours", async () => {
+    const t = createTestHost([
+      createPushServer({
+        subject: "mailto:a@example.com",
+        sender: () => ({ send: async () => {} }),
+        kinds: { mention: { label: { en: "Mentions", cs: "Zmínky" } } },
+      }),
+    ]);
+    const settingsContract2 = defineContract({ id: "prefs", version: 1, pages: { home: { path: "/prefs", params: z.object({}) } } });
+    const page = webModule({ contract: settingsContract2, requires: [pushContract] });
+    const pageWeb = page.define({ pages: { home: () => <page.Component of={pushContract.components.NotificationSettings} /> } });
+    mountWeb(t, { serve: [pushContract], modules: [pageWeb, pushWeb], path: "/prefs", language: "cs", userId: 2 });
+    // No email channel without the app's email option.
+    await until(() => expect(text()).toContain("Zmínky"));
+    expect(text()).not.toContain("E-mail");
+    await click(document.querySelector('[aria-label="Zmínky: Prohlížeč"]')!);
+    await until(async () =>
+      expect((await t.host.client(pushContract).queries.preferences(t.as(2, 1), {})).kinds.find((k) => k.key === "mention")).toMatchObject({
+        inbox: true,
+        push: false,
+      }),
+    );
+    await click(
+      Array.from(document.querySelectorAll("label"))
+        .find((l) => l.textContent?.startsWith("Klidové hodiny"))!
+        .querySelector('[role="checkbox"]')!,
+    );
+    await until(async () =>
+      expect((await t.host.client(pushContract).queries.preferences(t.as(2, 1), {})).quiet).toMatchObject({ from: "22:00", to: "07:00" }),
+    );
+    expect(text()).toContain("V aplikaci na vás i tak počkají.");
+  });
+});
+
 describe("handlePush (service worker)", () => {
   function fakeScope(tabs: { url: string; focused: boolean; navigatedTo?: string }[] = []) {
     const handlers: Record<string, (event: unknown) => void> = {};

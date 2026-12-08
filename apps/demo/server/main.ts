@@ -194,7 +194,31 @@ const providers: Provider[] = process.env.LLM_URL
         ),
       ];
 
-const push = createPushServer({ subject: "mailto:demo@example.com" });
+const push = createPushServer({
+  subject: "mailto:demo@example.com",
+  // What people choose channels for (Settings → What you're notified about).
+  kinds: {
+    mention: { label: { en: "Mentions in comments", cs: "Zmínky v komentářích" }, email: true },
+    booking: { label: { en: "Bookings", cs: "Rezervace" } },
+    form: { label: { en: "Forms clients sent", cs: "Formuláře od klientů" } },
+    invoice: { label: { en: "Unpaid invoices", cs: "Neuhrazené faktury" }, push: false, email: true },
+    task: { label: { en: "Tasks", cs: "Úkoly" } },
+  },
+  // The email channel: the people's addresses are the app's; messaging sends it.
+  email: async (call, m) => {
+    for (const id of m.userIds) {
+      const person = PEOPLE.find((p) => p.id === id);
+      if (!person) continue;
+      await host.client(messagingContract).commands.send(call, {
+        to: person.email,
+        toName: person.name,
+        template: "notification",
+        language: "en",
+        vars: { title: m.title, body: m.body, link: m.url ? `${WEB_ORIGIN}${m.url}` : WEB_ORIGIN },
+      });
+    }
+  },
+});
 
 const host = createServerHost({
   modules: [
@@ -222,6 +246,7 @@ const host = createServerHost({
       // Mentions land in push's inbox (the bell), linking to the record.
       notify: (call, m) =>
         host.client(pushContract).commands.notify(call, {
+          kind: "mention",
           userIds: m.userIds,
           title: `${PEOPLE.find((p) => p.id === m.authorId)?.name ?? "Someone"} mentioned you`,
           body: m.text.slice(0, 500),
@@ -327,6 +352,14 @@ const host = createServerHost({
               subject: "Váš portál v {business}",
               body: "Dobrý den, {name},\n\nvaše poznámky, e-maily a dokumenty od nás: {url}\n\nOdkaz funguje jednou, 15 minut.\n\n{business}",
             },
+          },
+        },
+        notification: {
+          label: "A notification",
+          placeholders: ["title", "body", "link", "business"],
+          defaults: {
+            en: { subject: "{title}", body: "{body}\n\n{link}\n\n{business}" },
+            cs: { subject: "{title}", body: "{body}\n\n{link}\n\n{business}" },
           },
         },
         fileAdded: {

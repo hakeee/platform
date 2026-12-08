@@ -2,7 +2,7 @@ import { defineServerModule, type ServerContext } from "@hakeee/module-host/serv
 import { createTestHost } from "@hakeee/testing";
 import { describe, expect, it } from "vitest";
 import { pushContract } from "./contract.js";
-import { createPushServer, isPushService } from "./server.js";
+import { createPushServer, inQuietHours, isPushService } from "./server.js";
 
 const sent: { endpoint: string; payload: string }[] = [];
 const gone = new Set<string>();
@@ -51,6 +51,7 @@ describe("push", () => {
       sent: 1,
       removed: 1,
       failed: 0,
+      emailed: 0,
     });
     expect(JSON.parse(sent[0]!.payload)).toEqual({ title: "Not logged", body: "2 lessons today", url: "/" });
     expect(await push.queries.mine(as(1), {})).toEqual({ devices: 0 });
@@ -85,6 +86,7 @@ describe("the inbox", () => {
       sent: 0,
       removed: 0,
       failed: 0,
+      emailed: 0,
     });
     await push.commands.notify(as(1, 1), { userIds: [2], title: "Second", body: "" });
     await push.commands.notify(as(1, 2), { userIds: [2], title: "Other studio", body: "" });
@@ -149,5 +151,69 @@ describe("push privacy", () => {
     ]);
     expect(await privacy!.run("erase", t.as(1), "user", 2)).toEqual([{ module: "push", result: { removed: 1, notifications: 1 } }]);
     expect(await privacy!.run("export", t.as(1), "user", 2)).toEqual([]);
+  });
+});
+
+describe("notification preferences", () => {
+  function prefsSetup(clock: () => number) {
+    sent.length = 0;
+    const emailed: { userIds: number[]; title: string; kind: string }[] = [];
+    const t = createTestHost([
+      createPushServer({
+        subject: "mailto:admin@example.com",
+        now: clock,
+        sender: () => ({ send: async (sub, payload) => void sent.push({ endpoint: sub.endpoint, payload }) }),
+        kinds: { mention: { label: { en: "Mentions", cs: "Zmínky" }, email: true }, invoice: { label: "Invoices", push: false } },
+        email: (_call, m) => void emailed.push({ userIds: m.userIds, title: m.title, kind: m.kind }),
+      }),
+    ]);
+    return { ...t, push: t.host.client(pushContract), emailed };
+  }
+
+  it("sends each kind by the person's channels, the kind's defaults until they choose", async () => {
+    const { push, as, emailed } = prefsSetup(() => Date.UTC(2026, 11, 1, 12));
+    await push.commands.subscribe(as(2), { endpoint: "https://fcm.googleapis.com/p2", keys });
+    expect((await push.queries.preferences(as(2, 1), { language: "cs" })).kinds).toEqual([
+      { key: "general", label: "Vše ostatní", inbox: true, push: true, email: false },
+      { key: "mention", label: "Zmínky", inbox: true, push: true, email: true },
+      { key: "invoice", label: "Invoices", inbox: true, push: false, email: false },
+    ]);
+    expect(await push.commands.notify(as(1, 1), { userIds: [2], title: "Jan mentioned you", body: "", kind: "mention" })).toEqual({
+      sent: 1,
+      removed: 0,
+      failed: 0,
+      emailed: 1,
+    });
+    expect(emailed).toEqual([{ userIds: [2], title: "Jan mentioned you", kind: "mention" }]);
+    expect((await push.commands.notify(as(1, 1), { userIds: [2], title: "FV1 paid", body: "", kind: "invoice" })).sent).toBe(0);
+
+    // User 2 turns mentions down to the app only, in org 1; org 2 keeps the defaults.
+    await push.commands.savePreferences(as(2, 1), { kinds: [{ key: "mention", inbox: true, push: false, email: false }] });
+    expect(await push.commands.notify(as(1, 1), { userIds: [2], title: "Again", body: "", kind: "mention" })).toMatchObject({ sent: 0, emailed: 0 });
+    expect(await push.commands.notify(as(1, 2), { userIds: [2], title: "Elsewhere", body: "", kind: "mention" })).toMatchObject({ sent: 1, emailed: 1 });
+    await push.commands.savePreferences(as(2, 1), { kinds: [{ key: "general", inbox: false, push: false, email: false }] });
+    await push.commands.notify(as(1, 1), { userIds: [2], title: "Unwanted", body: "" });
+    expect((await push.queries.inbox(as(2, 1), {})).items.map((i) => i.title)).toEqual(["Again", "FV1 paid", "Jan mentioned you"]);
+    await expect(push.commands.savePreferences(as(2, 1), { kinds: [{ key: "nope", inbox: true, push: true, email: true }] })).rejects.toThrow(/no kind/);
+  });
+
+  it("holds browser pushes back in quiet hours, which may run past midnight", async () => {
+    let clock = Date.UTC(2026, 11, 1, 22, 30); // 23:30 in Prague
+    const { push, as } = prefsSetup(() => clock);
+    await push.commands.subscribe(as(2), { endpoint: "https://fcm.googleapis.com/q", keys });
+    await expect(push.commands.savePreferences(as(2, 1), { quiet: { from: "22:00", to: "07:00", timeZone: "Mars/Olympus" } })).rejects.toThrow(/time zone/);
+    expect((await push.commands.savePreferences(as(2, 1), { quiet: { from: "22:00", to: "07:00", timeZone: "Europe/Prague" } })).quiet).toEqual({
+      from: "22:00",
+      to: "07:00",
+      timeZone: "Europe/Prague",
+    });
+    expect((await push.commands.notify(as(1, 1), { userIds: [2], title: "Late", body: "" })).sent).toBe(0);
+    expect((await push.queries.inbox(as(2, 1), {})).unread).toBe(1);
+    clock = Date.UTC(2026, 11, 2, 7, 0); // 08:00
+    expect((await push.commands.notify(as(1, 1), { userIds: [2], title: "Morning", body: "" })).sent).toBe(1);
+    expect(inQuietHours({ from: "09:00", to: "17:00", timeZone: "UTC" }, Date.UTC(2026, 0, 1, 12))).toBe(true);
+    expect(inQuietHours({ from: "09:00", to: "17:00", timeZone: "UTC" }, Date.UTC(2026, 0, 1, 17))).toBe(false);
+    await push.commands.savePreferences(as(2, 1), { quiet: null });
+    expect((await push.queries.preferences(as(2, 1), {})).quiet).toBeNull();
   });
 });

@@ -23,6 +23,26 @@ export interface NotificationBellProps {
   pollMs?: number;
 }
 
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+export const quietHours = z.object({ from: clock, to: clock, timeZone: z.string().min(1).max(60) });
+export type QuietHours = z.infer<typeof quietHours>;
+export const channels = z.object({ inbox: z.boolean(), push: z.boolean(), email: z.boolean() });
+export const preferencesDto = z.object({
+  /** The app's kinds of notification, each with the caller's channels (or the kind's defaults). */
+  kinds: z.array(channels.extend({ key: z.string(), label: z.string() })),
+  /** Whether the app can email notifications at all. */
+  emailAvailable: z.boolean(),
+  /** No browser pushes between these times (the inbox still gets everything). */
+  quiet: quietHours.nullable(),
+});
+export type Preferences = z.infer<typeof preferencesDto>;
+
+/** Props of the notification settings: per kind, in the app, this browser's pushes, email; quiet hours. */
+export interface NotificationSettingsProps {
+  /** The heading; default "What you're notified about". */
+  title?: string;
+}
+
 export const notificationDto = z.object({
   id: z.number(),
   title: z.string(),
@@ -45,10 +65,12 @@ export type NotificationDto = z.infer<typeof notificationDto>;
  */
 export const pushContract = defineContract({
   id: "push",
-  version: 3,
+  version: 4,
   queries: {
     /** The VAPID public key the browser subscribes with. */
     publicKey: { input: z.object({}), output: z.object({ key: z.string() }), vault: false },
+    /** What the caller wants to be notified of, and how. */
+    preferences: { input: z.object({ language: z.string().max(5).optional() }), output: preferencesDto, vault: false },
     /** How many browsers the caller has subscribed. */
     mine: { input: z.object({}), output: z.object({ devices: z.number() }), vault: false },
     /** The caller's notifications in this org, newest first, and how many are unread. */
@@ -71,12 +93,26 @@ export const pushContract = defineContract({
         body: z.string().max(500),
         url: z.string().max(500).optional(),
         tag: z.string().max(60).optional(),
-        /** Keep it in their inboxes too (default); false for a browser-only nudge. */
+        /** Which of the app's kinds it is (`createPushServer({ kinds })`): each person's preferences for it decide the channels. Default `general`. */
+        kind: z.string().max(40).optional(),
+        /** False for a browser-only nudge, whatever the preferences. */
         inbox: z.boolean().optional(),
       }),
-      output: z.object({ sent: z.number(), removed: z.number(), failed: z.number() }),
+      output: z.object({ sent: z.number(), removed: z.number(), failed: z.number(), emailed: z.number() }),
       vault: false,
       serverOnly: true,
+    },
+    /** The caller's channels per kind and quiet hours, in this org. */
+    savePreferences: {
+      input: z.object({
+        kinds: z
+          .array(channels.extend({ key: z.string().max(40) }))
+          .max(50)
+          .optional(),
+        quiet: quietHours.nullable().optional(),
+      }),
+      output: preferencesDto,
+      vault: false,
     },
     /** Marks the caller's notifications read: these ids, or all of them in this org. */
     markRead: {
@@ -105,9 +141,11 @@ export const pushContract = defineContract({
     PushToggle: component<PushToggleProps>(),
     /** A bell with the unread count for the app's header; its panel lists the latest and links to the notifications page. */
     NotificationBell: component<NotificationBellProps>(),
+    /** Per kind of notification: in the app, browser pushes, email; and quiet hours. For a settings page. */
+    NotificationSettings: component<NotificationSettingsProps>(),
   },
   events: {
     /** The caller's inbox changed (read or removed in another tab, or they notified themselves). Others' bells poll. */
-    inboxChanged: { payload: z.object({}), live: true, invalidates: ["inbox"] },
+    inboxChanged: { payload: z.object({}), live: true, invalidates: ["inbox", "preferences"] },
   },
 });

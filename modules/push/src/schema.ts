@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 /** VAPID keys generated on first start when the app passes none (one row). */
 export const pushVapid = sqliteTable("push_vapid", {
@@ -40,3 +40,26 @@ export const pushNotification = sqliteTable(
   },
   (t) => [index("push_notification_user_idx").on(t.userId, t.orgId, t.createdAt)],
 );
+
+/** What a person wants per kind of notification, in an org; kinds they never changed use the app's defaults. */
+export const pushPreference = sqliteTable(
+  "push_preference",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    orgId: integer("org_id").notNull(),
+    userId: integer("user_id").notNull(),
+    kind: text("kind").notNull(),
+    inbox: integer("inbox", { mode: "boolean" }).notNull(),
+    push: integer("push", { mode: "boolean" }).notNull(),
+    email: integer("email", { mode: "boolean" }).notNull(),
+  },
+  (t) => [uniqueIndex("push_preference_unique").on(t.orgId, t.userId, t.kind)],
+);
+
+/** A person's quiet hours (no browser pushes then), the same in every org. */
+export const pushQuiet = sqliteTable("push_quiet", {
+  userId: integer("user_id").primaryKey(),
+  from: text("from").notNull(),
+  to: text("to").notNull(),
+  timeZone: text("time_zone").notNull(),
+});

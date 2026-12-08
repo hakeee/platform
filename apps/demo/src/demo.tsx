@@ -364,6 +364,15 @@ function SettingsPage() {
         </div>
       </section>
       <section className="space-y-3">
+        <Code>{`<mod.Component of={pushContract.components.NotificationSettings} />
+// server: createPushServer({ kinds: { mention: { label, email: true } }, email: (call, m) => … }); notify({ kind: "mention", … })`}</Code>
+        <demo.Component of={pushContract.components.NotificationSettings} />
+        <p className="text-sm text-muted-foreground">
+          Per kind: in the app (the bell), this browser's pushes, email (sent through messaging's outbox here). Quiet hours hold browser pushes back; the bell
+          still gets them. Preferences are per studio.
+        </p>
+      </section>
+      <section className="space-y-3">
         <h2 className="text-lg font-semibold">Notifications in this browser</h2>
         <Code>{`<mod.Component of={pushContract.components.PushToggle} description="…" />`}</Code>
         <demo.Component

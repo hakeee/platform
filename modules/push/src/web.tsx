@@ -12,9 +12,9 @@
 import { formatDateTime } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
 import { Link, useCan, useNavigateHref, webModule } from "@hakeee/module-host/web";
-import { Alert, AlertDescription, Button, cn, EmptyState, Popover, PopoverContent, PopoverTrigger, SegmentedControl } from "@hakeee/ui";
+import { Alert, AlertDescription, Button, Checkbox, cn, EmptyState, Input, Popover, PopoverContent, PopoverTrigger, SegmentedControl } from "@hakeee/ui";
 import { useEffect, useState, type MouseEvent } from "react";
-import { pushContract, type NotificationBellProps, type NotificationDto, type PushToggleProps } from "./contract.js";
+import { pushContract, type NotificationBellProps, type NotificationDto, type NotificationSettingsProps, type PushToggleProps } from "./contract.js";
 import { pushStrings } from "./strings.js";
 
 export { pushStrings } from "./strings.js";
@@ -342,10 +342,114 @@ function NotificationsPage() {
   );
 }
 
+/** Per kind of notification, the channels the caller wants, and quiet hours; saved as they change. */
+export function NotificationSettings({ title }: NotificationSettingsProps) {
+  const t = mod.useT();
+  const language = useLanguage();
+  const push = mod.useModule(pushContract);
+  const prefs = push.queries.preferences.useQuery({ language });
+  const [saved, setSaved] = useState(false);
+  const [problem, setProblem] = useState(false);
+  const data = prefs.data;
+  const save = async (input: Parameters<typeof push.commands.savePreferences.call>[0]) => {
+    setSaved(false);
+    setProblem(false);
+    try {
+      await push.commands.savePreferences.call(input);
+      await push.queries.preferences.invalidate();
+      setSaved(true);
+    } catch {
+      setProblem(true);
+    }
+  };
+  if (!data) return null;
+  const channels: ("inbox" | "push" | "email")[] = data.emailAvailable ? ["inbox", "push", "email"] : ["inbox", "push"];
+  const quiet = data.quiet;
+  return (
+    <section className="space-y-4" aria-label={title ?? t("prefs.title")}>
+      <h2 className="text-lg font-semibold">{title ?? t("prefs.title")}</h2>
+      <table className="text-sm">
+        <thead className="text-left text-muted-foreground">
+          <tr>
+            <th className="py-1 pr-6 font-normal">{t("prefs.kind")}</th>
+            {channels.map((c) => (
+              <th key={c} className="px-3 py-1 text-center font-normal">
+                {t(`prefs.${c}`)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {data.kinds.map((k) => (
+            <tr key={k.key} className="border-t">
+              <td className="py-2 pr-6">{k.label}</td>
+              {channels.map((c) => (
+                <td key={c} className="px-3 py-2 text-center">
+                  <Checkbox
+                    aria-label={`${k.label}: ${t(`prefs.${c}`)}`}
+                    checked={k[c]}
+                    onCheckedChange={(v) => void save({ kinds: [{ key: k.key, inbox: k.inbox, push: k.push, email: k.email, [c]: v === true }] })}
+                  />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="space-y-2">
+        <label className="flex items-center gap-2 text-sm">
+          <Checkbox
+            checked={quiet !== null}
+            onCheckedChange={(v) =>
+              void save({ quiet: v === true ? { from: "22:00", to: "07:00", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } : null })
+            }
+          />
+          {t("prefs.quiet")}
+        </label>
+        {quiet && (
+          <div className="flex flex-wrap items-center gap-2 pl-6 text-sm">
+            <label className="flex items-center gap-1">
+              {t("prefs.from")}
+              <Input
+                type="time"
+                className="h-8 w-28"
+                value={quiet.from}
+                onChange={(e) => e.target.value && void save({ quiet: { ...quiet, from: e.target.value } })}
+              />
+            </label>
+            <label className="flex items-center gap-1">
+              {t("prefs.to")}
+              <Input
+                type="time"
+                className="h-8 w-28"
+                value={quiet.to}
+                onChange={(e) => e.target.value && void save({ quiet: { ...quiet, to: e.target.value } })}
+              />
+            </label>
+            <span className="text-muted-foreground">
+              {quiet.timeZone} · {t("prefs.quietHint")}
+            </span>
+          </div>
+        )}
+      </div>
+      {saved && (
+        <p className="text-sm text-muted-foreground" role="status">
+          {t("prefs.saved")}
+        </p>
+      )}
+      {problem && (
+        <Alert variant="destructive">
+          <AlertDescription>{t("error.other")}</AlertDescription>
+        </Alert>
+      )}
+    </section>
+  );
+}
+
 /** The push web module: `PushToggle`, `NotificationBell` and the notifications page. */
 export const pushWeb = mod.define({
   pages: { notifications: NotificationsPage },
-  components: { PushToggle, NotificationBell },
+  components: { PushToggle, NotificationBell, NotificationSettings },
   nav: [{ label: (t) => t("nav"), to: pushContract.pages.notifications, order: 95 }],
 });
 export default pushWeb;

@@ -1,14 +1,14 @@
 import { OperationError } from "@hakeee/module-host";
 import { defineServerModule, type Caller } from "@hakeee/module-host/server";
-import { defineAutomation, type Label } from "@hakeee/module-kit/automation";
+import { defineAutomation, say, type Label } from "@hakeee/module-kit/automation";
 import { defaultOrgOf } from "@hakeee/module-kit";
 import { and, count, desc, eq, inArray, isNotNull, isNull, lt, type SQL } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { generateVAPIDKeys, sendNotification } from "web-push";
-import { pushContract } from "./contract.js";
+import { pushContract, type Preferences, type QuietHours } from "./contract.js";
 import * as schema from "./schema.js";
 
-const { pushVapid, pushSubscription, pushNotification } = schema;
+const { pushVapid, pushSubscription, pushNotification, pushPreference, pushQuiet } = schema;
 
 /**
  * The push services browsers use (Chrome/Edge via FCM, Firefox, Safari, Windows). The server posts to the
@@ -41,18 +41,49 @@ export interface PushOptions {
   now?: () => number;
   /** Days a read notification stays in the inbox; default 90. Unread ones stay until read or removed. */
   keepReadDays?: number;
+  /**
+   * The kinds of notification the app sends (`notify({ kind })`), with their defaults; people choose their
+   * channels per kind. `general` (everything without a kind) is always there.
+   */
+  kinds?: Readonly<Record<string, NotificationKind>>;
+  /** Emails a notification to these people (the app knows their addresses). Without it there's no email channel. */
+  email?: (call: Caller, message: { userIds: number[]; title: string; body: string; url?: string; kind: string }) => unknown | Promise<unknown>;
+}
+
+export interface NotificationKind {
+  label: Label;
+  /** Defaults until a person changes them: in the app and browser pushes on, email off. */
+  inbox?: boolean;
+  push?: boolean;
+  email?: boolean;
+}
+
+/** Whether `now` falls in quiet hours (which may run past midnight) in their time zone. */
+export function inQuietHours(quiet: QuietHours, now: number): boolean {
+  let hm: string;
+  try {
+    hm = new Intl.DateTimeFormat("en-GB", { timeZone: quiet.timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(now));
+  } catch {
+    return false;
+  }
+  return quiet.from <= quiet.to ? hm >= quiet.from && hm < quiet.to : hm >= quiet.from || hm < quiet.to;
 }
 
 export function createPushServer(options: PushOptions) {
   const now = options.now ?? Date.now;
   const orgOf = defaultOrgOf;
   const keepReadMs = (options.keepReadDays ?? 90) * 86_400_000;
+  const kinds: Record<string, NotificationKind> = { general: { label: { en: "Everything else", cs: "Vše ostatní" } }, ...options.kinds };
+  const defaultsOf = (kind: string) => {
+    const k = kinds[kind] ?? kinds.general!;
+    return { inbox: k.inbox ?? true, push: k.push ?? true, email: !!options.email && (k.email ?? false) };
+  };
   return defineServerModule({
     contract: pushContract,
     schema,
     // The VAPID key pair is the install's; a subscription is a person's browser, which gets
     // notifications from every organization they belong to.
-    globalTables: ["push_vapid", "push_subscription"],
+    globalTables: ["push_vapid", "push_subscription", "push_quiet"],
     migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)),
     implement: (ctx) => {
       const { db } = ctx;
@@ -66,6 +97,12 @@ export function createPushServer(options: PushOptions) {
               { key: "title", label: L("Title", "Nadpis"), kind: "text", required: true },
               { key: "body", label: L("Text", "Text"), kind: "longText" },
               { key: "url", label: L("Link (a path in the app)", "Odkaz (cesta v aplikaci)"), kind: "text" },
+              {
+                key: "kind",
+                label: L("Kind (people's preferences decide how)", "Druh (jak, rozhodnou nastavení lidí)"),
+                kind: "choice",
+                choices: Object.entries(kinds).map(([value, k]) => ({ value, label: k.label })),
+              },
             ],
             returns: [{ path: "sent", label: L("Browsers reached", "Zasažené prohlížeče"), kind: "number" }],
             run: async (call, p) => {
@@ -75,6 +112,7 @@ export function createPushServer(options: PushOptions) {
                 title: String(p.title).slice(0, 120),
                 body: String(p.body ?? "").slice(0, 500),
                 ...(url ? { url: url.slice(0, 500) } : {}),
+                ...(typeof p.kind === "string" ? { kind: p.kind } : {}),
               });
               return { sent: result.sent };
             },
@@ -116,6 +154,36 @@ export function createPushServer(options: PushOptions) {
           .where(and(mineIn(call), isNull(pushNotification.readAt)))
           .get()!.n;
       const changed = (call: Caller) => ctx.emit(call, "inboxChanged", {});
+      const quietOf = (userId: number): QuietHours | null => {
+        const q = db.select().from(pushQuiet).where(eq(pushQuiet.userId, userId)).get();
+        return q ? { from: q.from, to: q.to, timeZone: q.timeZone } : null;
+      };
+      /** Each person's channels for a kind in an org: what they chose, else the kind's defaults. */
+      const channelsOf = (orgId: number, userIds: readonly number[], kind: string) => {
+        const rows = userIds.length
+          ? db
+              .select()
+              .from(pushPreference)
+              .where(and(eq(pushPreference.orgId, orgId), eq(pushPreference.kind, kind), inArray(pushPreference.userId, [...userIds])))
+              .all()
+          : [];
+        return new Map(
+          userIds.map((u) => {
+            const r = rows.find((x) => x.userId === u);
+            const d = defaultsOf(kind);
+            return [u, r ? { inbox: r.inbox, push: r.push, email: r.email && !!options.email } : d];
+          }),
+        );
+      };
+      const preferencesOf = (call: Caller, language: string): Preferences => ({
+        kinds: Object.entries(kinds).map(([key, k]) => ({
+          key,
+          label: say(k.label, language),
+          ...channelsOf(orgOf(call), [call.userId], key).get(call.userId)!,
+        })),
+        emailAvailable: !!options.email,
+        quiet: quietOf(call.userId),
+      });
 
       ctx.privacy.handle("user", {
         export: (_call, userId) => {
@@ -131,13 +199,24 @@ export function createPushServer(options: PushOptions) {
             .where(eq(pushNotification.userId, userId))
             .orderBy(pushNotification.id)
             .all();
-          if (!devices(userId) && !notifications.length) return undefined;
-          return { pushDevices: devices(userId), notifications };
+          const preferences = db.select().from(pushPreference).where(eq(pushPreference.userId, userId)).all();
+          const quiet = db.select().from(pushQuiet).where(eq(pushQuiet.userId, userId)).get();
+          if (!devices(userId) && !notifications.length && !preferences.length && !quiet) return undefined;
+          return {
+            pushDevices: devices(userId),
+            notifications,
+            ...(preferences.length ? { preferences: preferences.map(({ kind, inbox, push, email }) => ({ kind, inbox, push, email })) } : {}),
+            ...(quiet ? { quietHours: { from: quiet.from, to: quiet.to, timeZone: quiet.timeZone } } : {}),
+          };
         },
-        erase: (_call, userId) => ({
-          removed: db.delete(pushSubscription).where(eq(pushSubscription.userId, userId)).run().changes,
-          notifications: db.delete(pushNotification).where(eq(pushNotification.userId, userId)).run().changes,
-        }),
+        erase: (_call, userId) => {
+          db.delete(pushPreference).where(eq(pushPreference.userId, userId)).run();
+          db.delete(pushQuiet).where(eq(pushQuiet.userId, userId)).run();
+          return {
+            removed: db.delete(pushSubscription).where(eq(pushSubscription.userId, userId)).run().changes,
+            notifications: db.delete(pushNotification).where(eq(pushNotification.userId, userId)).run().changes,
+          };
+        },
       });
 
       return {
@@ -145,6 +224,7 @@ export function createPushServer(options: PushOptions) {
           automation: automation.catalog,
           publicKey: () => ({ key: ready().keys.publicKey }),
           mine: (call) => ({ devices: devices(call.userId) }),
+          preferences: (call, { language }) => preferencesOf(call, language ?? "en"),
           inbox: (call, { limit, before, unread: onlyUnread }) => {
             const rows = db
               .select()
@@ -178,6 +258,29 @@ export function createPushServer(options: PushOptions) {
               .run();
             return { devices: devices(call.userId) };
           },
+          savePreferences: (call, { kinds: wanted, quiet }) => {
+            for (const k of wanted ?? []) {
+              if (!(k.key in kinds)) throw new OperationError(400, `no kind "${k.key}"`);
+              const values = { inbox: k.inbox, push: k.push, email: k.email && !!options.email };
+              db.insert(pushPreference)
+                .values({ orgId: orgOf(call), userId: call.userId, kind: k.key, ...values })
+                .onConflictDoUpdate({ target: [pushPreference.orgId, pushPreference.userId, pushPreference.kind], set: values })
+                .run();
+            }
+            if (quiet === null) db.delete(pushQuiet).where(eq(pushQuiet.userId, call.userId)).run();
+            else if (quiet) {
+              try {
+                new Intl.DateTimeFormat("en", { timeZone: quiet.timeZone });
+              } catch {
+                throw new OperationError(400, `unknown time zone "${quiet.timeZone}"`);
+              }
+              db.insert(pushQuiet)
+                .values({ userId: call.userId, ...quiet })
+                .onConflictDoUpdate({ target: pushQuiet.userId, set: quiet })
+                .run();
+            }
+            return preferencesOf(call, "en");
+          },
           markRead: async (call, input) => {
             const which = "ids" in input ? inArray(pushNotification.id, input.ids) : undefined;
             const changes = db
@@ -203,25 +306,43 @@ export function createPushServer(options: PushOptions) {
       };
       async function notify(
         call: Caller,
-        { userIds, title, body, url, tag, inbox = true }: { userIds: number[]; title: string; body: string; url?: string; tag?: string; inbox?: boolean },
+        {
+          userIds,
+          title,
+          body,
+          url,
+          tag,
+          kind = "general",
+          inbox = true,
+        }: { userIds: number[]; title: string; body: string; url?: string; tag?: string; kind?: string; inbox?: boolean },
       ) {
-        if (inbox) {
-          const at = now();
-          const orgId = orgOf(call);
-          const people = [...new Set(userIds)];
+        const orgId = orgOf(call);
+        const at = now();
+        const people = [...new Set(userIds)];
+        const wants = channelsOf(orgId, people, kind in kinds ? kind : "general");
+        const toInbox = inbox ? people.filter((u) => wants.get(u)!.inbox) : [];
+        // Quiet hours hold back browser pushes only; the inbox keeps it for later.
+        const toPush = people.filter((u) => wants.get(u)!.push && !(quietOf(u) && inQuietHours(quietOf(u)!, at)));
+        const toEmail = people.filter((u) => wants.get(u)!.email);
+        if (toInbox.length) {
           // Read notifications past their time go when new ones come, so the inbox doesn't grow forever.
           db.delete(pushNotification)
-            .where(and(inArray(pushNotification.userId, people), lt(pushNotification.readAt, at - keepReadMs)))
+            .where(and(inArray(pushNotification.userId, toInbox), lt(pushNotification.readAt, at - keepReadMs)))
             .run();
           db.insert(pushNotification)
-            .values(people.map((userId) => ({ orgId, userId, title, body, url: url ?? null, tag: tag ?? null, createdAt: at })))
+            .values(toInbox.map((userId) => ({ orgId, userId, title, body, url: url ?? null, tag: tag ?? null, createdAt: at })))
             .run();
-          if (people.includes(call.userId)) await changed(call);
+          if (toInbox.includes(call.userId)) await changed(call);
+        }
+        let emailed = 0;
+        if (toEmail.length && options.email) {
+          await options.email(call, { userIds: toEmail, title, body, ...(url ? { url } : {}), kind });
+          emailed = toEmail.length;
         }
         const { sender } = ready();
-        const subs = db.select().from(pushSubscription).where(inArray(pushSubscription.userId, userIds)).all();
+        const subs = toPush.length ? db.select().from(pushSubscription).where(inArray(pushSubscription.userId, toPush)).all() : [];
         const payload = JSON.stringify({ title, body, ...(url ? { url } : {}), ...(tag ? { tag } : {}) });
-        const result = { sent: 0, removed: 0, failed: 0 };
+        const result = { sent: 0, removed: 0, failed: 0, emailed };
         for (const s of subs) {
           try {
             await sender.send({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload);

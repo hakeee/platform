@@ -378,7 +378,7 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
     name: "Tell Hana when a course task is done",
     trigger: "tasks.completed",
     conditions: [{ path: "projectId", op: "eq", value: course.id }],
-    actions: [{ type: "push.notify", params: { people: ["1"], title: "A task is done", body: "{title} in {project}" } }],
+    actions: [{ type: "push.notify", params: { people: ["1"], title: "A task is done", body: "{title} in {project}", kind: "task" } }],
   });
   await rules.commands.save(owner, {
     name: "Remind the assignees a day after a task was due",
@@ -387,20 +387,25 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
     conditions: [],
     actions: [
       { type: "ai.write", params: { instruction: "A short, friendly reminder that the task {title} in {project} was due {dueDate}.", about: "{ref}" } },
-      { type: "push.notify", params: { people: ["{assigneeIds}"], title: "Overdue: {title}", body: "{last.text}" } },
+      { type: "push.notify", params: { people: ["{assigneeIds}"], title: "Overdue: {title}", body: "{last.text}", kind: "task" } },
     ],
   });
   await rules.commands.save(owner, {
     name: "Tell people when a waitlisted booking gets its place",
     trigger: "bookings.confirmed",
     conditions: [],
-    actions: [{ type: "push.notify", params: { people: ["{bookedBy}"], title: "You got the {resource}", body: "{title} on {date} at {time} is confirmed." } }],
+    actions: [
+      {
+        type: "push.notify",
+        params: { people: ["{bookedBy}"], title: "You got the {resource}", body: "{title} on {date} at {time} is confirmed.", kind: "booking" },
+      },
+    ],
   });
   await rules.commands.save(owner, {
     name: "Tell the trainers when a client signs a form in the portal",
     trigger: "forms.submitted",
     conditions: [{ path: "via", op: "eq", value: "portal" }],
-    actions: [{ type: "push.notify", params: { people: ["1", "3"], title: "{form} is back", body: "Signed by {signedBy}" } }],
+    actions: [{ type: "push.notify", params: { people: ["1", "3"], title: "{form} is back", body: "Signed by {signedBy}", kind: "form" } }],
   });
   await rules.commands.save(owner, {
     name: "Remind the client's trainer when someone comments on a client",
@@ -413,7 +418,7 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
     trigger: "billing.due",
     timing: { offsetDays: 3, time: "09:00" },
     conditions: [],
-    actions: [{ type: "push.notify", params: { people: ["1"], title: "Unpaid: {number}", body: "{customer} still owes {due} {currency}." } }],
+    actions: [{ type: "push.notify", params: { people: ["1"], title: "Unpaid: {number}", body: "{customer} still owes {due} {currency}.", kind: "invoice" } }],
   });
   await rules.commands.save(owner, {
     name: "Monday digest of the spring course",
