@@ -48,7 +48,9 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   orgs (orgs pages, OrgSwitcher), bookings (resources with capacity and opening hours, bookings about any record,
   weekly repeats, a waitlist confirmed when a place frees up, people's clashes; the week calendar, RecordBookings,
   MyBookings; a portal source), forms (forms people build, versioned; filled in by staff about a record or by the
-  client in the portal when asked; typed signatures and a SHA-256 per submission; RecordForms), snippets (the team's pages: tree, blocks, links/backlinks, favourites, per-org and
+  client in the portal when asked; typed signatures and a SHA-256 per submission; RecordForms), activity (comments with
+  replies and @mentions on any record, mentions told through the app's `notify`; a record's history from the other
+  modules' events the app maps to it, `sources`; Comments, ActivityFeed), snippets (the team's pages: tree, blocks, links/backlinks, favourites, per-org and
   shared libraries, a knowledge source; SnippetPicker), notes (NotesPanel; a context source), tasks (projects, boards
   with an editable timeline by person, column or task; projects timeline; MyTasks), files (FilesPanel), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
   CalendarFeeds), push (an inbox per person and org of what `notify` sent: NotificationBell for the header, a

@@ -15,6 +15,7 @@
     "@fastify/websocket": "^11.3.7",
     "@hakeee/ai": "workspace:*",
     "@hakeee/i18n": "workspace:*",
+    "@hakeee/module-activity": "workspace:*",
     "@hakeee/module-ai": "workspace:*",
     "@hakeee/module-bookings": "workspace:*",
     "@hakeee/module-calendar": "workspace:*",

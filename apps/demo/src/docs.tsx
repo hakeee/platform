@@ -1,6 +1,7 @@
 /** What each module offers, how to install it, and where to see it in the demo. */
 import type { PageRef } from "@hakeee/module-host";
 import { Link, useCan } from "@hakeee/module-host/web";
+import { activityContract } from "@hakeee/module-activity/contract";
 import { aiContract } from "@hakeee/module-ai/contract";
 import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
@@ -193,6 +194,27 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
       "forms:manage builds forms; forms:manageAll removes what was filled in.",
       "Add formsContract to createPortalServer({ sources }) so clients see the forms they were asked to fill in.",
     ],
+  },
+  {
+    id: "activity",
+    name: "@hakeee/module-activity",
+    what: "Comments on any record with replies and @mentions (the people mentioned are told through the app's notify, e.g. push's inbox, if they may see the record), and a record's history: the other modules' events the app maps to it, shown with the comments. A source for rules and the assistant.",
+    pages: [{ page: demoContract.pages.client, label: "On a client", params: { id: 1 } }],
+    components: [
+      {
+        name: "ActivityFeed",
+        what: "A record's history and a comment box.",
+        code: '<mod.Component of={activityContract.components.ActivityFeed} target="client:4" />',
+      },
+      {
+        name: "Comments",
+        what: "A record's discussion: comments, replies, @mentions.",
+        code: '<mod.Component of={activityContract.components.Comments} target="task:12" />',
+      },
+    ],
+    server:
+      'createActivityServer({ access, notify: (call, m) => …, sources: [{ contract: notesContract, event: "added", target: (p) => p.target, text: (p, lang) => "Note" }] })',
+    notes: ["People change their own comments; activity:manageAll removes anyone's."],
   },
   {
     id: "push",

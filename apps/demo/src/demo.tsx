@@ -4,6 +4,7 @@
  * an editor with snippets and AI), next to the ui gallery and the docs.
  */
 import { Link, PersonName, useMe, usePeople, webModule, type PageProps } from "@hakeee/module-host/web";
+import { activityContract } from "@hakeee/module-activity/contract";
 import { aiContract } from "@hakeee/module-ai/contract";
 import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
@@ -51,6 +52,7 @@ export const demo = webModule({
     tasksContract,
     bookingsContract,
     formsContract,
+    activityContract,
     notesContract,
     filesContract,
     messagingContract,
@@ -178,8 +180,9 @@ function ClientPage({ params }: PageProps<typeof demoContract.pages.client>) {
         <Badge variant="secondary">{client.dog}</Badge>
         <span className="text-sm text-muted-foreground">{client.email}</span>
       </header>
-      <Tabs defaultValue="notes">
+      <Tabs defaultValue="activity">
         <TabsList>
+          <TabsTrigger value="activity">Activity</TabsTrigger>
           <TabsTrigger value="notes">Notes</TabsTrigger>
           <TabsTrigger value="bookings">Bookings</TabsTrigger>
           <TabsTrigger value="forms">Forms</TabsTrigger>
@@ -189,6 +192,15 @@ function ClientPage({ params }: PageProps<typeof demoContract.pages.client>) {
           <TabsTrigger value="portal">Portal</TabsTrigger>
           <TabsTrigger value="rules">Automation</TabsTrigger>
         </TabsList>
+        <TabsContent value="activity" className="space-y-4 pt-4">
+          <Code>{`<mod.Component of={activityContract.components.ActivityFeed} target="${ref}" />
+// server: createActivityServer({ access, notify: (call, m) => push.notify(…), sources: [{ contract: notesContract, event: "added", target: (p) => p.target, text }] })`}</Code>
+          <demo.Component of={activityContract.components.ActivityFeed} target={ref} />
+          <p className="text-sm text-muted-foreground">
+            Type @ in a comment to mention someone: they get it in their bell. Notes, files, emails, bookings and forms about the client show here as they
+            happen. Comments alone: <code>activityContract.components.Comments</code>.
+          </p>
+        </TabsContent>
         <TabsContent value="notes" className="space-y-4 pt-4">
           <Code>{`<mod.Component of={notesContract.components.NotesPanel} target="${ref}" />`}</Code>
           <demo.Component of={notesContract.components.NotesPanel} target={ref} />

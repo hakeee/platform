@@ -7,6 +7,8 @@
  * `demo_org` cookies, and every vault is unlocked. Don't deploy this.
  */
 import { fakeProvider, ollamaProvider, openAiCompatibleProvider, type Provider } from "@hakeee/ai";
+import { createActivityServer } from "@hakeee/module-activity/server";
+import { activityContract } from "@hakeee/module-activity/contract";
 import { createAiServer } from "@hakeee/module-ai/server";
 import { createBookingsServer } from "@hakeee/module-bookings/server";
 import { bookingsContract } from "@hakeee/module-bookings/contract";
@@ -204,6 +206,63 @@ const host = createServerHost({
     createBookingsServer({ timeZone: "Europe/Prague", access: anyClient }),
     // Intake forms and waivers, filled in by staff about a client or by the client in the portal.
     createFormsServer({ access: anyClient }),
+    // Comments with @mentions on clients and tasks, and each client's history from the other modules' events.
+    createActivityServer({
+      access: anyClient,
+      // Mentions land in push's inbox (the bell), linking to the record.
+      notify: (call, m) =>
+        host.client(pushContract).commands.notify(call, {
+          userIds: m.userIds,
+          title: `${PEOPLE.find((p) => p.id === m.authorId)?.name ?? "Someone"} mentioned you`,
+          body: m.text.slice(0, 500),
+          ...(m.target.startsWith("client:") ? { url: `/demo/clients/${m.target.slice(7)}` } : {}),
+        }),
+      sources: [
+        {
+          contract: notesContract,
+          event: "added",
+          target: (p: { target: string }) => p.target,
+          text: (p: { visibility: string }, lang) =>
+            lang === "cs" ? (p.visibility === "client" ? "Poznámka pro klienta" : "Poznámka") : p.visibility === "client" ? "Note for the client" : "Note",
+          actor: (p: { authorId: number }) => p.authorId,
+        },
+        {
+          contract: filesContract,
+          event: "attached",
+          target: (p: { ref: string }) => p.ref,
+          text: (p: { name: string }, lang) => `${lang === "cs" ? "Soubor" : "File"}: ${p.name}`,
+          actor: (p: { by: number }) => p.by,
+        },
+        {
+          contract: messagingContract,
+          event: "sent",
+          target: (p: { about: string | null }) => p.about,
+          text: (p: { subject: string }, lang) => `${lang === "cs" ? "E-mail" : "Email"}: ${p.subject}`,
+        },
+        {
+          contract: bookingsContract,
+          event: "booked",
+          target: (p: { about: string | null }) => p.about,
+          text: (p: { title: string; date: string; time: string }, lang) => `${lang === "cs" ? "Rezervace" : "Booked"}: ${p.title}, ${p.date} ${p.time}`,
+          actor: (p: { bookedBy: number | null }) => p.bookedBy,
+        },
+        {
+          contract: bookingsContract,
+          event: "cancelled",
+          target: (p: { about: string | null }) => p.about,
+          text: (p: { title: string; date: string }, lang) => `${lang === "cs" ? "Zrušeno" : "Cancelled"}: ${p.title}, ${p.date}`,
+          actor: (p: { by: number }) => p.by,
+        },
+        {
+          contract: formsContract,
+          event: "submitted",
+          target: (p: { about: string | null }) => p.about,
+          text: (p: { form: string; signedBy: string | null }, lang) =>
+            `${lang === "cs" ? "Formulář" : "Form"}: ${p.form}${p.signedBy ? ` (${lang === "cs" ? "podepsáno" : "signed"}: ${p.signedBy})` : ""}`,
+          actor: (p: { submittedBy: number | null }) => p.submittedBy,
+        },
+      ],
+    }),
     createFilesServer({ dir: mkdtempSync(join(tmpdir(), "platform-demo-files-")), access: anyClient, maxBytes: 5 * 1024 * 1024 }),
     createMessagingServer({
       templates: {
@@ -295,6 +354,7 @@ const host = createServerHost({
         tasksContract,
         bookingsContract,
         formsContract,
+        activityContract,
         filesContract,
         notesContract,
         messagingContract,

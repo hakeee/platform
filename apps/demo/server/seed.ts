@@ -3,6 +3,7 @@
  * different roles, and a bit of everything in each module. Dates are relative
  * to today, so the demo always looks current.
  */
+import { activityContract } from "@hakeee/module-activity/contract";
 import { aiContract } from "@hakeee/module-ai/contract";
 import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
@@ -401,6 +402,12 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
     actions: [{ type: "push.notify", params: { people: ["1", "3"], title: "{form} is back", body: "Signed by {signedBy}" } }],
   });
   await rules.commands.save(owner, {
+    name: "Remind the client's trainer when someone comments on a client",
+    trigger: "activity.commented",
+    conditions: [{ path: "targetType", op: "eq", value: "client" }],
+    actions: [{ type: "push.notify", params: { people: ["3"], title: "New comment on {target}", body: "{text}" } }],
+  });
+  await rules.commands.save(owner, {
     name: "Monday digest of the spring course",
     trigger: "rules.schedule",
     timing: { every: "week", days: [0], time: "08:00" },
@@ -547,6 +554,12 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
     answers: { dog: "Rex", breed: "Border collie", born: "2024-03-14", goals: ["Recall", "Agility"], worries: "Barks at bicycles." },
   });
   await forms.commands.request(as(3, 1), { formId: waiver.id, about: "client:1", due: day(5) });
+
+  // --- comments on Anna, one mentioning Jan (it lands in his bell) ---
+  const activity = host.client(activityContract);
+  const lesson = await activity.commands.comment(as(3, 1), { target: "client:1", text: "Rex's recall is much better. Next: the stay with distractions." });
+  await activity.commands.comment(as(2, 1), { target: "client:1", text: "Nice! Let's offer her the agility course.", parentId: lesson.id });
+  await activity.commands.comment(as(3, 1), { target: "client:1", text: "@Jan Svoboda could you send Anna the course dates?", mentions: [2] });
 
   // --- notifications (the bell): what rules and the app sent, some already read ---
   const push = host.client(pushContract);

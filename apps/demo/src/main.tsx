@@ -2,6 +2,7 @@ import "./index.css";
 import { LanguageProvider } from "@hakeee/i18n/react";
 import { IamAccess } from "@hakeee/module-host/iam/web";
 import { createWebHost, LiveConnection, ModuleHostProvider } from "@hakeee/module-host/web";
+import { activityWeb } from "@hakeee/module-activity/web";
 import { aiWeb } from "@hakeee/module-ai/web";
 import { bookingsWeb } from "@hakeee/module-bookings/web";
 import { calendarWeb } from "@hakeee/module-calendar/web";
