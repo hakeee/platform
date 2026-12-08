@@ -241,6 +241,7 @@ export function createMessagingServer(options: MessagingOptions) {
         { path: "ref", label: L("What it's about", "O čem"), kind: "ref" as const },
       ];
       const automation = defineAutomation<Caller>({
+        contract: messagingContract,
         triggers: {
           sent: { label: L("An email is sent", "E-mail odejde"), fields: MESSAGE_FIELDS, idFrom: ["messageId"] },
           failed: {

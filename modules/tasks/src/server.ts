@@ -214,6 +214,7 @@ export function createTasksServer(options: ModuleOptions = {}) {
         help: L("Usually {ref}: the task of the event.", "Obvykle {ref}: úkol z události."),
       };
       const automation = defineAutomation<Caller>({
+        contract: tasksContract,
         triggers: {
           created: { label: L("A task is created", "Vznikne úkol"), fields: TASK_FIELDS, idFrom: ["taskId"] },
           assigned: {

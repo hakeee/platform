@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { AutomationParamError, coerceParam, defineAutomation } from "./automation.js";
+import { z } from "zod";
+import { AutomationParamError, checkTriggers, coerceParam, defineAutomation } from "./automation.js";
 
 type Call = { userId: number; orgId: number };
 
@@ -88,5 +89,37 @@ describe("automation sources", () => {
     expect(coerceParam({ key: "r", kind: "ref" }, "client:4")).toBe("client:4");
     expect(() => coerceParam({ key: "r", kind: "ref" }, "client")).toThrow();
     expect(coerceParam({ key: "t", kind: "text" }, "")).toBeUndefined();
+  });
+});
+
+describe("triggers checked against the contract", () => {
+  const contract = {
+    id: "jobs",
+    events: {
+      finished: z.object({ jobId: z.number(), urgent: z.boolean().optional(), site: z.object({ name: z.string() }).nullable() }),
+      changed: { payload: z.object({ jobId: z.number() }), live: true },
+    },
+  };
+  it("takes kinds from the payload and refuses fields it doesn't have", () => {
+    const checked = checkTriggers(contract, {
+      finished: {
+        label: "Done",
+        fields: [
+          { path: "urgent", label: "Urgent" },
+          { path: "site.name", label: "Site" },
+        ],
+        idFrom: ["jobId"],
+      },
+      changed: { label: "Changed", fields: [], idFrom: ["jobId"] },
+      due: { label: "Due", kind: "date", fields: [{ path: "anything", label: "?" }], idFrom: ["x"] },
+    });
+    expect(checked.finished!.fields).toEqual([
+      { path: "urgent", label: "Urgent", kind: "boolean" },
+      { path: "site.name", label: "Site" },
+    ]);
+    expect(() => checkTriggers(contract, { finished: { label: "Done", fields: [{ path: "owner", label: "Owner" }], idFrom: ["jobId"] } })).toThrow(
+      /"owner" of trigger "finished" isn't in the finished event's payload/,
+    );
+    expect(() => checkTriggers(contract, { started: { label: "Started", fields: [], idFrom: ["jobId"] } })).toThrow(/no event of that name/);
   });
 });

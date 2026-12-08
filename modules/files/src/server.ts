@@ -167,6 +167,7 @@ export function createFilesServer(options: FilesOptions) {
       };
 
       const automation = defineAutomation<Caller>({
+        contract: filesContract,
         triggers: {
           attached: {
             label: L("A file is attached to a record", "Soubor se připojí k záznamu"),

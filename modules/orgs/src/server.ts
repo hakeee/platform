@@ -111,6 +111,7 @@ export function createOrgsServer(options: { now?: () => number } = {}) {
         { path: "by", label: L("Changed by", "Změnil(a)"), kind: "person" as const },
       ];
       const automation = defineAutomation<Caller>({
+        contract: orgsContract,
         triggers: {
           memberAdded: { label: L("Someone joins the organization", "Někdo se stane členem organizace"), fields: MEMBER_FIELDS, idFrom: ["userId", "at"] },
           memberRemoved: {

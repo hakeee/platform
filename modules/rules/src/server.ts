@@ -7,6 +7,7 @@ import { addDays, todayIn, weekdayOf, zonedToUtc } from "@hakeee/schedule";
 import { and, desc, eq } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { rulesContract, type Catalog, type CatalogTrigger, type Condition, type Rule, type RuleAction, type Timing, type Upcoming } from "./contract.js";
+import { unknownPlaceholders } from "./placeholders.js";
 import * as schema from "./schema.js";
 
 const { rulesRule, rulesRun } = schema;
@@ -329,6 +330,9 @@ export function createRulesServer(options: RulesOptions) {
         const t = catalog.triggers.find((x) => x.key === trigger);
         if (!t) throw new OperationError(400, `unknown trigger "${trigger}"`);
         for (const a of actions) if (!catalog.actions.some((x) => x.key === a.type)) throw new OperationError(400, `unknown action "${a.type}"`);
+        const missing = unknownPlaceholders(catalog, trigger, actions)[0];
+        if (missing)
+          throw new OperationError(400, `action ${missing.action + 1} uses {${missing.placeholder}}, which the event and earlier actions don't provide`);
         if (t.kind === "schedule") {
           const every = timing?.every;
           if (!every) throw new OperationError(400, "a schedule needs `every`");

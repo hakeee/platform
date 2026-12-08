@@ -229,13 +229,76 @@ export function coerceParam(spec: { key: string; kind: ParamKind; required?: boo
   }
 }
 
+type Schema = { _zod?: { def?: Record<string, unknown> } };
+const defOf = (schema: unknown) => (schema as Schema)?._zod?.def;
+/** Through optional, nullable and default wrappers to the schema inside. */
+function unwrap(schema: unknown): unknown {
+  let s = schema;
+  for (let def = defOf(s); def && ["optional", "nullable", "default", "readonly", "catch", "nonoptional"].includes(String(def.type)); def = defOf(s))
+    s = def.innerType;
+  return s;
+}
+/** The schema at a dotted path in an object schema, or undefined when it isn't there. */
+function schemaAt(schema: unknown, path: string): unknown {
+  let s: unknown = schema;
+  for (const key of path.split(".")) {
+    const def = defOf(unwrap(s));
+    if (def?.type !== "object") return undefined;
+    s = (def.shape as Record<string, unknown>)[key];
+    if (s === undefined) return undefined;
+  }
+  return s;
+}
+const kindFrom = (schema: unknown): ParamKind | undefined => {
+  const type = defOf(unwrap(schema))?.type;
+  return type === "number" ? "number" : type === "boolean" ? "boolean" : undefined;
+};
+
+/**
+ * Checks event triggers against the contract: each needs an event of its
+ * name whose payload has every field and `idFrom` path. Throws when one
+ * doesn't, so a module's tests catch a field that was renamed or never
+ * there. Fields without a kind take it from the payload (numbers, flags).
+ */
+export function checkTriggers<C>(
+  contract: { id: string; events?: object },
+  triggers: Readonly<Record<string, TriggerSpec<C>>>,
+): Record<string, TriggerSpec<C>> {
+  const events = (contract.events ?? {}) as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.entries(triggers).map(([key, t]) => {
+      if ((t.kind ?? "event") !== "event") return [key, t];
+      const declared = events[key];
+      if (!declared) throw new Error(`${contract.id}: trigger "${key}" has no event of that name`);
+      const payload = defOf(declared) ? declared : (declared as { payload?: unknown }).payload;
+      for (const path of [...t.fields.map((f) => f.path), ...t.idFrom])
+        if (schemaAt(payload, path) === undefined) throw new Error(`${contract.id}: "${path}" of trigger "${key}" isn't in the ${key} event's payload`);
+      return [
+        key,
+        {
+          ...t,
+          fields: t.fields.map((f) => {
+            const kind = f.kind ?? kindFrom(schemaAt(payload, f.path));
+            return kind ? { ...f, kind } : f;
+          }),
+        },
+      ];
+    }),
+  );
+}
+
 /**
  * One description of a module's triggers and actions, turned into the
  * handlers of its `automation` query, `automate` command and (with date
- * triggers) `automationDue` query.
+ * triggers) `automationDue` query. With `contract`, event triggers are
+ * checked against its events (`checkTriggers`).
  */
-export function defineAutomation<C>(spec: { triggers?: Readonly<Record<string, TriggerSpec<C>>>; actions?: Readonly<Record<string, ActionSpec<C>>> }) {
-  const triggers = spec.triggers ?? {};
+export function defineAutomation<C>(spec: {
+  contract?: { id: string; events?: object };
+  triggers?: Readonly<Record<string, TriggerSpec<C>>>;
+  actions?: Readonly<Record<string, ActionSpec<C>>>;
+}) {
+  const triggers = spec.contract && spec.triggers ? checkTriggers(spec.contract, spec.triggers) : (spec.triggers ?? {});
   const actions = spec.actions ?? {};
   const choicesOf = async (call: C, p: { choices?: Choices<C> }) => (typeof p.choices === "function" ? await p.choices(call) : p.choices);
   const field = (call: C, lang: string) => async (f: FieldSpec<C>) => {

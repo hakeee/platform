@@ -40,13 +40,19 @@ const jobs = defineServerModule({
       triggers: {
         finished: {
           label: { en: "A job is finished", cs: "Práce je hotová" },
-          fields: [{ path: "ownerId", label: "Owner", kind: "person" }],
+          fields: [
+            { path: "ownerId", label: "Owner", kind: "person" },
+            { path: "title", label: "Title" },
+          ],
           idFrom: ["jobId"],
         },
         due: {
           label: "A job is due",
           kind: "date",
-          fields: [{ path: "title", label: "Title" }],
+          fields: [
+            { path: "title", label: "Title" },
+            { path: "ownerId", label: "Owner", kind: "person" },
+          ],
           idFrom: ["jobId"],
           due: (call, dates) => dates.flatMap((date) => (dueJobs[date] ?? []).map((j) => ({ ...j, orgId: call.orgId ?? 0, date }))),
         },
@@ -287,6 +293,27 @@ describe("rules", () => {
         actions: [{ type: "email", params: {} }],
       }),
     ).rejects.toThrow(/days 0–6/);
+    // Values the event and earlier actions don't provide.
+    await expect(
+      rules.commands.save(as(1, 1), { name: "x", trigger: "docs.attached", conditions: [], actions: [{ type: "email", params: { to: "a", text: "{nope}" } }] }),
+    ).rejects.toThrow(/action 1 uses \{nope\}/);
+    await expect(
+      rules.commands.save(as(1, 1), {
+        name: "x",
+        trigger: "jobs.finished",
+        conditions: [],
+        actions: [{ type: "jobs.notify", params: { people: "{last.text}" } }],
+      }),
+    ).rejects.toThrow(/\{last\.text\}/);
+    await rules.commands.save(as(1, 1), {
+      name: "chained",
+      trigger: "jobs.finished",
+      conditions: [],
+      actions: [
+        { type: "jobs.draft", params: { about: "{title} at {at}" } },
+        { type: "email", params: { to: "{ownerId}", text: "{last.text} / {steps.0.text}" } },
+      ],
+    });
     const dated = await rules.commands.save(as(1, 1), { name: "x", trigger: "jobs.due", conditions: [], actions: [{ type: "email", params: {} }] });
     expect(dated.timing).toEqual({ offsetDays: 0, time: "08:00" });
   });
@@ -319,7 +346,7 @@ describe("rules", () => {
       name: "Broken",
       trigger: "jobs.finished",
       conditions: [],
-      actions: [{ type: "jobs.notify", params: { people: "{nobody}" } }],
+      actions: [{ type: "jobs.notify", params: { people: "nobody" } }],
     });
     await jobs.commands.finish(as(2, 1), { jobId: 6, orgId: 1, ownerId: 3, title: "x" });
     const [run] = await rules.queries.runs(as(1, 1), { ruleId: rule.id });

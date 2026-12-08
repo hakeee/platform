@@ -181,7 +181,7 @@ describe("rules page", () => {
     await choose(byLabel("Test", document.querySelector('[data-condition="1"]')!), "contains");
     await type(byLabel("Hodnota", document.querySelector('[data-condition="1"]')!), "smlouva");
     await choose(byLabel("Akce"), "email");
-    expect(text()).toContain("Hodnoty z události nebo z předchozí akce doplníte ve složených závorkách, např. {ref}. K dispozici: {ref}, {name}.");
+    expect(text()).toContain("Napište { a vložte hodnotu z události nebo z předchozí akce, např. {ref}.");
     await type(byLabel("to"), "{ref}@clients.example");
     await type(byLabel("text"), "Připojeno: {name}");
     await submit(byLabel("Název"));
@@ -340,6 +340,23 @@ describe("rules page", () => {
     expect(saved!.actions[0]!.params).toMatchObject({ site: "{siteId}" });
     await until(() => expect(rule(saved!.id).querySelector('[data-step="if"]')?.textContent).toContain("Místo je Brno hall"));
     expect(await rules.queries.lookup(as(2, 1), { refs: ["site:2", "client:4"] })).toEqual([{ ref: "site:2", typeLabel: "Site", label: "Praha garden" }]);
+  });
+
+  it("offers the values available in a text box on {, and flags ones that won't be there", async () => {
+    setup();
+    await until(() => expect(text()).toContain("Zatím žádná pravidla."));
+    await click(button("Nové pravidlo"));
+    await choose(byLabel("Událost"), "docs.attached");
+    await choose(byLabel("Akce"), "email");
+    const box = byLabel<HTMLInputElement>("text");
+    await type(box, "Připojeno {na");
+    const menu = document.querySelector('[role="listbox"][aria-label="Hodnoty k použití"]')!;
+    expect([...menu.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(["Z události: name{name}"]);
+    await act(async () => box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(box.value).toBe("Připojeno {name}");
+    expect(document.querySelector('[aria-label="Hodnoty k použití"]')).toBeNull();
+    await type(box, "Připojeno {nope} k {ref}");
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe("Tady nejsou k dispozici: {nope}");
   });
 
   it("writes a weekly schedule and shows when it runs next", async () => {

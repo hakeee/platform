@@ -11,7 +11,7 @@ import { useLanguage } from "@hakeee/i18n/react";
 import { Link, ModuleRpcError, useCan, usePeople, webModule } from "@hakeee/module-host/web";
 import type { AutomationField, AutomationParam } from "@hakeee/module-kit/automation";
 import { Alert, AlertDescription, Badge, Button, Checkbox, Field, Input, StatusBadge, Textarea, type StatusTone } from "@hakeee/ui";
-import { useState, type ReactElement, type ReactNode, type SubmitEvent } from "react";
+import { useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactElement, type ReactNode, type SubmitEvent } from "react";
 import {
   rulesContract,
   type Catalog,
@@ -23,6 +23,7 @@ import {
   type RuleAction,
   type Timing,
 } from "./contract.js";
+import { availablePaths, isAvailable, placeholdersIn } from "./placeholders.js";
 import { rulesStrings } from "./strings.js";
 
 export { rulesStrings } from "./strings.js";
@@ -937,17 +938,127 @@ function ConditionValue({ field, op, value, onChange }: { field: AutomationField
   );
 }
 
+const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/**
+ * A text box where typing `{` offers the values available here (the event's
+ * fields, earlier actions' results), filtered as you type; arrows and Enter
+ * pick one. Placeholders that won't be there are flagged under it.
+ */
+export function PlaceholderText({
+  id,
+  value,
+  onChange,
+  sources,
+  available,
+  multiline = false,
+}: {
+  id?: string;
+  value: string;
+  onChange: (v: string) => void;
+  sources: readonly Source[];
+  /** The paths usable here; null when anything goes. */
+  available: readonly string[] | null;
+  multiline?: boolean;
+}) {
+  const t = mod.useT();
+  const box = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  const [menu, setMenu] = useState<{ start: number; filter: string } | null>(null);
+  const [active, setActive] = useState(0);
+  const sense = (text: string, caret: number) => {
+    const before = text.slice(0, caret);
+    const open = before.lastIndexOf("{");
+    if (open < 0 || /[}\s]/.test(before.slice(open + 1))) return setMenu(null);
+    setMenu({ start: open, filter: before.slice(open + 1) });
+    setActive(0);
+  };
+  const options = menu ? sources.filter((s) => fold(`${s.value} ${s.label}`).includes(fold(menu.filter))) : [];
+  const insert = (s: Source) => {
+    if (!menu) return;
+    const el = box.current;
+    const caret = el?.selectionStart ?? value.length;
+    // Text typed after the brace up to a closing one is replaced.
+    const rest = value.slice(caret).replace(/^[\w.]*\}?/, "");
+    onChange(value.slice(0, menu.start) + s.value + rest);
+    setMenu(null);
+    const at = menu.start + s.value.length;
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(at, at);
+    });
+  };
+  const unknown = available ? [...new Set(placeholdersIn(value))].filter((p) => !isAvailable(p, available)) : [];
+  const props = {
+    ref: box,
+    value,
+    "aria-autocomplete": "list" as const,
+    "aria-expanded": options.length > 0,
+    "aria-invalid": unknown.length > 0 || undefined,
+    ...(id ? { id } : {}),
+    onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      onChange(e.target.value);
+      sense(e.target.value, e.target.selectionStart ?? e.target.value.length);
+    },
+    onKeyDown: (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      if (!menu || options.length === 0) return;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        setActive((active + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length);
+      } else if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        insert(options[active] ?? options[0]!);
+      } else if (e.key === "Escape") setMenu(null);
+    },
+    onBlur: () => setMenu(null),
+  };
+  return (
+    <div className="relative">
+      {multiline ? <Textarea rows={3} {...props} /> : <Input {...props} />}
+      {options.length > 0 && (
+        <ul
+          role="listbox"
+          aria-label={t("insertValue")}
+          className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-md border bg-popover p-1 text-sm shadow-md"
+        >
+          {options.map((s, i) => (
+            <li key={s.value}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={i === active}
+                className={`flex w-full items-baseline justify-between gap-3 rounded px-2 py-1 text-left ${i === active ? "bg-accent" : "hover:bg-accent"}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => insert(s)}
+              >
+                {s.label}
+                <code className="text-xs text-muted-foreground">{s.value}</code>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {unknown.length > 0 && (
+        <p className="mt-1 text-xs text-destructive" role="alert">
+          {t("unknownValues", { values: unknown.map((p) => `{${p}}`).join(", ") })}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** One param's field, fitting its kind; `{field}` placeholders from the event fit every kind. */
 function ParamInput({
   param,
   value,
   onChange,
   sources,
+  available,
 }: {
   param: AutomationParam;
   value: unknown;
   onChange: (v: unknown) => void;
   sources: readonly Source[];
+  available: readonly string[] | null;
 }) {
   const t = mod.useT();
   const people = usePeople();
@@ -969,7 +1080,9 @@ function ParamInput({
     return <RecordPicker type={param.ref} label={label} value={text} onChange={onChange} asId={param.kind !== "ref"} sources={fitting} />;
   switch (param.kind) {
     case "longText":
-      return field(<Textarea rows={3} value={text} onChange={(e) => onChange(e.target.value)} />);
+      return field(<PlaceholderText multiline value={text} onChange={onChange} sources={sources} available={available} />);
+    case "text":
+      return field(<PlaceholderText value={text} onChange={onChange} sources={sources} available={available} />);
     case "choice":
       return field(
         <select className={selectClass} value={text} onChange={(e) => onChange(e.target.value)}>
@@ -1226,13 +1339,12 @@ function RuleEditor({
                 param={p}
                 value={a.params[p.key]}
                 sources={sources}
+                available={trigger ? availablePaths(catalog, trigger, actions, i) : null}
                 onChange={(v) => setAction(i, { params: { ...a.params, [p.key]: v } })}
               />
             ))}
             {chosen && chosen.params.length > 0 && sources.length > 0 && (
-              <p className="text-xs text-muted-foreground">
-                {t("hint.params", { example: sources[0]!.value, fields: sources.map((s) => s.value).join(", ") })}
-              </p>
+              <p className="text-xs text-muted-foreground">{t("hint.params", { example: sources[0]!.value })}</p>
             )}
           </fieldset>
         );

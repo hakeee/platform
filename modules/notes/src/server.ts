@@ -107,6 +107,7 @@ export function createNotesServer(options: NotesOptions) {
         { path: "text", label: L("Text", "Text") },
       ];
       const automation = defineAutomation<Caller>({
+        contract: notesContract,
         triggers: {
           added: { label: L("A note is written (shared)", "Vznikne poznámka (sdílená)"), fields: NOTE_FIELDS, idFrom: ["noteId"] },
           finalized: { label: L("A note is finished (final)", "Poznámka je hotová (finální)"), fields: NOTE_FIELDS, idFrom: ["noteId"] },

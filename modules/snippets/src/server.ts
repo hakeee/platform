@@ -131,6 +131,7 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
         { path: "ref", label: L("The page", "Stránka"), kind: "ref" as const, ref: "snippet" },
       ];
       const automation = defineAutomation<Caller>({
+        contract: snippetsContract,
         triggers: {
           created: { label: L("A page is created", "Vznikne stránka"), fields: PAGE_FIELDS, idFrom: ["pageId"] },
           updated: {
