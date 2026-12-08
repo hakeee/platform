@@ -102,6 +102,7 @@ import {
   AgendaList,
   AvailabilityGrid,
   FormFields,
+  useToast,
   type FormFieldSpec,
   type FormValues,
   DateNavigator,
@@ -126,6 +127,7 @@ const SECTIONS = [
   ["forms", "Input, Textarea, Field, Label"],
   ["number", "NumberInput"],
   ["formfields", "FormFields (forms as data)"],
+  ["toast", "Toast, useToast"],
   ["choices", "Checkbox, Select, SegmentedControl, ChoiceTile"],
   ["combobox", "Combobox"],
   ["dates", "DateRangePicker, MonthGrid"],
@@ -198,6 +200,7 @@ export function GalleryPage() {
       <Forms />
       <Numbers />
       <FormFieldsSection />
+      <ToastSection />
       <Choices />
       <ComboboxSection />
       <Dates />
@@ -627,6 +630,46 @@ function Numbers() {
           <Field label="Price">
             <NumberInput value={price} onValueChange={setPrice} min={0} suffix="Kč" />
           </Field>
+        </div>
+      </Example>
+    </Section>
+  );
+}
+
+function ToastSection() {
+  const toast = useToast();
+  return (
+    <Section
+      id="toast"
+      title="Toast, useToast"
+      intro="Short messages that close by themselves (paused while hovered), announced to screen readers. Mount <ToastProvider> once; useToast() is a harmless no-op without it, so modules can call it in any app. The notification bell uses it for notifications that arrive while the app is open."
+    >
+      <Example
+        code={`const toast = useToast();
+toast({ title: "Saved" });
+toast({ title: "Sent to Anna", description: "Notes from today.", variant: "success", action: { label: "Undo", onClick: undo } });
+toast({ title: "Couldn't save", description: "Try again.", variant: "destructive", duration: 0 });   // stays until closed`}
+      >
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={() => toast({ title: "Saved" })}>
+            Plain
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() =>
+              toast({
+                title: "Sent to Anna",
+                description: "Notes from today.",
+                variant: "success",
+                action: { label: "Undo", onClick: () => toast({ title: "Undone" }) },
+              })
+            }
+          >
+            With an action
+          </Button>
+          <Button variant="secondary" onClick={() => toast({ title: "Couldn't save", description: "Try again.", variant: "destructive", duration: 0 })}>
+            Error (stays)
+          </Button>
         </div>
       </Example>
     </Section>

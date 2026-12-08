@@ -12,8 +12,21 @@
 import { formatDateTime } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
 import { Link, useCan, useNavigateHref, webModule } from "@hakeee/module-host/web";
-import { Alert, AlertDescription, Button, Checkbox, cn, EmptyState, Input, Popover, PopoverContent, PopoverTrigger, SegmentedControl } from "@hakeee/ui";
-import { useEffect, useState, type MouseEvent } from "react";
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  Checkbox,
+  cn,
+  EmptyState,
+  Input,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  SegmentedControl,
+  useToast,
+} from "@hakeee/ui";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { pushContract, type NotificationBellProps, type NotificationDto, type NotificationSettingsProps, type PushToggleProps } from "./contract.js";
 import { pushStrings } from "./strings.js";
 
@@ -244,6 +257,22 @@ export function NotificationBell({ limit = 8, pollMs = 30_000 }: NotificationBel
   const [open, setOpen] = useState(false);
   const unread = inbox.data?.unread ?? 0;
   const items = inbox.data?.items ?? [];
+  // New ones since the bell first loaded pop up as a toast (when the app has a ToastProvider).
+  const toast = useToast();
+  const go = useNavigateHref();
+  const seen = useRef<number | null>(null);
+  useEffect(() => {
+    if (!inbox.data) return;
+    const newest = inbox.data.items[0]?.id ?? 0;
+    if (seen.current !== null)
+      for (const item of inbox.data.items.filter((i) => i.id > seen.current! && i.readAt === null).reverse())
+        toast({
+          title: item.title,
+          ...(item.body ? { description: item.body.length > 140 ? `${item.body.slice(0, 137)}…` : item.body } : {}),
+          ...(inApp(item.url) ? { action: { label: t("inbox.open"), onClick: () => go(item.url!)() } } : {}),
+        });
+    seen.current = Math.max(seen.current ?? 0, newest);
+  }, [inbox.data, toast, go, t]);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>

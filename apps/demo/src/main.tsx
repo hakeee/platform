@@ -18,7 +18,7 @@ import { rulesWeb } from "@hakeee/module-rules/web";
 import { searchWeb } from "@hakeee/module-search/web";
 import { snippetsWeb } from "@hakeee/module-snippets/web";
 import { tasksWeb } from "@hakeee/module-tasks/web";
-import { ConfirmProvider } from "@hakeee/ui";
+import { ConfirmProvider, ToastProvider } from "@hakeee/ui";
 import { accessWeb } from "@hakeee/ui/access";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, useState } from "react";
@@ -67,8 +67,10 @@ function App() {
         <ModuleHostProvider host={host}>
           <IamAccess>
             <ConfirmProvider>
-              <LiveConnection />
-              <Shell language={language} languages={LANGUAGES} onLanguage={changeLanguage} />
+              <ToastProvider closeLabel={language === "cs" ? "Zavřít" : "Close"}>
+                <LiveConnection />
+                <Shell language={language} languages={LANGUAGES} onLanguage={changeLanguage} />
+              </ToastProvider>
             </ConfirmProvider>
           </IamAccess>
         </ModuleHostProvider>

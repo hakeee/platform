@@ -157,6 +157,33 @@ describe("the inbox", () => {
   });
 });
 
+describe("the bell's toasts", () => {
+  it("pops up notifications that arrive while the app is open, with a link to open them", async () => {
+    const { ToastProvider } = await import("@hakeee/ui");
+    const t = createTestHost([createPushServer({ subject: "mailto:a@example.com", sender: () => ({ send: async () => {} }) })]);
+    const push = t.host.client(pushContract);
+    await push.commands.notify(t.as(1, 1), { userIds: [2], title: "Old news", body: "" });
+    const shellContract = defineContract({ id: "shell", version: 1, pages: { home: { path: "/home", params: z.object({}) } } });
+    const shell = webModule({ contract: shellContract, requires: [pushContract] });
+    const shellWeb = shell.define({
+      pages: {
+        home: () => (
+          <ToastProvider>
+            <shell.Component of={pushContract.components.NotificationBell} pollMs={50} />
+          </ToastProvider>
+        ),
+      },
+    });
+    mountWeb(t, { serve: [pushContract], modules: [shellWeb, pushWeb], path: "/home", language: "cs", userId: 2 });
+    await until(() => button("Oznámení, 1 nepřečtené"));
+    expect(document.querySelector('[role="status"][aria-live="polite"]')?.textContent).toBe("");
+    await push.commands.notify(t.as(1, 1), { userIds: [2], title: "Lekce přesunuta", body: "Na 10:00", url: "/notifications" });
+    await until(() => expect(document.querySelector('[aria-live="polite"]')?.textContent).toContain("Lekce přesunutaNa 10:00"));
+    await click(button("Otevřít"));
+    await until(() => expect(document.querySelector("h1")?.textContent).toBe("Oznámení"));
+  });
+});
+
 describe("NotificationSettings", () => {
   it("changes a kind's channel and sets quiet hours", async () => {
     const t = createTestHost([

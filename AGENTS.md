@@ -21,7 +21,8 @@ packages/   the platform itself
                         calendar with onBarChange/onCreate; AvailabilityGrid, WeekGrid, AgendaList, DateNavigator, MonthGrid);
                         DataTable (TanStack Table + virtual rows: sort, filters, resize, reorder, hide, pin, selection,
                         row actions; kept as an import in dist, see vite.config.ts), Popover, DropdownMenu; BlockEditor
-                        (Notion-style blocks: / menu, markdown shortcuts, [[ page links, nesting, toggles, drag)
+                        (Notion-style blocks: / menu, markdown shortcuts, [[ page links, nesting, toggles, drag); FormFields
+                        (forms as data), QrCode, Toast (ToastProvider, useToast: a no-op without a provider)
 libs/       pure libraries, no database
   i18n        typed catalogs (Czech plurals etc.), translated fields { cs, en }, languages as data, Intl formatting, React hooks (./react)
   business    money, VAT per date, IBAN, document numbering; country profiles ./cz (IČO, accounts, QR Platba), ./sk, ./se, ./eu (EPC QR)

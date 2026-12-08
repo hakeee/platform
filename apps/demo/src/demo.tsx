@@ -37,6 +37,7 @@ import {
   TabsList,
   TabsTrigger,
   Textarea,
+  useToast,
 } from "@hakeee/ui";
 import { useState } from "react";
 import { CLIENTS } from "./clients.js";
@@ -313,12 +314,14 @@ function SettingsPage() {
   const me = useMe();
   const [sent, setSent] = useState<string | null>(null);
   const [to, setTo] = useState<number | undefined>(undefined);
+  const toast = useToast();
   const project = projects.data?.[0];
   const send = async (target: number | undefined) => {
     const result = (await (await fetch(`/demo-api/notify-me${target ? `?to=${target}` : ""}`, { method: "POST" })).json()) as { sent: number };
     await push.queries.inbox.invalidate();
     const whose = target && target !== me ? `${people.find((p) => p.id === target)?.name ?? "Their"}'s inbox` : "your inbox (the bell at the top)";
     setSent(`In ${whose}; pushed to ${result.sent} browser(s).`);
+    if (target && target !== me) toast({ title: "Sent", description: `In ${whose}.`, variant: "success" });
   };
   return (
     <main className="space-y-10">

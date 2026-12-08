@@ -75,7 +75,7 @@ elements). `Select` brought in shadcn's `popover`/`accent` theme tokens.
 Purely additive - no existing component changed shape, so Ebba and
 HodyPesTracker need no changes; they can now replace their native
 `<select>`s, bottom-nav tabs and bare checkboxes when convenient.
-Still deferred: `Toast`.
+`Toast` (ToastProvider, useToast) is in.
 
 ## v0.5 - live-system pieces for TopoLab (done)
 
@@ -88,7 +88,7 @@ hand-rolls three times (`RequestsPage`, `EmailPage`), so those can switch
 when convenient; Mernel BrokerAdmin's `LogsView` could become a `LogView`.
 module-host's live client keeps its own socket code (contract-checked
 events, the vault-lock close code); it could sit on
-`createReconnectingSocket` if it's ever reworked. Still deferred: `Toast`.
+`createReconnectingSocket` if it's ever reworked. `Toast` is in (ToastProvider, useToast).
 
 ## Open questions
 
