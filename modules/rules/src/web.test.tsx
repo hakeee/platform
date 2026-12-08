@@ -457,6 +457,30 @@ describe("rules page", () => {
     expect(document.querySelector('a[href$="/rules"]')?.textContent).toBe("Všechna pravidla");
   });
 
+  it("flags saved rules that use values or steps that aren't there any more", async () => {
+    const { rules, as, sqlite, web } = setup();
+    const saved = await rules.commands.save(as(2, 1), {
+      name: "Starý",
+      trigger: "docs.attached",
+      conditions: [],
+      actions: [{ type: "email", params: { to: "x", text: "{name}" } }],
+    });
+    // As if saved before placeholders were checked, and with an action since removed.
+    sqlite.prepare("UPDATE rules_rule SET actions = ? WHERE id = ?").run(
+      JSON.stringify([
+        { type: "email", params: { to: "x", text: "{gone}" } },
+        { type: "sms.send", params: {} },
+      ]),
+      saved.id,
+    );
+    web.remount();
+    await until(() => expect(rule(saved.id).querySelector("[data-problems]")).toBeTruthy());
+    expect([...rule(saved.id).querySelectorAll("[data-problems] li")].map((li) => li.textContent)).toEqual([
+      "Krok 2 (sms.send) už není k dispozici: pravidlo selže.",
+      "Krok 1 používá {gone}, které událost ani předchozí kroky neposkytují: upravte pravidlo.",
+    ]);
+  });
+
   it("reads typed values as numbers, booleans and lists, and is translated completely", () => {
     expect(parseValue("eq", " 4 ")).toBe(4);
     expect(parseValue("eq", "true")).toBe(true);

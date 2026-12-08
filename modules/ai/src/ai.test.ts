@@ -2,6 +2,7 @@ import { fakeProvider } from "@hakeee/ai";
 import { defineContract } from "@hakeee/module-host";
 import { defineServerModule, type ServerContext } from "@hakeee/module-host/server";
 import { contextQuery, knowledgeQuery, rankPassages } from "@hakeee/module-kit/knowledge";
+import { defineRecords, lookupQuery, matchesQuery } from "@hakeee/module-kit/records";
 import { createTestHost } from "@hakeee/testing";
 import { describe, expect, it } from "vitest";
 import { aiContract } from "./contract.js";
@@ -213,8 +214,30 @@ describe("ai module", () => {
         seen.length === 1 ? "Hi Anna, Rex did well. — Eva [1]" : "Rex did well. — Eva"
       ),
     );
+    // A record source with a lookup only: found to attach, through the same search as every picker.
+    const placesContract = defineContract({ id: "places", version: 1, queries: { lookup: lookupQuery } });
+    const places = defineServerModule({
+      contract: placesContract,
+      implement: () => {
+        const halls = [{ id: 1, label: "Brno hall" }];
+        const records = defineRecords({
+          place: {
+            label: { en: "Place", cs: "Místo" },
+            search: (_call, query) => halls.filter((h) => matchesQuery(h.label, query)),
+            get: (_call, ids) => halls.filter((h) => ids.includes(String(h.id))),
+          },
+        });
+        return { queries: { lookup: records.lookup } };
+      },
+    });
     const t = createTestHost(
-      [clients, memos, docs, createAiServer({ providers: [provider], tasks, knowledge: [docsContract], context: [clientsContract, memosContract] })],
+      [
+        clients,
+        memos,
+        docs,
+        places,
+        createAiServer({ providers: [provider], tasks, knowledge: [docsContract], context: [clientsContract, memosContract], lookup: [placesContract] }),
+      ],
       { authorize: authorize as never },
     );
     const ai = t.host.client(aiContract);
@@ -222,6 +245,7 @@ describe("ai module", () => {
     expect((await ai.queries.status(t.as(2, 1), {})).context).toBe(true);
     expect(await ai.queries.findContext(t.as(2, 1), { query: "anna", language: "en" })).toEqual([{ ref: "client:4", title: "Client Anna Malá", link: null }]);
     expect(await ai.queries.findContext(t.as(2, 2), { query: "anna", language: "en" })).toEqual([]);
+    expect(await ai.queries.findContext(t.as(2, 1), { query: "hall", language: "cs" })).toEqual([{ ref: "place:1", title: "Místo Brno hall", link: null }]);
     expect(await ai.queries.findContext(t.as(2, 1), { refs: ["client:4", "client:5"], language: "en" })).toEqual([
       { ref: "client:4", title: "Client Anna Malá", link: null },
     ]);

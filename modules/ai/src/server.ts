@@ -7,6 +7,7 @@ import { and, asc, eq, gte, isNull, or } from "drizzle-orm";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import type { ContextInput, ContextItem, KnowledgeInput, Passage } from "@hakeee/module-kit/knowledge";
+import type { LookupInput, LookupItem } from "@hakeee/module-kit/records";
 import { aiContract, chatInput, draftInput, type ContextRef, type Prompt, type Source } from "./contract.js";
 import * as schema from "./schema.js";
 
@@ -38,6 +39,13 @@ export interface AiOptions extends ModuleOptions {
    * it, read as the caller.
    */
   context?: readonly AnyContract[];
+  /**
+   * More record sources to find records in when someone attaches one,
+   * beside the context sources (`@hakeee/module-kit/records`). Sources with
+   * a `lookup` query are searched through it; the others through their
+   * `context` query.
+   */
+  lookup?: readonly AnyContract[];
   /** Overrides for the built-in assistant prompt conversations start with. */
   assistantTask?: Partial<Task> & { name?: Readonly<Record<string, string>>; description?: Readonly<Record<string, string>> };
 }
@@ -97,6 +105,8 @@ export function createAiServer(options: AiOptions) {
   const contextSources = options.context ?? [];
   for (const c of contextSources)
     if (!("context" in ((c as { queries?: object }).queries ?? {}))) throw new Error(`context source "${c.id}" has no context query`);
+  const hasLookup = (c: AnyContract) => "lookup" in ((c as { queries?: object }).queries ?? {});
+  const lookupSources = [...new Set([...contextSources, ...(options.lookup ?? [])])].filter(hasLookup);
   const {
     name: assistantName = ASSISTANT_NAME,
     description: assistantDescription = ASSISTANT_DESCRIPTION,
@@ -105,7 +115,7 @@ export function createAiServer(options: AiOptions) {
   const assistantTask: Task = { ...ASSISTANT_TASK, ...assistantOverrides };
   return defineServerModule({
     contract: aiContract,
-    requires: [...new Set([...sources, ...contextSources])],
+    requires: [...new Set([...sources, ...contextSources, ...lookupSources])],
     schema,
     migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)),
     implement: (ctx) => {
@@ -175,11 +185,11 @@ export function createAiServer(options: AiOptions) {
         return gather(call, { query: text, language: input.language, ...(tags ? { tags } : {}), ...(refs ? { refs } : {}) });
       };
       /** What every context source says about `input`, as the caller; a failing source is left out. */
-      const contextOf = async (call: Caller, input: ContextInput): Promise<ContextItem[]> => {
-        if (!contextSources.length) return [];
+      const contextOf = async (call: Caller, input: ContextInput, from: readonly AnyContract[] = contextSources): Promise<ContextItem[]> => {
+        if (!from.length) return [];
         const use = ctx.use as unknown as (c: AnyContract) => { queries: { context(call: Caller, input: ContextInput): Promise<ContextItem[]> } };
         const lists = await Promise.all(
-          contextSources.map((c) =>
+          from.map((c) =>
             use(c)
               .queries.context(call, input)
               .catch(() => [] as ContextItem[]),
@@ -421,8 +431,23 @@ export function createAiServer(options: AiOptions) {
           },
           findContext: async (call, { query, refs, language }) => {
             if (!refs?.length && !query) return [];
-            const items = merged(await contextOf(call, refs?.length ? { refs, language } : { query, language, limit: 10 }));
-            return items.filter((item) => !refs?.length || refs.includes(item.ref)).map(toContextRef);
+            if (refs?.length)
+              return merged(await contextOf(call, { refs, language }))
+                .filter((item) => refs.includes(item.ref))
+                .map(toContextRef);
+            // By name: the record lookups (light, the same search as every picker), and context sources without one.
+            const use = ctx.use as unknown as (c: AnyContract) => { queries: { lookup(call: Caller, input: LookupInput): Promise<LookupItem[]> } };
+            const looked = await Promise.all(
+              lookupSources.map((c) =>
+                use(c)
+                  .queries.lookup(call, { query, language, limit: 10 })
+                  .catch(() => [] as LookupItem[]),
+              ),
+            );
+            const rest = contextSources.filter((c) => !hasLookup(c));
+            const searched = rest.length ? merged(await contextOf(call, { query, language, limit: 10 }, rest)) : [];
+            const found = [...looked.flat().map((i) => ({ ref: i.ref, title: `${i.typeLabel} ${i.label}`, link: null })), ...searched.map(toContextRef)];
+            return [...new Map(found.map((f) => [f.ref, f])).values()].slice(0, 10);
           },
           settings: (call) => settingsOf(orgOf(call)),
           usage: async (call, { days = 30 }) => {

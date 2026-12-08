@@ -23,7 +23,7 @@ import {
   type RuleAction,
   type Timing,
 } from "./contract.js";
-import { availablePaths, isAvailable, placeholdersIn } from "./placeholders.js";
+import { availablePaths, isAvailable, placeholdersIn, unknownPlaceholders } from "./placeholders.js";
 import { rulesStrings } from "./strings.js";
 
 export { rulesStrings } from "./strings.js";
@@ -301,6 +301,38 @@ function RulesPage() {
         </>
       )}
     </main>
+  );
+}
+
+/**
+ * What's wrong with a saved rule now: its event or an action isn't offered
+ * any more (a module was removed), or a step uses a value that won't be
+ * there (rules saved before that was checked, or a field that went away).
+ */
+export function ruleProblems(
+  rule: Pick<Rule, "trigger" | "actions">,
+  catalog: Catalog,
+): { key: "problem.trigger" | "problem.action" | "problem.value"; vars: Record<string, string | number> }[] {
+  const out: ReturnType<typeof ruleProblems> = [];
+  if (!catalog.triggers.some((x) => x.key === rule.trigger)) return [{ key: "problem.trigger", vars: { trigger: rule.trigger } }];
+  rule.actions.forEach((a, i) => {
+    if (!catalog.actions.some((x) => x.key === a.type)) out.push({ key: "problem.action", vars: { n: i + 1, action: a.type } });
+  });
+  for (const u of unknownPlaceholders(catalog, rule.trigger, rule.actions))
+    out.push({ key: "problem.value", vars: { n: u.action + 1, value: `{${u.placeholder}}` } });
+  return out;
+}
+
+function RuleProblems({ rule, catalog }: { rule: Rule; catalog: Catalog | undefined }) {
+  const t = mod.useT();
+  const problems = catalog ? ruleProblems(rule, catalog) : [];
+  if (!problems.length) return null;
+  return (
+    <ul className="space-y-0.5 text-xs text-destructive" aria-label={t("problems")} data-problems>
+      {problems.map((p, i) => (
+        <li key={i}>{t(p.key, p.vars)}</li>
+      ))}
+    </ul>
   );
 }
 
@@ -586,6 +618,7 @@ function RuleItem({
       <div className={rule.enabled ? "" : "opacity-60"}>
         <RuleFlow rule={rule} catalog={catalog} />
       </div>
+      <RuleProblems rule={rule} catalog={catalog} />
       <RunStrip recent={rule.recent} />
       {showRuns && <Runs ruleId={rule.id} />}
     </li>
