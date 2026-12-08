@@ -77,6 +77,29 @@ export function parseValue(op: Op, text: string): Condition["value"] {
 /** A condition's value as text in the editor. */
 const valueText = (value: Condition["value"]) => (Array.isArray(value) ? value.join(", ") : value === undefined ? "" : String(value));
 
+type Option = { value: string; label: string };
+/** The values a field can hold, to pick from: its own list, people, yes/no; null when it's free text. */
+function optionsFor(
+  field: AutomationField | undefined,
+  people: readonly { id: number; name: string }[] | null | undefined,
+  yesNo: readonly [string, string],
+): Option[] | null {
+  if (field?.choices?.length) return field.choices;
+  if ((field?.kind === "person" || field?.kind === "people") && people?.length) return people.map((p) => ({ value: String(p.id), label: p.name }));
+  if (field?.kind === "boolean")
+    return [
+      { value: "true", label: yesNo[0] },
+      { value: "false", label: yesNo[1] },
+    ];
+  return null;
+}
+
+/** A condition's value in words: a project's name instead of its id, a person's name. */
+function conditionValueText(value: Condition["value"], options: Option[] | null): string {
+  const one = (v: string | number | boolean) => options?.find((o) => o.value === String(v))?.label ?? String(v);
+  return Array.isArray(value) ? value.map(one).join(", ") : value === undefined ? "" : one(value);
+}
+
 /** When a schedule or date rule runs, in words. */
 export function timingText(t: T, kind: CatalogTrigger["kind"] | undefined, timing: Timing): string | null {
   const time = timing.time ?? "08:00";
@@ -135,7 +158,9 @@ export function RuleFlow({ rule, catalog }: { rule: Pick<Rule, "trigger" | "timi
   const people = usePeople();
   const names = new Map((people ?? []).map((p) => [p.id, p.name]));
   const trigger = catalog?.triggers.find((x) => x.key === rule.trigger);
-  const label = (path: string) => trigger?.fields.find((f) => f.path === path)?.label ?? path;
+  const fieldOf = (path: string) => trigger?.fields.find((f) => f.path === path);
+  const label = (path: string) => fieldOf(path)?.label ?? path;
+  const shown = (c: Condition) => conditionValueText(c.value, optionsFor(fieldOf(c.path), people, [t("yes"), t("no")]));
   return (
     <ol className="flex flex-wrap gap-2" aria-label={t("flow")}>
       <Step kind="when" label={t("when")} title={trigger?.label ?? rule.trigger}>
@@ -145,7 +170,7 @@ export function RuleFlow({ rule, catalog }: { rule: Pick<Rule, "trigger" | "timi
         <Step
           kind="if"
           label={t("if")}
-          title={rule.conditions.map((c) => `${label(c.path)} ${t(`op.${c.op}`)}${c.op === "exists" ? "" : ` ${valueText(c.value)}`}`).join(", ")}
+          title={rule.conditions.map((c) => `${label(c.path)} ${t(`op.${c.op}`)}${c.op === "exists" ? "" : ` ${shown(c)}`}`).join(", ")}
         />
       )}
       {rule.actions.map((a, i) => {
@@ -688,6 +713,49 @@ function TimingEditor({ kind, timing, onChange }: { kind: "schedule" | "date"; t
 type Source = { value: string; label: string; kind?: AutomationField["kind"] };
 
 /** One param's field, fitting its kind; `{field}` placeholders from the event fit every kind. */
+/**
+ * A condition's value, picked to fit the field: one of its values from a
+ * list (several for "is one of"), a person, yes/no; text otherwise. Kept as
+ * text ("4", "a, b"), which `parseValue` reads.
+ */
+function ConditionValue({ field, op, value, onChange }: { field: AutomationField | undefined; op: Op; value: string; onChange: (v: string) => void }) {
+  const t = mod.useT();
+  const people = usePeople();
+  const options = optionsFor(field, people, [t("yes"), t("no")]);
+  const text = () => <Input aria-label={t("value")} value={value} className="h-9 w-48" onChange={(e) => onChange(e.target.value)} />;
+  if (op === "exists") return null;
+  if (!options || op === "startsWith" || (op === "contains" && field?.kind !== "people")) return text();
+  if (op === "in") {
+    const chosen = value
+      .split(",")
+      .map((v) => v.trim())
+      .filter(Boolean);
+    const toggle = (v: string) => onChange((chosen.includes(v) ? chosen.filter((x) => x !== v) : [...chosen, v]).join(", "));
+    return (
+      <span className="flex flex-wrap gap-x-3 gap-y-1" role="group" aria-label={t("value")}>
+        {options.map((o) => (
+          <label key={o.value} className="flex items-center gap-1 text-sm">
+            <Checkbox checked={chosen.includes(o.value)} onCheckedChange={() => toggle(o.value)} />
+            {o.label}
+          </label>
+        ))}
+      </span>
+    );
+  }
+  const known = value === "" || options.some((o) => o.value === value);
+  return (
+    <select aria-label={t("value")} className={selectClass} value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{t("choose")}</option>
+      {!known && <option value={value}>{value}</option>}
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 function ParamInput({
   param,
   value,
@@ -917,9 +985,7 @@ function RuleEditor({
                 </option>
               ))}
             </select>
-            {c.op !== "exists" && (
-              <Input aria-label={t("value")} value={c.value} className="h-9 w-48" onChange={(e) => setCondition(i, { value: e.target.value })} />
-            )}
+            <ConditionValue field={fields.find((f) => f.path === c.path)} op={c.op} value={c.value} onChange={(value) => setCondition(i, { value })} />
             <Button
               type="button"
               size="sm"

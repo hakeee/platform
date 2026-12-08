@@ -50,8 +50,18 @@ export const automationParam = z.object({
 });
 export type AutomationParam = z.infer<typeof automationParam>;
 
-/** A payload field rules can test in conditions or fill into params; `kind` lets the editor offer it for params of that kind ("the task's assignee" for a person). */
-export const automationField = z.object({ path: z.string(), label: z.string(), kind: paramKind.optional() });
+/**
+ * A payload field rules can test in conditions or fill into params; `kind`
+ * lets the editor offer it for params of that kind ("the task's assignee"
+ * for a person) and pick a condition's value (a person, yes/no); `choices`
+ * are the values it can hold (a project, a priority), shown as a list.
+ */
+export const automationField = z.object({
+  path: z.string(),
+  label: z.string(),
+  kind: paramKind.optional(),
+  choices: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
+});
 export type AutomationField = z.infer<typeof automationField>;
 
 export const automationTrigger = z.object({
@@ -130,16 +140,18 @@ export interface ParamSpec<C> {
   choices?: Choices<C>;
   help?: Label;
 }
-export interface FieldSpec {
+export interface FieldSpec<C = unknown> {
   path: string;
   label: Label;
   kind?: ParamKind;
+  /** The values it can hold, for picking a condition's value (`value` as the payload has it, in text: `"4"` for 4). */
+  choices?: Choices<C>;
 }
 export interface TriggerSpec<C> {
   label: Label;
   /** Default "event": the contract's event of the same name. */
   kind?: "event" | "date";
-  fields: readonly FieldSpec[];
+  fields: readonly FieldSpec<C>[];
   idFrom: readonly string[];
   /** Date triggers: the payloads due on `dates`, as `call` (the org's automation account). */
   due?: (call: C, dates: readonly string[]) => Promise<readonly Record<string, unknown>[]> | readonly Record<string, unknown>[];
@@ -147,7 +159,7 @@ export interface TriggerSpec<C> {
 export interface ActionSpec<C> {
   label: Label;
   params: readonly ParamSpec<C>[];
-  returns?: readonly FieldSpec[];
+  returns?: readonly FieldSpec<C>[];
   /** Runs as the org's automation account, with checked params. Throw to fail the run. */
   run: (
     call: C,
@@ -217,18 +229,28 @@ export function coerceParam(spec: { key: string; kind: ParamKind; required?: boo
 export function defineAutomation<C>(spec: { triggers?: Readonly<Record<string, TriggerSpec<C>>>; actions?: Readonly<Record<string, ActionSpec<C>>> }) {
   const triggers = spec.triggers ?? {};
   const actions = spec.actions ?? {};
-  const choicesOf = async (call: C, p: ParamSpec<C>) => (typeof p.choices === "function" ? await p.choices(call) : p.choices);
-  const field = (lang: string) => (f: FieldSpec) => ({ path: f.path, label: say(f.label, lang), ...(f.kind ? { kind: f.kind } : {}) });
+  const choicesOf = async (call: C, p: { choices?: Choices<C> }) => (typeof p.choices === "function" ? await p.choices(call) : p.choices);
+  const field = (call: C, lang: string) => async (f: FieldSpec<C>) => {
+    const choices = await choicesOf(call, f);
+    return {
+      path: f.path,
+      label: say(f.label, lang),
+      ...(f.kind ? { kind: f.kind } : {}),
+      ...(choices ? { choices: choices.map((c) => ({ value: c.value, label: say(c.label, lang) })) } : {}),
+    };
+  };
 
   return {
     catalog: async (call: C, { language: lang }: { language: string }): Promise<AutomationCatalog> => ({
-      triggers: Object.entries(triggers).map(([key, t]) => ({
-        key,
-        label: say(t.label, lang),
-        kind: t.kind ?? "event",
-        fields: t.fields.map(field(lang)),
-        idFrom: [...t.idFrom],
-      })),
+      triggers: await Promise.all(
+        Object.entries(triggers).map(async ([key, t]) => ({
+          key,
+          label: say(t.label, lang),
+          kind: t.kind ?? "event",
+          fields: await Promise.all(t.fields.map(field(call, lang))),
+          idFrom: [...t.idFrom],
+        })),
+      ),
       actions: await Promise.all(
         Object.entries(actions).map(async ([key, a]) => ({
           key,
@@ -246,7 +268,7 @@ export function defineAutomation<C>(spec: { triggers?: Readonly<Record<string, T
               };
             }),
           ),
-          returns: (a.returns ?? []).map(field(lang)),
+          returns: await Promise.all((a.returns ?? []).map(field(call, lang))),
         })),
       ),
     }),

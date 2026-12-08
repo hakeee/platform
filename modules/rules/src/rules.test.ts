@@ -137,6 +137,8 @@ describe("conditions and placeholders", () => {
       ),
     ).toBe(false);
     expect(matches([{ path: "ref", op: "in", value: ["client:4", "client:5"] }], p)).toBe(true);
+    expect(matches([{ path: "people", op: "contains", value: "3" }], p)).toBe(true);
+    expect(matches([{ path: "people", op: "contains", value: 5 }], p)).toBe(false);
     expect(fill({ text: "New file {name} on {ref}", n: 3, unknown: "{nope}", who: "{people}", count: "{n}", list: "To {people}" }, p)).toEqual({
       text: "New file Contract.pdf on client:4",
       n: 3,

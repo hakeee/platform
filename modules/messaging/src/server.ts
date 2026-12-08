@@ -236,7 +236,7 @@ export function createMessagingServer(options: MessagingOptions) {
       const MESSAGE_FIELDS = [
         { path: "to", label: L("To", "Komu") },
         { path: "subject", label: L("Subject", "Předmět") },
-        { path: "template", label: L("Template", "Šablona") },
+        { path: "template", label: L("Template", "Šablona"), choices: Object.entries(options.templates).map(([value, d]) => ({ value, label: d.label })) },
         { path: "about", label: L("Who it's about", "O kom"), kind: "ref" as const },
         { path: "ref", label: L("What it's about", "O čem"), kind: "ref" as const },
       ];

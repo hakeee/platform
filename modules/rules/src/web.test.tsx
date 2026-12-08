@@ -39,7 +39,17 @@ const jobs = defineServerModule({
       triggers: {
         finished: {
           label: { en: "A job is finished", cs: "Práce je hotová" },
-          fields: [{ path: "ownerId", label: { en: "Owner", cs: "Vlastník" }, kind: "person" }],
+          fields: [
+            { path: "ownerId", label: { en: "Owner", cs: "Vlastník" }, kind: "person" },
+            {
+              path: "size",
+              label: { en: "Size", cs: "Velikost" },
+              choices: [
+                { value: "s", label: { en: "Small", cs: "Malá" } },
+                { value: "l", label: { en: "Large", cs: "Velká" } },
+              ],
+            },
+          ],
           idFrom: ["jobId"],
         },
       },
@@ -263,6 +273,33 @@ describe("rules page", () => {
     const [saved] = await rules.queries.list(as(2, 1), {});
     expect(saved!.actions).toEqual([{ type: "jobs.notify", params: { people: ["{ownerId}", "3"], body: "Práce {jobId} je hotová", urgent: "true" } }]);
     expect(rule(saved!.id).textContent).toContain("Upozornit lidiKomu: {ownerId}, User 3 · Text: Práce {jobId} je hotová · Naléhavé: Ano");
+  });
+
+  it("picks a condition's value to fit the field: a person, values from the field's list", async () => {
+    const { rules, as } = setup();
+    await until(() => expect(text()).toContain("Zatím žádná pravidla."));
+    await click(button("Nové pravidlo"));
+    await type(byLabel("Název"), "Velké práce Usera 3");
+    await choose(byLabel("Událost"), "jobs.finished");
+    await click(button("Přidat podmínku"));
+    await choose(byLabel("Pole"), "ownerId");
+    await choose(byLabel("Hodnota"), "3");
+    await click(button("Přidat podmínku"));
+    const second = document.querySelector<HTMLElement>('[data-condition="1"]')!;
+    await choose(second.querySelector<HTMLSelectElement>('[aria-label="Pole"]')!, "size");
+    await choose(second.querySelector<HTMLSelectElement>('[aria-label="Test"]')!, "in");
+    await click(byLabel("Malá"));
+    await click(byLabel("Velká"));
+    await choose(byLabel("Akce"), "email");
+    await type(byLabel("to"), "x");
+    await submit(byLabel("Název"));
+    await until(() => expect(text()).toContain("Velké práce Usera 3"));
+    const [saved] = await rules.queries.list(as(2, 1), {});
+    expect(saved!.conditions).toEqual([
+      { path: "ownerId", op: "eq", value: 3 },
+      { path: "size", op: "in", value: ["s", "l"] },
+    ]);
+    expect(rule(saved!.id).querySelector('[data-step="if"]')?.textContent).toContain("Vlastník je User 3, Velikost je jedno z Malá, Velká");
   });
 
   it("writes a weekly schedule and shows when it runs next", async () => {

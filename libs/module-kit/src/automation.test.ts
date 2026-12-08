@@ -9,7 +9,11 @@ describe("automation sources", () => {
     triggers: {
       completed: {
         label: { en: "A task is completed", cs: "Úkol je hotový" },
-        fields: [{ path: "assigneeId", label: "Assignee", kind: "person" }],
+        fields: [
+          { path: "assigneeId", label: "Assignee", kind: "person" },
+          { path: "priority", label: "Priority", choices: [{ value: "high", label: { en: "High", cs: "Vysoká" } }] },
+          { path: "projectId", label: "Project", kind: "choice", choices: (call) => [{ value: String(call.orgId * 10), label: "Seminars" }] },
+        ],
         idFrom: ["taskId"],
       },
       due: {
@@ -44,7 +48,11 @@ describe("automation sources", () => {
       ["completed", "Úkol je hotový", "event"],
       ["due", "A task is due", "date"],
     ]);
-    expect(catalog.triggers[0]!.fields).toEqual([{ path: "assigneeId", label: "Assignee", kind: "person" }]);
+    expect(catalog.triggers[0]!.fields).toEqual([
+      { path: "assigneeId", label: "Assignee", kind: "person" },
+      { path: "priority", label: "Priority", choices: [{ value: "high", label: "Vysoká" }] },
+      { path: "projectId", label: "Project", kind: "choice", choices: [{ value: "20", label: "Seminars" }] },
+    ]);
     expect(catalog.actions[0]).toMatchObject({ key: "create", label: "Vytvořit úkol", returns: [{ path: "ref", label: "The task", kind: "ref" }] });
     expect(catalog.actions[0]!.params[0]).toEqual({
       key: "project",

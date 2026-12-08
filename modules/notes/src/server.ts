@@ -87,8 +87,22 @@ export function createNotesServer(options: NotesOptions) {
       const NOTE_FIELDS = [
         { path: "target", label: L("The record", "Záznam"), kind: "ref" as const },
         { path: "targetType", label: L("Kind of record", "Druh záznamu") },
-        { path: "visibility", label: L("Who it's for (staff, client)", "Pro koho (staff, client)") },
-        { path: "status", label: L("Status (draft, final)", "Stav (draft, final)") },
+        {
+          path: "visibility",
+          label: L("Who it's for", "Pro koho"),
+          choices: [
+            { value: "staff", label: L("Colleagues", "Kolegové") },
+            { value: "client", label: L("The client", "Klient") },
+          ],
+        },
+        {
+          path: "status",
+          label: L("Status", "Stav"),
+          choices: [
+            { value: "draft", label: L("Draft", "Koncept") },
+            { value: "final", label: L("Final", "Finální") },
+          ],
+        },
         { path: "authorId", label: L("Author", "Autor"), kind: "person" as const },
         { path: "text", label: L("Text", "Text") },
       ];

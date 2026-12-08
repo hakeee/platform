@@ -23,19 +23,6 @@ const readDate = (text: string | undefined): string | null | undefined => {
 };
 const plusDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 const L = (en: string, cs: string): Label => ({ en, cs });
-/** The fields every task trigger offers. */
-const TASK_FIELDS: readonly FieldSpec[] = [
-  { path: "title", label: L("Title", "Název") },
-  { path: "project", label: L("Project", "Projekt") },
-  { path: "column", label: L("Column", "Sloupec") },
-  { path: "priority", label: L("Priority", "Priorita") },
-  { path: "labels", label: L("Labels", "Štítky") },
-  { path: "dueDate", label: L("Due date", "Termín") },
-  { path: "assigneeIds", label: L("Assignees", "Řešitelé"), kind: "people" },
-  { path: "createdBy", label: L("Created by", "Vytvořil(a)"), kind: "person" },
-  { path: "ref", label: L("The task", "Úkol"), kind: "ref" },
-  { path: "links", label: L("Linked records", "Propojené záznamy") },
-];
 
 const checkDates = (start: string, due: string | null) => {
   if (due !== null && start > due) throw new OperationError(400, "the start date is after the due date");
@@ -184,6 +171,44 @@ export function createTasksServer(options: ModuleOptions = {}) {
         if (r?.type !== "task" || !/^\d+$/.test(r.id)) throw new OperationError(400, `"${String(ref)}" is not a task`);
         return taskFor(call, Number(r.id));
       };
+      const openProjects = (call: Caller) =>
+        db
+          .select()
+          .from(tasksProject)
+          .where(and(eq(tasksProject.orgId, orgOf(call)), eq(tasksProject.archived, false)))
+          .all()
+          .sort((a, b) => a.name.localeCompare(b.name));
+      /** The org's column names, for "moved to Done". */
+      const columnChoices = (call: Caller) =>
+        [...new Set(openProjects(call).flatMap((p) => columnsOf(p).map((c) => c.name)))].map((name) => ({ value: name, label: name }));
+      /** The fields every task trigger offers. */
+      const TASK_FIELDS: readonly FieldSpec<Caller>[] = [
+        { path: "title", label: L("Title", "Název") },
+        {
+          path: "projectId",
+          label: L("Project", "Projekt"),
+          kind: "choice",
+          choices: (call) => openProjects(call).map((p) => ({ value: String(p.id), label: p.name })),
+        },
+        { path: "project", label: L("Project name", "Název projektu") },
+        { path: "column", label: L("Column", "Sloupec"), choices: columnChoices },
+        {
+          path: "priority",
+          label: L("Priority", "Priorita"),
+          choices: [
+            { value: "low", label: L("Low", "Nízká") },
+            { value: "normal", label: L("Normal", "Normální") },
+            { value: "high", label: L("High", "Vysoká") },
+            { value: "urgent", label: L("Urgent", "Naléhavá") },
+          ],
+        },
+        { path: "labels", label: L("Labels", "Štítky") },
+        { path: "dueDate", label: L("Due date", "Termín") },
+        { path: "assigneeIds", label: L("Assignees", "Řešitelé"), kind: "people" },
+        { path: "createdBy", label: L("Created by", "Vytvořil(a)"), kind: "person" },
+        { path: "ref", label: L("The task", "Úkol"), kind: "ref" },
+        { path: "links", label: L("Linked records", "Propojené záznamy") },
+      ];
       const taskParam = {
         key: "task",
         label: L("Task", "Úkol"),
@@ -206,7 +231,7 @@ export function createTasksServer(options: ModuleOptions = {}) {
           moved: {
             label: L("A task moves to another column", "Úkol se přesune do jiného sloupce"),
             fields: [
-              { path: "from", label: L("From column", "Z sloupce") },
+              { path: "from", label: L("From column", "Z sloupce"), choices: columnChoices },
               { path: "by", label: L("Moved by", "Přesunul(a)"), kind: "person" },
               ...TASK_FIELDS,
             ],
@@ -257,14 +282,7 @@ export function createTasksServer(options: ModuleOptions = {}) {
                 label: L("Project", "Projekt"),
                 kind: "choice",
                 required: true,
-                choices: (call) =>
-                  db
-                    .select()
-                    .from(tasksProject)
-                    .where(and(eq(tasksProject.orgId, orgOf(call)), eq(tasksProject.archived, false)))
-                    .all()
-                    .sort((a, b) => a.name.localeCompare(b.name))
-                    .map((p) => ({ value: String(p.id), label: p.name })),
+                choices: (call) => openProjects(call).map((p) => ({ value: String(p.id), label: p.name })),
               },
               { key: "title", label: L("Title", "Název"), kind: "text", required: true },
               { key: "description", label: L("Description", "Popis"), kind: "longText" },

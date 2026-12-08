@@ -32,7 +32,7 @@ libs/       pure libraries, no database
               knowledge source declares (passages with links), BM25 ranking over accent-folded stems, and the `context`
               query a context source declares (what it says about a record, `client:4`, for AI conversations);
               ./automation: the `automation` query and `automate` command an automation source declares (triggers from
-              its events or dates, actions with typed params), `defineAutomation` to implement them
+              its events or dates, fields with values to pick, actions with typed params), `defineAutomation` to implement them
 modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; migrations/ from drizzle-kit;
             web parts in src/web.tsx + strings.ts (./web), shown through contract components
   each with a web part (./web); pages and the components other modules show:
@@ -133,8 +133,8 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
 - Web parts: every module has one. Gaps: tasks has no drag-and-drop test for the board, no column editor and no task
   dependencies on the timeline; files uploads are
   base64 RPCs within `maxBytes` (no streaming); ai's DraftButton and Assistant wait for the whole answer (the `/ai/stream`
-  route isn't used yet), and Assistant conversations live in the page only (not saved); membership attributes (orgs) are plain text fields; rule conditions compare typed text (no pickers for values),
-  and RecordRules finds rules that name a record (`client:4`, or `project: "4"`), not ones that act on every record of a kind. Calendar links need
+  route isn't used yet), and Assistant conversations live in the page only (not saved); membership attributes (orgs) are plain text fields; rule conditions pick values from a field's `choices`, people
+  or yes/no (other fields are typed text), and RecordRules finds rules that name a record (`client:4`, or `project: "4"`), not ones that act on every record of a kind. Calendar links need
   `createWebHost({ publicUrl })`. Every module now peers on module-host `^0.3.0`, so they release after it.
 - Knowledge base: word search only (BM25 on five-letter stems). Embeddings from a local model (Ollama) would add
   paraphrase and cross-language matches; the section passages are the unit to embed, merged with BM25 by rank.

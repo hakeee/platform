@@ -53,6 +53,10 @@ describe("tasks for rules", () => {
     expect(catalog.triggers.find((t) => t.key === "due")).toMatchObject({ kind: "date", label: "Termín úkolu (nedokončené úkoly)" });
     expect(catalog.actions.map((a) => a.key)).toEqual(["create", "comment", "assign", "move", "complete"]);
     expect(catalog.actions[0]!.params[0]!.choices).toEqual([{ value: "1", label: "Seminar" }]);
+    const fields = catalog.triggers.find((t) => t.key === "moved")!.fields;
+    expect(fields.find((f) => f.path === "projectId")!.choices).toEqual([{ value: "1", label: "Seminar" }]);
+    expect(fields.find((f) => f.path === "from")!.choices!.length).toBeGreaterThan(1);
+    expect(fields.find((f) => f.path === "priority")!.choices!.map((c) => c.label)).toEqual(["Nízká", "Normální", "Vysoká", "Naléhavá"]);
   });
 
   it("acts on tasks as the automation account", async () => {

@@ -86,7 +86,10 @@ export function matches(conditions: readonly Condition[], payload: unknown): boo
       case "in":
         return Array.isArray(c.value) && (c.value as unknown[]).includes(v);
       case "contains":
-        return Array.isArray(v) ? v.includes(c.value) : typeof v === "string" && typeof c.value === "string" && v.toLowerCase().includes(c.value.toLowerCase());
+        // A list holds the value: ids typed as text ("3") match numbers (3).
+        return Array.isArray(v)
+          ? v.some((x) => x === c.value || (c.value !== undefined && !Array.isArray(c.value) && String(x) === String(c.value)))
+          : typeof v === "string" && typeof c.value === "string" && v.toLowerCase().includes(c.value.toLowerCase());
       case "startsWith":
         return typeof v === "string" && typeof c.value === "string" && v.startsWith(c.value);
     }
