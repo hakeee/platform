@@ -70,7 +70,7 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   notifications page; the app's `kinds` of notification with each person's channels (in the app, browser, email
   through the app's `email`) and quiet hours, NotificationSettings; PushToggle; ./sw for the app's service worker), rules (automation page: `automation: [contracts]`
   plus the app's own triggers (events, or dates on its records) and actions, schedules, date triggers, `{last.x}` chaining; rules shown as flows with a
-  run strip, "coming up" and a map of what starts what; RecordRules: the rules naming one record; records picked by searching the modules' `lookup`; conditions fit the field's kind (a list, a person, yes/no, more or less than a
+  run strip, "coming up" and a map of what starts what; RecordRules: the rules naming one record, then those acting on every record of its kind (a trigger field holding the kind, `ref: "client"` or kind `ref`, that no condition narrows away); records picked by searching the modules' `lookup`; conditions fit the field's kind (a list, a person, yes/no, more or less than a
   number, after or before a day: fields of kind `date`, timestamps compared by their day); typing `{` in a text param offers the values available there,
   and a rule using one that won't be there is refused, src/placeholders.ts), portal (clients, who aren't users, get a
   magic link by email, once and for 15 minutes, to the address the app has for them; a client session behind an HttpOnly
@@ -168,7 +168,7 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
 
 ## Not done yet
 
-- Web parts: every module has one. Gaps: RecordRules finds rules that name a record (`client:4`, or `project: "4"`), not ones that act on every record of a kind. Calendar links need
+- Web parts: every module has one. Calendar links need
   `createWebHost({ publicUrl })`. Every module now peers on module-host `^0.3.0`, so they release after it.
 - Knowledge base: word search only (BM25 on five-letter stems). Embeddings from a local model (Ollama) would add
   paraphrase and cross-language matches; the section passages are the unit to embed, merged with BM25 by rank.

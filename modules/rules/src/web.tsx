@@ -41,7 +41,8 @@ const OPS_BY_KIND: Partial<Record<NonNullable<AutomationField["kind"]>, readonly
   boolean: ["eq", "neq", "exists"],
   person: PICKED_OPS,
   choice: PICKED_OPS,
-  ref: PICKED_OPS,
+  // "starts with client:" picks a kind of record.
+  ref: ["eq", "neq", "in", "startsWith", "exists"],
   people: ["contains", "exists"],
 };
 /** The comparisons that fit a field: after and before for days, more and less for numbers; every one for a path typed by hand. */
@@ -505,13 +506,35 @@ export function RulesMap({ rules, catalog }: { rules: readonly Rule[]; catalog: 
 
 // --- on a record ------------------------------------------------------------------------
 
-/** The rules that mention one record (`project:4`), as flows with their latest runs; for a record's page. */
+/**
+ * The rules about one record (`project:4`), as flows with their latest runs,
+ * for a record's page: those naming it, then those acting on every record of
+ * its kind.
+ */
 function RecordRules({ record, title }: RecordRulesProps) {
   const t = mod.useT();
   const language = useLanguage();
   const rules = mod.useModule(rulesContract);
   const about = rules.queries.about.useQuery({ ref: record });
   const catalog = rules.queries.catalog.useQuery({ language });
+  const list = (items: readonly Rule[], group: "record" | "kind") => (
+    <ul className="space-y-3" data-rules={group}>
+      {items.map((rule) => (
+        <li key={rule.id} className="space-y-1.5 text-sm" data-rule={rule.id}>
+          <div className="flex items-center gap-2">
+            <span className="font-medium">{rule.name}</span>
+            {!rule.enabled && <Badge variant="outline">{t("off")}</Badge>}
+          </div>
+          <div className={rule.enabled ? "" : "opacity-60"}>
+            <RuleFlow rule={rule} catalog={catalog.data} />
+          </div>
+          <RunStrip recent={rule.recent} />
+        </li>
+      ))}
+    </ul>
+  );
+  const named = about.data?.filter((r) => r.match === "record") ?? [];
+  const kind = about.data?.filter((r) => r.match === "kind") ?? [];
   return (
     <section className="space-y-2" aria-label={title ?? t("aboutTitle")}>
       {title && <h2 className="text-lg font-semibold">{title}</h2>}
@@ -522,20 +545,15 @@ function RecordRules({ record, title }: RecordRulesProps) {
       ) : about.data.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("aboutEmpty")}</p>
       ) : (
-        <ul className="space-y-3">
-          {about.data.map((rule) => (
-            <li key={rule.id} className="space-y-1.5 text-sm" data-rule={rule.id}>
-              <div className="flex items-center gap-2">
-                <span className="font-medium">{rule.name}</span>
-                {!rule.enabled && <Badge variant="outline">{t("off")}</Badge>}
-              </div>
-              <div className={rule.enabled ? "" : "opacity-60"}>
-                <RuleFlow rule={rule} catalog={catalog.data} />
-              </div>
-              <RunStrip recent={rule.recent} />
-            </li>
-          ))}
-        </ul>
+        <>
+          {named.length > 0 && list(named, "record")}
+          {kind.length > 0 && (
+            <>
+              <h3 className="pt-1 text-sm font-medium text-muted-foreground">{t("aboutKind")}</h3>
+              {list(kind, "kind")}
+            </>
+          )}
+        </>
       )}
       <Link to={rulesContract.pages.rules} params={{}} className="text-sm text-muted-foreground hover:underline">
         {t("aboutAll")}

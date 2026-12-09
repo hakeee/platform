@@ -5,7 +5,7 @@ import { createTestHost } from "@hakeee/testing";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { rulesContract } from "./contract.js";
-import { createRulesServer, dueTimes, fill, matches, mentions } from "./server.js";
+import { coversKind, createRulesServer, dueTimes, fill, matches, mentions } from "./server.js";
 
 // A stand-in for the files module, wired up by the app (`triggers`): "attach" emits `attached`.
 const docsContract = defineContract({
@@ -43,6 +43,7 @@ const jobs = defineServerModule({
           fields: [
             { path: "ownerId", label: "Owner", kind: "person" },
             { path: "title", label: "Title" },
+            { path: "siteId", label: "Site", kind: "number", ref: "site" },
           ],
           idFrom: ["jobId"],
         },
@@ -97,7 +98,7 @@ function setup() {
           label: "A document is attached",
           contract: docsContract,
           event: "attached",
-          fields: ["ref", "name"],
+          fields: [{ path: "ref", label: "Record", kind: "ref" }, "name"],
           eventId: (p: { id: number; ref: string }) => `${p.id}@${p.ref}`,
         },
         lesson: {
@@ -172,6 +173,25 @@ describe("conditions and placeholders", () => {
       count: 5,
       list: "To 3, 4",
     });
+  });
+
+  it("tells whether a rule acts on every record of a kind, by its trigger's fields and the conditions on them", () => {
+    const any = [
+      { path: "item.ref", label: "Record", kind: "ref" as const },
+      { path: "item.refType", label: "Kind" },
+      { path: "name", label: "Name" },
+    ];
+    expect(coversKind({ conditions: [] }, any, "client:4")).toBe(true);
+    expect(coversKind({ conditions: [{ path: "item.refType", op: "eq", value: "client" }] }, any, "client:4")).toBe(true);
+    expect(coversKind({ conditions: [{ path: "item.refType", op: "eq", value: "task" }] }, any, "client:4")).toBe(false);
+    expect(coversKind({ conditions: [{ path: "item.ref", op: "startsWith", value: "client:" }] }, any, "client:4")).toBe(true);
+    // Conditions on other fields are decided per event, so they don't leave the kind out.
+    expect(coversKind({ conditions: [{ path: "name", op: "eq", value: "x" }] }, any, "client:4")).toBe(true);
+    const projects = [{ path: "projectId", label: "Project", kind: "number" as const, ref: "project" }];
+    expect(coversKind({ conditions: [] }, projects, "project:4")).toBe(true);
+    expect(coversKind({ conditions: [] }, projects, "client:4")).toBe(false);
+    expect(coversKind({ conditions: [{ path: "projectId", op: "in", value: [3, 5] }] }, projects, "project:4")).toBe(false);
+    expect(coversKind({ conditions: [] }, [{ path: "ownerId", label: "Owner", kind: "person" }], "user:4")).toBe(false);
   });
 
   it("finds the records a rule names, as refs or ids under the type's name", () => {
@@ -281,8 +301,45 @@ describe("rules", () => {
     await save(1, "Client 4", "client:4");
     await save(1, "Client 5", "client:5");
     await save(2, "Other org", "client:4");
-    expect((await rules.queries.about(as(1, 1), { ref: "client:4" })).map((r) => r.name)).toEqual(["Client 4"]);
+    expect((await rules.queries.about(as(1, 1), { ref: "client:4" })).map((r) => [r.name, r.match])).toEqual([["Client 4", "record"]]);
     await expect(rules.queries.about(as(1, 1), { ref: "nonsense" })).rejects.toThrow();
+  });
+
+  it("lists the rules acting on every record of a kind after those naming it", async () => {
+    const { rules, as } = setup();
+    const email = [{ type: "email", params: { to: "a@b.c", text: "{name}" } }];
+    const plain = [{ type: "email", params: { to: "a@b.c", text: "done" } }];
+    await rules.commands.save(as(1, 1), { name: "Any document", trigger: "docs.attached", conditions: [], actions: email });
+    await rules.commands.save(as(1, 1), {
+      name: "Contracts",
+      trigger: "docs.attached",
+      conditions: [{ path: "name", op: "contains", value: "contract" }],
+      actions: email,
+    });
+    await rules.commands.save(as(1, 1), {
+      name: "Clients 4 and 6",
+      trigger: "docs.attached",
+      conditions: [{ path: "ref", op: "in", value: ["client:4", "client:6"] }],
+      actions: email,
+    });
+    await rules.commands.save(as(1, 1), {
+      name: "Not 4",
+      trigger: "docs.attached",
+      conditions: [{ path: "ref", op: "neq", value: "client:4" }],
+      actions: email,
+    });
+    // Jobs hold a site by its id: rules on jobs.finished act on every site, unless a condition picks another.
+    await rules.commands.save(as(1, 1), { name: "Every finished job", trigger: "jobs.finished", conditions: [], actions: plain });
+    await rules.commands.save(as(1, 1), { name: "Site 2", trigger: "jobs.finished", conditions: [{ path: "siteId", op: "eq", value: 2 }], actions: plain });
+    await rules.commands.save(as(1, 1), { name: "Schedule", trigger: "rules.schedule", timing: { every: "day" }, conditions: [], actions: plain });
+
+    const about = async (ref: string) => (await rules.queries.about(as(1, 1), { ref })).map((r) => `${r.name}: ${r.match}`);
+    expect(await about("client:4")).toEqual(["Any document: kind", "Contracts: kind", "Clients 4 and 6: record"]);
+    expect(await about("client:5")).toEqual(["Any document: kind", "Contracts: kind", "Not 4: kind"]);
+    // A document can be attached to any record, so those rules are about sites too.
+    const anyRecord = ["Any document: kind", "Contracts: kind", "Not 4: kind"];
+    expect(await about("site:1")).toEqual([...anyRecord, "Every finished job: kind"]);
+    expect(await about("site:2")).toEqual([...anyRecord, "Every finished job: kind", "Site 2: record"]);
   });
 
   it("refuses unknown triggers and actions, and schedules without a time plan", async () => {

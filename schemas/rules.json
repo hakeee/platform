@@ -787,6 +787,13 @@
             },
             "updatedAt": {
               "type": "string"
+            },
+            "match": {
+              "type": "string",
+              "enum": [
+                "record",
+                "kind"
+              ]
             }
           },
           "required": [
@@ -800,7 +807,8 @@
             "failures",
             "recent",
             "createdBy",
-            "updatedAt"
+            "updatedAt",
+            "match"
           ],
           "additionalProperties": false
         }

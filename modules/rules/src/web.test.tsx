@@ -102,7 +102,11 @@ let failing = false;
 
 afterEach(unmountWeb);
 
-function setup(access?: (caller: { userId: number }, action: string) => boolean, path = "/rules") {
+function setup(
+  access?: (caller: { userId: number }, action: string) => boolean,
+  path = "/rules",
+  docFields: readonly (string | { path: string; label: string; kind: "ref" })[] = ["ref", "name"],
+) {
   emailed = [];
   notified = [];
   failing = false;
@@ -120,7 +124,7 @@ function setup(access?: (caller: { userId: number }, action: string) => boolean,
             label: "Připojen dokument",
             contract: docsContract,
             event: "attached",
-            fields: ["ref", "name"],
+            fields: docFields,
             orgOf: (p: { orgId: number }) => p.orgId,
             eventId: (p: { id: number; ref: string }) => `${p.id}@${p.ref}`,
           },
@@ -473,9 +477,10 @@ describe("rules page", () => {
     expect(node("when", "jobs.finished").getAttribute("data-lit")).toBeNull();
   });
 
-  it("shows the rules that name a record on its page", async () => {
-    const { rules, as, web } = setup(undefined, "/clients/4");
-    await until(() => expect(text()).toContain("Žádné pravidlo tento záznam nezmiňuje."));
+  it("shows the rules that name a record on its page, then those for every record of its kind", async () => {
+    // The document's record is typed here, so a rule with no condition on it is about every record.
+    const { rules, as, web } = setup(undefined, "/clients/4", [{ path: "ref", label: "Záznam", kind: "ref" }, "name"]);
+    await until(() => expect(text()).toContain("Žádné pravidlo se tohoto záznamu netýká."));
     const mine = await rules.commands.save(as(2, 1), {
       name: "Smlouvy klienta 4",
       trigger: "docs.attached",
@@ -488,10 +493,19 @@ describe("rules page", () => {
       conditions: [{ path: "ref", op: "eq", value: "client:5" }],
       actions: [{ type: "email", params: { to: "x", text: "y" } }],
     });
+    const every = await rules.commands.save(as(2, 1), {
+      name: "Každý dokument",
+      trigger: "docs.attached",
+      conditions: [],
+      actions: [{ type: "email", params: { to: "x", text: "y" } }],
+    });
     web.remount();
     await until(() => expect(rule(mine.id)).toBeTruthy());
     expect(text()).toContain("Pravidla klienta");
     expect(text()).not.toContain("Klient 5");
+    expect(document.querySelector('[data-rules="record"]')!.contains(rule(mine.id))).toBe(true);
+    expect(document.querySelector('[data-rules="kind"]')!.contains(rule(every.id))).toBe(true);
+    expect(text()).toContain("Pro všechny záznamy tohoto druhu");
     expect(rule(mine.id).querySelector('[data-step="when"]')?.textContent).toContain("Připojen dokument");
     expect(rule(mine.id).querySelector('[data-step="then"]')?.textContent).toContain("Poslat e-mail");
     expect(document.querySelector('a[href$="/rules"]')?.textContent).toBe("Všechna pravidla");

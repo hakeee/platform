@@ -84,7 +84,7 @@ export const upcomingDto = z.object({
 });
 export type Upcoming = z.infer<typeof upcomingDto>;
 
-/** Props of `RecordRules`: the rules that mention one record. */
+/** Props of `RecordRules`: the rules that name one record, then those acting on every record of its kind. */
 export interface RecordRulesProps {
   /** The record, `type:id` (`project:4`, `client:9`). */
   record: string;
@@ -122,17 +122,23 @@ export const rulesContract = defineContract({
     /** When schedule and date rules run next, within `days` (default 7). */
     upcoming: { input: z.object({ days: z.number().int().min(1).max(31).optional() }), output: z.array(upcomingDto), vault: false },
     /**
-     * The rules that mention a record: a condition or an action param holds
-     * `ref` itself, or its id under the type's name (`project: "4"`,
-     * `projectId eq 4` for `project:4`). Rules that act on every record of
-     * a kind don't name it, so they aren't here.
-     */
-    /**
      * Records to pick in the editor, or labels for refs: asks every source
      * with a `lookup` query (`@hakeee/module-kit/records`) as the caller.
      */
     lookup: { input: lookupInput, output: z.array(lookupItem), vault: false },
-    about: { input: z.object({ ref: z.string().regex(/^[a-z][\w-]*:[^\s:]+$/i) }), output: z.array(ruleDto), vault: false },
+    /**
+     * The rules about a record. `match: "record"`: a condition or an action
+     * param holds `ref` itself, or its id under the type's name (`project:
+     * "4"`, `projectId eq 4` for `project:4`). `match: "kind"`: the rule acts
+     * on every record of the kind: its trigger has a field holding that kind
+     * (`ref: "project"`, or kind `ref`) and no condition on it leaves this
+     * record out ("when a file is attached to a client").
+     */
+    about: {
+      input: z.object({ ref: z.string().regex(/^[a-z][\w-]*:[^\s:]+$/i) }),
+      output: z.array(ruleDto.extend({ match: z.enum(["record", "kind"]) })),
+      vault: false,
+    },
   },
   commands: {
     save: { input: z.object({ id: z.number().optional(), ...ruleInput }), output: ruleDto, vault: false },

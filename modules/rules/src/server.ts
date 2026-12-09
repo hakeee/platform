@@ -160,6 +160,37 @@ export function mentions(rule: { conditions: readonly Condition[]; actions: read
   );
 }
 
+/**
+ * Whether a rule acts on every record of `ref`'s kind: its trigger has a
+ * field holding that kind (`ref: "client"`, the bare id; or kind `ref`
+ * without a type, any record) and no condition on that field, or on the
+ * `<field>Type` beside it (files' `refType`), leaves the record out. Its
+ * other conditions may still decide per event.
+ */
+export function coversKind(rule: { conditions: readonly Condition[] }, fields: readonly AutomationField[], ref: string): boolean {
+  const [type, id] = [ref.slice(0, ref.indexOf(":")), ref.slice(ref.indexOf(":") + 1)];
+  return fields.some((f) => {
+    const holdsKind = f.ref ? f.ref === type : f.kind === "ref";
+    if (!holdsKind) return false;
+    const value = f.kind === "ref" ? ref : /^\d+$/.test(id) ? Number(id) : id;
+    const typePath = `${f.path}Type`;
+    const payload = {};
+    for (const [path, v] of [
+      [f.path, value],
+      [typePath, type],
+    ] as const) {
+      const keys = path.split(".");
+      let node: Record<string, unknown> = payload;
+      for (const k of keys.slice(0, -1)) node = (node[k] ??= {}) as Record<string, unknown>;
+      node[keys.at(-1)!] = v;
+    }
+    return matches(
+      rule.conditions.filter((c) => c.path === f.path || c.path === typePath),
+      payload,
+    );
+  });
+}
+
 export function fill(params: Readonly<Record<string, unknown>>, payload: unknown): Record<string, unknown> {
   const text = (v: unknown) => (Array.isArray(v) ? v.join(", ") : typeof v === "object" && v !== null ? JSON.stringify(v) : String(v));
   const sub = (v: unknown): unknown => {
@@ -547,14 +578,19 @@ export function createRulesServer(options: RulesOptions) {
             );
             return found.flat().slice(0, input.refs ? 100 : (input.limit ?? 10));
           },
-          about: (call, { ref }) =>
-            db
+          about: async (call, { ref }) => {
+            const triggers = new Map((await catalogFor(call, "en")).triggers.map((t) => [t.key, t.fields]));
+            return db
               .select()
               .from(rulesRule)
               .where(eq(rulesRule.orgId, orgOf(call)))
               .all()
               .map(toDto)
-              .filter((r) => mentions(r, ref)),
+              .flatMap((r) => {
+                const match: "record" | "kind" | null = mentions(r, ref) ? "record" : coversKind(r, triggers.get(r.trigger) ?? [], ref) ? "kind" : null;
+                return match ? [{ ...r, match }] : [];
+              });
+          },
           runs: (call, { ruleId, limit = 100 }) => {
             ruleFor(call, ruleId);
             return db
