@@ -4,10 +4,11 @@ The shared platform for the owner's apps (HodyPesTracker in `../web`, Ebba in `.
 pnpm workspace, each package released on its own as a GitHub release tarball. Not on GitHub yet (meant to be the
 public `hakeee/platform`). The plan behind it is `../web/apps/hodypes/UNIFIED.md` §12.
 
-module-host, vault-service and ui were imported with their history (`git log -- packages/module-host`). Their old
-repos (`../module-host`, `../vault-service`, `../ui`) are frozen: web (link mode) and Ebba use `packages/*` here,
+module-host, vault-service, ui and ai-kit were imported with their history (`git log -- packages/module-host`). Their old
+repos (`../module-host`, `../vault-service`, `../ui`, `../ai-kit`) are frozen: web (link mode) and Ebba use `packages/*` here,
 and web's release installs use the old repos' tarballs until this repo is published. Change things here, not there.
-Ebba's Docker build copies this whole repo in (`.dockerignore` keeps `node_modules` out). ai-kit follows once the AI demo built on it settles.
+Ebba's Docker build copies this whole repo in (`.dockerignore` keeps `node_modules` out). ai-kit's browser demo is
+still in `../ai-kit/demo`; it hasn't moved in yet.
 
 ## Layout
 
@@ -16,6 +17,10 @@ packages/   the platform itself
   module-host           modules, contracts, server and web hosts, IAM (read its DESIGN.md before adding features)
   vault-service         users, login, sessions, per-user vault (server)
   vault-service-react   headless hooks for it
+  ai-kit                local-first AI that never touches disk (a test guards it): Ollama client, speech-to-text and a voice
+                        agent against `llama serve` (LFM3 models, `models.ini`; its own `shell.nix` pins llama.cpp), a chat
+                        agent with zod tools for any OpenAI-compatible server, decisions (LiquidAI d1). libs/ai is the
+                        drafting assistant modules use; the two overlap on Ollama and may merge
   ui                    components and platform screens (vite build; declarations from tsc); palettes (Fern & Clay, Moss,
                         Ember) and swatch colours in its CSS; planner parts from HodyPesTracker (Timeline, editable like a
                         calendar with onBarChange/onCreate; AvailabilityGrid, WeekGrid, AgendaList, DateNavigator, MonthGrid; Timeline `links` draw what waits for what);
@@ -181,6 +186,7 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
   character by character: two people typing in one block at once, the later save's text wins (presence shows who's in
   which block, kept in one server process's memory). Undo works within a block only.
 - Publishing (GitHub repo, first releases). web's link mode and Ebba already use `packages/*` (2026-12-02), but
-  web's release installs still use the old repos' tarballs until then. Moving ai-kit in.
+  web's release installs still use the old repos' tarballs until then. Ebba's `modules/ai` still links `../ai-kit`.
+  ai-kit's demo is still to move.
 - HodyPesTracker doesn't use any of this yet: its own messaging, notes, calendar and reminders modules move over in
   UNIFIED.md step S4, with a data migration each.

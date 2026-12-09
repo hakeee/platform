@@ -64,8 +64,9 @@ so the constraint is load-bearing, not decorative.
 
 ## Quick start
 
-`shell.nix` pins a llama.cpp new enough for these models (the system
-channel's is too old), plus `pw-record` for the mic.
+This package's `shell.nix` pins a llama.cpp new enough for these models
+(the system channel's is too old), plus `pw-record` for the mic. From
+`packages/ai-kit` in the platform repo:
 
 ```sh
 nix-shell
@@ -167,8 +168,8 @@ about 1 s after. Don't commit a buffer that holds only silence: the
 model invents a word. Check `createPauseDetector().hasPendingSpeech`
 first.
 
-A browser demo of all of it lives in `demo/` (`pnpm demo` after a
-`pnpm install` there). See `demo/README.md`.
+A browser demo of all of it is still in the old `../ai-kit/demo`; it
+hasn't moved into the platform repo yet.
 
 ## What's next
 

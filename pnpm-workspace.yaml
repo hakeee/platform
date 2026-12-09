@@ -1,6 +1,6 @@
 # One workspace for the shared code: the platform packages (packages/), pure libraries (libs/), modules for
 # module-host (modules/) and dev tooling (tools/). The platform packages
-# (module-host, vault-service, ui) live in packages/; ai-kit can follow.
+# (module-host, vault-service, ui, ai-kit) live in packages/.
 packages:
   - packages/*
   - libs/*
