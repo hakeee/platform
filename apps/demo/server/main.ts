@@ -18,6 +18,8 @@ import { createCalendarServer } from "@hakeee/module-calendar/server";
 import { createFieldsServer } from "@hakeee/module-fields/server";
 import { fieldsContract } from "@hakeee/module-fields/contract";
 import { createTimeServer } from "@hakeee/module-time/server";
+import { createApprovalsServer } from "@hakeee/module-approvals/server";
+import { approvalsContract } from "@hakeee/module-approvals/contract";
 import { timeContract } from "@hakeee/module-time/contract";
 import { createFilesServer } from "@hakeee/module-files/server";
 import { createFormsServer } from "@hakeee/module-forms/server";
@@ -208,6 +210,7 @@ const push = createPushServer({
     form: { label: { en: "Forms clients sent", cs: "Formuláře od klientů" } },
     invoice: { label: { en: "Unpaid invoices", cs: "Neuhrazené faktury" }, push: false, email: true },
     task: { label: { en: "Tasks", cs: "Úkoly" } },
+    approval: { label: { en: "Approvals", cs: "Schvalování" }, email: true },
   },
   // The email channel: the people's addresses are the app's; messaging sends it.
   email: async (call, m) => {
@@ -246,6 +249,26 @@ const host = createServerHost({
     }),
     // Time on clients and tasks, a timer per person; the CSV names people.
     createTimeServer({ timeZone: "Europe/Prague", access: anyClient, personName: (id) => PEOPLE.find((p) => p.id === id)?.name ?? `#${id}` }),
+    // Requests to approve (refunds, purchases, leave); the people asked and the requester hear through the bell.
+    createApprovalsServer({
+      access: anyClient,
+      kinds: {
+        refund: { label: { en: "Refund", cs: "Vrácení peněz" }, approvers: [1] },
+        purchase: { label: { en: "Purchase", cs: "Nákup" }, approvers: [1, 2], mode: "all" },
+        leave: { label: { en: "Leave", cs: "Volno" }, approvers: [2] },
+      },
+      notify: (call, n) =>
+        host.client(pushContract).commands.notify(call, {
+          kind: "approval",
+          userIds: n.userIds,
+          title:
+            n.what === "asked"
+              ? `${PEOPLE.find((p) => p.id === n.by)?.name ?? "Someone"} asks you to approve`
+              : `${n.what === "approved" ? "Approved" : "Rejected"}: ${n.title}`,
+          body: n.what === "asked" ? n.title : n.comment || n.title,
+          url: "/approvals",
+        }),
+    }),
     // Invoices for clients: the customer's details come from the app's records.
     createBillingServer({
       access: anyClient,
@@ -300,6 +323,21 @@ const host = createServerHost({
           event: "cancelled",
           target: (p: { about: string | null }) => p.about,
           text: (p: { title: string; date: string }, lang) => `${lang === "cs" ? "Zrušeno" : "Cancelled"}: ${p.title}, ${p.date}`,
+          actor: (p: { by: number }) => p.by,
+        },
+        {
+          contract: approvalsContract,
+          event: "requested",
+          target: (p: { about: string | null }) => p.about,
+          text: (p: { title: string }, lang) => `${lang === "cs" ? "Žádost o schválení" : "Approval asked"}: ${p.title}`,
+          actor: (p: { requestedBy: number }) => p.requestedBy,
+        },
+        {
+          contract: approvalsContract,
+          event: "decided",
+          target: (p: { about: string | null }) => p.about,
+          text: (p: { title: string; approve: boolean }, lang) =>
+            `${p.approve ? (lang === "cs" ? "Schváleno" : "Approved") : lang === "cs" ? "Zamítnuto" : "Rejected"}: ${p.title}`,
           actor: (p: { by: number }) => p.by,
         },
         {
@@ -435,7 +473,17 @@ const host = createServerHost({
     push,
     // Ctrl+K: every module's records and the app's clients, found as the caller.
     createSearchServer({
-      lookup: [clientsContract, tasksContract, snippetsContract, bookingsContract, formsContract, billingContract, filesContract, orgsContract],
+      lookup: [
+        clientsContract,
+        tasksContract,
+        snippetsContract,
+        bookingsContract,
+        formsContract,
+        billingContract,
+        approvalsContract,
+        filesContract,
+        orgsContract,
+      ],
     }),
     createRulesServer({
       // Every module's triggers and actions: tasks, files, notes, emails, pages, memberships, notifications, AI.
@@ -447,6 +495,7 @@ const host = createServerHost({
         billingContract,
         fieldsContract,
         timeContract,
+        approvalsContract,
         filesContract,
         notesContract,
         messagingContract,
@@ -549,6 +598,7 @@ const host = createServerHost({
         bookingsContract,
         formsContract,
         timeContract,
+        approvalsContract,
         filesContract,
         messagingContract,
         snippetsContract,

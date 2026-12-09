@@ -8,6 +8,7 @@ import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
 import { fieldsContract } from "@hakeee/module-fields/contract";
 import { timeContract } from "@hakeee/module-time/contract";
+import { approvalsContract } from "@hakeee/module-approvals/contract";
 import { formsContract } from "@hakeee/module-forms/contract";
 import { messagingContract } from "@hakeee/module-messaging/contract";
 import { orgsContract } from "@hakeee/module-orgs/contract";
@@ -274,6 +275,29 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
     notes: [
       "People see and change their own time; time:manageAll sees and changes everyone's and gets the team's totals and CSV.",
       "Everyone who may see a record sees all the time on it. Erasing a client keeps the time (it's the staff's work) without the link or the note.",
+    ],
+  },
+  {
+    id: "approvals",
+    name: "@hakeee/module-approvals",
+    what: "Approvals: someone asks one or more people to approve something, about a record or not; any of them decides, or all must approve (one rejection rejects), each with a comment. The app's kinds (refund, purchase, leave) bring their default approvers. A source for rules (asked, approved, rejected; ask for an approval), search and the assistant.",
+    pages: [{ page: approvalsContract.pages.approvals, label: "Approvals" }],
+    components: [
+      {
+        name: "RecordApprovals",
+        what: "A record's requests: deciding them and asking for a new one about it.",
+        code: '<mod.Component of={approvalsContract.components.RecordApprovals} about="client:4" />',
+      },
+      {
+        name: "ApprovalsBadge",
+        what: "What waits for the caller's decision, linking to the page (in the demo's header).",
+        code: "<mod.Component of={approvalsContract.components.ApprovalsBadge} />",
+      },
+    ],
+    server: 'createApprovalsServer({ access, kinds: { purchase: { label, approvers: [1, 2], mode: "all" } }, notify: (call, n) => … })',
+    notes: [
+      "The requester, the people asked, whoever may see the record and approvals:manage see a request; the requester or a manager withdraws it.",
+      "What an approval does is the app's: rules or its own handlers react to approved and rejected.",
     ],
   },
   {

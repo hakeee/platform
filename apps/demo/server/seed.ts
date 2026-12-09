@@ -10,6 +10,7 @@ import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
 import { fieldsContract } from "@hakeee/module-fields/contract";
 import { timeContract } from "@hakeee/module-time/contract";
+import { approvalsContract } from "@hakeee/module-approvals/contract";
 import { filesContract } from "@hakeee/module-files/contract";
 import { formsContract } from "@hakeee/module-forms/contract";
 import { iamContract } from "@hakeee/module-host/iam";
@@ -637,6 +638,19 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
   ] as const)
     await time.commands.log(as(user, 1), { date: day(offset), minutes, about, note, billable });
   await time.commands.start(as(3, 1), { about: "client:2", note: "Puppy class prep" });
+
+  // --- approvals: Tereza asks Hana about a refund for Anna and both managers about a purchase; Jan approved her leave ---
+  const approvals = host.client(approvalsContract);
+  await approvals.commands.ask(as(3, 1), {
+    kind: "refund",
+    about: "client:1",
+    title: "Refund one lesson to Anna",
+    details: "Rex was ill on the day; 600 CZK back or a free lesson.",
+  });
+  const tunnel = await approvals.commands.ask(as(3, 1), { kind: "purchase", title: "A second agility tunnel", details: "4 200 CZK, for the Saturday course." });
+  await approvals.commands.decide(as(2, 1), { id: tunnel.id, approve: true, comment: "Yes, the course is full." });
+  const leave = await approvals.commands.ask(as(3, 1), { kind: "leave", title: "Friday off", details: day(4) });
+  await approvals.commands.decide(as(2, 1), { id: leave.id, approve: true });
 
   // --- comments on Anna, one mentioning Jan (it lands in his bell) ---
   const activity = host.client(activityContract);

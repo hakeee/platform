@@ -57,7 +57,9 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   `lookup` queries asked as the caller and ranked, stores nothing; CommandPalette, Ctrl+K, with the app's `hrefOf`),
   fields (custom fields per org on the record types the app offers, as form fields; CustomFields), time (time logged
   per person and day, on any record, or by a timer that stops into an entry; totals by person, record or day and a CSV;
-  own time, everyone's with `time:manageAll`; RecordTime), snippets (the team's pages: tree, blocks, links/backlinks, favourites, per-org and
+  own time, everyone's with `time:manageAll`; RecordTime), approvals (requests about any record or none, decided by
+  any or all of the people asked, with comments; the app's `kinds` bring default approvers, its `notify` tells people,
+  rules react to `approved`/`rejected`; RecordApprovals, ApprovalsBadge), snippets (the team's pages: tree, blocks, links/backlinks, favourites, per-org and
   shared libraries, a knowledge source; SnippetPicker), notes (NotesPanel; a context source), tasks (projects, boards
   with an editable timeline by person, column or task; projects timeline; MyTasks), files (FilesPanel), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
   CalendarFeeds), push (an inbox per person and org of what `notify` sent: NotificationBell for the header, a

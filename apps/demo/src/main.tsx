@@ -4,6 +4,7 @@ import { IamAccess } from "@hakeee/module-host/iam/web";
 import { createWebHost, LiveConnection, ModuleHostProvider } from "@hakeee/module-host/web";
 import { activityWeb } from "@hakeee/module-activity/web";
 import { aiWeb } from "@hakeee/module-ai/web";
+import { approvalsWeb } from "@hakeee/module-approvals/web";
 import { billingWeb } from "@hakeee/module-billing/web";
 import { bookingsWeb } from "@hakeee/module-bookings/web";
 import { calendarWeb } from "@hakeee/module-calendar/web";
@@ -37,6 +38,7 @@ const host = createWebHost({
     orgsWeb,
     tasksWeb,
     timeWeb,
+    approvalsWeb,
     bookingsWeb,
     notesWeb,
     filesWeb,

@@ -11,6 +11,7 @@ import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
 import { fieldsContract } from "@hakeee/module-fields/contract";
 import { timeContract } from "@hakeee/module-time/contract";
+import { approvalsContract } from "@hakeee/module-approvals/contract";
 import { filesContract } from "@hakeee/module-files/contract";
 import { formsContract } from "@hakeee/module-forms/contract";
 import { messagingContract } from "@hakeee/module-messaging/contract";
@@ -62,6 +63,7 @@ export const demo = webModule({
     searchContract,
     fieldsContract,
     timeContract,
+    approvalsContract,
     notesContract,
     filesContract,
     messagingContract,
@@ -203,6 +205,7 @@ function ClientPage({ params }: PageProps<typeof demoContract.pages.client>) {
           <TabsTrigger value="forms">Forms</TabsTrigger>
           <TabsTrigger value="invoices">Invoices</TabsTrigger>
           <TabsTrigger value="time">Time</TabsTrigger>
+          <TabsTrigger value="approvals">Approvals</TabsTrigger>
           <TabsTrigger value="files">Files</TabsTrigger>
           <TabsTrigger value="emails">Emails</TabsTrigger>
           <TabsTrigger value="write">Write to them</TabsTrigger>
@@ -235,6 +238,15 @@ function ClientPage({ params }: PageProps<typeof demoContract.pages.client>) {
           <p className="text-sm text-muted-foreground">
             Anna has a liability waiver waiting in her portal (Portal tab: send her a link, it's printed in the API's console). When she signs it, a rule
             notifies Hana and Tereza. Forms are built under Forms in the menu.
+          </p>
+        </TabsContent>
+        <TabsContent value="approvals" className="space-y-4 pt-4">
+          <Code>{`<mod.Component of={approvalsContract.components.RecordApprovals} about="${ref}" />
+// server: createApprovalsServer({ access, kinds: { refund: { label, approvers: [1] } }, notify: (call, n) => push.notify(…) })`}</Code>
+          <demo.Component of={approvalsContract.components.RecordApprovals} about={ref} />
+          <p className="text-sm text-muted-foreground">
+            Tereza asked Hana about a refund for Anna: switch to Hana to decide it. The people asked hear through the bell, the header shows what waits for
+            them, and rules can react when something is approved.
           </p>
         </TabsContent>
         <TabsContent value="time" className="space-y-4 pt-4">

@@ -1,4 +1,5 @@
 import { languages as languageInfo } from "@hakeee/i18n";
+import { approvalsContract } from "@hakeee/module-approvals/contract";
 import { orgsContract } from "@hakeee/module-orgs/contract";
 import { pushContract } from "@hakeee/module-push/contract";
 import { searchContract } from "@hakeee/module-search/contract";
@@ -74,7 +75,9 @@ const hrefOf = (ref: string) => {
               ? "/bookings"
               : type === "resource"
                 ? "/bookings/resources"
-                : null;
+                : type === "approval"
+                  ? "/approvals"
+                  : null;
 };
 
 const selectClass = "h-9 rounded-md border border-input bg-background px-2 text-sm";
@@ -112,6 +115,7 @@ export function Shell({ language, languages, onLanguage }: { language: string; l
             </select>
           </label>
           {me !== undefined && <demo.Component of={orgsContract.components.OrgSwitcher} current={identity.orgId} onSwitch={identity.switchOrg} />}
+          {me !== undefined && <demo.Component of={approvalsContract.components.ApprovalsBadge} />}
           {me !== undefined && <demo.Component of={pushContract.components.NotificationBell} />}
           <select aria-label="Language" className={selectClass} value={language} onChange={(e) => onLanguage(e.target.value)}>
             {languageInfo(languages).map((l) => (
