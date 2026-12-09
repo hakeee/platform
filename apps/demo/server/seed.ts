@@ -286,9 +286,24 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
   await tasks.commands.moveTask(owner, { id: done.id, column: "done", position: 0 });
   await tasks.commands.addComment(as(2, 1), { taskId: t1.id, text: "The hall is free from 9 to 12, I'm waiting for their offer." });
   await tasks.commands.addComment(as(3, 1), { taskId: t1.id, text: "Could we have 13–16 instead? The puppies are calmer after lunch." });
-  await tasks.commands.createTask(owner, { projectId: site.id, title: "Photos of the training field", assigneeIds: [3], startDate: day(8), dueDate: day(20) });
-  await tasks.commands.createTask(owner, { projectId: site.id, title: "Price list page", assigneeIds: [2], startDate: day(2), dueDate: day(16) });
-  await tasks.commands.createTask(owner, { projectId: site.id, title: "Booking form" });
+  const photos = await tasks.commands.createTask(owner, {
+    projectId: site.id,
+    title: "Photos of the training field",
+    assigneeIds: [3],
+    startDate: day(8),
+    dueDate: day(20),
+  });
+  const prices = await tasks.commands.createTask(owner, {
+    projectId: site.id,
+    title: "Price list page",
+    assigneeIds: [2],
+    startDate: day(2),
+    dueDate: day(16),
+  });
+  const form = await tasks.commands.createTask(owner, { projectId: site.id, title: "Booking form" });
+  // The booking form waits for the price list; the price list page for the photos (it starts too early: a red arrow).
+  await tasks.commands.updateTask(owner, { id: form.id, blockedBy: [prices.id] });
+  await tasks.commands.updateTask(owner, { id: prices.id, blockedBy: [photos.id] });
   await tasks.commands.createTask(as(5, 2), {
     projectId: (await tasks.commands.saveProject(as(5, 2), { name: "Brno open day" })).id,
     title: "Print flyers",

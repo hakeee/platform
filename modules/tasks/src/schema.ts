@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const tasksProject = sqliteTable(
   "tasks_project",
@@ -62,4 +62,19 @@ export const tasksComment = sqliteTable(
     createdAt: integer("created_at").notNull(),
   },
   (t) => [index("tasks_comment_task_idx").on(t.taskId)],
+);
+
+/** A task waiting for another of the same project (`blockedBy` done first). */
+export const tasksDependency = sqliteTable(
+  "tasks_dependency",
+  {
+    orgId: integer("org_id").notNull(),
+    taskId: integer("task_id")
+      .notNull()
+      .references(() => tasksTask.id, { onDelete: "cascade" }),
+    blockedBy: integer("blocked_by")
+      .notNull()
+      .references(() => tasksTask.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.taskId, t.blockedBy] }), index("tasks_dependency_blocker_idx").on(t.blockedBy)],
 );

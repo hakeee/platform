@@ -55,6 +55,8 @@ export const taskDto = z.object({
   completedAt: z.string().nullable(),
   /** Subtasks done / all. */
   subtasks: z.object({ done: z.number(), total: z.number() }),
+  /** Tasks of the same project that must be done first. */
+  blockedBy: z.array(z.number()),
 });
 export type Task = z.infer<typeof taskDto>;
 
@@ -157,7 +159,12 @@ export const tasksContract = defineContract({
       output: taskDto,
       vault: false,
     },
-    updateTask: { input: z.object({ id: z.number(), ...taskFields, title: taskFields.title.optional() }), output: taskDto, vault: false },
+    /** `blockedBy`: tasks of the same project to finish first (no loops: 400). */
+    updateTask: {
+      input: z.object({ id: z.number(), ...taskFields, title: taskFields.title.optional(), blockedBy: z.array(z.number()).max(20).optional() }),
+      output: taskDto,
+      vault: false,
+    },
     /** To a column and a place in it (0 = top). Moving into the last column completes the task. */
     moveTask: { input: z.object({ id: z.number(), column: z.string(), position: z.number().int().min(0) }), output: taskDto, vault: false },
     removeTask: { input: z.object({ id: z.number() }), output: z.object({ removed: z.number() }), vault: false },
@@ -207,5 +214,7 @@ export const tasksContract = defineContract({
     commented: taskFacts.extend({ commentId: z.number(), authorId: z.number(), text: z.string() }),
     /** A task reached the last column. */
     completed: taskFacts.extend({ by: z.number() }),
+    /** The last open task a task waited for was completed: it can start. */
+    unblocked: taskFacts.extend({ by: z.number() }),
   },
 });

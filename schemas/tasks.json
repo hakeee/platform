@@ -333,6 +333,12 @@
                     "total"
                   ],
                   "additionalProperties": false
+                },
+                "blockedBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
                 }
               },
               "required": [
@@ -354,7 +360,8 @@
                 "createdAt",
                 "updatedAt",
                 "completedAt",
-                "subtasks"
+                "subtasks",
+                "blockedBy"
               ],
               "additionalProperties": false
             }
@@ -497,6 +504,12 @@
                 "total"
               ],
               "additionalProperties": false
+            },
+            "blockedBy": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
             }
           },
           "required": [
@@ -518,7 +531,8 @@
             "createdAt",
             "updatedAt",
             "completedAt",
-            "subtasks"
+            "subtasks",
+            "blockedBy"
           ],
           "additionalProperties": false
         }
@@ -1443,6 +1457,12 @@
               "total"
             ],
             "additionalProperties": false
+          },
+          "blockedBy": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
           }
         },
         "required": [
@@ -1464,7 +1484,8 @@
           "createdAt",
           "updatedAt",
           "completedAt",
-          "subtasks"
+          "subtasks",
+          "blockedBy"
         ],
         "additionalProperties": false
       }
@@ -1558,6 +1579,13 @@
               "type": "string",
               "maxLength": 120,
               "pattern": "^[a-z][a-z0-9-]*:.+$"
+            }
+          },
+          "blockedBy": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "number"
             }
           }
         },
@@ -1683,6 +1711,12 @@
               "total"
             ],
             "additionalProperties": false
+          },
+          "blockedBy": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
           }
         },
         "required": [
@@ -1704,7 +1738,8 @@
           "createdAt",
           "updatedAt",
           "completedAt",
-          "subtasks"
+          "subtasks",
+          "blockedBy"
         ],
         "additionalProperties": false
       }
@@ -1854,6 +1889,12 @@
               "total"
             ],
             "additionalProperties": false
+          },
+          "blockedBy": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
           }
         },
         "required": [
@@ -1875,7 +1916,8 @@
           "createdAt",
           "updatedAt",
           "completedAt",
-          "subtasks"
+          "subtasks",
+          "blockedBy"
         ],
         "additionalProperties": false
       }
@@ -2510,6 +2552,98 @@
       }
     },
     "completed": {
+      "live": false,
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "orgId": {
+            "type": "number"
+          },
+          "taskId": {
+            "type": "number"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "number"
+          },
+          "project": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "column": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "normal",
+              "high",
+              "urgent"
+            ]
+          },
+          "dueDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "assigneeIds": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "createdBy": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "at": {
+            "type": "number"
+          },
+          "by": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "orgId",
+          "taskId",
+          "ref",
+          "projectId",
+          "project",
+          "title",
+          "column",
+          "priority",
+          "dueDate",
+          "assigneeIds",
+          "labels",
+          "links",
+          "createdBy",
+          "at",
+          "by"
+        ]
+      }
+    },
+    "unblocked": {
       "live": false,
       "payload": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

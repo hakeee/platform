@@ -7,6 +7,36 @@ const monday = startOfWeek(todayIso());
 const bar = (id: string) => document.querySelector<HTMLElement>(`[data-timeline-bar="${id}"]`)!;
 
 describe("Timeline", () => {
+  it("draws arrows between linked bars, red when the second starts before the first ends", () => {
+    render(
+      <Timeline
+        columns={8}
+        before={1}
+        rows={[
+          {
+            id: "work",
+            label: "Work",
+            bars: [
+              { id: "a", start: monday, end: addDays(monday, 6), text: "Order" },
+              { id: "b", start: addDays(monday, 7), end: addDays(monday, 13), text: "Print" },
+              { id: "c", start: addDays(monday, 3), end: addDays(monday, 9), text: "Hang" },
+            ],
+          },
+        ]}
+        links={[
+          { from: "a", to: "b" },
+          { from: "a", to: "c" },
+          { from: "a", to: "gone" },
+        ]}
+      />,
+    );
+    const paths = [...document.querySelectorAll("[data-timeline-links] path[data-link]")];
+    expect(paths.map((p) => [p.getAttribute("data-link"), p.hasAttribute("data-late")])).toEqual([
+      ["a>b", false],
+      ["a>c", true],
+    ]);
+  });
+
   it("places bars on the weeks they span, stacks overlapping ones and marks sessions and weeks off", () => {
     const open = vi.fn();
     render(

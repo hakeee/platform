@@ -1023,10 +1023,19 @@ function TimelineSection() {
         />
       </Example>
       <Example
-        title="By day: tasks of projects"
-        code={`<Timeline unit="day" rows={[{ id, label: "New website", bars: [{ id, start, end, text: "Photos", color: swatchVar("teal"), tag: "overdue" }] }]} />`}
+        title="By day: tasks of projects, with what waits for what"
+        code={`<Timeline unit="day" rows={[{ id, label: "New website", bars: [{ id, start, end, text: "Photos", color: swatchVar("teal"), tag: "overdue" }] }]}
+  links={[{ from: "w2", to: "w3" }]} />   // an arrow; red when the second starts before the first ends`}
       >
-        <Timeline unit="day" columns={28} rows={projects} />
+        <Timeline
+          unit="day"
+          columns={28}
+          rows={projects}
+          links={[
+            { from: "w1", to: "w2" },
+            { from: "w2", to: "w3" },
+          ]}
+        />
       </Example>
       <Planner />
     </Section>

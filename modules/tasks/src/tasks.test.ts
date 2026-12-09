@@ -7,10 +7,14 @@ import { createTasksServer } from "./server.js";
 
 const authorize = async (caller: { userId: number }, action: string) => action !== "tasks:manageAll" || caller.userId === 1;
 const completed: number[] = [];
+const unblocked: number[] = [];
 const listener = defineServerModule({
   id: "listener",
   requires: [tasksContract],
-  setup: (ctx) => ctx.on(tasksContract, "completed", (_call, p) => void completed.push(p.taskId)),
+  setup: (ctx) => {
+    ctx.on(tasksContract, "completed", (_call, p) => void completed.push(p.taskId));
+    ctx.on(tasksContract, "unblocked", (_call, p) => void unblocked.push(p.taskId));
+  },
 });
 
 function setup() {
@@ -122,5 +126,35 @@ describe("tasks", () => {
       ["Objednat kužely", "doing", "2026-12-01", ["nákup", "hala"]],
       ["Zaplatit nájem", "done", "2026-12-31", []],
     ]);
+  });
+});
+
+describe("dependencies", () => {
+  it("lets a task wait for others of its project, refuses loops, and says when it can start", async () => {
+    const { tasks, as } = setup();
+    unblocked.length = 0;
+    const p = await tasks.commands.saveProject(as(1, 1), { name: "Seminar" });
+    const other = await tasks.commands.saveProject(as(1, 1), { name: "Other" });
+    const [hall, poster, print, stray] = await Promise.all(
+      ["Book the hall", "Design the poster", "Print posters"]
+        .map((title) => tasks.commands.createTask(as(1, 1), { projectId: p.id, title }))
+        .concat(tasks.commands.createTask(as(1, 1), { projectId: other.id, title: "Elsewhere" })),
+    );
+    expect((await tasks.commands.updateTask(as(1, 1), { id: print!.id, blockedBy: [poster!.id, hall!.id] })).blockedBy).toEqual(
+      [hall!.id, poster!.id].sort((a, b) => a - b),
+    );
+    await tasks.commands.updateTask(as(1, 1), { id: poster!.id, blockedBy: [hall!.id] });
+    await expect(tasks.commands.updateTask(as(1, 1), { id: hall!.id, blockedBy: [print!.id] })).rejects.toThrow(/wait for each other/);
+    await expect(tasks.commands.updateTask(as(1, 1), { id: hall!.id, blockedBy: [hall!.id] })).rejects.toThrow(/itself/);
+    await expect(tasks.commands.updateTask(as(1, 1), { id: hall!.id, blockedBy: [stray!.id] })).rejects.toThrow(/its project/);
+
+    await tasks.commands.moveTask(as(1, 1), { id: hall!.id, column: "done", position: 0 });
+    // Poster waited only for the hall; print still waits for the poster.
+    expect(unblocked).toEqual([poster!.id]);
+    await tasks.commands.moveTask(as(1, 1), { id: poster!.id, column: "done", position: 0 });
+    expect(unblocked).toEqual([poster!.id, print!.id]);
+
+    await tasks.commands.removeTask(as(1, 1), { id: poster!.id });
+    expect((await tasks.queries.board(as(1, 1), { projectId: p.id })).tasks.find((t) => t.id === print!.id)!.blockedBy).toEqual([hall!.id]);
   });
 });

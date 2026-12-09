@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { DEFAULT_COLUMNS, tasksContract, type Project, type Task, type TaskFacts } from "./contract.js";
 import * as schema from "./schema.js";
 
-const { tasksProject, tasksTask, tasksComment } = schema;
+const { tasksProject, tasksTask, tasksComment, tasksDependency } = schema;
 type ProjectRow = typeof tasksProject.$inferSelect;
 type TaskRow = typeof tasksTask.$inferSelect;
 
@@ -43,6 +43,7 @@ export function createTasksServer(options: ModuleOptions = {}) {
       const taskDtos = (rows: TaskRow[]): Task[] => {
         const ids = rows.map((r) => r.id);
         const children = ids.length ? db.select().from(tasksTask).where(inArray(tasksTask.parentId, ids)).all() : [];
+        const deps = ids.length ? db.select().from(tasksDependency).where(inArray(tasksDependency.taskId, ids)).all() : [];
         return rows.map((r) => {
           const subs = children.filter((c) => c.parentId === r.id);
           return {
@@ -65,6 +66,10 @@ export function createTasksServer(options: ModuleOptions = {}) {
             updatedAt: iso(r.updatedAt),
             completedAt: isoOrNull(r.completedAt),
             subtasks: { done: subs.filter((s) => s.completedAt !== null).length, total: subs.length },
+            blockedBy: deps
+              .filter((d) => d.taskId === r.id)
+              .map((d) => d.blockedBy)
+              .sort((a, b) => a - b),
           };
         });
       };
@@ -160,7 +165,52 @@ export function createTasksServer(options: ModuleOptions = {}) {
             from: columnsOf(project).find((c) => c.id === task.column)?.name ?? task.column,
             by: call.userId,
           });
-        if (done && task.completedAt === null) await ctx.emit(call, "completed", { ...facts(reload(task.id), project), by: call.userId });
+        if (done && task.completedAt === null) {
+          await ctx.emit(call, "completed", { ...facts(reload(task.id), project), by: call.userId });
+          // Tasks that waited only for this one can start now.
+          for (const { taskId } of db.select().from(tasksDependency).where(eq(tasksDependency.blockedBy, task.id)).all()) {
+            const waiting = reload(taskId);
+            if (!waiting || waiting.completedAt !== null) continue;
+            const open = db
+              .select({ id: tasksTask.id })
+              .from(tasksDependency)
+              .innerJoin(tasksTask, eq(tasksTask.id, tasksDependency.blockedBy))
+              .where(and(eq(tasksDependency.taskId, taskId), isNull(tasksTask.completedAt)))
+              .all();
+            if (!open.length) await ctx.emit(call, "unblocked", { ...facts(waiting, project), by: call.userId });
+          }
+        }
+      };
+      /** Sets what a task waits for: tasks of its project, never itself or anything waiting for it. */
+      const setBlockers = (task: TaskRow, blockedBy: readonly number[]) => {
+        const wanted = [...new Set(blockedBy)];
+        if (wanted.includes(task.id)) throw new OperationError(400, "a task can't wait for itself");
+        const found = wanted.length ? db.select().from(tasksTask).where(inArray(tasksTask.id, wanted)).all() : [];
+        if (found.length !== wanted.length || found.some((t) => t.projectId !== task.projectId))
+          throw new OperationError(400, "it can only wait for tasks of its project");
+        // No loops: nothing it would wait for may (indirectly) wait for it.
+        const edges = db
+          .select()
+          .from(tasksDependency)
+          .innerJoin(tasksTask, eq(tasksTask.id, tasksDependency.taskId))
+          .where(eq(tasksTask.projectId, task.projectId))
+          .all()
+          .map((r) => r.tasks_dependency)
+          .filter((d) => d.taskId !== task.id);
+        const seen = new Set<number>();
+        const stack = [...wanted];
+        while (stack.length) {
+          const id = stack.pop()!;
+          if (id === task.id) throw new OperationError(400, "that would make the tasks wait for each other");
+          if (seen.has(id)) continue;
+          seen.add(id);
+          stack.push(...edges.filter((d) => d.taskId === id).map((d) => d.blockedBy));
+        }
+        db.delete(tasksDependency).where(eq(tasksDependency.taskId, task.id)).run();
+        if (wanted.length)
+          db.insert(tasksDependency)
+            .values(wanted.map((blockedBy) => ({ orgId: task.orgId, taskId: task.id, blockedBy })))
+            .run();
       };
 
       // --- automation (rules) and context (AI) ------------------------------------------
@@ -247,6 +297,11 @@ export function createTasksServer(options: ModuleOptions = {}) {
           completed: {
             label: L("A task is completed", "Úkol je hotový"),
             fields: [{ path: "by", label: L("Completed by", "Dokončil(a)"), kind: "person" }, ...TASK_FIELDS],
+            idFrom: ["taskId", "at"],
+          },
+          unblocked: {
+            label: L("A task can start (what it waited for is done)", "Úkol může začít (na co čekal, je hotové)"),
+            fields: [{ path: "by", label: L("Finished the last one", "Dokončil(a) poslední"), kind: "person" }, ...TASK_FIELDS],
             idFrom: ["taskId", "at"],
           },
           due: {
@@ -689,7 +744,7 @@ export function createTasksServer(options: ModuleOptions = {}) {
             await announceAssignees(call, created, project, []);
             return taskDtos([created])[0]!;
           },
-          updateTask: async (call, { id, title, description, priority, startDate, dueDate, assigneeIds, labels, checklist, links }) => {
+          updateTask: async (call, { id, title, description, priority, startDate, dueDate, assigneeIds, labels, checklist, links, blockedBy }) => {
             const { task, project } = taskFor(call, id);
             await mayChangeTask(call, task, project);
             // A due date moved before the start takes the start along; a start given after the due date is refused.
@@ -697,6 +752,7 @@ export function createTasksServer(options: ModuleOptions = {}) {
             const stored = task.startDate ?? iso(task.createdAt).slice(0, 10);
             const start = startDate ?? (due !== null && due < stored ? due : undefined);
             if (start !== undefined) checkDates(start, due);
+            if (blockedBy !== undefined) setBlockers(task, blockedBy);
             db.update(tasksTask)
               .set({
                 ...(title === undefined ? {} : { title }),
@@ -729,6 +785,17 @@ export function createTasksServer(options: ModuleOptions = {}) {
           removeTask: async (call, { id }) => {
             const { task, project } = taskFor(call, id);
             await mayChangeTask(call, task, project);
+            const gone = [
+              id,
+              ...db
+                .select({ id: tasksTask.id })
+                .from(tasksTask)
+                .where(eq(tasksTask.parentId, id))
+                .all()
+                .map((r) => r.id),
+            ];
+            db.delete(tasksDependency).where(inArray(tasksDependency.taskId, gone)).run();
+            db.delete(tasksDependency).where(inArray(tasksDependency.blockedBy, gone)).run();
             const removed =
               db.delete(tasksTask).where(eq(tasksTask.parentId, id)).run().changes + db.delete(tasksTask).where(eq(tasksTask.id, id)).run().changes;
             await changed(call, project.id);

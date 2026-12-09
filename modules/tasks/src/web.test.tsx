@@ -225,6 +225,42 @@ describe("tasks web", () => {
     expect(history.entries.at(-1)).toBe(`/tasks/projects/${project.id}`);
   });
 
+  it("sets what a task waits for, flags waiting cards and draws the arrows on the timeline", async () => {
+    const { tasks, as, open, remount } = setup("/", 1);
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("sv-SE");
+    const project = await tasks.commands.saveProject(as(1, 1), { name: "Seminář" });
+    const hall = await tasks.commands.createTask(as(1, 1), { projectId: project.id, title: "Objednat halu", dueDate: day(3) });
+    const poster = await tasks.commands.createTask(as(1, 1), { projectId: project.id, title: "Plakát", startDate: day(1), dueDate: day(6) });
+    open(`/tasks/projects/${project.id}`);
+    await click(await until(() => button("Plakát", card(poster.id)!)));
+    await until(() => expect(text()).toContain("Na nic: může začít kdykoli."));
+    const add = byLabel<HTMLSelectElement>("Čekat na další úkol…");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(add, String(hall.id));
+      add.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await until(() => expect(button("Nečekat na Objednat halu")).toBeTruthy());
+    expect((await tasks.queries.board(as(1, 1), { projectId: project.id })).tasks.find((x) => x.id === poster.id)!.blockedBy).toEqual([hall.id]);
+    await until(() => expect(card(poster.id)!.querySelector("[data-waiting]")?.getAttribute("title")).toBe("Čeká na Objednat halu"));
+
+    // Waiting the other way round would be a loop.
+    await tasks.commands.updateTask(as(1, 1), { id: hall.id, blockedBy: [poster.id] }).catch(() => undefined);
+    expect((await tasks.queries.board(as(1, 1), { projectId: project.id })).tasks.find((x) => x.id === hall.id)!.blockedBy).toEqual([]);
+
+    await act(async () => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await click(await until(() => button("Časová osa")));
+    await until(() => expect(document.querySelector("[data-timeline-bar]")).not.toBeNull());
+    // The poster starts before the hall's due date: the arrow is red.
+    await until(() => expect(document.querySelector("[data-timeline-links] path[data-link]")?.getAttribute("data-link")).toBe(`${hall.id}>${poster.id}`));
+    expect(document.querySelector("[data-timeline-links] path[data-link]")?.hasAttribute("data-late")).toBe(true);
+
+    await tasks.commands.moveTask(as(1, 1), { id: hall.id, column: "done", position: 0 });
+    await click(button("Nástěnka"));
+    remount();
+    await until(() => expect(card(poster.id)).toBeTruthy());
+    expect(card(poster.id)!.querySelector("[data-waiting]")).toBeNull();
+  });
+
   it("is translated completely into English and Czech", () => {
     const host = createWebHost({ modules: [tasksWeb], baseUrl: "/m", history: memoryHistory("/") });
     expect(host.missingStrings(["en", "cs"])).toEqual({});

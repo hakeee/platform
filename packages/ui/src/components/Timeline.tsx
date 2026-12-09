@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { cn } from "../lib/cn.js";
 import { addDays, formatDate, startOfWeek, todayIso } from "../lib/format.js";
 import { Button } from "./Button.js";
@@ -66,6 +66,12 @@ export interface TimelineChange {
   rowId: TimelineRow["id"];
 }
 
+/** An arrow from one bar to another: `to` waits for `from` (a task blocked by another). */
+export interface TimelineLink {
+  from: TimelineBar["id"];
+  to: TimelineBar["id"];
+}
+
 /** What a drag changes: the whole bar, or one of its ends. */
 export type TimelineEdit = "move" | "start" | "end";
 
@@ -115,6 +121,9 @@ function lanesOf(bars: readonly TimelineBar[], column: (iso: string) => number):
  * a row's empty space (or clicking it) asks for a new bar there. The
  * timeline only reports; the app saves and passes the new rows back. While a
  * returned promise runs, the bar stays where it was dropped.
+ *
+ * `links` draw arrows from the end of one bar to the start of another, red
+ * when the second starts before the first ends; both bars must be showing.
  */
 export function Timeline({
   rows,
@@ -133,6 +142,7 @@ export function Timeline({
   onBarChange,
   onCreate,
   rowChange = false,
+  links,
   className,
 }: {
   rows: readonly TimelineRow[];
@@ -159,6 +169,8 @@ export function Timeline({
   onCreate?(rowId: TimelineRow["id"], range: { start: string; end: string }): void;
   /** Bars may be dragged to other (unlocked) rows. */
   rowChange?: boolean;
+  /** Arrows between bars (by id): what waits for what. */
+  links?: readonly TimelineLink[];
   className?: string;
 }) {
   const today = todayIso();
@@ -310,6 +322,40 @@ export function Timeline({
         })
       : rows;
   const moving = draft?.kind === "bar" ? draft.bar.id : undefined;
+
+  // Arrows are measured from the drawn bars, after layout and whenever the grid resizes.
+  const grid = useRef<HTMLDivElement>(null);
+  const markerId = useId();
+  const [arrows, setArrows] = useState<{ key: string; d: string; late: boolean }[]>([]);
+  const layoutKey = JSON.stringify([links ?? [], first, columns, shown.map((r) => r.bars.map((b) => [b.id, b.start, b.end]))]);
+  useLayoutEffect(() => {
+    const el = grid.current;
+    if (!el || !links?.length) return setArrows((a) => (a.length ? [] : a));
+    const measure = () => {
+      const box = el.getBoundingClientRect();
+      const barOf = (id: TimelineBar["id"]) => shown.flatMap((r) => r.bars).find((b) => b.id === id);
+      const rect = (id: TimelineBar["id"]) =>
+        el.querySelector(`[data-timeline-bar="${CSS.escape(String(id))}"] [data-bar-body]`)?.getBoundingClientRect() ??
+        el.querySelector(`[data-timeline-bar="${CSS.escape(String(id))}"]`)?.getBoundingClientRect();
+      const next = links.flatMap((l) => {
+        const [a, b, fromBar, toBar] = [rect(l.from), rect(l.to), barOf(l.from), barOf(l.to)];
+        if (!a || !b || !fromBar || !toBar) return [];
+        const x1 = a.right - box.left;
+        const y1 = a.top + a.height / 2 - box.top;
+        const x2 = b.left - box.left;
+        const y2 = b.top + b.height / 2 - box.top;
+        const bend = Math.max(x1 + 6, Math.min(x2 - 6, x1 + 12));
+        return [{ key: `${l.from}>${l.to}`, d: `M${x1} ${y1} H${bend} V${y2} H${x2 - 2}`, late: toBar.start <= fromBar.end }];
+      });
+      setArrows((before) => (JSON.stringify(before) === JSON.stringify(next) ? before : next));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+    // layoutKey stands for the links, the rows' bars and the visible range.
+  }, [layoutKey]);
   const weekend = (p: string) => unit === "day" && [0, 6].includes(new Date(`${p}T00:00:00Z`).getUTCDay());
 
   return (
@@ -329,7 +375,30 @@ export function Timeline({
       </div>
 
       <div ref={container} className={cn("overflow-x-auto rounded-xl border border-border bg-card", editing && "select-none")}>
-        <div className="grid w-max min-w-full text-xs" style={{ gridTemplateColumns: `minmax(8rem, 11rem) repeat(${columns}, ${cell})` }}>
+        <div ref={grid} className="relative grid w-max min-w-full text-xs" style={{ gridTemplateColumns: `minmax(8rem, 11rem) repeat(${columns}, ${cell})` }}>
+          {arrows.length > 0 && (
+            <svg className="pointer-events-none absolute inset-0 z-[3] h-full w-full overflow-visible" aria-hidden="true" data-timeline-links>
+              <defs>
+                {(["on", "late"] as const).map((k) => (
+                  <marker key={k} id={`${markerId}-${k}`} viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" orient="auto">
+                    <path d="M0 0 L6 3 L0 6 z" className={k === "late" ? "fill-destructive" : "fill-muted-foreground"} />
+                  </marker>
+                ))}
+              </defs>
+              {arrows.map((a) => (
+                <path
+                  key={a.key}
+                  d={a.d}
+                  fill="none"
+                  strokeWidth={1.5}
+                  className={a.late ? "stroke-destructive" : "stroke-muted-foreground"}
+                  markerEnd={`url(#${CSS.escape(`${markerId}-${a.late ? "late" : "on"}`)})`}
+                  data-link={a.key}
+                  data-late={a.late || undefined}
+                />
+              ))}
+            </svg>
+          )}
           <div className="sticky left-0 z-10 row-span-2 border-b border-border bg-card" />
           {months.map((m, i) => (
             <div key={i} className="truncate border-b border-l border-border px-1 pt-1.5 font-medium" style={{ gridColumn: `span ${m.span}` }}>

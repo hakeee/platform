@@ -49,7 +49,7 @@ describe("tasks for rules", () => {
     await tasks.commands.saveProject(as(2, 1), { name: "Seminar" });
     await tasks.commands.saveProject(as(2, 2), { name: "Other company" });
     const catalog = await tasks.queries.automation(as(2, 1), { language: "cs" });
-    expect(catalog.triggers.map((t) => t.key)).toEqual(["created", "assigned", "moved", "commented", "completed", "due"]);
+    expect(catalog.triggers.map((t) => t.key)).toEqual(["created", "assigned", "moved", "commented", "completed", "unblocked", "due"]);
     expect(catalog.triggers.find((t) => t.key === "due")).toMatchObject({ kind: "date", label: "Termín úkolu (nedokončené úkoly)" });
     expect(catalog.actions.map((a) => a.key)).toEqual(["create", "comment", "assign", "move", "complete"]);
     expect(catalog.actions[0]!.params[0]).toMatchObject({ key: "project", kind: "number", ref: "project" });

@@ -71,6 +71,7 @@ function problemText(t: T, error: unknown): string {
     if (error.status === 404) return t("error.notFound");
     if (error.status === 409) return t("error.conflict");
     if (error.status === 400 && /start date/.test(error.message)) return t("error.dates");
+    if (error.status === 400 && /each other/.test(error.message)) return t("deps.loop");
   }
   return t("error.other");
 }
@@ -413,6 +414,13 @@ function TaskTimeline({ project, tasks, onOpen, run }: { project: Project; tasks
   };
   const rows = [...projectRow, ...grouped()];
   const undated = group === "task" ? 0 : tasks.length - dated.length;
+  // Arrows from what a task waits for to the task, between each one's first bar.
+  const firstBar = new Map<number, TimelineBar["id"]>();
+  for (const row of rows)
+    for (const b of row.bars) if (byBar.has(String(b.id)) && !firstBar.has(byBar.get(String(b.id))!.id)) firstBar.set(byBar.get(String(b.id))!.id, b.id);
+  const links = tasks.flatMap((task) =>
+    task.blockedBy.flatMap((from) => (firstBar.has(from) && firstBar.has(task.id) ? [{ from: firstBar.get(from)!, to: firstBar.get(task.id)! }] : [])),
+  );
 
   const personOf = (rowId: TimelineRow["id"]) => (typeof rowId === "string" && rowId.startsWith("person:") ? Number(rowId.slice(7)) : undefined);
   const columnOf = (rowId: TimelineRow["id"]) => (typeof rowId === "string" && rowId.startsWith("column:") ? rowId.slice(7) : undefined);
@@ -456,6 +464,7 @@ function TaskTimeline({ project, tasks, onOpen, run }: { project: Project; tasks
         onBarChange={change}
         onCreate={create}
         rowChange={group !== "task"}
+        links={links}
         actions={
           <div className="ml-auto flex flex-wrap gap-2">
             <SegmentedControl
@@ -641,6 +650,7 @@ function BoardPage({ params }: PageProps<typeof tasksContract.pages.board>) {
               project={project}
               index={index}
               tasks={top.filter((task) => task.column === column.id)}
+              all={board.data.tasks}
               run={run}
               onOpen={setOpenTask}
             />
@@ -655,6 +665,7 @@ function BoardPage({ params }: PageProps<typeof tasksContract.pages.board>) {
             task={selected}
             project={project}
             subtasks={board.data.tasks.filter((task) => task.parentId === selected.id)}
+            all={board.data.tasks}
             onRemoved={() => setOpenTask(null)}
           />
         )}
@@ -768,12 +779,15 @@ function BoardColumn({
   project,
   index,
   tasks: cards,
+  all,
   run,
   onOpen,
 }: {
   project: Project;
   index: number;
   tasks: Task[];
+  /** Every task of the board, for what cards wait for. */
+  all: readonly Task[];
   run: Run;
   onOpen: (id: number) => void;
 }) {
@@ -812,6 +826,7 @@ function BoardColumn({
           <TaskCard
             key={task.id}
             task={task}
+            waitingFor={all.filter((x) => task.blockedBy.includes(x.id) && x.completedAt === null).map((x) => x.title)}
             left={project.columns[index - 1]}
             right={project.columns[index + 1]}
             onMove={(to) => void move(task.id, to, Number.MAX_SAFE_INTEGER)}
@@ -828,7 +843,22 @@ function BoardColumn({
   );
 }
 
-function TaskCard({ task, left, right, onMove, onOpen }: { task: Task; left?: Column; right?: Column; onMove: (column: string) => void; onOpen: () => void }) {
+function TaskCard({
+  task,
+  waitingFor = [],
+  left,
+  right,
+  onMove,
+  onOpen,
+}: {
+  task: Task;
+  /** Titles of the open tasks it waits for. */
+  waitingFor?: readonly string[];
+  left?: Column;
+  right?: Column;
+  onMove: (column: string) => void;
+  onOpen: () => void;
+}) {
   const t = mod.useT();
   const language = useLanguage();
   const checked = task.checklist.filter((i) => i.done).length;
@@ -846,6 +876,11 @@ function TaskCard({ task, left, right, onMove, onOpen }: { task: Task; left?: Co
         {task.title}
       </button>
       <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+        {waitingFor.length > 0 && task.completedAt === null && (
+          <Badge variant="outline" title={t("deps.waitingFor", { tasks: waitingFor.join(", ") })} data-waiting>
+            {t("deps.waiting")}
+          </Badge>
+        )}
         {task.priority !== "normal" && (
           <Badge variant={task.priority === "urgent" ? "destructive" : task.priority === "high" ? "default" : "outline"}>
             {t(`priority.${task.priority}`)}
@@ -910,7 +945,68 @@ function TaskCard({ task, left, right, onMove, onOpen }: { task: Task; left?: Co
 
 // --- task details --------------------------------------------------------------------
 
-function TaskDetails({ task, project, subtasks, onRemoved }: { task: Task; project: Project; subtasks: Task[]; onRemoved: () => void }) {
+/** What a task waits for: tasks of its project to finish first. */
+function WaitsFor({ task, all, run }: { task: Task; all: readonly Task[]; run: Run }) {
+  const t = mod.useT();
+  const tasks = mod.useModule(tasksContract);
+  const blockers = all.filter((x) => task.blockedBy.includes(x.id));
+  const candidates = all.filter((x) => x.id !== task.id && !task.blockedBy.includes(x.id));
+  const set = (blockedBy: number[]) => run(() => tasks.commands.updateTask.call({ id: task.id, blockedBy }));
+  return (
+    <section className="space-y-2" aria-label={t("deps.title")}>
+      <h3 className="text-sm font-semibold">{t("deps.title")}</h3>
+      {blockers.length ? (
+        <ul className="space-y-1">
+          {blockers.map((b) => (
+            <li key={b.id} className="flex items-center gap-2 text-sm">
+              <span className={b.completedAt ? "flex-1 text-muted-foreground line-through" : "flex-1"}>{b.title}</span>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 px-2"
+                aria-label={t("deps.remove", { task: b.title })}
+                onClick={() => void set(task.blockedBy.filter((id) => id !== b.id))}
+              >
+                ×
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">{t("deps.none")}</p>
+      )}
+      {candidates.length > 0 && (
+        <select
+          aria-label={t("deps.add")}
+          className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+          value=""
+          onChange={(e) => e.target.value && void set([...task.blockedBy, Number(e.target.value)])}
+        >
+          <option value="">{t("deps.add")}</option>
+          {candidates.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.title}
+            </option>
+          ))}
+        </select>
+      )}
+    </section>
+  );
+}
+
+function TaskDetails({
+  task,
+  project,
+  subtasks,
+  all,
+  onRemoved,
+}: {
+  task: Task;
+  project: Project;
+  subtasks: Task[];
+  all: readonly Task[];
+  onRemoved: () => void;
+}) {
   const t = mod.useT();
   const language = useLanguage();
   const tasks = mod.useModule(tasksContract);
@@ -1007,6 +1103,8 @@ function TaskDetails({ task, project, subtasks, onRemoved }: { task: Task; proje
       </form>
 
       <Assignees task={task} run={run} />
+
+      <WaitsFor task={task} all={all} run={run} />
 
       <section className="space-y-2" aria-label={t("checklist")}>
         <h3 className="text-sm font-semibold">{t("checklist")}</h3>
