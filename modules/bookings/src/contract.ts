@@ -1,6 +1,7 @@
 import { component, defineContract } from "@hakeee/module-host";
 import { automateCommand, automationDueQuery, automationQuery } from "@hakeee/module-kit/automation";
 import { contextQuery } from "@hakeee/module-kit/knowledge";
+import { measureQuery, metricsQuery } from "@hakeee/module-kit/metrics";
 import { portalQuery } from "@hakeee/module-kit/portal";
 import { lookupQuery } from "@hakeee/module-kit/records";
 import { z } from "zod";
@@ -168,6 +169,9 @@ export const bookingsContract = defineContract({
     /** For the client portal: their upcoming bookings (about `subject`). */
     portal: portalQuery,
     /** For rules: bookings made, cancelled, confirmed from the waitlist, and a booking's day; booking as an action. */
+    /** For dashboards: bookings and booked hours by day; the waitlist from today. */
+    metrics: metricsQuery,
+    measure: measureQuery,
     automation: automationQuery,
     automationDue: automationDueQuery,
   },

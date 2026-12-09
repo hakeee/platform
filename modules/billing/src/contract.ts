@@ -2,6 +2,7 @@ import { component, defineContract } from "@hakeee/module-host";
 import { automateCommand, automationDueQuery, automationQuery } from "@hakeee/module-kit/automation";
 import { contextQuery } from "@hakeee/module-kit/knowledge";
 import { portalQuery } from "@hakeee/module-kit/portal";
+import { measureQuery, metricsQuery } from "@hakeee/module-kit/metrics";
 import { lookupQuery } from "@hakeee/module-kit/records";
 import { z } from "zod";
 
@@ -162,6 +163,9 @@ export const billingContract = defineContract({
       output: z.object({ outstanding: z.number(), overdue: z.number(), drafts: z.number(), currency: z.string() }),
       vault: false,
     },
+    /** For dashboards: invoiced and received over a period; outstanding and overdue now. */
+    metrics: metricsQuery,
+    measure: measureQuery,
     lookup: lookupQuery,
     context: contextQuery,
     /** For the portal: the client's issued invoices and what's due. */

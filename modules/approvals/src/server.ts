@@ -3,6 +3,7 @@ import { defineServerModule, type Caller } from "@hakeee/module-host/server";
 import { iso, isoOrNull, parseRef, resolveOptions, type ModuleOptions, type RefAccess } from "@hakeee/module-kit";
 import { defineAutomation, say, type Label } from "@hakeee/module-kit/automation";
 import type { ContextItem } from "@hakeee/module-kit/knowledge";
+import { defineMetrics } from "@hakeee/module-kit/metrics";
 import { defineRecords, matchesQuery } from "@hakeee/module-kit/records";
 import { and, desc, eq, inArray, isNull, type SQL } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
@@ -267,6 +268,38 @@ export function createApprovalsServer(options: ApprovalsOptions = {}) {
         },
       });
 
+      /** Requests the caller sees, for counting. */
+      const seenRequests = async (call: Caller) =>
+        dtos(
+          call,
+          db
+            .select()
+            .from(approvalsRequest)
+            .where(eq(approvalsRequest.orgId, orgOf(call)))
+            .all(),
+        );
+      const metrics = defineMetrics<Caller>(
+        {
+          asked: {
+            label: L("Approvals asked", "Žádosti o schválení"),
+            unit: "count",
+            points: async (call) => (await seenRequests(call)).map((r) => ({ date: r.createdAt.slice(0, 10), value: 1 })),
+          },
+          approved: {
+            label: L("Approved", "Schváleno"),
+            unit: "count",
+            points: async (call) =>
+              (await seenRequests(call)).filter((r) => r.status === "approved").map((r) => ({ date: r.decidedAt!.slice(0, 10), value: 1 })),
+          },
+          pending: {
+            label: L("Waiting for a decision", "Čeká na rozhodnutí"),
+            unit: "count",
+            current: async (call) => (await seenRequests(call)).filter((r) => r.status === "pending").length,
+          },
+        },
+        { error: (m) => new OperationError(400, m) },
+      );
+
       const removeRequests = (ids: number[]) => {
         if (!ids.length) return 0;
         db.delete(approvalsStep).where(inArray(approvalsStep.requestId, ids)).run();
@@ -399,6 +432,8 @@ export function createApprovalsServer(options: ApprovalsOptions = {}) {
             }
             return items;
           },
+          metrics: metrics.catalog,
+          measure: metrics.measure,
           automation: automation.catalog,
         },
         commands: {

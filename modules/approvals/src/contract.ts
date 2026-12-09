@@ -1,6 +1,7 @@
 import { component, defineContract } from "@hakeee/module-host";
 import { automateCommand, automationQuery } from "@hakeee/module-kit/automation";
 import { contextQuery } from "@hakeee/module-kit/knowledge";
+import { measureQuery, metricsQuery } from "@hakeee/module-kit/metrics";
 import { lookupQuery } from "@hakeee/module-kit/records";
 import { z } from "zod";
 
@@ -89,6 +90,9 @@ export const approvalsContract = defineContract({
     lookup: lookupQuery,
     /** For AI conversations: the approvals about a record. */
     context: contextQuery,
+    /** For dashboards: requests asked and approved by day; pending now. */
+    metrics: metricsQuery,
+    measure: measureQuery,
     automation: automationQuery,
   },
   commands: {

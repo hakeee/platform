@@ -3,6 +3,7 @@ import { defineServerModule, type Caller } from "@hakeee/module-host/server";
 import { iso, json, parseRef, resolveOptions, type ModuleOptions, type RefAccess } from "@hakeee/module-kit";
 import { defineAutomation, type FieldSpec, type Label } from "@hakeee/module-kit/automation";
 import type { ContextItem } from "@hakeee/module-kit/knowledge";
+import { defineMetrics } from "@hakeee/module-kit/metrics";
 import { defineRecords, matchesQuery } from "@hakeee/module-kit/records";
 import { addDays, daysBetween, findClashes, freeStarts, minutesOf, timeOf, todayIn, weekdayOf, zonedToUtc } from "@hakeee/schedule";
 import { and, asc, eq, gte, inArray, lte, ne } from "drizzle-orm";
@@ -389,6 +390,52 @@ export function createBookingsServer(options: BookingsOptions = {}) {
             .map((r) => [r.id, r.name]),
         );
 
+      // Counts include bookings about records the caller can't see: they see that time as busy anyway.
+      const confirmed = (call: Caller, from: string, to: string) =>
+        db
+          .select({ date: bookingsBooking.date, minutes: bookingsBooking.durationMinutes })
+          .from(bookingsBooking)
+          .where(
+            and(
+              eq(bookingsBooking.orgId, orgOf(call)),
+              eq(bookingsBooking.status, "confirmed"),
+              gte(bookingsBooking.date, from),
+              lte(bookingsBooking.date, to),
+            ),
+          )
+          .all();
+      const metrics = defineMetrics<Caller>(
+        {
+          bookings: {
+            label: L("Bookings", "Rezervace"),
+            unit: "count",
+            points: (call, from, to) => confirmed(call, from, to).map((b) => ({ date: b.date, value: 1 })),
+          },
+          hours: {
+            label: L("Booked hours", "Rezervované hodiny"),
+            unit: "hours",
+            points: (call, from, to) => confirmed(call, from, to).map((b) => ({ date: b.date, value: b.minutes / 60 })),
+          },
+          waitlist: {
+            label: L("On the waitlist", "Na čekací listině"),
+            unit: "count",
+            current: (call) =>
+              db
+                .select({ id: bookingsBooking.id })
+                .from(bookingsBooking)
+                .where(
+                  and(
+                    eq(bookingsBooking.orgId, orgOf(call)),
+                    eq(bookingsBooking.status, "waitlisted"),
+                    gte(bookingsBooking.date, todayIn(zoneOf(orgOf(call)), now())),
+                  ),
+                )
+                .all().length,
+          },
+        },
+        { error: (m) => new OperationError(400, m) },
+      );
+
       ctx.privacy.handle("client", {
         export: (_call, clientId) => {
           const rows = db
@@ -607,6 +654,8 @@ export function createBookingsServer(options: BookingsOptions = {}) {
                 date: iso(b.startsAt),
               }));
           },
+          metrics: metrics.catalog,
+          measure: metrics.measure,
           automation: automation.catalog,
           automationDue: automation.due,
         },

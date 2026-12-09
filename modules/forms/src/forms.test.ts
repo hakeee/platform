@@ -178,3 +178,16 @@ describe("forms as a source", () => {
     expect(await privacy!.run("erase", as(1), "client", 4)).toEqual([{ module: "forms", result: { removed: 1 } }]);
   });
 });
+
+describe("forms metrics", () => {
+  it("counts submissions the caller may see, and open requests", async () => {
+    const { forms, as } = setup();
+    const form = await forms.commands.saveForm(as(1, 1), { name: "Feedback", fields: [{ key: "how", label: "How was it?", kind: "longText" }] });
+    await forms.commands.submit(as(3, 1), { formId: form.id, about: "client:5", answers: { how: "Great" } });
+    await forms.commands.submit(as(3, 1), { formId: form.id, answers: { how: "Fine" } });
+    const period = { from: "2026-12-01", to: "2026-12-07" };
+    expect((await forms.queries.measure(as(3, 1), { metric: "submissions", ...period })).total).toBe(2);
+    expect((await forms.queries.measure(as(4, 1), { metric: "submissions", ...period })).total).toBe(1);
+    expect((await forms.queries.measure(as(3, 1), { metric: "open", ...period })).total).toBe(0);
+  });
+});

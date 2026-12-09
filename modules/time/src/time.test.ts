@@ -96,6 +96,9 @@ describe("time", () => {
       ["2026-12-07", 90],
       ["2026-12-08", 90],
     ]);
+    expect(await time.queries.measure(as(1, 1), { metric: "hours", ...week, by: "week" })).toEqual({ total: 3, series: [{ key: "2026-12-07", value: 3 }] });
+    expect((await time.queries.measure(as(3, 1), { metric: "hours", ...week })).total).toBe(2);
+    expect((await time.queries.measure(as(1, 1), { metric: "billable", ...week })).total).toBe(1.5);
     const { filename, text } = await time.queries.csv(as(1, 1), week);
     expect(filename).toBe("time-2026-12-07-2026-12-13.csv");
     expect(text.replace("﻿", "").split("\r\n")).toEqual([

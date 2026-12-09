@@ -786,6 +786,134 @@
         }
       }
     },
+    "metrics": {
+      "kind": "query",
+      "path": "/bookings/rpc/metrics",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "unit": {
+              "type": "string",
+              "enum": [
+                "count",
+                "money",
+                "hours",
+                "percent"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "period",
+                "current"
+              ]
+            },
+            "help": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "label",
+            "unit",
+            "kind"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "measure": {
+      "kind": "query",
+      "path": "/bookings/rpc/measure",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "metric": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week",
+              "month"
+            ]
+          }
+        },
+        "required": [
+          "metric",
+          "from",
+          "to"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number"
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "key",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "currency": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "total",
+          "series"
+        ],
+        "additionalProperties": false
+      }
+    },
     "automation": {
       "kind": "query",
       "path": "/bookings/rpc/automation",

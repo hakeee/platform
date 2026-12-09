@@ -4,6 +4,7 @@ import { iso, json, parseRef, resolveOptions, type ModuleOptions, type RefAccess
 import { defineAutomation, type Label } from "@hakeee/module-kit/automation";
 import { answerText, checkAnswers, type Answers, type FormField } from "@hakeee/module-kit/forms";
 import type { ContextItem } from "@hakeee/module-kit/knowledge";
+import { defineMetrics } from "@hakeee/module-kit/metrics";
 import { defineRecords, matchesQuery } from "@hakeee/module-kit/records";
 import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
 import { createHash } from "node:crypto";
@@ -324,6 +325,50 @@ export function createFormsServer(options: FormsOptions = {}) {
         },
       });
 
+      const readableAbout = async (call: Caller, about: string | null, seen: Map<string, boolean>) => {
+        if (!about) return true;
+        if (!seen.has(about)) seen.set(about, await allowed(call, about, "read"));
+        return seen.get(about)!;
+      };
+      const metrics = defineMetrics<Caller>(
+        {
+          submissions: {
+            label: L("Forms filled in", "Vyplněné formuláře"),
+            unit: "count",
+            points: async (call, from, to) => {
+              const rows = db
+                .select({ about: formsSubmission.about, createdAt: formsSubmission.createdAt })
+                .from(formsSubmission)
+                .where(eq(formsSubmission.orgId, orgOf(call)))
+                .all();
+              const seen = new Map<string, boolean>();
+              const out = [];
+              for (const r of rows) {
+                const date = new Date(r.createdAt).toISOString().slice(0, 10);
+                if (date >= from && date <= to && (await readableAbout(call, r.about, seen))) out.push({ date, value: 1 });
+              }
+              return out;
+            },
+          },
+          open: {
+            label: L("Forms asked for, not yet filled in", "Vyžádané, dosud nevyplněné formuláře"),
+            unit: "count",
+            current: async (call) => {
+              const rows = db
+                .select({ about: formsRequest.about })
+                .from(formsRequest)
+                .where(and(eq(formsRequest.orgId, orgOf(call)), eq(formsRequest.status, "open")))
+                .all();
+              const seen = new Map<string, boolean>();
+              let n = 0;
+              for (const r of rows) if (await readableAbout(call, r.about, seen)) n++;
+              return n;
+            },
+          },
+        },
+        { error: (m) => new OperationError(400, m) },
+      );
+
       ctx.privacy.handle("client", {
         export: (_call, clientId) => {
           const about = `${clientTarget}:${clientId}`;
@@ -496,6 +541,8 @@ export function createFormsServer(options: FormsOptions = {}) {
             }
             return out;
           },
+          metrics: metrics.catalog,
+          measure: metrics.measure,
           automation: automation.catalog,
         },
         commands: {

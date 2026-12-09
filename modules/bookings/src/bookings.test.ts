@@ -302,3 +302,25 @@ describe("bookings as a source", () => {
     expect(await privacy!.run("export", as(1), "client", 4)).toEqual([]);
   });
 });
+
+describe("bookings metrics", () => {
+  it("counts bookings and booked hours by day, and the waitlist", async () => {
+    const { bookings, as } = setup();
+    const hall = await bookings.commands.saveResource(as(1, 1), { name: "Hall", capacity: 1, open: weekdays });
+    const slot = { resourceId: hall.id, date: "2026-12-01", time: "10:00", durationMinutes: 90, title: "Class" };
+    await bookings.commands.book(as(3, 1), slot);
+    await bookings.commands.book(as(3, 1), { ...slot, date: "2026-12-02" });
+    await bookings.commands.book(as(4, 1), { ...slot, waitlist: true });
+    const period = { from: "2026-11-30", to: "2026-12-02" };
+    expect(await bookings.queries.measure(as(3, 1), { metric: "bookings", ...period, by: "day" })).toEqual({
+      total: 2,
+      series: [
+        { key: "2026-11-30", value: 0 },
+        { key: "2026-12-01", value: 1 },
+        { key: "2026-12-02", value: 1 },
+      ],
+    });
+    expect((await bookings.queries.measure(as(3, 1), { metric: "hours", ...period })).total).toBe(3);
+    expect((await bookings.queries.measure(as(3, 1), { metric: "waitlist", ...period })).total).toBe(1);
+  });
+});

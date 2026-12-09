@@ -197,3 +197,33 @@ describe("billing as a source", () => {
     expect(await privacy!.run("erase", as(1), "client", 4)).toEqual([{ module: "billing", result: { removed: 1, keptForAccounting: 1 } }]);
   });
 });
+
+describe("billing metrics", () => {
+  it("totals what was invoiced and received, and what's outstanding", async () => {
+    const { billing, as, seller, tick } = setup();
+    await seller();
+    const a = await billing.commands.issue(as(3, 1), { id: (await billing.commands.saveDraft(as(3, 1), { about: "client:4", lines: [lesson] })).id });
+    await billing.commands.issue(as(3, 1), { id: (await billing.commands.saveDraft(as(3, 1), { about: "client:5", lines: [lesson] })).id });
+    await billing.commands.saveDraft(as(3, 1), { about: "client:4", lines: [lesson] });
+    await billing.commands.recordPayment(as(3, 1), { invoiceId: a.id, amount: 1000, date: "2026-12-02" });
+    expect((await billing.queries.metrics(as(3, 1), { language: "en" })).map((m) => [m.key, m.kind])).toEqual([
+      ["invoiced", "period"],
+      ["received", "period"],
+      ["outstanding", "current"],
+      ["overdue", "current"],
+    ]);
+    const week = { from: "2026-11-30", to: "2026-12-06" };
+    expect(await billing.queries.measure(as(3, 1), { metric: "invoiced", ...week, by: "week" })).toEqual({
+      total: 2904,
+      series: [{ key: "2026-11-30", value: 2904 }],
+      currency: "CZK",
+    });
+    // User 4 doesn't see client 5's invoice.
+    expect((await billing.queries.measure(as(4, 1), { metric: "invoiced", ...week })).total).toBe(1452);
+    expect((await billing.queries.measure(as(3, 1), { metric: "received", ...week })).total).toBe(1000);
+    expect((await billing.queries.measure(as(3, 1), { metric: "outstanding", ...week })).total).toBe(1904);
+    tick(20);
+    expect((await billing.queries.measure(as(3, 1), { metric: "overdue", ...week })).total).toBe(1904);
+    await expect(billing.queries.measure(as(3, 1), { metric: "nope", ...week })).rejects.toThrow(/no metric/);
+  });
+});

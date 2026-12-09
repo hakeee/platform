@@ -4,6 +4,7 @@ import { toCsv, type Sheet } from "@hakeee/export";
 import { iso, parseRef, resolveOptions, type ModuleOptions, type RefAccess } from "@hakeee/module-kit";
 import { defineAutomation, type Label } from "@hakeee/module-kit/automation";
 import type { ContextItem } from "@hakeee/module-kit/knowledge";
+import { defineMetrics } from "@hakeee/module-kit/metrics";
 import { and, asc, eq, gte, lte, type SQL } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { timeContract, type Entry, type Timer } from "./contract.js";
@@ -193,6 +194,25 @@ export function createTimeServer(options: TimeOptions) {
         },
       });
 
+      const hoursOn = async (call: Caller, from: string, to: string, billableOnly: boolean) => {
+        const where: SQL[] = [eq(timeEntry.orgId, orgOf(call)), gte(timeEntry.date, from), lte(timeEntry.date, to)];
+        if (!(await manager(call))) where.push(eq(timeEntry.userId, call.userId));
+        if (billableOnly) where.push(eq(timeEntry.billable, true));
+        return db
+          .select({ date: timeEntry.date, minutes: timeEntry.minutes })
+          .from(timeEntry)
+          .where(and(...where))
+          .all()
+          .map((r) => ({ date: r.date, value: r.minutes / 60 }));
+      };
+      const metrics = defineMetrics<Caller>(
+        {
+          hours: { label: L("Hours logged", "Odpracované hodiny"), unit: "hours", points: (call, from, to) => hoursOn(call, from, to, false) },
+          billable: { label: L("Billable hours", "Hodiny k fakturaci"), unit: "hours", points: (call, from, to) => hoursOn(call, from, to, true) },
+        },
+        { error: (m) => new OperationError(400, m) },
+      );
+
       ctx.privacy.handle("user", {
         export: (_call, userId) => {
           const rows = db.select().from(timeEntry).where(eq(timeEntry.userId, userId)).all();
@@ -301,6 +321,8 @@ export function createTimeServer(options: TimeOptions) {
             }
             return items;
           },
+          metrics: metrics.catalog,
+          measure: metrics.measure,
           automation: automation.catalog,
         },
         commands: {

@@ -20,8 +20,9 @@ import { defineServerModule, type Caller } from "@hakeee/module-host/server";
 import { iso, json, parseRef, resolveOptions, type ModuleOptions, type RefAccess } from "@hakeee/module-kit";
 import { defineAutomation, type FieldSpec, type Label } from "@hakeee/module-kit/automation";
 import type { ContextItem } from "@hakeee/module-kit/knowledge";
+import { defineMetrics } from "@hakeee/module-kit/metrics";
 import { defineRecords, matchesQuery } from "@hakeee/module-kit/records";
-import { and, desc, eq, inArray, max, ne } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lte, max, ne } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { billingContract, type Customer, type Invoice, type Item, type LineInput, type Settings } from "./contract.js";
 import * as schema from "./schema.js";
@@ -313,6 +314,78 @@ export function createBillingServer(options: BillingOptions = {}) {
         },
       });
 
+      /** Issued (and paid) invoices and credit notes the caller may see, for totals. */
+      const counted = async (call: Caller, from?: string, to?: string) =>
+        dtos(
+          await readable(
+            call,
+            db
+              .select()
+              .from(billingInvoice)
+              .where(
+                and(
+                  eq(billingInvoice.orgId, orgOf(call)),
+                  inArray(billingInvoice.status, ["issued", "paid"]),
+                  ...(from && to ? [gte(billingInvoice.issueDate, from), lte(billingInvoice.issueDate, to)] : []),
+                ),
+              )
+              .all(),
+          ),
+        );
+      const currencyOf = (call: Caller) => settingsOf(orgOf(call)).currency;
+      const metrics = defineMetrics<Caller>(
+        {
+          invoiced: {
+            label: L("Invoiced", "Vyfakturováno"),
+            help: L("Issued invoices less credit notes, by issue date, with VAT.", "Vystavené faktury mínus dobropisy podle data vystavení, s DPH."),
+            unit: "money",
+            currency: currencyOf,
+            points: async (call, from, to) => (await counted(call, from, to)).map((i) => ({ date: i.issueDate, value: i.total })),
+          },
+          received: {
+            label: L("Payments received", "Přijaté platby"),
+            unit: "money",
+            currency: currencyOf,
+            points: async (call, from, to) => {
+              const rows = db
+                .select({ date: billingPayment.date, amount: billingPayment.amount, invoiceId: billingPayment.invoiceId })
+                .from(billingPayment)
+                .where(and(eq(billingPayment.orgId, orgOf(call)), gte(billingPayment.date, from), lte(billingPayment.date, to)))
+                .all();
+              const ids = [...new Set(rows.map((r) => r.invoiceId))];
+              const seen = new Set(
+                ids.length
+                  ? (
+                      await readable(
+                        call,
+                        db
+                          .select()
+                          .from(billingInvoice)
+                          .where(and(eq(billingInvoice.orgId, orgOf(call)), inArray(billingInvoice.id, ids)))
+                          .all(),
+                      )
+                    ).map((r) => r.id)
+                  : [],
+              );
+              return rows.filter((r) => seen.has(r.invoiceId)).map((r) => ({ date: r.date, value: r.amount }));
+            },
+          },
+          outstanding: {
+            label: L("Outstanding", "Neuhrazeno"),
+            unit: "money",
+            currency: currencyOf,
+            current: async (call) => sum((await counted(call)).filter((i) => i.due > 0).map((i) => i.due)),
+          },
+          overdue: {
+            label: L("Overdue", "Po splatnosti"),
+            unit: "money",
+            currency: currencyOf,
+            current: async (call) => sum((await counted(call)).filter((i) => i.due > 0 && i.dueDate < today(now())).map((i) => i.due)),
+          },
+        },
+        { error: (m) => new OperationError(400, m) },
+      );
+
       ctx.privacy.handle("client", {
         export: (_call, clientId) => {
           const rows = db
@@ -428,6 +501,8 @@ export function createBillingServer(options: BillingOptions = {}) {
               currency: settingsOf(orgOf(call)).currency,
             };
           },
+          metrics: metrics.catalog,
+          measure: metrics.measure,
           lookup: records.lookup,
           context: async (call, { refs = [], language }) => {
             const cs = language === "cs";

@@ -1,7 +1,7 @@
 {
   "name": "@hakeee/module-kit",
   "version": "0.1.0",
-  "description": "Helpers shared by the platform's modules: org scoping, time, JSON columns, knowledge and context sources, automation sources, record lookups, portal sources, form fields",
+  "description": "Helpers shared by the platform's modules: org scoping, time, JSON columns, knowledge and context sources, automation sources, record lookups, portal sources, form fields, metrics",
   "type": "module",
   "license": "MIT",
   "exports": {
@@ -34,6 +34,11 @@
       "types": "./src/forms.ts",
       "development": "./src/forms.ts",
       "default": "./dist/forms.js"
+    },
+    "./metrics": {
+      "types": "./src/metrics.ts",
+      "development": "./src/metrics.ts",
+      "default": "./dist/metrics.js"
     }
   },
   "files": [
@@ -71,6 +76,10 @@
       "./forms": {
         "types": "./dist/forms.d.ts",
         "default": "./dist/forms.js"
+      },
+      "./metrics": {
+        "types": "./dist/metrics.d.ts",
+        "default": "./dist/metrics.js"
       }
     }
   },

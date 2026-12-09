@@ -2,6 +2,7 @@ import { component, defineContract } from "@hakeee/module-host";
 import { automateCommand, automationQuery } from "@hakeee/module-kit/automation";
 import { answers, formField, formFields } from "@hakeee/module-kit/forms";
 import { contextQuery } from "@hakeee/module-kit/knowledge";
+import { measureQuery, metricsQuery } from "@hakeee/module-kit/metrics";
 import { portalFormsQuery, portalQuery, portalSubmitCommand } from "@hakeee/module-kit/portal";
 import { lookupQuery } from "@hakeee/module-kit/records";
 import { z } from "zod";
@@ -121,6 +122,9 @@ export const formsContract = defineContract({
     portal: portalQuery,
     /** For the portal: forms the client was asked to fill in. */
     portalForms: portalFormsQuery,
+    /** For dashboards: submissions by day; requests still open. */
+    metrics: metricsQuery,
+    measure: measureQuery,
     automation: automationQuery,
   },
   commands: {

@@ -1,6 +1,7 @@
 import { component, defineContract } from "@hakeee/module-host";
 import { automateCommand, automationQuery } from "@hakeee/module-kit/automation";
 import { contextQuery } from "@hakeee/module-kit/knowledge";
+import { measureQuery, metricsQuery } from "@hakeee/module-kit/metrics";
 import { z } from "zod";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -79,6 +80,9 @@ export const timeContract = defineContract({
     },
     /** The caller's running timer, if any. */
     timer: { input: z.object({}), output: timerDto.nullable(), vault: false },
+    /** For dashboards: hours logged and billable hours (the caller's, or everyone's with manageAll). */
+    metrics: metricsQuery,
+    measure: measureQuery,
     /** For AI conversations: the time spent on a record. */
     context: contextQuery,
     automation: automationQuery,

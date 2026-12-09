@@ -126,6 +126,10 @@ describe("approvals as a source", () => {
     expect(context).toMatchObject({ facts: { pending: 1 } });
     expect(context!.text).toMatch(/Approve Anna's invoice: pending$/);
 
+    const today = new Date().toISOString().slice(0, 10);
+    expect((await approvals.queries.measure(as(2, 1), { metric: "asked", from: today, to: today })).total).toBe(1);
+    expect((await approvals.queries.measure(as(6, 1), { metric: "pending", from: today, to: today })).total).toBe(1);
+    expect((await approvals.queries.measure(as(5, 2), { metric: "pending", from: today, to: today })).total).toBe(0);
     await approvals.commands.decide(as(2, 1), { id, approve: false, comment: "Wrong amount" });
     expect(await privacy!.run("erase", as(1), "user", 2)).toEqual([{ module: "approvals", result: { removed: 0, anonymized: 1 } }]);
     expect((await approvals.queries.request(as(1, 1), { id })).steps[0]).toMatchObject({ decision: "rejected", comment: "" });
