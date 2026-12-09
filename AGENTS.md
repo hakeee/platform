@@ -40,7 +40,8 @@ libs/       pure libraries, no database
               ./portal: the `portal` and `portalFile` queries a module declares to show the app's clients what's theirs
               (server-only, read as the org's automation account);
               `portalForms` and `portalSubmit` for forms the client fills in there; ./forms: form fields as data and
-              `checkAnswers` (ui's `FormFields` renders them)
+              `checkAnswers` (ui's `FormFields` renders them); ./metrics: the `metrics` and `measure` queries a metrics
+              source declares (points summed by day, week or month, or a value for now, as the caller), `defineMetrics`
 modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; migrations/ from drizzle-kit;
             web parts in src/web.tsx + strings.ts (./web), shown through contract components
   each with a web part (./web); pages and the components other modules show:
@@ -59,7 +60,9 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   per person and day, on any record, or by a timer that stops into an entry; totals by person, record or day and a CSV;
   own time, everyone's with `time:manageAll`; RecordTime), approvals (requests about any record or none, decided by
   any or all of the people asked, with comments; the app's `kinds` bring default approvers, its `notify` tells people,
-  rules react to `approved`/`rejected`; RecordApprovals, ApprovalsBadge), snippets (the team's pages: tree, blocks, links/backlinks, favourites, per-org and
+  rules react to `approved`/`rejected`; RecordApprovals, ApprovalsBadge), reports (dashboards per org of the modules'
+  metrics, `metrics: [contracts]`, and the app's `own`; each tile measured as the viewer over a period against the span
+  before, a number or bars, CSV; MetricTile; metrics sources: billing, time, bookings, forms, approvals), snippets (the team's pages: tree, blocks, links/backlinks, favourites, per-org and
   shared libraries, a knowledge source; SnippetPicker), notes (NotesPanel; a context source), tasks (projects, boards
   with an editable timeline by person, column or task; projects timeline; MyTasks), files (FilesPanel), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
   CalendarFeeds), push (an inbox per person and org of what `notify` sent: NotificationBell for the header, a

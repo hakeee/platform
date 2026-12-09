@@ -19,6 +19,8 @@ import { createFieldsServer } from "@hakeee/module-fields/server";
 import { fieldsContract } from "@hakeee/module-fields/contract";
 import { createTimeServer } from "@hakeee/module-time/server";
 import { createApprovalsServer } from "@hakeee/module-approvals/server";
+import { createReportsServer } from "@hakeee/module-reports/server";
+import { defineMetrics } from "@hakeee/module-kit/metrics";
 import { approvalsContract } from "@hakeee/module-approvals/contract";
 import { timeContract } from "@hakeee/module-time/contract";
 import { createFilesServer } from "@hakeee/module-files/server";
@@ -471,6 +473,15 @@ const host = createServerHost({
       },
     }),
     push,
+    // Dashboards of the modules' metrics and the app's own (clients), measured as the person looking.
+    createReportsServer({
+      timeZone: "Europe/Prague",
+      metrics: [billingContract, timeContract, bookingsContract, formsContract, approvalsContract],
+      own: defineMetrics({
+        newClients: { label: { en: "New clients", cs: "Noví klienti" }, unit: "count", points: () => CLIENTS.map((c) => ({ date: c.since, value: 1 })) },
+        clients: { label: { en: "Clients", cs: "Klienti" }, unit: "count", current: () => CLIENTS.length },
+      }),
+    }),
     // Ctrl+K: every module's records and the app's clients, found as the caller.
     createSearchServer({
       lookup: [

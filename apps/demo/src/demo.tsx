@@ -12,6 +12,7 @@ import { calendarContract } from "@hakeee/module-calendar/contract";
 import { fieldsContract } from "@hakeee/module-fields/contract";
 import { timeContract } from "@hakeee/module-time/contract";
 import { approvalsContract } from "@hakeee/module-approvals/contract";
+import { reportsContract } from "@hakeee/module-reports/contract";
 import { filesContract } from "@hakeee/module-files/contract";
 import { formsContract } from "@hakeee/module-forms/contract";
 import { messagingContract } from "@hakeee/module-messaging/contract";
@@ -64,6 +65,7 @@ export const demo = webModule({
     fieldsContract,
     timeContract,
     approvalsContract,
+    reportsContract,
     notesContract,
     filesContract,
     messagingContract,
@@ -123,6 +125,20 @@ function HomePage() {
           </Card>
         ))}
       </div>
+      {me !== undefined && (
+        <section className="space-y-3">
+          <h2 className="text-xl font-semibold">This month</h2>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <demo.Component of={reportsContract.components.MetricTile} source="time" metric="hours" period="thisMonth" />
+            <demo.Component of={reportsContract.components.MetricTile} source="bookings" metric="bookings" period="thisMonth" />
+            <demo.Component of={reportsContract.components.MetricTile} source="billing" metric="outstanding" />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            <code>{`<mod.Component of={reportsContract.components.MetricTile} source="time" metric="hours" period="thisMonth" />`}</code>: as the person looking
+            (Tereza's hours are hers; Hana's are everyone's). Dashboards are under Reports.
+          </p>
+        </section>
+      )}
       <section className="space-y-3">
         <h2 className="text-xl font-semibold">
           Your tasks

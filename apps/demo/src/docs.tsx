@@ -9,6 +9,7 @@ import { calendarContract } from "@hakeee/module-calendar/contract";
 import { fieldsContract } from "@hakeee/module-fields/contract";
 import { timeContract } from "@hakeee/module-time/contract";
 import { approvalsContract } from "@hakeee/module-approvals/contract";
+import { reportsContract } from "@hakeee/module-reports/contract";
 import { formsContract } from "@hakeee/module-forms/contract";
 import { messagingContract } from "@hakeee/module-messaging/contract";
 import { orgsContract } from "@hakeee/module-orgs/contract";
@@ -275,6 +276,25 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
     notes: [
       "People see and change their own time; time:manageAll sees and changes everyone's and gets the team's totals and CSV.",
       "Everyone who may see a record sees all the time on it. Erasing a client keeps the time (it's the staff's work) without the link or the note.",
+    ],
+  },
+  {
+    id: "reports",
+    name: "@hakeee/module-reports",
+    what: "Dashboards: tiles of the modules' metrics (hours logged, amounts invoiced, bookings, what's outstanding or pending) and the app's own, over a period, compared with the span before, as a number or bars, with a CSV. Measured as the person looking, so totals count only what they may see.",
+    pages: [{ page: reportsContract.pages.dashboards, label: "Reports" }],
+    components: [
+      {
+        name: "MetricTile",
+        what: "One metric for any page (the demo's home).",
+        code: '<mod.Component of={reportsContract.components.MetricTile} source="billing" metric="invoiced" period="thisMonth" chart="bars" />',
+      },
+    ],
+    server:
+      'createReportsServer({ metrics: [billingContract, timeContract, …], own: defineMetrics({ newClients: { label, unit: "count", points } }), timeZone: "Europe/Prague" })',
+    notes: [
+      "A module offers metrics by declaring metricsQuery and measureQuery (@hakeee/module-kit/metrics) and implementing them with defineMetrics: points summed by day, week or month, or a value for now.",
+      "reports:manage arranges the dashboards; everyone sees them.",
     ],
   },
   {

@@ -11,6 +11,7 @@ import { calendarContract } from "@hakeee/module-calendar/contract";
 import { fieldsContract } from "@hakeee/module-fields/contract";
 import { timeContract } from "@hakeee/module-time/contract";
 import { approvalsContract } from "@hakeee/module-approvals/contract";
+import { reportsContract } from "@hakeee/module-reports/contract";
 import { filesContract } from "@hakeee/module-files/contract";
 import { formsContract } from "@hakeee/module-forms/contract";
 import { iamContract } from "@hakeee/module-host/iam";
@@ -651,6 +652,29 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
   await approvals.commands.decide(as(2, 1), { id: tunnel.id, approve: true, comment: "Yes, the course is full." });
   const leave = await approvals.commands.ask(as(3, 1), { kind: "leave", title: "Friday off", details: day(4) });
   await approvals.commands.decide(as(2, 1), { id: leave.id, approve: true });
+
+  // --- reports: Praha's overview and its money ---
+  const reports = host.client(reportsContract);
+  await reports.commands.saveDashboard(owner, {
+    name: "Overview",
+    tiles: [
+      { id: "invoiced", source: "billing", metric: "invoiced", period: "12m", chart: "bars" },
+      { id: "outstanding", source: "billing", metric: "outstanding", period: "thisMonth", chart: "number" },
+      { id: "hours", source: "time", metric: "hours", period: "30d", chart: "bars" },
+      { id: "bookings", source: "bookings", metric: "bookings", period: "thisMonth", chart: "bars" },
+      { id: "pending", source: "approvals", metric: "pending", period: "thisMonth", chart: "number" },
+      { id: "clients", source: "app", metric: "clients", period: "thisMonth", chart: "number" },
+    ],
+  });
+  await reports.commands.saveDashboard(owner, {
+    name: "Money",
+    tiles: [
+      { id: "invoiced", source: "billing", metric: "invoiced", period: "thisMonth", chart: "bars" },
+      { id: "received", source: "billing", metric: "received", period: "thisMonth", chart: "bars" },
+      { id: "overdue", source: "billing", metric: "overdue", period: "thisMonth", chart: "number" },
+      { id: "billable", source: "time", metric: "billable", period: "thisMonth", chart: "number" },
+    ],
+  });
 
   // --- comments on Anna, one mentioning Jan (it lands in his bell) ---
   const activity = host.client(activityContract);

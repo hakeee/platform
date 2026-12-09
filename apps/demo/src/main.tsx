@@ -16,6 +16,7 @@ import { notesWeb } from "@hakeee/module-notes/web";
 import { orgsWeb } from "@hakeee/module-orgs/web";
 import { PortalApp, portalWeb } from "@hakeee/module-portal/web";
 import { pushWeb } from "@hakeee/module-push/web";
+import { reportsWeb } from "@hakeee/module-reports/web";
 import { rulesWeb } from "@hakeee/module-rules/web";
 import { searchWeb } from "@hakeee/module-search/web";
 import { snippetsWeb } from "@hakeee/module-snippets/web";
@@ -39,6 +40,7 @@ const host = createWebHost({
     tasksWeb,
     timeWeb,
     approvalsWeb,
+    reportsWeb,
     bookingsWeb,
     notesWeb,
     filesWeb,

@@ -1,0 +1,540 @@
+{
+  "id": "reports",
+  "version": 1,
+  "actions": [
+    "reports:manage"
+  ],
+  "operations": {
+    "catalog": {
+      "kind": "query",
+      "path": "/reports/rpc/catalog",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "unit": {
+              "type": "string",
+              "enum": [
+                "count",
+                "money",
+                "hours",
+                "percent"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "period",
+                "current"
+              ]
+            },
+            "help": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "source",
+            "key",
+            "label",
+            "unit",
+            "kind"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "dashboards": {
+      "kind": "query",
+      "path": "/reports/rpc/dashboards",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "number"
+            },
+            "name": {
+              "type": "string"
+            },
+            "tiles": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  },
+                  "source": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "metric": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "period": {
+                    "type": "string",
+                    "enum": [
+                      "7d",
+                      "30d",
+                      "thisWeek",
+                      "thisMonth",
+                      "lastMonth",
+                      "thisQuarter",
+                      "thisYear",
+                      "12m"
+                    ]
+                  },
+                  "chart": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "bars"
+                    ]
+                  },
+                  "by": {
+                    "type": "string",
+                    "enum": [
+                      "day",
+                      "week",
+                      "month"
+                    ]
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 80
+                  }
+                },
+                "required": [
+                  "id",
+                  "source",
+                  "metric",
+                  "period",
+                  "chart"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "updatedAt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "tiles",
+            "updatedAt"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "measure": {
+      "kind": "query",
+      "path": "/reports/rpc/measure",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "metric": {
+            "type": "string"
+          },
+          "period": {
+            "type": "string",
+            "enum": [
+              "7d",
+              "30d",
+              "thisWeek",
+              "thisMonth",
+              "lastMonth",
+              "thisQuarter",
+              "thisYear",
+              "12m"
+            ]
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week",
+              "month"
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "metric",
+          "period"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "total": {
+            "type": "number"
+          },
+          "previous": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "key",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "currency": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "total",
+          "previous",
+          "series"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "csv": {
+      "kind": "query",
+      "path": "/reports/rpc/csv",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "metric": {
+            "type": "string"
+          },
+          "period": {
+            "type": "string",
+            "enum": [
+              "7d",
+              "30d",
+              "thisWeek",
+              "thisMonth",
+              "lastMonth",
+              "thisQuarter",
+              "thisYear",
+              "12m"
+            ]
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week",
+              "month"
+            ]
+          },
+          "language": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "metric",
+          "period"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "saveDashboard": {
+      "kind": "command",
+      "path": "/reports/rpc/saveDashboard",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "tiles": {
+            "maxItems": 40,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                "metric": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                "period": {
+                  "type": "string",
+                  "enum": [
+                    "7d",
+                    "30d",
+                    "thisWeek",
+                    "thisMonth",
+                    "lastMonth",
+                    "thisQuarter",
+                    "thisYear",
+                    "12m"
+                  ]
+                },
+                "chart": {
+                  "type": "string",
+                  "enum": [
+                    "number",
+                    "bars"
+                  ]
+                },
+                "by": {
+                  "type": "string",
+                  "enum": [
+                    "day",
+                    "week",
+                    "month"
+                  ]
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 80
+                }
+              },
+              "required": [
+                "id",
+                "source",
+                "metric",
+                "period",
+                "chart"
+              ]
+            }
+          }
+        },
+        "required": [
+          "name",
+          "tiles"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tiles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                "metric": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                "period": {
+                  "type": "string",
+                  "enum": [
+                    "7d",
+                    "30d",
+                    "thisWeek",
+                    "thisMonth",
+                    "lastMonth",
+                    "thisQuarter",
+                    "thisYear",
+                    "12m"
+                  ]
+                },
+                "chart": {
+                  "type": "string",
+                  "enum": [
+                    "number",
+                    "bars"
+                  ]
+                },
+                "by": {
+                  "type": "string",
+                  "enum": [
+                    "day",
+                    "week",
+                    "month"
+                  ]
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 80
+                }
+              },
+              "required": [
+                "id",
+                "source",
+                "metric",
+                "period",
+                "chart"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "tiles",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "removeDashboard": {
+      "kind": "command",
+      "path": "/reports/rpc/removeDashboard",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "removed"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "events": {
+    "changed": {
+      "live": true,
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      }
+    }
+  }
+}
