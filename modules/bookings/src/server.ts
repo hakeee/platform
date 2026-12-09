@@ -214,7 +214,7 @@ export function createBookingsServer(options: BookingsOptions = {}) {
               .map((r) => ({ value: String(r.id), label: r.name })),
         },
         { path: "resource", label: L("Resource name", "Název zdroje") },
-        { path: "date", label: L("Date", "Datum") },
+        { path: "date", label: L("Date", "Datum"), kind: "date" },
         { path: "time", label: L("Time", "Čas") },
         { path: "durationMinutes", label: L("Length (minutes)", "Délka (minuty)"), kind: "number" },
         { path: "title", label: L("Title", "Název") },

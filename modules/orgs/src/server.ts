@@ -54,7 +54,7 @@ export function createOrgsServer(options: OrgsOptions = {}) {
     const declared = new Set(specs.map((a) => a.key));
     return { ...Object.fromEntries(Object.entries(given).filter(([k]) => !declared.has(k))), ...(answers as Member["attributes"]) };
   };
-  const attributeKinds = { number: "number", yesNo: "boolean", choice: "choice" } as const;
+  const attributeKinds = { number: "number", yesNo: "boolean", choice: "choice", date: "date" } as const;
   /** Rules may test the declared attributes of who joined or left. */
   const attributeTriggerFields: FieldSpec<Caller>[] = specs.map((a) => ({
     path: `attributes.${a.key}`,
@@ -155,8 +155,8 @@ export function createOrgsServer(options: OrgsOptions = {}) {
       const MEMBER_FIELDS = [
         { path: "userId", label: L("The person", "Osoba"), kind: "person" as const },
         { path: "divisionIds", label: L("Divisions", "Divize") },
-        { path: "activeFrom", label: L("Active from", "Platí od") },
-        { path: "activeTo", label: L("Active until", "Platí do") },
+        { path: "activeFrom", label: L("Active from", "Platí od"), kind: "date" as const },
+        { path: "activeTo", label: L("Active until", "Platí do"), kind: "date" as const },
         { path: "by", label: L("Changed by", "Změnil(a)"), kind: "person" as const },
         ...attributeTriggerFields,
       ];

@@ -547,6 +547,7 @@
                           "person",
                           "people",
                           "choice",
+                          "date",
                           "ref",
                           "language"
                         ]
@@ -631,6 +632,7 @@
                           "person",
                           "people",
                           "choice",
+                          "date",
                           "ref",
                           "language"
                         ]
@@ -693,6 +695,7 @@
                           "person",
                           "people",
                           "choice",
+                          "date",
                           "ref",
                           "language"
                         ]

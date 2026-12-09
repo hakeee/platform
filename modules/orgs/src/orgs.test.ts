@@ -145,7 +145,7 @@ describe("typed membership attributes", () => {
       { path: "attributes.contract", label: "Contract", kind: "choice", choices: ["HPP", "DPP", "OSVČ"].map((c) => ({ value: c, label: c })) },
       { path: "attributes.hours", label: "Hours a week", kind: "number" },
       { path: "attributes.first_aid", label: "First aid course", kind: "boolean" },
-      { path: "attributes.until", label: "Until" },
+      { path: "attributes.until", label: "Until", kind: "date" },
     ]);
     expect(() => createOrgsServer({ attributes: [{ key: "x", label: "X", kind: "choice" }] })).toThrow(/needs choices/);
   });

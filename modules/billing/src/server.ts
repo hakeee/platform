@@ -213,7 +213,7 @@ export function createBillingServer(options: BillingOptions = {}) {
         { path: "total", label: L("Total", "Celkem"), kind: "number" },
         { path: "due", label: L("Still due", "Zbývá uhradit"), kind: "number" },
         { path: "currency", label: L("Currency", "Měna") },
-        { path: "dueDate", label: L("Due date", "Splatnost") },
+        { path: "dueDate", label: L("Due date", "Splatnost"), kind: "date" },
       ];
       const automation = defineAutomation<Caller>({
         contract: billingContract,

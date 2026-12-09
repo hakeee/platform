@@ -32,7 +32,26 @@ const mod = webModule({ contract: rulesContract, strings: rulesStrings });
 type T = ReturnType<typeof mod.useT>;
 type Op = Condition["op"];
 type RunStatus = Rule["recent"][number];
-const OPS: readonly Op[] = ["eq", "neq", "in", "contains", "startsWith", "exists"];
+const OPS: readonly Op[] = ["eq", "neq", "in", "contains", "startsWith", "gt", "lt", "exists"];
+const TEXT_OPS: readonly Op[] = ["eq", "neq", "in", "contains", "startsWith", "exists"];
+const PICKED_OPS: readonly Op[] = ["eq", "neq", "in", "exists"];
+const OPS_BY_KIND: Partial<Record<NonNullable<AutomationField["kind"]>, readonly Op[]>> = {
+  number: ["eq", "neq", "gt", "lt", "in", "exists"],
+  date: ["eq", "gt", "lt", "exists"],
+  boolean: ["eq", "neq", "exists"],
+  person: PICKED_OPS,
+  choice: PICKED_OPS,
+  ref: PICKED_OPS,
+  people: ["contains", "exists"],
+};
+/** The comparisons that fit a field: after and before for days, more and less for numbers; every one for a path typed by hand. */
+export function opsFor(field: AutomationField | undefined): readonly Op[] {
+  if (!field) return OPS;
+  return (field.kind && OPS_BY_KIND[field.kind]) ?? (field.choices?.length || field.ref ? PICKED_OPS : TEXT_OPS);
+}
+/** A comparison in words, for the field it's on: "is after" for days, "is more than" for numbers. */
+const opLabel = (t: T, op: Op, field: AutomationField | undefined) =>
+  field?.kind === "date" && (op === "gt" || op === "lt") ? t(op === "gt" ? "op.after" : "op.before") : t(`op.${op}`);
 const RUN_TONES: Record<RunStatus, StatusTone> = { ok: "ok", failed: "error", skipped: "idle" };
 const RUN_COLOURS: Record<RunStatus, string> = { ok: "bg-emerald-500", failed: "bg-destructive", skipped: "bg-muted-foreground/30" };
 const selectClass = "h-9 rounded-md border border-input bg-background px-2 text-sm";
@@ -198,7 +217,7 @@ export function RuleFlow({ rule, catalog }: { rule: Pick<Rule, "trigger" | "timi
         <Step
           kind="if"
           label={t("if")}
-          title={rule.conditions.map((c) => `${label(c.path)} ${t(`op.${c.op}`)}${c.op === "exists" ? "" : ` ${shown(c)}`}`).join(", ")}
+          title={rule.conditions.map((c) => `${label(c.path)} ${opLabel(t, c.op, fieldOf(c.path))}${c.op === "exists" ? "" : ` ${shown(c)}`}`).join(", ")}
         />
       )}
       {rule.actions.map((a, i) => {
@@ -939,6 +958,10 @@ function ConditionValue({ field, op, value, onChange }: { field: AutomationField
     return <RecordPicker type={field.ref} label={t("value")} value={value} onChange={onChange} asId={field.kind !== "ref"} multiple={op === "in"} />;
   const text = () => <Input aria-label={t("value")} value={value} className="h-9 w-48" onChange={(e) => onChange(e.target.value)} />;
   if (op === "exists") return null;
+  if (field?.kind === "date" && op !== "in")
+    return <Input type="date" aria-label={t("value")} value={value} className="h-9 w-44" onChange={(e) => onChange(e.target.value)} />;
+  if (field?.kind === "number" && op !== "in")
+    return <Input type="number" step="any" aria-label={t("value")} value={value} className="h-9 w-32" onChange={(e) => onChange(e.target.value)} />;
   if (!options || op === "startsWith" || (op === "contains" && field?.kind !== "people")) return text();
   if (op === "in") {
     const chosen = value
@@ -1231,6 +1254,12 @@ function RuleEditor({
   const timed = chosenTrigger?.kind === "schedule" || chosenTrigger?.kind === "date" ? chosenTrigger.kind : null;
 
   const setCondition = (i: number, change: Partial<ConditionDraft>) => setConditions(conditions.map((c, j) => (j === i ? { ...c, ...change } : c)));
+  /** Another field: the comparison and value start over when they don't fit it. */
+  const changePath = (i: number, path: string) => {
+    const ops = opsFor(fields.find((f) => f.path === path));
+    const c = conditions[i]!;
+    setCondition(i, ops.includes(c.op) ? { path } : { path, op: ops[0]!, value: "" });
+  };
   const setAction = (i: number, change: Partial<ActionDraft>) => setActions(actions.map((a, j) => (j === i ? { ...a, ...change } : a)));
   /** What action `i` can fill in: the event's fields, then what earlier actions returned. */
   const sourcesFor = (i: number): Source[] => {
@@ -1305,7 +1334,7 @@ function RuleEditor({
         {conditions.map((c, i) => (
           <div key={i} className="flex flex-wrap items-center gap-2" data-condition={i}>
             {fields.length > 0 && !(c.path && !fields.some((f) => f.path === c.path)) ? (
-              <select aria-label={t("field")} className={selectClass} value={c.path} onChange={(e) => setCondition(i, { path: e.target.value })}>
+              <select aria-label={t("field")} className={selectClass} value={c.path} onChange={(e) => changePath(i, e.target.value)}>
                 <option value="" />
                 {fields.map((f) => (
                   <option key={f.path} value={f.path}>
@@ -1317,11 +1346,16 @@ function RuleEditor({
               <Input aria-label={t("field")} value={c.path} maxLength={80} className="h-9 w-40" onChange={(e) => setCondition(i, { path: e.target.value })} />
             )}
             <select aria-label={t("op")} className={selectClass} value={c.op} onChange={(e) => setCondition(i, { op: e.target.value as Op })}>
-              {OPS.map((op) => (
-                <option key={op} value={op}>
-                  {t(`op.${op}`)}
-                </option>
-              ))}
+              {(() => {
+                const field = fields.find((f) => f.path === c.path);
+                const ops = opsFor(field);
+                // A rule saved with a comparison that no longer fits still shows it.
+                return (ops.includes(c.op) ? ops : [...ops, c.op]).map((op) => (
+                  <option key={op} value={op}>
+                    {opLabel(t, op, field)}
+                  </option>
+                ));
+              })()}
             </select>
             <ConditionValue field={fields.find((f) => f.path === c.path)} op={c.op} value={c.value} onChange={(value) => setCondition(i, { value })} />
             <Button
@@ -1340,7 +1374,7 @@ function RuleEditor({
           type="button"
           size="sm"
           variant="secondary"
-          onClick={() => setConditions([...conditions, { path: fields[0]?.path ?? "", op: "eq", value: "" }])}
+          onClick={() => setConditions([...conditions, { path: fields[0]?.path ?? "", op: opsFor(fields[0])[0]!, value: "" }])}
         >
           {t("addCondition")}
         </Button>

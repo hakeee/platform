@@ -152,6 +152,18 @@ describe("conditions and placeholders", () => {
     expect(matches([{ path: "ref", op: "in", value: ["client:4", "client:5"] }], p)).toBe(true);
     expect(matches([{ path: "people", op: "contains", value: "3" }], p)).toBe(true);
     expect(matches([{ path: "people", op: "contains", value: 5 }], p)).toBe(false);
+    // More and less for numbers, after and before for days; a timestamp counts as its day.
+    const q = { n: 5, due: "2027-03-01", at: "2027-03-01T22:30:00.000Z", name: "x" };
+    expect(matches([{ path: "n", op: "gt", value: 4 }], q)).toBe(true);
+    expect(matches([{ path: "n", op: "lt", value: 5 }], q)).toBe(false);
+    expect(matches([{ path: "due", op: "gt", value: "2027-02-28" }], q)).toBe(true);
+    expect(matches([{ path: "due", op: "lt", value: "2027-03-01" }], q)).toBe(false);
+    expect(matches([{ path: "at", op: "eq", value: "2027-03-01" }], q)).toBe(true);
+    expect(matches([{ path: "at", op: "lt", value: "2027-03-02" }], q)).toBe(true);
+    // Things that don't compare never match either way.
+    expect(matches([{ path: "name", op: "gt", value: 1 }], q)).toBe(false);
+    expect(matches([{ path: "name", op: "lt", value: "2027-01-01" }], q)).toBe(false);
+    expect(matches([{ path: "missing", op: "lt", value: 3 }], q)).toBe(false);
     expect(fill({ text: "New file {name} on {ref}", n: 3, unknown: "{nope}", who: "{people}", count: "{n}", list: "To {people}" }, p)).toEqual({
       text: "New file Contract.pdf on client:4",
       n: 3,

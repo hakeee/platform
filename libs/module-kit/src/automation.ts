@@ -34,6 +34,7 @@ export const paramKind = z.enum([
   "person", // a user id
   "people", // user ids
   "choice", // one of `choices`
+  "date", // a day, `YYYY-MM-DD` (a field may hold a timestamp: conditions compare its day)
   "ref", // a record, `type:id`
   "language", // a language code
 ]);
@@ -226,6 +227,12 @@ export function coerceParam(spec: { key: string; kind: ParamKind; required?: boo
     case "language":
       if (typeof value !== "string" || !/^[a-z]{2,3}$/.test(value)) throw bad();
       return value;
+    case "date": {
+      // A day, or the day of a timestamp filled in from the event.
+      const day = String(value).trim().slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day))) throw bad();
+      return day;
+    }
   }
 }
 

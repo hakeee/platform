@@ -43,6 +43,8 @@ const jobs = defineServerModule({
           fields: [
             { path: "ownerId", label: { en: "Owner", cs: "Vlastník" }, kind: "person" },
             { path: "siteId", label: { en: "Site", cs: "Místo" }, kind: "number", ref: "site" },
+            { path: "hours", label: { en: "Hours", cs: "Hodiny" }, kind: "number" },
+            { path: "due", label: { en: "Due", cs: "Termín" }, kind: "date" },
             {
               path: "size",
               label: { en: "Size", cs: "Velikost" },
@@ -315,6 +317,44 @@ describe("rules page", () => {
       { path: "size", op: "in", value: ["s", "l"] },
     ]);
     expect(rule(saved!.id).querySelector('[data-step="if"]')?.textContent).toContain("Vlastník je User 3, Velikost je jedno z Malá, Velká");
+  });
+
+  it("compares numbers and days, offering only the comparisons that fit the field", async () => {
+    const { rules, as } = setup();
+    await until(() => expect(text()).toContain("Zatím žádná pravidla."));
+    await click(button("Nové pravidlo"));
+    await type(byLabel("Název"), "Dlouhé práce po termínu");
+    await choose(byLabel("Událost"), "jobs.finished");
+    await click(button("Přidat podmínku"));
+    await choose(byLabel("Pole"), "hours");
+    const ops = () => Array.from(byLabel<HTMLSelectElement>("Test").options).map((o) => o.textContent);
+    expect(ops()).toEqual(["je", "není", "je víc než", "je méně než", "je jedno z", "je vyplněno"]);
+    await choose(byLabel("Test"), "gt");
+    expect(byLabel<HTMLInputElement>("Hodnota").type).toBe("number");
+    await type(byLabel("Hodnota"), "8");
+
+    await click(button("Přidat podmínku"));
+    const second = document.querySelector<HTMLElement>('[data-condition="1"]')!;
+    await choose(second.querySelector<HTMLSelectElement>('[aria-label="Pole"]')!, "due");
+    expect(Array.from(second.querySelector<HTMLSelectElement>('[aria-label="Test"]')!.options).map((o) => o.textContent)).toEqual([
+      "je",
+      "je po",
+      "je před",
+      "je vyplněno",
+    ]);
+    await choose(second.querySelector<HTMLSelectElement>('[aria-label="Test"]')!, "lt");
+    expect(byLabel<HTMLInputElement>("Hodnota", second).type).toBe("date");
+    await type(byLabel("Hodnota", second), "2027-03-01");
+    await choose(byLabel("Akce"), "email");
+    await type(byLabel("to"), "x");
+    await submit(byLabel("Název"));
+    await until(() => expect(text()).toContain("Dlouhé práce po termínu"));
+    const [saved] = await rules.queries.list(as(2, 1), {});
+    expect(saved!.conditions).toEqual([
+      { path: "hours", op: "gt", value: 8 },
+      { path: "due", op: "lt", value: "2027-03-01" },
+    ]);
+    expect(rule(saved!.id).querySelector('[data-step="if"]')?.textContent).toContain("Hodiny je víc než 8, Termín je před 2027-03-01");
   });
 
   it("searches records for params and conditions, and shows them by name", async () => {

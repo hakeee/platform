@@ -95,6 +95,17 @@ export interface RulesOptions extends ModuleOptions {
 const at = (payload: unknown, path: string): unknown =>
   path.split(".").reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Record<string, unknown>)[k] : undefined), payload);
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** The payload's value as compared with the condition's: a timestamp as its day when the condition names a day. */
+const comparable = (v: unknown, value: Condition["value"]) => (typeof value === "string" && DAY.test(value) && typeof v === "string" ? v.slice(0, 10) : v);
+/** Above (1), below (-1) or neither (0, also for things that don't compare): numbers by value, days in order. */
+function order(v: unknown, value: Condition["value"]): number {
+  const x = comparable(v, value);
+  if (typeof x === "number" && typeof value === "number") return Math.sign(x - value);
+  if (typeof x === "string" && typeof value === "string" && DAY.test(value) && DAY.test(x)) return x < value ? -1 : x > value ? 1 : 0;
+  return 0;
+}
+
 /** Whether every condition holds for the payload. */
 export function matches(conditions: readonly Condition[], payload: unknown): boolean {
   return conditions.every((c) => {
@@ -103,9 +114,13 @@ export function matches(conditions: readonly Condition[], payload: unknown): boo
       case "exists":
         return v !== undefined && v !== null && v !== "";
       case "eq":
-        return v === c.value;
+        return comparable(v, c.value) === c.value;
       case "neq":
-        return v !== c.value;
+        return comparable(v, c.value) !== c.value;
+      case "gt":
+        return order(v, c.value) > 0;
+      case "lt":
+        return order(v, c.value) < 0;
       case "in":
         return Array.isArray(c.value) && (c.value as unknown[]).includes(v);
       case "contains":
@@ -190,7 +205,7 @@ const scheduleTrigger = (lang: string): CatalogTrigger => ({
   label: lang === "cs" ? "Podle plánu" : "On a schedule",
   kind: "schedule",
   fields: [
-    { path: "date", label: lang === "cs" ? "Datum" : "Date" },
+    { path: "date", label: lang === "cs" ? "Datum" : "Date", kind: "date" as const },
     { path: "at", label: lang === "cs" ? "Čas" : "Time" },
   ],
   idFrom: ["date"],

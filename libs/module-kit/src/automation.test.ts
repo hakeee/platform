@@ -86,6 +86,8 @@ describe("automation sources", () => {
     expect(() => coerceParam({ key: "p", kind: "person" }, "{assigneeId}")).toThrow(/not a valid person/);
     expect(coerceParam({ key: "p", kind: "people" }, [[3, 4], "5", 3])).toEqual([3, 4, 5]);
     expect(coerceParam({ key: "b", kind: "boolean" }, "true")).toBe(true);
+    expect(coerceParam({ key: "d", kind: "date" }, "2027-03-01T22:30:00.000Z")).toBe("2027-03-01");
+    expect(() => coerceParam({ key: "d", kind: "date" }, "soon")).toThrow(/not a valid date/);
     expect(coerceParam({ key: "r", kind: "ref" }, "client:4")).toBe("client:4");
     expect(() => coerceParam({ key: "r", kind: "ref" }, "client")).toThrow();
     expect(coerceParam({ key: "t", kind: "text" }, "")).toBeUndefined();

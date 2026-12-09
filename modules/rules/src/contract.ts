@@ -9,7 +9,8 @@ export const condition = z.object({
     .string()
     .regex(/^[A-Za-z_][\w.]*$/)
     .max(80),
-  op: z.enum(["eq", "neq", "in", "contains", "startsWith", "exists"]),
+  /** `gt` and `lt`: more or less than a number, or after or before a day (`YYYY-MM-DD`; a timestamp counts as its day, as with `eq`). */
+  op: z.enum(["eq", "neq", "in", "contains", "startsWith", "exists", "gt", "lt"]),
   value: z.union([z.string(), z.number(), z.boolean(), z.array(z.union([z.string(), z.number()]))]).optional(),
 });
 export type Condition = z.infer<typeof condition>;

@@ -159,7 +159,7 @@ export function createTimeServer(options: TimeOptions) {
               { path: "userId", label: L("Person", "Osoba"), kind: "person" },
               { path: "about", label: L("Record", "Záznam"), kind: "ref" },
               { path: "minutes", label: L("Minutes", "Minuty") },
-              { path: "date", label: L("Day", "Den") },
+              { path: "date", label: L("Day", "Den"), kind: "date" },
               { path: "note", label: L("Note", "Poznámka") },
               { path: "billable", label: L("Billable", "K fakturaci") },
             ],

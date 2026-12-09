@@ -62,6 +62,7 @@
                           "person",
                           "people",
                           "choice",
+                          "date",
                           "ref",
                           "language"
                         ]
@@ -150,6 +151,7 @@
                           "person",
                           "people",
                           "choice",
+                          "date",
                           "ref",
                           "language"
                         ]
@@ -212,6 +214,7 @@
                           "person",
                           "people",
                           "choice",
+                          "date",
                           "ref",
                           "language"
                         ]
@@ -346,7 +349,9 @@
                       "in",
                       "contains",
                       "startsWith",
-                      "exists"
+                      "exists",
+                      "gt",
+                      "lt"
                     ]
                   },
                   "value": {
@@ -701,7 +706,9 @@
                       "in",
                       "contains",
                       "startsWith",
-                      "exists"
+                      "exists",
+                      "gt",
+                      "lt"
                     ]
                   },
                   "value": {
@@ -870,7 +877,9 @@
                     "in",
                     "contains",
                     "startsWith",
-                    "exists"
+                    "exists",
+                    "gt",
+                    "lt"
                   ]
                 },
                 "value": {
@@ -1001,7 +1010,9 @@
                     "in",
                     "contains",
                     "startsWith",
-                    "exists"
+                    "exists",
+                    "gt",
+                    "lt"
                   ]
                 },
                 "value": {
@@ -1185,7 +1196,9 @@
                     "in",
                     "contains",
                     "startsWith",
-                    "exists"
+                    "exists",
+                    "gt",
+                    "lt"
                   ]
                 },
                 "value": {

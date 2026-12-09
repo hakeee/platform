@@ -249,7 +249,7 @@ export function createTasksServer(options: ModuleOptions = {}) {
           ],
         },
         { path: "labels", label: L("Labels", "Štítky") },
-        { path: "dueDate", label: L("Due date", "Termín") },
+        { path: "dueDate", label: L("Due date", "Termín"), kind: "date" },
         { path: "assigneeIds", label: L("Assignees", "Řešitelé"), kind: "people" },
         { path: "createdBy", label: L("Created by", "Vytvořil(a)"), kind: "person" },
         { path: "ref", label: L("The task", "Úkol"), kind: "ref", ref: "task" },
