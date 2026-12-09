@@ -39,6 +39,9 @@
             "shared": {
               "type": "boolean"
             },
+            "private": {
+              "type": "boolean"
+            },
             "parentId": {
               "type": [
                 "number",
@@ -174,6 +177,7 @@
           "required": [
             "id",
             "shared",
+            "private",
             "parentId",
             "icon",
             "title",
@@ -753,6 +757,9 @@
           "shared": {
             "type": "boolean"
           },
+          "private": {
+            "type": "boolean"
+          },
           "parentId": {
             "type": [
               "number",
@@ -884,6 +891,9 @@
             "type": "number"
           },
           "shared": {
+            "type": "boolean"
+          },
+          "private": {
             "type": "boolean"
           },
           "parentId": {
@@ -1021,6 +1031,7 @@
         "required": [
           "id",
           "shared",
+          "private",
           "parentId",
           "icon",
           "title",
@@ -1180,6 +1191,9 @@
           "shared": {
             "type": "boolean"
           },
+          "private": {
+            "type": "boolean"
+          },
           "parentId": {
             "type": [
               "number",
@@ -1315,6 +1329,7 @@
         "required": [
           "id",
           "shared",
+          "private",
           "parentId",
           "icon",
           "title",
@@ -1363,6 +1378,9 @@
           "shared": {
             "type": "boolean"
           },
+          "private": {
+            "type": "boolean"
+          },
           "parentId": {
             "type": [
               "number",
@@ -1498,6 +1516,7 @@
         "required": [
           "id",
           "shared",
+          "private",
           "parentId",
           "icon",
           "title",
@@ -1546,6 +1565,9 @@
           "shared": {
             "type": "boolean"
           },
+          "private": {
+            "type": "boolean"
+          },
           "parentId": {
             "type": [
               "number",
@@ -1681,6 +1703,194 @@
         "required": [
           "id",
           "shared",
+          "private",
+          "parentId",
+          "icon",
+          "title",
+          "body",
+          "content",
+          "tags",
+          "sort",
+          "archived",
+          "favorite",
+          "createdBy",
+          "updatedBy",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "setPrivate": {
+      "kind": "command",
+      "path": "/snippets/rpc/setPrivate",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "private": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "private"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "shared": {
+            "type": "boolean"
+          },
+          "private": {
+            "type": "boolean"
+          },
+          "parentId": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "body": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "content": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "maxItems": 5000,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "paragraph",
+                      "heading1",
+                      "heading2",
+                      "heading3",
+                      "bullet",
+                      "numbered",
+                      "todo",
+                      "toggle",
+                      "quote",
+                      "callout",
+                      "code",
+                      "divider",
+                      "page"
+                    ]
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  "indent": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 6
+                  },
+                  "checked": {
+                    "type": "boolean"
+                  },
+                  "collapsed": {
+                    "type": "boolean"
+                  },
+                  "icon": {
+                    "type": "string",
+                    "maxLength": 16
+                  },
+                  "pageId": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "id",
+                  "type",
+                  "text"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sort": {
+            "type": "number"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "favorite": {
+            "type": "boolean"
+          },
+          "createdBy": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "updatedBy": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "shared",
+          "private",
           "parentId",
           "icon",
           "title",
@@ -1738,6 +1948,9 @@
           "shared": {
             "type": "boolean"
           },
+          "private": {
+            "type": "boolean"
+          },
           "parentId": {
             "type": [
               "number",
@@ -1873,6 +2086,7 @@
         "required": [
           "id",
           "shared",
+          "private",
           "parentId",
           "icon",
           "title",
@@ -1917,6 +2131,9 @@
           "shared": {
             "type": "boolean"
           },
+          "private": {
+            "type": "boolean"
+          },
           "parentId": {
             "type": [
               "number",
@@ -2052,6 +2269,7 @@
         "required": [
           "id",
           "shared",
+          "private",
           "parentId",
           "icon",
           "title",
@@ -2100,6 +2318,9 @@
           "shared": {
             "type": "boolean"
           },
+          "private": {
+            "type": "boolean"
+          },
           "parentId": {
             "type": [
               "number",
@@ -2235,6 +2456,7 @@
         "required": [
           "id",
           "shared",
+          "private",
           "parentId",
           "icon",
           "title",

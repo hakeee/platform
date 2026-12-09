@@ -41,6 +41,37 @@ const page = () => document.querySelector<HTMLElement>("[data-page-view]")!;
 const tree = (id: number) => document.querySelector<HTMLElement>(`nav [data-page="${id}"]`)!;
 
 describe("pages", () => {
+  it("keeps private pages in their own section, and moves a page between private and the team's", async () => {
+    const { snippets, as, mount } = setup(2);
+    const team = await snippets.commands.create(as(2, 1), { title: { cs: "Plán kurzu" } });
+    mount();
+    await click(await until(() => button("Nová soukromá stránka")));
+    await until(() => expect(page()?.textContent).toContain("Tuto stránku vidíte jen vy."));
+    const [mine] = (await snippets.queries.list(as(2, 1), {})).filter((s) => s.private);
+    expect(mine).toBeTruthy();
+    expect(document.querySelector('section[aria-label="Soukromé"]')?.querySelector(`[data-page="${mine!.id}"]`)).not.toBeNull();
+    expect(await snippets.queries.list(as(3, 1), {})).toHaveLength(1);
+
+    // The team's page goes private from its menu, and comes back.
+    const choose = async (scope: HTMLElement, label: string) => {
+      await act(
+        async () =>
+          void button("Možnosti stránky", scope).dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }) as unknown as Event),
+      );
+      const item = await until(() => {
+        const found = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((m) => m.textContent === label);
+        if (!found) throw new Error(`no "${label}" yet`);
+        return found;
+      });
+      await click(item);
+    };
+    await choose(tree(team.id), "Udělat soukromou");
+    await until(() => expect(document.querySelector('section[aria-label="Soukromé"]')?.querySelector(`[data-page="${team.id}"]`)).not.toBeNull());
+    expect(await snippets.queries.list(as(3, 1), {})).toEqual([]);
+    await choose(tree(team.id), "Přesunout do našich stránek (uvidí ji tým)");
+    await until(() => expect(document.querySelector('section[aria-label="Naše stránky"]')?.querySelector(`[data-page="${team.id}"]`)).not.toBeNull());
+  });
+
   it("creates a page, saves its title and blocks as they're written, and nests pages", async () => {
     const { snippets, as, mount } = setup(2);
     const web = mount();

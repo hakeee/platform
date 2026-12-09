@@ -1,0 +1,1 @@
+ALTER TABLE `snippets_snippet` ADD `owner_id` integer;

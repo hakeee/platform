@@ -6,6 +6,8 @@ export const snippetsSnippet = sqliteTable(
     id: integer("id").primaryKey({ autoIncrement: true }),
     /** Null = the shared library. */
     orgId: integer("org_id"),
+    /** Set: a private page, only this person sees it (in its org), with its subpages. */
+    ownerId: integer("owner_id"),
     /** The page it's under (same library); null = top level. */
     parentId: integer("parent_id"),
     /** An emoji. */

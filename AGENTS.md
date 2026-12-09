@@ -63,7 +63,7 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   rules react to `approved`/`rejected`; RecordApprovals, ApprovalsBadge), reports (dashboards per org of the modules'
   metrics, `metrics: [contracts]`, and the app's `own`; each tile measured as the viewer over a period against the span
   before, a number or bars, CSV; MetricTile; metrics sources: billing, time, bookings, forms, approvals), snippets (the team's pages: tree, blocks, links/backlinks, favourites, per-org and
-  shared libraries, a knowledge source; SnippetPicker), notes (NotesPanel; a context source), tasks (projects, boards
+  shared libraries, each person's private pages, a knowledge source; SnippetPicker), notes (NotesPanel; a context source), tasks (projects, boards
   with an editable timeline by person, column or task, tasks waiting for others (arrows, `unblocked` for rules); projects timeline; MyTasks), files (FilesPanel), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
   CalendarFeeds), push (an inbox per person and org of what `notify` sent: NotificationBell for the header, a
   notifications page; the app's `kinds` of notification with each person's channels (in the app, browser, email
@@ -172,8 +172,8 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
   `createWebHost({ publicUrl })`. Every module now peers on module-host `^0.3.0`, so they release after it.
 - Knowledge base: word search only (BM25 on five-letter stems). Embeddings from a local model (Ollama) would add
   paraphrase and cross-language matches; the section passages are the unit to embed, merged with BM25 by rank.
-  Pages save last-write-wins (no live co-editing), undo works within a block only, and pages are per org or shared
-  (no private or per-division pages yet).
+  Pages save last-write-wins (no live co-editing), undo works within a block only, and pages are per org, shared or
+  private to a person (no per-division pages yet).
 - Publishing (GitHub repo, first releases). web's link mode and Ebba already use `packages/*` (2026-12-02), but
   web's release installs still use the old repos' tarballs until then. Moving ai-kit in.
 - HodyPesTracker doesn't use any of this yet: its own messaging, notes, calendar and reminders modules move over in

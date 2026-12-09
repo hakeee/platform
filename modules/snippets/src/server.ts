@@ -4,7 +4,7 @@ import { iso, json, refOf, resolveOptions, type ModuleOptions } from "@hakeee/mo
 import { defineAutomation, type Label } from "@hakeee/module-kit/automation";
 import { rankPassages, type ContextItem } from "@hakeee/module-kit/knowledge";
 import { defineRecords, matchesQuery } from "@hakeee/module-kit/records";
-import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { blocksToText, textToBlocks, type Block } from "./blocks.js";
 import { snippetsContract, type Snippet } from "./contract.js";
@@ -55,23 +55,41 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
         export: (_call, userId) => {
           const n = db.select({ id: snippetsSnippet.id }).from(snippetsSnippet).where(eq(snippetsSnippet.createdBy, userId)).all().length;
           const favorites = db.select({ id: snippetsFavorite.id }).from(snippetsFavorite).where(eq(snippetsFavorite.userId, userId)).all().length;
-          return n || favorites ? { pagesWritten: n, favorites } : undefined;
+          const privatePages = db
+            .select()
+            .from(snippetsSnippet)
+            .where(eq(snippetsSnippet.ownerId, userId))
+            .all()
+            .map((r) => ({ title: json<Text>(r.title, {}), body: json<Text>(r.body, {}), updatedAt: iso(r.updatedAt) }));
+          return n || favorites || privatePages.length ? { pagesWritten: n, favorites, ...(privatePages.length ? { privatePages } : {}) } : undefined;
         },
-        // Pages are the organization's texts; only the links to the person go.
+        // Pages are the organization's texts; only the links to the person go. Their private pages are theirs: they go.
         erase: (_call, userId) => {
+          const own = db
+            .select({ id: snippetsSnippet.id })
+            .from(snippetsSnippet)
+            .where(eq(snippetsSnippet.ownerId, userId))
+            .all()
+            .map((r) => r.id);
+          const removed = own.length ? db.delete(snippetsSnippet).where(inArray(snippetsSnippet.id, own)).run().changes : 0;
           let anonymized = db.update(snippetsSnippet).set({ createdBy: null }).where(eq(snippetsSnippet.createdBy, userId)).run().changes;
           anonymized += db.update(snippetsSnippet).set({ updatedBy: null }).where(eq(snippetsSnippet.updatedBy, userId)).run().changes;
           anonymized += db.delete(snippetsFavorite).where(eq(snippetsFavorite.userId, userId)).run().changes;
-          return { anonymized };
+          return { removed, anonymized };
         },
       });
 
-      /** Every page the caller's org sees: its own and the shared library's. */
+      /** Every page the caller sees: their org's, the shared library's, and their own private ones. */
       const visibleRows = (call: Caller) =>
         db
           .select()
           .from(snippetsSnippet)
-          .where(or(eq(snippetsSnippet.orgId, orgOf(call)), isNull(snippetsSnippet.orgId)))
+          .where(
+            and(
+              or(eq(snippetsSnippet.orgId, orgOf(call)), isNull(snippetsSnippet.orgId)),
+              or(isNull(snippetsSnippet.ownerId), eq(snippetsSnippet.ownerId, call.userId)),
+            ),
+          )
           .all();
       const favoritesOf = (call: Caller) =>
         new Set(
@@ -85,6 +103,7 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
       const toDto = (r: Row, favorites: Set<number>): Snippet => ({
         id: r.id,
         shared: r.orgId === null,
+        private: r.ownerId !== null,
         parentId: r.parentId,
         icon: r.icon,
         title: json(r.title, {}),
@@ -104,7 +123,8 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
       /** A page the caller's org may see (its own or a shared one), or 404. */
       const visible = (call: Caller, id: number) => {
         const row = db.select().from(snippetsSnippet).where(eq(snippetsSnippet.id, id)).get();
-        if (!row || (row.orgId !== null && row.orgId !== orgOf(call))) throw new OperationError(404, "no such page");
+        if (!row || (row.orgId !== null && row.orgId !== orgOf(call)) || (row.ownerId !== null && row.ownerId !== call.userId))
+          throw new OperationError(404, "no such page");
         return row;
       };
       const mayWrite = async (call: Caller, row: Pick<Row, "orgId">) => {
@@ -112,6 +132,10 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
           throw new OperationError(403, "only people who manage the shared library can change it");
       };
       const changed = (call: Caller) => ctx.emit(call, "changed", {});
+      /** Page events for rules; private pages are nobody else's business. */
+      const announce = async (call: Caller, event: "created" | "updated", r: Row) => {
+        if (r.ownerId === null) await ctx.emit(call, event, facts(call, r));
+      };
       const facts = (call: Caller, r: Row) => ({
         orgId: r.orgId ?? orgOf(call),
         pageId: r.id,
@@ -212,14 +236,17 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
         for (let i = 0; i < out.length; i++) out.push(...all.filter((r) => r.parentId === out[i]!.id));
         return out;
       };
-      const sameLibrary = (a: Pick<Row, "orgId">, b: Pick<Row, "orgId">) => a.orgId === b.orgId;
-      const siblingsOf = (orgId: number | null, parentId: number | null) =>
+      /** A library: an org's (or the shared one, `orgId` null), or someone's private pages in it. */
+      type Library = Pick<Row, "orgId" | "ownerId">;
+      const sameLibrary = (a: Library, b: Library) => a.orgId === b.orgId && a.ownerId === b.ownerId;
+      const siblingsOf = (library: Library, parentId: number | null) =>
         db
           .select()
           .from(snippetsSnippet)
           .where(
             and(
-              orgId === null ? isNull(snippetsSnippet.orgId) : eq(snippetsSnippet.orgId, orgId),
+              library.orgId === null ? isNull(snippetsSnippet.orgId) : eq(snippetsSnippet.orgId, library.orgId),
+              library.ownerId === null ? isNull(snippetsSnippet.ownerId) : eq(snippetsSnippet.ownerId, library.ownerId),
               parentId === null ? isNull(snippetsSnippet.parentId) : eq(snippetsSnippet.parentId, parentId),
             ),
           )
@@ -227,7 +254,7 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
           .sort((a, b) => a.sort - b.sort || a.id - b.id);
       /** Puts `id` at `index` among the pages under `parentId`, renumbering them. */
       const placeAt = (row: Row, parentId: number | null, index: number) => {
-        const order = siblingsOf(row.orgId, parentId).filter((r) => r.id !== row.id);
+        const order = siblingsOf(row, parentId).filter((r) => r.id !== row.id);
         order.splice(Math.min(index, order.length), 0, { ...row, parentId });
         order.forEach((r, i) =>
           db
@@ -237,10 +264,10 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
             .run(),
         );
       };
-      const parentFor = (call: Caller, parentId: number | null | undefined, orgId: number | null) => {
+      const parentFor = (call: Caller, parentId: number | null | undefined, library: Library) => {
         if (parentId === null || parentId === undefined) return null;
         const parent = visible(call, parentId);
-        if (!sameLibrary(parent, { orgId })) throw new OperationError(400, "a page goes under a page of the same library");
+        if (!sameLibrary(parent, library)) throw new OperationError(400, "a page goes under a page of the same library");
         return parent;
       };
 
@@ -318,22 +345,31 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
           },
         },
         commands: {
-          create: async (call, { shared, parentId, title, body, content, tags, sort, icon }) => {
-            const orgId = shared ? null : orgOf(call);
+          create: async (call, { shared, private: own, parentId, title, body, content, tags, sort, icon }) => {
+            if (shared && own) throw new OperationError(400, "a page is shared or private, not both");
+            // Under a page, it joins that page's library.
+            const above = parentId === null || parentId === undefined ? undefined : visible(call, parentId);
+            const library: Library = above
+              ? { orgId: above.orgId, ownerId: above.ownerId }
+              : { orgId: shared ? null : orgOf(call), ownerId: own ? call.userId : null };
+            if ((shared && library.orgId !== null) || (own && library.ownerId === null))
+              throw new OperationError(400, "a page goes under a page of the same library");
+            const orgId = library.orgId;
             await mayWrite(call, { orgId });
-            const parent = parentFor(call, parentId, orgId);
+            const parent = parentFor(call, parentId, library);
             const t = now();
             const row = db
               .insert(snippetsSnippet)
               .values({
                 orgId,
+                ownerId: library.ownerId,
                 parentId: parent?.id ?? null,
                 icon: icon ?? null,
                 title: JSON.stringify(title ?? {}),
                 body: "{}",
                 ...both(call, content, body),
                 tags: JSON.stringify(tags ?? []),
-                sort: sort ?? Math.max(-1, ...siblingsOf(orgId, parent?.id ?? null).map((r) => r.sort)) + 1,
+                sort: sort ?? Math.max(-1, ...siblingsOf(library, parent?.id ?? null).map((r) => r.sort)) + 1,
                 createdBy: call.userId,
                 updatedBy: call.userId,
                 createdAt: t,
@@ -342,7 +378,7 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
               .returning()
               .get();
             await changed(call);
-            await ctx.emit(call, "created", facts(call, row));
+            await announce(call, "created", row);
             return dtoOf(call, row.id);
           },
           update: async (call, { id, title, body, content, tags, sort, icon }) => {
@@ -361,7 +397,7 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
               .where(eq(snippetsSnippet.id, id))
               .run();
             await changed(call);
-            await ctx.emit(call, "updated", facts(call, db.select().from(snippetsSnippet).where(eq(snippetsSnippet.id, id)).get()!));
+            await announce(call, "updated", db.select().from(snippetsSnippet).where(eq(snippetsSnippet.id, id)).get()!);
             return dtoOf(call, id);
           },
           setArchived: async (call, { id, archived }) => {
@@ -378,18 +414,58 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
           automate: automation.automate,
           move: async (call, { id, shared }) => {
             const row = visible(call, id);
+            if (row.ownerId !== null) throw new OperationError(409, "a private page goes back to the org's pages first");
             if (!(await ctx.can(call, "snippets:manageShared"))) throw new OperationError(403, "moving pages needs snippets:manageShared");
             const orgId = shared ? null : orgOf(call);
             const ids = subtree(row).map((r) => r.id);
             db.update(snippetsSnippet).set({ orgId, updatedAt: now() }).where(inArray(snippetsSnippet.id, ids)).run();
-            if (!sameLibrary(row, { orgId })) db.update(snippetsSnippet).set({ parentId: null }).where(eq(snippetsSnippet.id, id)).run();
+            if (!sameLibrary(row, { orgId, ownerId: null })) db.update(snippetsSnippet).set({ parentId: null }).where(eq(snippetsSnippet.id, id)).run();
+            await changed(call);
+            return dtoOf(call, id);
+          },
+          setPrivate: async (call, { id, private: own }) => {
+            const row = visible(call, id);
+            if (row.orgId === null) throw new OperationError(409, "pages of the shared library aren't anyone's");
+            if (own === (row.ownerId !== null)) return dtoOf(call, id);
+            const pages = subtree(row).filter((r) => r.ownerId === row.ownerId);
+            // Nobody's work disappears from the team: only what the caller wrote goes private.
+            if (own && pages.some((r) => r.createdBy !== call.userId))
+              throw new OperationError(403, "only pages you wrote (with their subpages) can be made private");
+            const ownerId = own ? call.userId : null;
+            db.update(snippetsSnippet)
+              .set({ ownerId, updatedAt: now() })
+              .where(
+                inArray(
+                  snippetsSnippet.id,
+                  pages.map((r) => r.id),
+                ),
+              )
+              .run();
+            // Away from its parent's library, it goes to the top of its new one.
+            if (row.parentId !== null) {
+              db.update(snippetsSnippet).set({ parentId: null }).where(eq(snippetsSnippet.id, id)).run();
+              placeAt({ ...row, ownerId, parentId: null }, null, Number.MAX_SAFE_INTEGER);
+            }
+            // Others' favourites of a page gone private go.
+            if (own)
+              db.delete(snippetsFavorite)
+                .where(
+                  and(
+                    inArray(
+                      snippetsFavorite.snippetId,
+                      pages.map((r) => r.id),
+                    ),
+                    ne(snippetsFavorite.userId, call.userId),
+                  ),
+                )
+                .run();
             await changed(call);
             return dtoOf(call, id);
           },
           place: async (call, { id, parentId, index }) => {
             const row = visible(call, id);
             await mayWrite(call, row);
-            const parent = parentFor(call, parentId, row.orgId);
+            const parent = parentFor(call, parentId, row);
             if (parent && subtree(row).some((r) => r.id === parent.id)) throw new OperationError(400, "a page can't go under itself or its own subpages");
             placeAt(row, parent?.id ?? null, index);
             db.update(snippetsSnippet).set({ updatedAt: now() }).where(eq(snippetsSnippet.id, id)).run();
@@ -406,7 +482,7 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
               .values({ ...copy, archived: false, createdBy: call.userId, updatedBy: call.userId, createdAt: t, updatedAt: t })
               .returning()
               .get();
-            const siblings = siblingsOf(row.orgId, row.parentId);
+            const siblings = siblingsOf(row, row.parentId);
             placeAt(created, row.parentId, siblings.findIndex((r) => r.id === row.id) + 1);
             await changed(call);
             return dtoOf(call, created.id);

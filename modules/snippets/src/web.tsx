@@ -13,7 +13,7 @@
  */
 import { formatDateTime, languages as languageInfo, pick } from "@hakeee/i18n";
 import { useLanguage, useLanguageSettings } from "@hakeee/i18n/react";
-import { Link, ModuleRpcError, PersonName, useCan, useNavigate, useWebHost, webModule, type PageProps } from "@hakeee/module-host/web";
+import { Link, ModuleRpcError, PersonName, useCan, useMe, useNavigate, useWebHost, webModule, type PageProps } from "@hakeee/module-host/web";
 import {
   Alert,
   AlertDescription,
@@ -126,15 +126,19 @@ type Run = ReturnType<typeof useRun>["run"];
 
 // --- the tree --------------------------------------------------------------------------
 
+/** The library a page is in: the org's, the caller's private pages, or the shared one. */
+type Library = "org" | "private" | "shared";
+const libraryOf = (p: Pick<Snippet, "shared" | "private">): Library => (p.shared ? "shared" : p.private ? "private" : "org");
+
 /** Pages under each page (null = top), per library, in order. Pages whose parent isn't shown go to the top. */
 function childrenOf(pages: readonly Snippet[]) {
   const ids = new Set(pages.map((p) => p.id));
   const map = new Map<string, Snippet[]>();
   for (const p of [...pages].sort((a, b) => a.sort - b.sort || a.id - b.id)) {
-    const key = `${p.shared}:${p.parentId !== null && ids.has(p.parentId) ? p.parentId : "top"}`;
+    const key = `${libraryOf(p)}:${p.parentId !== null && ids.has(p.parentId) ? p.parentId : "top"}`;
     map.set(key, [...(map.get(key) ?? []), p]);
   }
-  return (shared: boolean, parentId: number | "top") => map.get(`${shared}:${parentId}`) ?? [];
+  return (library: Library, parentId: number | "top") => map.get(`${library}:${parentId}`) ?? [];
 }
 
 /** The page and the pages above it, top first. */
@@ -156,8 +160,13 @@ function Sidebar({ pages, current, run, manageShared }: { pages: readonly Snippe
   const found = search.trim()
     ? pages.filter((p) => !p.archived && matchesSearch(search, ...Object.values(p.title), ...Object.values(p.body), ...p.tags)).slice(0, 30)
     : null;
-  const create = async (shared: boolean, parentId: number | null = null) => {
-    const page = await run(() => snippets.commands.create.call({ ...(shared ? { shared } : {}), parentId }));
+  /** A page at the top of a library, or under a page (it joins that page's library). */
+  const create = async (library: Library, parentId: number | null = null) => {
+    const page = await run(() =>
+      snippets.commands.create.call(
+        parentId !== null ? { parentId } : library === "shared" ? { shared: true } : library === "private" ? { private: true } : {},
+      ),
+    );
     if (page) navigate(snippetsContract.pages.page, { id: page.id });
   };
   const archived = pages.filter((p) => p.archived).length;
@@ -205,27 +214,27 @@ function Sidebar({ pages, current, run, manageShared }: { pages: readonly Snippe
               ))}
             </Group>
           )}
-          {[false, true].map((shared) => (
+          {(["org", "private", "shared"] as const).map((library) => (
             <Group
-              key={String(shared)}
-              title={shared ? t("shared") : t("own")}
-              hint={shared ? t("sharedHint") : undefined}
+              key={library}
+              title={library === "shared" ? t("shared") : library === "private" ? t("private") : t("own")}
+              hint={library === "shared" ? t("sharedHint") : library === "private" ? t("privateHint") : undefined}
               action={
-                (!shared || manageShared) && (
+                (library !== "shared" || manageShared) && (
                   <button
                     type="button"
-                    aria-label={shared ? t("newShared") : t("new")}
-                    title={shared ? t("newShared") : t("new")}
+                    aria-label={library === "shared" ? t("newShared") : library === "private" ? t("newPrivate") : t("new")}
+                    title={library === "shared" ? t("newShared") : library === "private" ? t("newPrivate") : t("new")}
                     className="rounded bg-transparent p-0.5 text-muted-foreground hover:bg-accent"
-                    onClick={() => void create(shared)}
+                    onClick={() => void create(library)}
                   >
                     <Plus className="h-4 w-4" />
                   </button>
                 )
               }
             >
-              {kids(shared, "top").length === 0 && <li className="px-2 text-muted-foreground">{t("noPages")}</li>}
-              {kids(shared, "top").map((p) => (
+              {kids(library, "top").length === 0 && <li className="px-2 text-muted-foreground">{t("noPages")}</li>}
+              {kids(library, "top").map((p) => (
                 <TreeItem
                   key={p.id}
                   page={p}
@@ -233,7 +242,7 @@ function Sidebar({ pages, current, run, manageShared }: { pages: readonly Snippe
                   kids={kids}
                   current={current}
                   run={run}
-                  mayWrite={!shared || manageShared}
+                  mayWrite={library !== "shared" || manageShared}
                   manageShared={manageShared}
                   onCreate={create}
                 />
@@ -280,12 +289,12 @@ function TreeItem({
   run: Run;
   mayWrite: boolean;
   manageShared: boolean;
-  onCreate(shared: boolean, parentId: number): Promise<void>;
+  onCreate(library: Library, parentId: number): Promise<void>;
 }) {
   const t = mod.useT();
   const titleOf = useTitle();
   const snippets = mod.useModule(snippetsContract);
-  const children = kids(page.shared, page.id);
+  const children = kids(libraryOf(page), page.id);
   const [open, setOpen] = useState(depth === 0 && children.some((c) => c.id === current));
   const [drop, setDrop] = useState<"before" | "inside" | "after" | null>(null);
   // The page shown and the pages above it are open.
@@ -301,7 +310,7 @@ function TreeItem({
       setOpen(true);
       void run(() => snippets.commands.place.call({ id, parentId: page.id, index: children.length }));
     } else {
-      const siblings = kids(page.shared, page.parentId ?? "top").filter((p) => p.id !== id);
+      const siblings = kids(libraryOf(page), page.parentId ?? "top").filter((p) => p.id !== id);
       const index = siblings.findIndex((p) => p.id === page.id) + (where === "after" ? 1 : 0);
       void run(() => snippets.commands.place.call({ id, parentId: page.parentId, index }));
     }
@@ -347,7 +356,7 @@ function TreeItem({
               aria-label={t("newSubpage", { title: titleOf(page) })}
               title={t("newSubpageShort")}
               className="rounded bg-transparent p-0.5 text-muted-foreground hover:bg-background"
-              onClick={() => (setOpen(true), void onCreate(page.shared, page.id))}
+              onClick={() => (setOpen(true), void onCreate(libraryOf(page), page.id))}
             >
               <Plus className="h-3.5 w-3.5" />
             </button>
@@ -377,7 +386,7 @@ function TreeItem({
 }
 
 function contains(kids: ReturnType<typeof childrenOf>, page: Snippet, id: number): boolean {
-  return kids(page.shared, page.id).some((c) => c.id === id || contains(kids, c, id));
+  return kids(libraryOf(page), page.id).some((c) => c.id === id || contains(kids, c, id));
 }
 
 /** Favourite, duplicate, move between libraries, archive. */
@@ -386,6 +395,7 @@ function PageMenu({ page, run, manageShared, small = false }: { page: Snippet; r
   const snippets = mod.useModule(snippetsContract);
   const navigate = useNavigate();
   const mayWrite = !page.shared || manageShared;
+  const me = useMe();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -412,9 +422,14 @@ function PageMenu({ page, run, manageShared, small = false }: { page: Snippet; r
             {t("duplicate")}
           </DropdownMenuItem>
         )}
-        {manageShared && (
+        {manageShared && !page.private && (
           <DropdownMenuItem onSelect={() => void run(() => snippets.commands.move.call({ id: page.id, shared: !page.shared }))}>
             {page.shared ? t("toOwn") : t("toShared")}
+          </DropdownMenuItem>
+        )}
+        {!page.shared && (page.private || page.createdBy === me) && (
+          <DropdownMenuItem onSelect={() => void run(() => snippets.commands.setPrivate.call({ id: page.id, private: !page.private }))}>
+            {page.private ? t("toTeam") : t("toPrivate")}
           </DropdownMenuItem>
         )}
         {mayWrite && (
@@ -700,7 +715,7 @@ function PageView({ page, pages, run, manageShared }: { page: Snippet; pages: re
     <main className="mx-auto max-w-3xl space-y-4" data-page-view={page.id}>
       <div className="flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
         <Link to={snippetsContract.pages.library} className="hover:underline">
-          {page.shared ? t("shared") : t("own")}
+          {page.shared ? t("shared") : page.private ? t("private") : t("own")}
         </Link>
         {trail(pages, page).map((p) => (
           <span key={p.id} className="flex items-center gap-1">
@@ -744,6 +759,7 @@ function PageView({ page, pages, run, manageShared }: { page: Snippet; pages: re
         </Alert>
       )}
       {page.shared && !manageShared && !page.archived && <p className="text-xs text-muted-foreground">{t("sharedReadOnly")}</p>}
+      {page.private && <p className="text-xs text-muted-foreground">{t("privateNote")}</p>}
 
       <div className="space-y-2">
         <Popover>
@@ -847,7 +863,6 @@ function PageView({ page, pages, run, manageShared }: { page: Snippet; pages: re
             const created = await run(() =>
               snippets.commands.create.call({
                 parentId: page.id,
-                ...(page.shared ? { shared: true } : {}),
                 ...(title ? { title: { [language]: title } } : {}),
               }),
             );

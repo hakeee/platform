@@ -15,6 +15,13 @@
       "when": 1796484155264,
       "tag": "0001_pages",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796782861838,
+      "tag": "0002_private_pages",
+      "breakpoints": true
     }
   ]
 }

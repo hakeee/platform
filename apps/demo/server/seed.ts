@@ -196,6 +196,13 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
     body: { en: "Thank you for your message, we'll get back to you within a day.", cs: "Děkujeme za zprávu, ozveme se do druhého dne." },
     tags: ["reply"],
   });
+  // Hana's own notes: only she sees them (switch to Hana; the others don't).
+  await snippets.commands.create(owner, {
+    private: true,
+    icon: "🔒",
+    title: { en: "My notes for the season", cs: "Moje poznámky k sezóně" },
+    body: { en: "Ask Jan about a second trainer for Saturdays.", cs: "Zeptat se Jana na druhého trenéra na soboty." },
+  });
   await snippets.commands.create(owner, {
     shared: true,
     title: { en: "Opening hours", cs: "Otevírací doba" },

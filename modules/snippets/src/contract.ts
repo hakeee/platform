@@ -20,6 +20,8 @@ export const snippetDto = z.object({
   id: z.number(),
   /** In the shared library (every org sees it) rather than this org's. */
   shared: z.boolean(),
+  /** The caller's private page: nobody else sees it. */
+  private: z.boolean(),
   /** The page it's under; null at the top. */
   parentId: z.number().nullable(),
   /** An emoji, or null. */
@@ -64,7 +66,8 @@ const fields = {
  * blocks (headings, lists, to-dos, toggles, callouts, code), links between
  * pages and backlinks, favourites and tags. Each org has its own library and
  * there's one shared by every org; pages move between them with their
- * subpages. Other modules' editors insert a page's text with `SnippetPicker`
+ * subpages. Each person also has private pages in each org, which nobody
+ * else sees (nor their search, AI answers or rules). Other modules' editors insert a page's text with `SnippetPicker`
  * (the topics of a lesson note, standard replies). Pages are archived, never
  * deleted, and whatever was written with one keeps its text.
  */
@@ -112,6 +115,8 @@ export const snippetsContract = defineContract({
     create: {
       input: z.object({
         shared: z.boolean().optional(),
+        /** Only the caller sees it (under a private page, it's private anyway). */
+        private: z.boolean().optional(),
         parentId: z.number().nullable().optional(),
         title: languageText(200).optional(),
         body: translated(10_000).optional(),
@@ -128,8 +133,13 @@ export const snippetsContract = defineContract({
     },
     /** Archives (or restores) the page with its subpages. */
     setArchived: { input: z.object({ id: z.number(), archived: z.boolean() }), output: snippetDto, vault: false },
-    /** Into the shared library or back into this org's, with its subpages. Needs `snippets:manageShared`. */
+    /** Into the shared library or back into this org's, with its subpages. Needs `snippets:manageShared`; private pages don't move. */
     move: { input: z.object({ id: z.number(), shared: z.boolean() }), output: snippetDto, vault: false },
+    /**
+     * Into the caller's private pages, or back to the org's, with its subpages.
+     * Only pages (and subpages) the caller wrote go private.
+     */
+    setPrivate: { input: z.object({ id: z.number(), private: z.boolean() }), output: snippetDto, vault: false },
     /** Under another page (or the top, `null`) at a place among its siblings (0 = first). Not under itself or its own subpages. */
     place: { input: z.object({ id: z.number(), parentId: z.number().nullable(), index: z.number().int().min(0) }), output: snippetDto, vault: false },
     /** A copy next to it (without subpages). */

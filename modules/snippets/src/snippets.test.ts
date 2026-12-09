@@ -1,3 +1,4 @@
+import { defineServerModule, type ServerContext } from "@hakeee/module-host/server";
 import { createTestHost } from "@hakeee/testing";
 import { describe, expect, it } from "vitest";
 import { blocksToText, linkedPages, listNumbers, textToBlocks, type Block } from "./blocks.js";
@@ -192,5 +193,61 @@ describe("snippets for rules and AI", () => {
     expect(item!.text).toContain("Shoes off.");
     expect((await snippets.queries.context(as(3, 1), { query: "hall", language: "en" })).map((i) => i.ref)).toEqual([`snippet:${page.id}`]);
     expect(await snippets.queries.context(as(3, 2), { refs: [`snippet:${page.id}`], language: "en" })).toEqual([]);
+  });
+});
+
+describe("private pages", () => {
+  it("are seen and changed by their owner only, with their subpages, and leave the team's search and AI alone", async () => {
+    const { snippets, as } = setup();
+    const mine = await snippets.commands.create(as(2, 1), { private: true, title: { en: "My drafts" }, body: { en: "Secret recall plan" } });
+    expect(mine).toMatchObject({ private: true, shared: false });
+    const sub = await snippets.commands.create(as(2, 1), { parentId: mine.id, title: { en: "Ideas" } });
+    expect(sub.private).toBe(true);
+    await snippets.commands.create(as(3, 1), { title: { en: "Team page" }, body: { en: "Team recall plan" } });
+
+    expect((await snippets.queries.list(as(2, 1), {})).map((s) => s.title.en)).toEqual(["My drafts", "Ideas", "Team page"]);
+    expect((await snippets.queries.list(as(3, 1), {})).map((s) => s.title.en)).toEqual(["Team page"]);
+    await expect(snippets.commands.update(as(3, 1), { id: mine.id, title: { en: "x" } })).rejects.toThrow(/no such page/);
+    expect((await snippets.queries.knowledge(as(3, 1), { query: "recall plan", language: "en" })).map((p) => p.title)).toEqual(["Team page"]);
+    expect((await snippets.queries.knowledge(as(2, 1), { query: "secret recall", language: "en" }))[0]!.title).toBe("My drafts");
+    expect(await snippets.queries.lookup(as(3, 1), { query: "drafts" })).toEqual([]);
+    // The same person in another org doesn't see them either.
+    expect(await snippets.queries.list(as(2, 2), {})).toEqual([]);
+  });
+
+  it("go with their owner; the team's pages they wrote stay", async () => {
+    // biome-ignore lint: any contract
+    let privacy!: ServerContext<any, any, any>["privacy"];
+    const coordinator = defineServerModule({ id: "coord", setup: (ctx) => void (privacy = ctx.privacy) });
+    const t = createTestHost([createSnippetsServer({}), coordinator], { authorize: authorize as never });
+    const snippets = t.host.client(snippetsContract);
+    await snippets.commands.create(t.as(2, 1), { private: true, title: { en: "Diary" }, body: { en: "Dear diary" } });
+    await snippets.commands.create(t.as(2, 1), { title: { en: "Handbook" } });
+    expect(await privacy.run("export", t.as(1), "user", 2)).toMatchObject([{ module: "snippets", result: { privatePages: [{ title: { en: "Diary" } }] } }]);
+    expect(await privacy.run("erase", t.as(1), "user", 2)).toEqual([{ module: "snippets", result: { removed: 1, anonymized: 2 } }]);
+    expect((await snippets.queries.list(t.as(3, 1), {})).map((s) => [s.title.en, s.createdBy])).toEqual([["Handbook", null]]);
+  });
+
+  it("go private only when the caller wrote them, and back to the team", async () => {
+    const { snippets, as } = setup();
+    const page = await snippets.commands.create(as(2, 1), { title: { en: "Plan" } });
+    await snippets.commands.create(as(3, 1), { parentId: page.id, title: { en: "Tereza's part" } });
+    await expect(snippets.commands.setPrivate(as(2, 1), { id: page.id, private: true })).rejects.toThrow(/only pages you wrote/);
+
+    const solo = await snippets.commands.create(as(2, 1), { title: { en: "Solo" } });
+    const child = await snippets.commands.create(as(2, 1), { parentId: solo.id, title: { en: "Solo child" } });
+    await snippets.commands.setFavorite(as(3, 1), { id: solo.id, favorite: true });
+    expect((await snippets.commands.setPrivate(as(2, 1), { id: solo.id, private: true })).private).toBe(true);
+    expect((await snippets.queries.list(as(2, 1), {})).find((s) => s.id === child.id)!.private).toBe(true);
+    expect((await snippets.queries.list(as(3, 1), {})).map((s) => s.title.en)).toEqual(["Plan", "Tereza's part"]);
+    await expect(snippets.commands.place(as(2, 1), { id: solo.id, parentId: page.id, index: 0 })).rejects.toThrow(/same library/);
+    await expect(snippets.commands.move(as(1, 1), { id: solo.id, shared: true })).rejects.toThrow(/no such page/);
+
+    // A subpage made private on its own goes to the top of the private pages.
+    const nested = await snippets.commands.create(as(2, 1), { parentId: page.id, title: { en: "Nested" } });
+    expect(await snippets.commands.setPrivate(as(2, 1), { id: nested.id, private: true })).toMatchObject({ private: true, parentId: null });
+
+    expect((await snippets.commands.setPrivate(as(2, 1), { id: solo.id, private: false })).private).toBe(false);
+    expect((await snippets.queries.list(as(3, 1), {})).map((s) => s.title.en)).toContain("Solo child");
   });
 });
