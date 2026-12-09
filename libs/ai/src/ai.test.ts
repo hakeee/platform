@@ -5,8 +5,11 @@ import {
   buildChatMessages,
   buildMessages,
   createAssistant,
+  fakeEmbedder,
   fakeProvider,
+  ollamaEmbedder,
   ollamaProvider,
+  openAiCompatibleEmbedder,
   openAiCompatibleProvider,
   redactContacts,
   type UsageEvent,
@@ -181,5 +184,60 @@ describe("providers", () => {
     const out: string[] = [];
     for await (const c of p.stream!({ messages: [] })) out.push(c);
     expect(out).toEqual(["x"]);
+  });
+});
+
+describe("embedders", () => {
+  it("asks Ollama and OpenAI-compatible servers for vectors, in order", async () => {
+    const seen: [string, Record<string, unknown>][] = [];
+    const fetcher = (answer: unknown) =>
+      (async (url: string | URL | Request, init?: RequestInit) => {
+        seen.push([String(url), JSON.parse(String(init?.body)) as Record<string, unknown>]);
+        return Response.json(answer);
+      }) as typeof fetch;
+    const ollama = ollamaEmbedder({
+      baseUrl: "http://ollama",
+      model: "bge-m3",
+      fetch: fetcher({
+        embeddings: [
+          [1, 0],
+          [0, 1],
+        ],
+      }),
+    });
+    expect(await ollama.embed(["a", "b"])).toEqual([
+      [1, 0],
+      [0, 1],
+    ]);
+    expect(seen[0]).toEqual(["http://ollama/api/embed", { model: "bge-m3", input: ["a", "b"] }]);
+    expect(ollama).toMatchObject({ kind: "local", model: "bge-m3" });
+
+    const openai = openAiCompatibleEmbedder({
+      baseUrl: "http://llama",
+      model: "e5",
+      kind: "local",
+      fetch: fetcher({
+        data: [
+          { index: 1, embedding: [0, 1] },
+          { index: 0, embedding: [1, 0] },
+        ],
+      }),
+    });
+    expect(await openai.embed(["a", "b"])).toEqual([
+      [1, 0],
+      [0, 1],
+    ]);
+    expect(seen[1]).toEqual(["http://llama/v1/embeddings", { model: "e5", input: ["a", "b"] }]);
+    expect(await openai.embed([])).toEqual([]);
+    await expect(ollamaEmbedder({ baseUrl: "x", model: "m", fetch: fetcher({ embeddings: [[1]] }) }).embed(["a", "b"])).rejects.toThrow(/wrong number/);
+  });
+
+  it("fakes vectors from words, with synonyms standing in for meaning", async () => {
+    const e = fakeEmbedder({ synonyms: [["recall", "přivolání"]] });
+    const [a, b, c] = await e.embed(["Recall training", "Přivolání a trénink", "Price list"]);
+    const dot = (x: number[], y: number[]) => x.reduce((s, v, i) => s + v * y[i]!, 0);
+    expect(dot(a!, b!)).toBeGreaterThan(0.4);
+    expect(dot(a!, c!)).toBeLessThan(0.1);
+    expect(a!.length).toBe(256);
   });
 });

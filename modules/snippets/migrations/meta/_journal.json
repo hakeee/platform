@@ -22,6 +22,13 @@
       "when": 1796782861838,
       "tag": "0002_private_pages",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796855285469,
+      "tag": "0003_embeddings",
+      "breakpoints": true
     }
   ]
 }

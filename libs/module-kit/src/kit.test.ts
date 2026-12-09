@@ -28,3 +28,25 @@ describe("knowledge ranking", () => {
     expect(rankPassages("zcela jiné téma", passages)).toEqual([]);
   });
 });
+
+describe("search by meaning", () => {
+  it("merges the order by words with the order by meaning", async () => {
+    const { cosine, rankHybrid, embeddingText } = await import("./knowledge.js");
+    expect(cosine([1, 0], [1, 0])).toBe(1);
+    expect(cosine([1, 0], [0, 1])).toBe(0);
+    expect(cosine([1], [1, 0])).toBe(0);
+    expect(embeddingText({ title: "T", heading: null, text: "x" })).toBe("T\nx");
+    const passages = [
+      { title: "Price list", heading: null, text: "A lesson costs 500." },
+      { title: "Přivolání", heading: null, text: "Pes přiběhne." },
+      { title: "Recall games", heading: null, text: "Games for recall." },
+      { title: "Timetable", heading: null, text: "Mondays." },
+    ];
+    // The question "recall" points like passages 1 and 2; passage 3 has no vector yet.
+    const ranked = rankHybrid("recall", passages, { queryVector: [1, 0], vectors: [[0, 1], [0.9, 0.1], [0.8, 0.2], undefined] });
+    // Found by words and by meaning, then by meaning alone; the rest left out.
+    expect(ranked.map((p) => p.title)).toEqual(["Recall games", "Přivolání"]);
+    expect(ranked[0]!.score).toBeGreaterThan(ranked[1]!.score);
+    expect(rankHybrid("timetable", passages, { queryVector: [1, 0], vectors: [] }).map((p) => p.title)).toEqual(["Timetable"]);
+  });
+});

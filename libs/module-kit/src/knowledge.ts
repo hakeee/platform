@@ -71,6 +71,37 @@ export function terms(text: string): string[] {
   return (fold(text).match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 3 && !STOP.has(w)).map((w) => w.slice(0, 5));
 }
 
+/** Each passage's BM25 score for `query` (titles and headings count twice); 0 when it shares no word with it. */
+function bm25(query: string, passages: readonly { title: string; heading: string | null; text: string }[]): number[] {
+  const wanted = [...new Set(terms(query))];
+  if (!wanted.length || !passages.length) return passages.map(() => 0);
+  const docs = passages.map((p) => terms(`${p.title} ${p.title} ${p.heading ?? ""} ${p.heading ?? ""} ${p.text}`));
+  const avg = docs.reduce((s, d) => s + d.length, 0) / docs.length || 1;
+  const df = new Map(wanted.map((w) => [w, docs.filter((d) => d.includes(w)).length]));
+  const k1 = 1.2;
+  const b = 0.75;
+  return docs.map((doc) => {
+    let score = 0;
+    for (const w of wanted) {
+      const tf = doc.filter((x) => x === w).length;
+      if (!tf) continue;
+      const idf = Math.log(1 + (passages.length - df.get(w)! + 0.5) / (df.get(w)! + 0.5));
+      score += (idf * tf * (k1 + 1)) / (tf + k1 * (1 - b + (b * doc.length) / avg));
+    }
+    return Math.round(score * 1000) / 1000;
+  });
+}
+
+/** Indexes of the passages worth handing on by words: some shared word, and at least a quarter of the best score, best first. */
+function byWords(scores: readonly number[]): number[] {
+  const best = Math.max(0, ...scores);
+  return scores
+    .map((score, i) => ({ score, i }))
+    .filter((x) => x.score > 0 && x.score >= best / 4)
+    .sort((a, b) => b.score - a.score)
+    .map((x) => x.i);
+}
+
 /**
  * The passages that best answer `query`, best first, by BM25 over the
  * passages given (titles and headings count twice). Passages sharing no word
@@ -82,29 +113,64 @@ export function rankPassages<P extends { title: string; heading: string | null; 
   passages: readonly P[],
   limit = 6,
 ): (P & { score: number })[] {
-  const wanted = [...new Set(terms(query))];
-  if (!wanted.length || !passages.length) return [];
-  const docs = passages.map((p) => terms(`${p.title} ${p.title} ${p.heading ?? ""} ${p.heading ?? ""} ${p.text}`));
-  const avg = docs.reduce((s, d) => s + d.length, 0) / docs.length || 1;
-  const df = new Map(wanted.map((w) => [w, docs.filter((d) => d.includes(w)).length]));
-  const k1 = 1.2;
-  const b = 0.75;
-  return passages
-    .map((p, i) => {
-      const doc = docs[i]!;
-      let score = 0;
-      for (const w of wanted) {
-        const tf = doc.filter((x) => x === w).length;
-        if (!tf) continue;
-        const idf = Math.log(1 + (passages.length - df.get(w)! + 0.5) / (df.get(w)! + 0.5));
-        score += (idf * tf * (k1 + 1)) / (tf + k1 * (1 - b + (b * doc.length) / avg));
-      }
-      return { ...p, score: Math.round(score * 1000) / 1000 };
-    })
-    .filter((p) => p.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .filter((p, _, all) => p.score >= all[0]!.score / 4)
-    .slice(0, limit);
+  const scores = bm25(query, passages);
+  return byWords(scores)
+    .slice(0, limit)
+    .map((i) => ({ ...passages[i]!, score: scores[i]! }));
+}
+
+/** How alike two vectors point, from -1 to 1 (0 for empty or mismatched ones). */
+export function cosine(a: readonly number[], b: readonly number[]): number {
+  if (!a.length || a.length !== b.length) return 0;
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i]! * b[i]!;
+    na += a[i]! * a[i]!;
+    nb += b[i]! * b[i]!;
+  }
+  return na && nb ? dot / Math.sqrt(na * nb) : 0;
+}
+
+/** The text of a passage a store embeds: title, heading and text, cut to what a model reads. */
+export const embeddingText = (p: { title: string; heading: string | null; text: string }) =>
+  [p.title, p.heading, p.text].filter(Boolean).join("\n").slice(0, 4000);
+
+/**
+ * The passages that best answer `query` by words and by meaning: BM25 as in
+ * `rankPassages`, and the cosine of each passage's vector (`vectors[i]`, by
+ * the same model as `queryVector`; missing ones count by words only) at
+ * least `minSimilarity` (default 0.35) and four fifths of the best one. The two orders are merged by rank (reciprocal rank
+ * fusion: each list adds 1 / (60 + rank)), so neither scale has to match the
+ * other. A paraphrase, or a question in another language, is found by
+ * meaning; an exact name by words. `score` is the fused value × 1000.
+ */
+export function rankHybrid<P extends { title: string; heading: string | null; text: string }>(
+  query: string,
+  passages: readonly P[],
+  options: { queryVector: readonly number[]; vectors: readonly (readonly number[] | undefined)[]; limit?: number; minSimilarity?: number },
+): (P & { score: number })[] {
+  const limit = options.limit ?? 6;
+  const words = byWords(bm25(query, passages));
+  const similarity = passages.map((_, i) => {
+    const v = options.vectors[i];
+    return v ? cosine(options.queryVector, v) : -1;
+  });
+  // Close enough, and close to the best: a model rates unrelated text above zero too.
+  const floor = Math.max(options.minSimilarity ?? 0.35, Math.max(...similarity) * 0.8);
+  const meaning = similarity
+    .map((sim, i) => ({ sim, i }))
+    .filter((x) => x.sim >= floor)
+    .sort((a, b) => b.sim - a.sim)
+    .slice(0, limit)
+    .map((x) => x.i);
+  const fused = new Map<number, number>();
+  for (const list of [words, meaning]) list.forEach((i, rank) => fused.set(i, (fused.get(i) ?? 0) + 1 / (60 + rank + 1)));
+  return [...fused]
+    .sort((a, b) => b[1] - a[1] || similarity[b[0]]! - similarity[a[0]]!)
+    .slice(0, limit)
+    .map(([i, score]) => ({ ...passages[i]!, score: Math.round(score * 1e6) / 1000 }));
 }
 
 // --- context ------------------------------------------------------------------------

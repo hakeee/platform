@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { blob, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 export const snippetsSnippet = sqliteTable(
   "snippets_snippet",
@@ -43,4 +43,25 @@ export const snippetsFavorite = sqliteTable(
     createdAt: integer("created_at").notNull(),
   },
   (t) => [uniqueIndex("snippets_favorite_unique").on(t.orgId, t.userId, t.snippetId)],
+);
+
+/**
+ * Vectors of pages' sections for search by meaning (`createSnippetsServer({ embedder })`), by the text's
+ * hash and the model that made them. A page's go when it changes or goes.
+ */
+export const snippetsEmbedding = sqliteTable(
+  "snippets_embedding",
+  {
+    /** The page's org; null for the shared library. */
+    orgId: integer("org_id"),
+    snippetId: integer("snippet_id")
+      .notNull()
+      .references(() => snippetsSnippet.id, { onDelete: "cascade" }),
+    model: text("model").notNull(),
+    /** SHA-256 of the embedded text (`embeddingText`). */
+    hash: text("hash").notNull(),
+    /** Float32 values. */
+    vector: blob("vector", { mode: "buffer" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.snippetId, t.model, t.hash] })],
 );

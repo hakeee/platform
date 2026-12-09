@@ -28,9 +28,10 @@ libs/       pure libraries, no database
   business    money, VAT per date, IBAN, document numbering; country profiles ./cz (IČO, accounts, QR Platba), ./sk, ./se, ./eu (EPC QR)
   export      one sheet model: CSV (formula guard, parser for imports), ./xlsx, ./pdf
   schedule    recurrence, terms with breaks, exceptions, occurrence keys, rotas, clashes, free slots, time zones
-  ai          providers (Ollama, OpenAI-compatible, fake) and an assistant: consent for cloud, timeouts, redaction, usage events
+  ai          providers (Ollama, OpenAI-compatible, fake) and embedders for search by meaning (the same three) and an assistant: consent for cloud, timeouts, redaction, usage events
   module-kit  what every module shares: orgOf, refs between modules, JSON columns; ./knowledge: the `knowledge` query a
-              knowledge source declares (passages with links), BM25 ranking over accent-folded stems, and the `context`
+              knowledge source declares (passages with links), BM25 ranking over accent-folded stems, merged by rank with
+              vectors' cosine when the source has an embedder (`rankHybrid`), and the `context`
               query a context source declares (what it says about a record, `client:4`, for AI conversations);
               ./automation: the `automation` query and `automate` command an automation source declares (triggers from
               its events or dates, fields with values to pick, actions with typed params), `defineAutomation` to implement them (pass `contract`: event triggers'
@@ -64,7 +65,8 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   rules react to `approved`/`rejected`; RecordApprovals, ApprovalsBadge), reports (dashboards per org of the modules'
   metrics, `metrics: [contracts]`, and the app's `own`; each tile measured as the viewer over a period against the span
   before, a number or bars, CSV; MetricTile; metrics sources: billing, time, bookings, forms, approvals), snippets (the team's pages: tree, blocks, links/backlinks, favourites, per-org and
-  shared libraries, each person's private pages, a knowledge source; SnippetPicker), notes (NotesPanel; a context source), tasks (projects, boards
+  shared libraries, each person's private pages, a knowledge source searched by words and, with an `embedder`, by meaning:
+  section vectors kept per text hash and model, made when a search first meets them); SnippetPicker), notes (NotesPanel; a context source), tasks (projects, boards
   with an editable timeline by person, column or task, tasks waiting for others (arrows, `unblocked` for rules); projects timeline; MyTasks), files (FilesPanel; uploads and downloads stream through its routes, `POST /files/upload?ref=&name=`, without the vault), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
   CalendarFeeds), push (an inbox per person and org of what `notify` sent: NotificationBell for the header, a
   notifications page; the app's `kinds` of notification with each person's channels (in the app, browser, email
@@ -170,9 +172,8 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
 
 - Web parts: every module has one. Calendar links need
   `createWebHost({ publicUrl })`. Every module now peers on module-host `^0.3.0`, so they release after it.
-- Knowledge base: word search only (BM25 on five-letter stems). Embeddings from a local model (Ollama) would add
-  paraphrase and cross-language matches; the section passages are the unit to embed, merged with BM25 by rank.
-  Pages save last-write-wins (no live co-editing), undo works within a block only, and pages are per org, shared or
+- Knowledge base: only snippets searches by meaning (`createSnippetsServer({ embedder })`); other knowledge sources
+  would use module-kit's `rankHybrid` the same way. Pages save last-write-wins (no live co-editing), undo works within a block only, and pages are per org, shared or
   private to a person (no per-division pages yet).
 - Publishing (GitHub repo, first releases). web's link mode and Ebba already use `packages/*` (2026-12-02), but
   web's release installs still use the old repos' tarballs until then. Moving ai-kit in.

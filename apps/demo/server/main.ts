@@ -6,7 +6,16 @@
  * No real login: the web app's person switcher sets the `demo_user` and
  * `demo_org` cookies, and every vault is unlocked. Don't deploy this.
  */
-import { fakeProvider, ollamaProvider, openAiCompatibleProvider, type Provider } from "@hakeee/ai";
+import {
+  fakeEmbedder,
+  fakeProvider,
+  ollamaEmbedder,
+  ollamaProvider,
+  openAiCompatibleEmbedder,
+  openAiCompatibleProvider,
+  type Embedder,
+  type Provider,
+} from "@hakeee/ai";
 import { createActivityServer } from "@hakeee/module-activity/server";
 import { activityContract } from "@hakeee/module-activity/contract";
 import { createAiServer } from "@hakeee/module-ai/server";
@@ -155,6 +164,21 @@ const transport: Transport = {
   },
 };
 
+// Search by meaning in pages: LLM_EMBED_MODEL on the LLM_URL server, or Ollama's OLLAMA_EMBED_MODEL (default bge-m3, many
+// languages); without a model, a fake that knows a few words of the handbook mean the same ("won't come back" finds Recall).
+const embedder: Embedder =
+  process.env.LLM_URL && process.env.LLM_EMBED_MODEL
+    ? openAiCompatibleEmbedder({ id: "local", baseUrl: process.env.LLM_URL, model: process.env.LLM_EMBED_MODEL, kind: "local" })
+    : process.env.OLLAMA_URL
+      ? ollamaEmbedder({ baseUrl: process.env.OLLAMA_URL, model: process.env.OLLAMA_EMBED_MODEL ?? "bge-m3" })
+      : fakeEmbedder({
+          synonyms: [
+            ["recall", "come", "přivolání", "přijde", "přiběhne", "nechodí"],
+            ["lead", "leash", "pulls", "pulling", "vodítko", "vodítku", "tahá"],
+            ["price", "cost", "costs", "ceník", "kolik", "stojí"],
+          ],
+        });
+
 // LLM_URL: a local server speaking the OpenAI API (colibri, llama.cpp, LM Studio); OLLAMA_URL: Ollama; neither: a fake model.
 const providers: Provider[] = process.env.LLM_URL
   ? [openAiCompatibleProvider({ id: "local", baseUrl: process.env.LLM_URL, model: process.env.LLM_MODEL ?? "default", kind: "local" })]
@@ -242,7 +266,7 @@ const host = createServerHost({
         { key: "review", label: { en: "Next review", cs: "Příští hodnocení" }, kind: "date" },
       ],
     }),
-    createSnippetsServer(),
+    createSnippetsServer({ embedder }),
     clientsServer,
     createNotesServer({ access: anyClient }),
     createTasksServer(),

@@ -205,6 +205,116 @@ export function fakeProvider(
   };
 }
 
+// --- Embeddings ----------------------------------------------------------------
+
+/**
+ * Turns texts into vectors for search by meaning (a question finds a page
+ * that says it in other words, or in another language). Vectors from
+ * different models don't compare, so stores key them by `model`. A cloud
+ * embedder sends the text off the machine: prefer a local model.
+ */
+export interface Embedder {
+  readonly id: string;
+  readonly kind: "local" | "cloud";
+  readonly model: string;
+  /** One vector per text, in order. */
+  embed(texts: readonly string[], signal?: AbortSignal): Promise<number[][]>;
+}
+
+/** Ollama's embeddings (`/api/embed`), e.g. `nomic-embed-text` or `bge-m3` (many languages). */
+export function ollamaEmbedder(options: { baseUrl: string; model: string; kind?: "local" | "cloud"; fetch?: Fetch }): Embedder {
+  const f = options.fetch ?? fetch;
+  return {
+    id: "ollama",
+    kind: options.kind ?? "local",
+    model: options.model,
+    async embed(texts, signal) {
+      if (!texts.length) return [];
+      const res = await f(`${options.baseUrl}/api/embed`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model: options.model, input: texts }),
+        ...(signal ? { signal } : {}),
+      });
+      if (!res.ok) throw await failure(res, "Ollama embedding");
+      const data = (await res.json()) as { embeddings?: number[][] };
+      if (data.embeddings?.length !== texts.length) throw new Error("Ollama embedding: wrong number of vectors");
+      return data.embeddings;
+    },
+  };
+}
+
+/** Any server speaking the OpenAI embeddings API (`/v1/embeddings`): llama.cpp, vLLM, LM Studio, or a cloud API. */
+export function openAiCompatibleEmbedder(options: {
+  id?: string;
+  baseUrl: string;
+  model: string;
+  apiKey?: string;
+  kind: "local" | "cloud";
+  fetch?: Fetch;
+}): Embedder {
+  const f = options.fetch ?? fetch;
+  const id = options.id ?? "openai-compatible";
+  return {
+    id,
+    kind: options.kind,
+    model: options.model,
+    async embed(texts, signal) {
+      if (!texts.length) return [];
+      const res = await f(`${options.baseUrl}/v1/embeddings`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...(options.apiKey ? { authorization: `Bearer ${options.apiKey}` } : {}) },
+        body: JSON.stringify({ model: options.model, input: texts }),
+        ...(signal ? { signal } : {}),
+      });
+      if (!res.ok) throw await failure(res, `${id} embedding`);
+      const data = (await res.json()) as { data?: { index: number; embedding: number[] }[] };
+      const out = [...(data.data ?? [])].sort((a, b) => a.index - b.index).map((d) => d.embedding);
+      if (out.length !== texts.length) throw new Error(`${id} embedding: wrong number of vectors`);
+      return out;
+    },
+  };
+}
+
+/**
+ * Vectors without a model, for tests and demos: each word (accents and case
+ * folded, cut to five letters) lands in a slot by its hash, so texts sharing
+ * words point the same way. `synonyms` are groups of words that count as the
+ * same word ("recall", "přivolání"), standing in for what a real model knows.
+ */
+export function fakeEmbedder(options: { dimensions?: number; synonyms?: readonly (readonly string[])[] } = {}): Embedder {
+  const size = options.dimensions ?? 256;
+  const fold = (w: string) =>
+    w
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/\p{Diacritic}/gu, "")
+      .slice(0, 5);
+  const same = new Map<string, string>();
+  for (const group of options.synonyms ?? []) for (const w of group) same.set(fold(w), fold(group[0]!));
+  const slot = (w: string) => {
+    let h = 2166136261;
+    for (let i = 0; i < w.length; i++) h = Math.imul(h ^ w.charCodeAt(i), 16777619);
+    return (h >>> 0) % size;
+  };
+  return {
+    id: "fake",
+    kind: "local",
+    model: `fake-${size}`,
+    async embed(texts) {
+      return texts.map((text) => {
+        const v = new Array<number>(size).fill(0);
+        for (const word of text.match(/[\p{L}\p{N}]{3,}/gu) ?? []) {
+          const w = fold(word);
+          v[slot(same.get(w) ?? w)]! += 1;
+        }
+        const norm = Math.hypot(...v) || 1;
+        return v.map((x) => x / norm);
+      });
+    },
+  };
+}
+
 // --- Prompts -------------------------------------------------------------------
 
 const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/g;

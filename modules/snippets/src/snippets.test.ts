@@ -251,3 +251,90 @@ describe("private pages", () => {
     expect((await snippets.queries.list(as(3, 1), {})).map((s) => s.title.en)).toContain("Solo child");
   });
 });
+
+describe("search by meaning", () => {
+  // A stand-in model: words of one meaning (in either language) share a slot.
+  const MEANINGS = [
+    ["recall", "přivolání", "přivolat", "come"],
+    ["leash", "šňůra", "šňůře", "lead"],
+    ["price", "ceník", "cost", "kolik"],
+  ];
+  const fold = (w: string) =>
+    w
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/\p{Diacritic}/gu, "");
+  const slotOf = (w: string) => {
+    const i = MEANINGS.findIndex((m) => m.some((x) => fold(x) === fold(w)));
+    return i >= 0 ? i : 3 + ([...fold(w)].reduce((h, c) => h * 31 + c.charCodeAt(0), 7) % 61);
+  };
+  function model(options: { failing?: () => boolean } = {}) {
+    const calls: number[] = [];
+    return {
+      calls,
+      embedder: {
+        model: "test-64",
+        async embed(texts: readonly string[]) {
+          if (options.failing?.()) throw new Error("model away");
+          calls.push(texts.length);
+          return texts.map((t) => {
+            const v = new Array<number>(64).fill(0);
+            // Words that carry a meaning weigh most, as in a real model.
+            for (const w of t.match(/[\p{L}]{3,}/gu) ?? []) v[slotOf(w)]! += slotOf(w) < 3 ? 1 : 0.2;
+            return v;
+          });
+        },
+      },
+    };
+  }
+
+  it("finds a page that says it in other words or another language, and keeps the vectors", async () => {
+    const m = model();
+    const t = createTestHost([createSnippetsServer({ embedder: m.embedder })], { authorize: authorize as never });
+    const snippets = t.host.client(snippetsContract);
+    const recall = await snippets.commands.create(t.as(2, 1), { title: { cs: "Přivolání" }, body: { cs: "Pes přiběhne, když ho zavoláte jménem." } });
+    await snippets.commands.create(t.as(2, 1), { title: { cs: "Ceník" }, body: { cs: "Lekce stojí 500 Kč." } });
+
+    // By words, an English question shares nothing with the Czech page.
+    const plain = createTestHost([createSnippetsServer({})], { authorize: authorize as never });
+    await plain.host
+      .client(snippetsContract)
+      .commands.create(plain.as(2, 1), { title: { cs: "Přivolání" }, body: { cs: "Pes přiběhne, když ho zavoláte jménem." } });
+    expect(await plain.host.client(snippetsContract).queries.knowledge(plain.as(3, 1), { query: "How do I teach a recall?", language: "cs" })).toEqual([]);
+
+    const found = await snippets.queries.knowledge(t.as(3, 1), { query: "How do I teach a recall?", language: "cs" });
+    expect(found.map((p) => p.title)).toEqual(["Přivolání"]);
+    expect(m.calls).toEqual([3]); // the question and both pages' sections
+    expect(t.sqlite.prepare("SELECT count(*) AS n FROM snippets_embedding").get()).toEqual({ n: 2 });
+
+    // Next time only the question is embedded; an exact word still counts.
+    expect((await snippets.queries.knowledge(t.as(3, 1), { query: "Kolik stojí lekce?", language: "cs" }))[0]!.title).toBe("Ceník");
+    expect(m.calls).toEqual([3, 1]);
+
+    // A changed page is embedded again.
+    await snippets.commands.update(t.as(2, 1), { id: recall.id, title: { cs: "Přivolání" }, body: { cs: "Na dlouhé šňůře pes přiběhne." } });
+    expect(t.sqlite.prepare("SELECT count(*) AS n FROM snippets_embedding WHERE snippet_id = ?").get(recall.id)).toEqual({ n: 0 });
+    expect((await snippets.queries.knowledge(t.as(3, 1), { query: "come on a long lead", language: "cs" }))[0]!.title).toBe("Přivolání");
+    expect(m.calls).toEqual([3, 1, 2]);
+  });
+
+  it("searches by words while the model is away, and embeds the rest after a search", async () => {
+    let away = true;
+    const m = model({ failing: () => away });
+    const t = createTestHost([createSnippetsServer({ embedder: m.embedder, embedBatch: 1 })], { authorize: authorize as never });
+    const snippets = t.host.client(snippetsContract);
+    await snippets.commands.create(t.as(2, 1), { title: { cs: "Přivolání" }, body: { cs: "Přivolání na šňůře." } });
+    await snippets.commands.create(t.as(2, 1), { title: { cs: "Ceník" }, body: { cs: "Lekce stojí 500 Kč." } });
+    await snippets.commands.create(t.as(2, 1), { title: { cs: "Rozvrh" }, body: { cs: "Pondělí a středa." } });
+    expect((await snippets.queries.knowledge(t.as(3, 1), { query: "přivolání", language: "cs" })).map((p) => p.title)).toEqual(["Přivolání"]);
+    expect(await snippets.queries.knowledge(t.as(3, 1), { query: "recall", language: "cs" })).toEqual([]);
+
+    away = false;
+    expect((await snippets.queries.knowledge(t.as(3, 1), { query: "recall", language: "cs" })).length).toBeLessThanOrEqual(1);
+    // One section was embedded with the question; the other two follow, one at a time.
+    await new Promise((r) => setTimeout(r, 20));
+    expect(m.calls).toEqual([2, 1, 1]);
+    expect(t.sqlite.prepare("SELECT count(*) AS n FROM snippets_embedding").get()).toEqual({ n: 3 });
+    expect((await snippets.queries.knowledge(t.as(3, 1), { query: "recall", language: "cs" })).map((p) => p.title)).toEqual(["Přivolání"]);
+  });
+});

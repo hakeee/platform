@@ -2,15 +2,16 @@ import { OperationError, type Client } from "@hakeee/module-host";
 import { defineServerModule, type Caller } from "@hakeee/module-host/server";
 import { iso, json, refOf, resolveOptions, type ModuleOptions } from "@hakeee/module-kit";
 import { defineAutomation, type Label } from "@hakeee/module-kit/automation";
-import { rankPassages, type ContextItem } from "@hakeee/module-kit/knowledge";
+import { embeddingText, rankHybrid, rankPassages, type ContextItem } from "@hakeee/module-kit/knowledge";
 import { defineRecords, matchesQuery } from "@hakeee/module-kit/records";
 import { and, eq, inArray, isNull, ne, or } from "drizzle-orm";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { blocksToText, textToBlocks, type Block } from "./blocks.js";
 import { snippetsContract, type Snippet } from "./contract.js";
 import * as schema from "./schema.js";
 
-const { snippetsSnippet, snippetsFavorite } = schema;
+const { snippetsSnippet, snippetsFavorite, snippetsEmbedding } = schema;
 type Row = typeof snippetsSnippet.$inferSelect;
 type Text = Record<string, string>;
 type Content = Record<string, Block[]>;
@@ -43,8 +44,36 @@ function sectionsOf(blocks: readonly Block[], titleOf: (id: number) => string | 
   return out.map((s) => ({ heading: s.heading, text: blocksToText(s.blocks, titleOf) })).filter((s) => s.text.trim() || s.heading);
 }
 
-export function createSnippetsServer(options: ModuleOptions = {}) {
+/** What makes vectors for search by meaning: `@hakeee/ai`'s `ollamaEmbedder` and the like fit. */
+export interface SnippetsEmbedder {
+  /** Names the vectors: those from another model are made again. */
+  readonly model: string;
+  embed(texts: readonly string[], signal?: AbortSignal): Promise<number[][]>;
+}
+
+export interface SnippetsOptions extends ModuleOptions {
+  /**
+   * Search pages by meaning as well as by words: each section's vector, made
+   * once per text and model and kept, is compared with the question's, and
+   * the two orders are merged (`rankHybrid`). Without it, or while the model
+   * doesn't answer, the search is by words. Page text goes to the model:
+   * prefer a local one.
+   */
+  embedder?: SnippetsEmbedder;
+  /** How long a search waits for the model. Default 8 s. */
+  embedTimeoutMs?: number;
+  /** Sections embedded while a search waits; the rest are made right after. Default 32. */
+  embedBatch?: number;
+}
+
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+const toBlob = (v: readonly number[]) => Buffer.from(new Float32Array(v).buffer);
+const fromBlob = (b: Buffer) => Array.from(new Float32Array(b.buffer, b.byteOffset, b.byteLength / 4));
+
+export function createSnippetsServer(options: SnippetsOptions = {}) {
   const { orgOf, now } = resolveOptions(options);
+  const embedder = options.embedder;
+  const embedBatch = options.embedBatch ?? 32;
   return defineServerModule({
     contract: snippetsContract,
     schema,
@@ -194,6 +223,82 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
         },
       });
 
+      // --- search by meaning ---------------------------------------------------------
+
+      type Embeddable = { title: string; heading: string | null; text: string; page: Row };
+      /** Stored vectors of these pages' sections by the embedder's model, by text hash. */
+      const storedVectors = (pageIds: readonly number[]) => {
+        const out = new Map<string, number[]>();
+        for (let i = 0; i < pageIds.length; i += 500)
+          for (const r of db
+            .select()
+            .from(snippetsEmbedding)
+            .where(and(eq(snippetsEmbedding.model, embedder!.model), inArray(snippetsEmbedding.snippetId, pageIds.slice(i, i + 500))))
+            .all())
+            out.set(`${r.snippetId}:${r.hash}`, fromBlob(r.vector));
+        return out;
+      };
+      const keep = (items: readonly { page: Row; hash: string }[], vectors: readonly number[][]) => {
+        items.forEach(({ page, hash }, i) => {
+          // The page may have changed or gone while the model worked: its vectors would be stale.
+          const current = db.select({ updatedAt: snippetsSnippet.updatedAt }).from(snippetsSnippet).where(eq(snippetsSnippet.id, page.id)).get();
+          if (!current || current.updatedAt !== page.updatedAt || !vectors[i]) return;
+          db.insert(snippetsEmbedding)
+            .values({ orgId: page.orgId, snippetId: page.id, model: embedder!.model, hash, vector: toBlob(vectors[i]!) })
+            .onConflictDoNothing()
+            .run();
+        });
+      };
+      /** Embeds what's missing in batches, after the request that found it. */
+      let filling = Promise.resolve();
+      const fillLater = (items: readonly { page: Row; hash: string; text: string }[]) => {
+        if (!items.length) return;
+        filling = filling.then(async () => {
+          for (let i = 0; i < items.length; i += embedBatch) {
+            const batch = items.slice(i, i + embedBatch);
+            try {
+              keep(
+                batch,
+                await embedder!.embed(
+                  batch.map((x) => x.text),
+                  AbortSignal.timeout(60_000),
+                ),
+              );
+            } catch {
+              return; // The model is away; the next search tries again.
+            }
+          }
+        });
+      };
+      /**
+       * The question's vector and each passage's (stored, or made now for up
+       * to `embedBatch` missing ones; the rest are made right after), or
+       * undefined when the model doesn't answer in time.
+       */
+      const vectorsFor = async (query: string, passages: readonly Embeddable[]) => {
+        const keyed = passages.map((p) => {
+          const text = embeddingText(p);
+          return { page: p.page, text, hash: sha256(text) };
+        });
+        const stored = storedVectors([...new Set(passages.map((p) => p.page.id))]);
+        const missing = [...new Map(keyed.filter((k) => !stored.has(`${k.page.id}:${k.hash}`)).map((k) => [`${k.page.id}:${k.hash}`, k])).values()];
+        const first = missing.slice(0, embedBatch);
+        let made: number[][];
+        try {
+          made = await embedder!.embed([query, ...first.map((k) => k.text)], AbortSignal.timeout(options.embedTimeoutMs ?? 8000));
+        } catch {
+          return undefined;
+        }
+        const [queryVector, ...fresh] = made;
+        if (!queryVector) return undefined;
+        keep(first, fresh);
+        first.forEach((k, i) => fresh[i] && stored.set(`${k.page.id}:${k.hash}`, fresh[i]!));
+        fillLater(missing.slice(embedBatch));
+        return { queryVector, vectors: keyed.map((k) => stored.get(`${k.page.id}:${k.hash}`)) };
+      };
+      /** A changed page's vectors go; its sections are embedded again when next searched. */
+      const forget = (id: number) => db.delete(snippetsEmbedding).where(eq(snippetsEmbedding.snippetId, id)).run();
+
       /** Page titles (in `language` when they have it), to write `[[page:id]]` links out as text. */
       const titles = (rows: readonly Row[], language?: string) => {
         const byId = new Map(rows.map((r) => [r.id, json<Text>(r.title, {})]));
@@ -321,7 +426,7 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
                 };
               });
           },
-          knowledge: (call, { query, language, limit, tags, refs }) => {
+          knowledge: async (call, { query, language, limit, tags, refs }) => {
             const rows = visibleRows(call).filter((r) => !r.archived);
             const wanted = refs && new Set(refs);
             const passages = rows
@@ -337,11 +442,15 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
                   heading: s.heading,
                   text: s.text,
                   link: { module: "snippets", page: "page", params: { id: r.id } },
+                  page: r,
                 }));
               });
+            const out = ({ page: _page, ...p }: (typeof passages)[number] & { score: number }) => p;
             // Pages picked by hand come whole, in order, when there's nothing to search for.
-            if (wanted && !query.trim()) return passages.slice(0, limit ?? 6).map((p) => ({ ...p, score: 0 }));
-            return rankPassages(query, passages, limit ?? 6);
+            if (wanted && !query.trim()) return passages.slice(0, limit ?? 6).map((p) => out({ ...p, score: 0 }));
+            if (!embedder || !query.trim()) return rankPassages(query, passages, limit ?? 6).map(out);
+            const vectors = await vectorsFor(query, passages);
+            return (vectors ? rankHybrid(query, passages, { ...vectors, limit: limit ?? 6 }) : rankPassages(query, passages, limit ?? 6)).map(out);
           },
         },
         commands: {
@@ -396,6 +505,7 @@ export function createSnippetsServer(options: ModuleOptions = {}) {
               })
               .where(eq(snippetsSnippet.id, id))
               .run();
+            if (title || content || body) forget(id);
             await changed(call);
             await announce(call, "updated", db.select().from(snippetsSnippet).where(eq(snippetsSnippet.id, id)).get()!);
             return dtoOf(call, id);
