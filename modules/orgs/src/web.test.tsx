@@ -28,8 +28,8 @@ const access = (caller: { userId: number }, action: string) => caller.userId ===
 
 afterEach(unmountWeb);
 
-function setup(userId: number, path: string) {
-  const t = createTestHost([createOrgsServer()], { authorize: (async (caller: { userId: number }, action: string) => access(caller, action)) as never });
+function setup(userId: number, path: string, options: Parameters<typeof createOrgsServer>[0] = {}) {
+  const t = createTestHost([createOrgsServer(options)], { authorize: (async (caller: { userId: number }, action: string) => access(caller, action)) as never });
   for (const [id, name] of [
     [1, "Hana"],
     [2, "Jan"],
@@ -130,6 +130,45 @@ describe("orgs pages", () => {
     expect(text()).not.toContain("Údaje");
     expect(text()).not.toContain("Přidat pobočku");
     expect(document.querySelectorAll("button")).toHaveLength(0);
+  });
+});
+
+describe("membership attributes", () => {
+  it("shows a member's declared attributes and edits them with their kinds, asking for the required ones", async () => {
+    const { orgs, as, mount } = setup(1, "/orgs/1", {
+      attributes: [
+        { key: "contract", label: { en: "Contract", cs: "Smlouva" }, kind: "choice", choices: ["HPP", "DPP"], required: true },
+        { key: "hours", label: { en: "Hours a week", cs: "Hodin týdně" }, kind: "number" },
+        { key: "first_aid", label: { en: "First aid", cs: "První pomoc" }, kind: "yesNo" },
+      ],
+    });
+    const org = await orgs.commands.create(as(1), { slug: "a", name: "A s.r.o." });
+    await orgs.commands.saveMember(as(1), { orgId: org.id, userId: 1 });
+    await orgs.commands.saveMember(as(1), { orgId: org.id, userId: 2, attributes: { contract: "HPP", badge: "B-17" } });
+    mount();
+    await until(() => expect(member(2).querySelector('[data-attribute="contract"]')!.textContent).toBe("Smlouva: HPP"));
+
+    await click(button("Upravit", member(1)));
+    await submit(byLabel("Od", member(1)));
+    await until(() => expect(member(1).textContent).toContain("Vyplňte prosím."));
+
+    await click(button("Upravit", member(2)));
+    await act(async () => {
+      const select = byLabel<HTMLSelectElement>("Smlouva(povinné)", member(2));
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(select, "DPP");
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await type(byLabel("Hodin týdně", member(2)), "20");
+    await click(byLabel("Ano", member(2)));
+    await submit(byLabel("Od", member(2)));
+    await until(() => expect(member(2).textContent).toContain("Hodin týdně: 20"));
+    expect(member(2).textContent).toContain("První pomoc: Ano");
+    expect((await orgs.queries.membership(as(1), { orgId: org.id, userId: 2 }))!.attributes).toEqual({
+      badge: "B-17",
+      contract: "DPP",
+      hours: 20,
+      first_aid: true,
+    });
   });
 });
 

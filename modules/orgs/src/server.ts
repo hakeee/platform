@@ -1,19 +1,67 @@
 import { OperationError } from "@hakeee/module-host";
 import { defineServerModule, type Caller } from "@hakeee/module-host/server";
 import { defaultOrgOf as orgOf, json, parseRef } from "@hakeee/module-kit";
-import { defineAutomation, type Label } from "@hakeee/module-kit/automation";
+import { defineAutomation, say, type FieldSpec, type Label } from "@hakeee/module-kit/automation";
+import { checkAnswers } from "@hakeee/module-kit/forms";
 import { defineRecords, matchesQuery } from "@hakeee/module-kit/records";
 import { and, eq, inArray } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
-import { orgsContract, type Division, type Member, type Org } from "./contract.js";
+import { orgsContract, type AttributeField, type Division, type Member, type Org } from "./contract.js";
 import * as schema from "./schema.js";
 
 const { orgsOrg, orgsDivision, orgsMember, orgsMemberDivision } = schema;
 
 const activeOn = (m: Pick<Member, "activeFrom" | "activeTo">, date: string) => (!m.activeFrom || m.activeFrom <= date) && (!m.activeTo || m.activeTo >= date);
 
-export function createOrgsServer(options: { now?: () => number } = {}) {
+/** A field the app keeps on each membership (a contract type, a cost centre), edited on the org page and checked on save. */
+export interface MemberAttribute {
+  /** The key in `attributes`: lowercase letters, digits and `_`. */
+  key: string;
+  label: Label;
+  kind: AttributeField["kind"];
+  /** The org page asks for it whenever a membership's attributes are saved. */
+  required?: boolean;
+  /** For `choice`: the values, stored and shown as they are. */
+  choices?: readonly string[];
+  help?: Label;
+}
+
+export interface OrgsOptions {
+  now?: () => number;
+  /** The membership attributes the app declares; others it sets itself are kept as given. */
+  attributes?: readonly MemberAttribute[];
+}
+
+export function createOrgsServer(options: OrgsOptions = {}) {
   const now = options.now ?? Date.now;
+  const specs = options.attributes ?? [];
+  for (const a of specs) if (a.kind === "choice" && !a.choices?.length) throw new Error(`orgs: the attribute "${a.key}" needs choices`);
+  /** The declared attributes as form fields in `language`. */
+  const attributeFields = (language: string): AttributeField[] =>
+    specs.map((a) => ({
+      key: a.key,
+      label: say(a.label, language),
+      kind: a.kind,
+      ...(a.required ? { required: true } : {}),
+      ...(a.choices ? { choices: [...a.choices] } : {}),
+      ...(a.help ? { help: say(a.help, language) } : {}),
+    }));
+  /** Declared attributes checked against their kind (400 naming those that aren't right); the others kept as given. */
+  const checkAttributes = (given: Member["attributes"]): Member["attributes"] => {
+    if (!specs.length) return given;
+    const { answers, problems } = checkAnswers(attributeFields("en"), given);
+    if (problems.length) throw new OperationError(400, `attributes not filled in right: ${problems.map((p) => p.key).join(", ")}`);
+    const declared = new Set(specs.map((a) => a.key));
+    return { ...Object.fromEntries(Object.entries(given).filter(([k]) => !declared.has(k))), ...(answers as Member["attributes"]) };
+  };
+  const attributeKinds = { number: "number", yesNo: "boolean", choice: "choice" } as const;
+  /** Rules may test the declared attributes of who joined or left. */
+  const attributeTriggerFields: FieldSpec<Caller>[] = specs.map((a) => ({
+    path: `attributes.${a.key}`,
+    label: a.label,
+    ...(a.kind in attributeKinds ? { kind: attributeKinds[a.kind as keyof typeof attributeKinds] } : {}),
+    ...(a.choices ? { choices: a.choices.map((c) => ({ value: c, label: c })) } : {}),
+  }));
   return defineServerModule({
     contract: orgsContract,
     schema,
@@ -93,12 +141,13 @@ export function createOrgsServer(options: { now?: () => number } = {}) {
         if (!memberOf(orgId, call.userId) && !(await manager(call))) throw new OperationError(404, "no such org");
       };
       const changed = (call: Caller, orgId: number) => ctx.emit(call, "changed", { orgId });
-      const facts = (call: Caller, m: { orgId: number; userId: number; divisionIds: number[]; activeFrom: string | null; activeTo: string | null }) => ({
+      const facts = (call: Caller, m: Member) => ({
         orgId: m.orgId,
         userId: m.userId,
         divisionIds: m.divisionIds,
         activeFrom: m.activeFrom,
         activeTo: m.activeTo,
+        attributes: m.attributes,
         by: call.userId,
         at: now(),
       });
@@ -109,6 +158,7 @@ export function createOrgsServer(options: { now?: () => number } = {}) {
         { path: "activeFrom", label: L("Active from", "Platí od") },
         { path: "activeTo", label: L("Active until", "Platí do") },
         { path: "by", label: L("Changed by", "Změnil(a)"), kind: "person" as const },
+        ...attributeTriggerFields,
       ];
       const automation = defineAutomation<Caller>({
         contract: orgsContract,
@@ -201,7 +251,12 @@ export function createOrgsServer(options: { now?: () => number } = {}) {
                     [cs ? "divize" : "divisions"]: divisions.map((d) => d.name[language] ?? Object.values(d.name)[0] ?? "").join(", ") || null,
                     [cs ? "od" : "from"]: m.activeFrom,
                     [cs ? "do" : "until"]: m.activeTo,
-                    ...Object.fromEntries(Object.entries(m.attributes).map(([k, v]) => [k, typeof v === "boolean" ? String(v) : v])),
+                    ...Object.fromEntries(
+                      Object.entries(m.attributes).map(([k, v]) => {
+                        const spec = specs.find((a) => a.key === k);
+                        return [spec ? say(spec.label, language) : k, typeof v === "boolean" ? (v ? (cs ? "ano" : "yes") : cs ? "ne" : "no") : v];
+                      }),
+                    ),
                   },
                   text: "",
                   link: null,
@@ -226,6 +281,7 @@ export function createOrgsServer(options: { now?: () => number } = {}) {
             }
             return items;
           },
+          attributeFields: (_call, { language }) => attributeFields(language),
           membership: (_call, { orgId, userId, activeOn: date }) => {
             const m = memberOf(orgId, userId);
             return m && (!date || activeOn(m, date)) ? m : null;
@@ -299,7 +355,7 @@ export function createOrgsServer(options: { now?: () => number } = {}) {
             if (activeFrom && activeTo && activeTo < activeFrom) throw new OperationError(400, "the membership ends before it starts");
             const existing = memberOf(orgId, userId);
             const values = {
-              ...(attributes ? { attributes: JSON.stringify(attributes) } : {}),
+              ...(attributes ? { attributes: JSON.stringify(checkAttributes(attributes)) } : {}),
               ...(activeFrom === undefined ? {} : { activeFrom }),
               ...(activeTo === undefined ? {} : { activeTo }),
             };

@@ -52,9 +52,14 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
   const seminars = await orgs.commands.saveDivision(as(1), { orgId: praha.id, name: { en: "Seminars", cs: "Semináře" } });
   await orgs.commands.saveMember(as(1), { orgId: praha.id, userId: 1 });
   await orgs.commands.saveMember(as(1), { orgId: brno.id, userId: 1 });
-  await orgs.commands.saveMember(as(1), { orgId: praha.id, userId: 2, attributes: { contract: "employee" }, divisionIds: [training.id, seminars.id] });
+  await orgs.commands.saveMember(as(1), {
+    orgId: praha.id,
+    userId: 2,
+    attributes: { contract: "HPP", hours: 40, first_aid: true, review: day(60) },
+    divisionIds: [training.id, seminars.id],
+  });
   await orgs.commands.saveMember(as(1), { orgId: praha.id, userId: 3, divisionIds: [training.id], activeFrom: day(-400) });
-  await orgs.commands.saveMember(as(1), { orgId: praha.id, userId: 4, attributes: { contract: "external" }, activeTo: day(180) });
+  await orgs.commands.saveMember(as(1), { orgId: praha.id, userId: 4, attributes: { contract: "OSVČ", hours: 8 }, activeTo: day(180) });
   await orgs.commands.saveMember(as(1), { orgId: brno.id, userId: 5 });
 
   const iam = host.client(iamContract);

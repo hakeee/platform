@@ -101,3 +101,52 @@ describe("membership events", () => {
     expect(heard).toEqual([`added 2 to ${a.id}`, `removed 2 from ${a.id}`]);
   });
 });
+
+describe("typed membership attributes", () => {
+  const attributes = [
+    { key: "contract", label: { en: "Contract", cs: "Smlouva" }, kind: "choice" as const, choices: ["HPP", "DPP", "OSVČ"], required: true },
+    { key: "hours", label: { en: "Hours a week", cs: "Hodin týdně" }, kind: "number" as const },
+    { key: "first_aid", label: { en: "First aid course", cs: "Kurz první pomoci" }, kind: "yesNo" as const },
+    { key: "until", label: "Until", kind: "date" as const },
+  ];
+
+  it("checks declared attributes on save, keeps the app's others, and offers them as fields", async () => {
+    const t = createTestHost([createOrgsServer({ attributes })], { authorize: authorize as never });
+    const orgs = t.host.client(orgsContract);
+    const a = await orgs.commands.create(t.as(1), { slug: "a", name: "A" });
+    expect(await orgs.queries.attributeFields(t.as(2), { language: "cs" })).toEqual([
+      { key: "contract", label: "Smlouva", kind: "choice", required: true, choices: ["HPP", "DPP", "OSVČ"] },
+      { key: "hours", label: "Hodin týdně", kind: "number" },
+      { key: "first_aid", label: "Kurz první pomoci", kind: "yesNo" },
+      { key: "until", label: "Until", kind: "date" },
+    ]);
+
+    // Adding someone without attributes is fine; saving attributes needs the required ones, of their kind.
+    await orgs.commands.saveMember(t.as(1), { orgId: a.id, userId: 2 });
+    await expect(orgs.commands.saveMember(t.as(1), { orgId: a.id, userId: 2, attributes: { hours: 20 } })).rejects.toThrow(/contract/);
+    await expect(orgs.commands.saveMember(t.as(1), { orgId: a.id, userId: 2, attributes: { contract: "Other" } })).rejects.toThrow(/contract/);
+    await expect(orgs.commands.saveMember(t.as(1), { orgId: a.id, userId: 2, attributes: { contract: "DPP", until: "soon" } })).rejects.toThrow(/until/);
+    const saved = await orgs.commands.saveMember(t.as(1), {
+      orgId: a.id,
+      userId: 2,
+      attributes: { contract: "DPP", hours: "12,5", first_aid: true, until: null, badge: "B-17" },
+    });
+    expect(saved.attributes).toEqual({ badge: "B-17", contract: "DPP", hours: 12.5, first_aid: true });
+
+    const [member] = await orgs.queries.context(t.as(2, a.id), { refs: ["user:2"], language: "cs" });
+    expect(member!.facts).toMatchObject({ Smlouva: "DPP", "Hodin týdně": 12.5, "Kurz první pomoci": "ano", badge: "B-17" });
+  });
+
+  it("lets rules test who joined by their attributes", async () => {
+    const t = createTestHost([createOrgsServer({ attributes })], { authorize: authorize as never });
+    const orgs = t.host.client(orgsContract);
+    const [added] = (await orgs.queries.automation(t.as(1), { language: "en" })).triggers;
+    expect(added!.fields.filter((f) => f.path.startsWith("attributes."))).toEqual([
+      { path: "attributes.contract", label: "Contract", kind: "choice", choices: ["HPP", "DPP", "OSVČ"].map((c) => ({ value: c, label: c })) },
+      { path: "attributes.hours", label: "Hours a week", kind: "number" },
+      { path: "attributes.first_aid", label: "First aid course", kind: "boolean" },
+      { path: "attributes.until", label: "Until" },
+    ]);
+    expect(() => createOrgsServer({ attributes: [{ key: "x", label: "X", kind: "choice" }] })).toThrow(/needs choices/);
+  });
+});

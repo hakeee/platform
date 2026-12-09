@@ -233,7 +233,15 @@ const push = createPushServer({
 const host = createServerHost({
   modules: [
     iam.module,
-    createOrgsServer(),
+    // Typed membership attributes: the org page edits them, rules test them ("someone joins on a DPP").
+    createOrgsServer({
+      attributes: [
+        { key: "contract", label: { en: "Contract", cs: "Smlouva" }, kind: "choice", choices: ["HPP", "DPP", "DPČ", "OSVČ"], required: true },
+        { key: "hours", label: { en: "Hours a week", cs: "Hodin týdně" }, kind: "number" },
+        { key: "first_aid", label: { en: "First aid course", cs: "Kurz první pomoci" }, kind: "yesNo" },
+        { key: "review", label: { en: "Next review", cs: "Příští hodnocení" }, kind: "date" },
+      ],
+    }),
     createSnippetsServer(),
     clientsServer,
     createNotesServer({ access: anyClient }),

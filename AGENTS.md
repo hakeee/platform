@@ -47,7 +47,8 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   each with a web part (./web); pages and the components other modules show:
   every module is a context source for the ai module and an automation source for rules (calendar has only subscriptions: dates on
   the app's own records, a lesson or a renewal, are the app's date triggers, `createRulesServer({ triggers: { x: { kind: "date", due } } })`);
-  orgs (orgs pages, OrgSwitcher), bookings (resources with capacity and opening hours, bookings about any record,
+  orgs (orgs pages, OrgSwitcher; membership attributes the app declares, `createOrgsServer({ attributes })`, typed as form
+  fields, checked on save, edited on the org page and offered to rules as `attributes.<key>`), bookings (resources with capacity and opening hours, bookings about any record,
   weekly repeats, a waitlist confirmed when a place frees up, people's clashes; the week calendar, RecordBookings,
   MyBookings; a portal source), forms (forms people build, versioned; filled in by staff about a record or by the
   client in the portal when asked; typed signatures and a SHA-256 per submission; RecordForms), activity (comments with
@@ -166,7 +167,7 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
 
 ## Not done yet
 
-- Web parts: every module has one. Gaps: membership attributes (orgs) are plain text fields; rule conditions pick values from a field's `choices`, people
+- Web parts: every module has one. Gaps: rule conditions pick values from a field's `choices`, people
   or yes/no (other fields are typed text), and RecordRules finds rules that name a record (`client:4`, or `project: "4"`), not ones that act on every record of a kind. Calendar links need
   `createWebHost({ publicUrl })`. Every module now peers on module-host `^0.3.0`, so they release after it.
 - Knowledge base: word search only (BM25 on five-letter stems). Embeddings from a local model (Ollama) would add

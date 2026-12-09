@@ -391,6 +391,74 @@
         }
       }
     },
+    "attributeFields": {
+      "kind": "query",
+      "path": "/orgs/rpc/attributeFields",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "language"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,39}$"
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "text",
+                "number",
+                "date",
+                "choice",
+                "yesNo"
+              ]
+            },
+            "required": {
+              "type": "boolean"
+            },
+            "choices": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              }
+            },
+            "help": {
+              "type": "string",
+              "maxLength": 5000
+            }
+          },
+          "required": [
+            "key",
+            "label",
+            "kind"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
     "membership": {
       "kind": "query",
       "path": "/orgs/rpc/membership",
@@ -1490,6 +1558,30 @@
               "null"
             ]
           },
+          "attributes": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
           "by": {
             "type": "number"
           },
@@ -1503,6 +1595,7 @@
           "divisionIds",
           "activeFrom",
           "activeTo",
+          "attributes",
           "by",
           "at"
         ]
@@ -1538,6 +1631,30 @@
               "null"
             ]
           },
+          "attributes": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
           "by": {
             "type": "number"
           },
@@ -1551,6 +1668,7 @@
           "divisionIds",
           "activeFrom",
           "activeTo",
+          "attributes",
           "by",
           "at"
         ]

@@ -55,6 +55,12 @@ export const orgsStrings = defineCatalog(
     "error.forbidden": "You can't change this organization.",
     "error.notFound": "This organization is gone or you can't see it.",
     "error.other": "Something went wrong. Try again.",
+    "form.required": "required",
+    "form.choose": "Choose…",
+    "form.yes": "Yes",
+    "form.no": "No",
+    "form.missing": "Fill this in.",
+    "form.invalid": "This isn't a valid value.",
   },
   {
     cs: {
@@ -109,6 +115,12 @@ export const orgsStrings = defineCatalog(
       "error.forbidden": "Tuto organizaci měnit nemůžete.",
       "error.notFound": "Organizace už neexistuje, nebo ji nevidíte.",
       "error.other": "Něco se pokazilo. Zkuste to znovu.",
+      "form.required": "povinné",
+      "form.choose": "Vyberte…",
+      "form.yes": "Ano",
+      "form.no": "Ne",
+      "form.missing": "Vyplňte prosím.",
+      "form.invalid": "Tato hodnota není platná.",
     },
   },
 );

@@ -8,14 +8,16 @@
  * <mod.Component of={orgsContract.components.OrgSwitcher} current={orgId} onSwitch={setOrgId} />
  * ```
  *
- * Membership attributes are the app's own fields, so the app edits them.
+ * Each member's attributes the app declares (`createOrgsServer({ attributes })`)
+ * are shown and edited with their membership.
  */
 import { formatDate, languages as languageInfo, pick } from "@hakeee/i18n";
 import { useLanguage, useLanguageSettings } from "@hakeee/i18n/react";
 import { Link, ModuleRpcError, PersonName, useCan, useMe, usePeople, usePersonName, webModule, type PageProps } from "@hakeee/module-host/web";
-import { Alert, AlertDescription, Badge, Button, Checkbox, Field, Input } from "@hakeee/ui";
+import { checkAnswers } from "@hakeee/module-kit/forms";
+import { Alert, AlertDescription, Badge, Button, Checkbox, Field, FormFields, Input, type FormValues } from "@hakeee/ui";
 import { useState, type ReactNode, type SubmitEvent } from "react";
-import { orgsContract, type Division, type Member, type Org, type OrgSwitcherProps } from "./contract.js";
+import { orgsContract, type AttributeField, type Division, type Member, type Org, type OrgSwitcherProps } from "./contract.js";
 import { orgsStrings } from "./strings.js";
 
 export { orgsStrings } from "./strings.js";
@@ -72,6 +74,16 @@ function useRunner() {
     }
   };
   return { run, problem };
+}
+
+const formLabels = (t: T) => ({ required: t("form.required"), choose: t("form.choose"), yes: t("form.yes"), no: t("form.no") });
+
+/** An attribute's value as the member's row shows it: dates in the language, yes/no as words. */
+function attributeText(t: T, field: AttributeField, value: Member["attributes"][string] | undefined, language: string): string {
+  if (value === undefined || value === null || value === "") return "";
+  if (typeof value === "boolean") return value ? t("form.yes") : t("form.no");
+  if (field.kind === "date" && typeof value === "string") return formatDate(value, language);
+  return String(value);
 }
 
 const selectClass = "h-10 rounded-md border border-input bg-background px-3 text-sm";
@@ -342,6 +354,8 @@ function Members({ org }: { org: Org }) {
   const t = mod.useT();
   const orgs = mod.useModule(orgsContract);
   const members = orgs.queries.members.useQuery({ orgId: org.id });
+  const language = useLanguage();
+  const fields = orgs.queries.attributeFields.useQuery({ language }).data ?? [];
   const people = usePeople();
   const mayEdit = useCan("orgs:saveMember");
   const mayRemove = useCan("orgs:removeMember");
@@ -360,7 +374,7 @@ function Members({ org }: { org: Org }) {
       ) : (
         <ul className="divide-y rounded-lg border">
           {list.map((m) => (
-            <MemberItem key={m.id} org={org} member={m} mayEdit={mayEdit} mayRemove={mayRemove} run={run} />
+            <MemberItem key={m.id} org={org} member={m} fields={fields} mayEdit={mayEdit} mayRemove={mayRemove} run={run} />
           ))}
         </ul>
       )}
@@ -396,12 +410,14 @@ function Members({ org }: { org: Org }) {
 function MemberItem({
   org,
   member,
+  fields,
   mayEdit,
   mayRemove,
   run,
 }: {
   org: Org;
   member: Member;
+  fields: readonly AttributeField[];
   mayEdit: boolean;
   mayRemove: boolean;
   run: ReturnType<typeof useRunner>["run"];
@@ -417,14 +433,37 @@ function MemberItem({
   const [divisionIds, setDivisionIds] = useState(member.divisionIds);
   const [from, setFrom] = useState(member.activeFrom ?? "");
   const [to, setTo] = useState(member.activeTo ?? "");
+  const [values, setValues] = useState<FormValues>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const startEditing = () => {
+    setValues(Object.fromEntries(Object.entries(member.attributes).filter((e): e is [string, string | number | boolean] => e[1] !== null)));
+    setErrors({});
+    setEditing(true);
+  };
   const divisionNames = member.divisionIds
     .map((id) => org.divisions.find((d) => d.id === id))
     .filter((d): d is Division => !!d)
     .map((d) => pick(d.name, language, fallbacks));
   const save = async (event: SubmitEvent) => {
     event.preventDefault();
+    let attributes: Member["attributes"] | undefined;
+    if (fields.length) {
+      const checked = checkAnswers(fields, values);
+      setErrors(Object.fromEntries(checked.problems.map((p) => [p.key, p.problem === "required" ? t("form.missing") : t("form.invalid")])));
+      if (checked.problems.length) return;
+      // The app's other attributes stay; the declared ones are as the form has them (emptied ones go).
+      const declared = new Set(fields.map((f) => f.key));
+      attributes = { ...Object.fromEntries(Object.entries(member.attributes).filter(([k]) => !declared.has(k))), ...(checked.answers as Member["attributes"]) };
+    }
     const saved = await run(() =>
-      orgs.commands.saveMember.call({ orgId: org.id, userId: member.userId, divisionIds, activeFrom: from || null, activeTo: to || null }),
+      orgs.commands.saveMember.call({
+        orgId: org.id,
+        userId: member.userId,
+        divisionIds,
+        activeFrom: from || null,
+        activeTo: to || null,
+        ...(attributes ? { attributes } : {}),
+      }),
     );
     if (saved) setEditing(false);
   };
@@ -437,6 +476,14 @@ function MemberItem({
         {member.activeFrom && <span className="text-muted-foreground">{t("since", { date: formatDate(member.activeFrom, language) })}</span>}
         {member.activeTo && <span className="text-muted-foreground">{t("until", { date: formatDate(member.activeTo, language) })}</span>}
         {!activeToday(member) && <Badge variant="outline">{t("inactive")}</Badge>}
+        {fields.map((f) => {
+          const shown = attributeText(t, f, member.attributes[f.key], language);
+          return shown ? (
+            <span key={f.key} className="text-muted-foreground" data-attribute={f.key}>
+              {f.label}: <span className="text-foreground">{shown}</span>
+            </span>
+          ) : null;
+        })}
         <span className="ml-auto flex items-center gap-1">
           {confirming ? (
             <>
@@ -451,7 +498,7 @@ function MemberItem({
           ) : (
             <>
               {mayEdit && !editing && (
-                <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
+                <Button size="sm" variant="ghost" onClick={startEditing}>
                   {t("edit")}
                 </Button>
               )}
@@ -487,6 +534,9 @@ function MemberItem({
           <Field label={t("to")}>
             <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9" />
           </Field>
+          {fields.length > 0 && (
+            <FormFields fields={fields} values={values} onChange={setValues} errors={errors} labels={formLabels(t)} className="w-full max-w-md" />
+          )}
           <Button type="submit" size="sm">
             {t("save")}
           </Button>

@@ -243,6 +243,11 @@ function schemaAt(schema: unknown, path: string): unknown {
   let s: unknown = schema;
   for (const key of path.split(".")) {
     const def = defOf(unwrap(s));
+    // A record's values all share one schema (`attributes.contract`).
+    if (def?.type === "record") {
+      s = def.valueType;
+      continue;
+    }
     if (def?.type !== "object") return undefined;
     s = (def.shape as Record<string, unknown>)[key];
     if (s === undefined) return undefined;

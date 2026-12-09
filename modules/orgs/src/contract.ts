@@ -1,6 +1,7 @@
 import { component, defineContract } from "@hakeee/module-host";
 import { automationQuery } from "@hakeee/module-kit/automation";
 import { contextQuery } from "@hakeee/module-kit/knowledge";
+import { formField } from "@hakeee/module-kit/forms";
 import { lookupQuery } from "@hakeee/module-kit/records";
 import { z } from "zod";
 
@@ -9,6 +10,12 @@ const translatedName = z.record(z.string().regex(/^[a-z]{2,3}$/), z.string().tri
 /** App-defined fields on a membership (contract type, cost centre…): plain values only. */
 const attributes = z.record(z.string().max(40), z.union([z.string().max(200), z.number(), z.boolean(), z.null()]));
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+/** The kinds a membership attribute can be: one value each (a date as `YYYY-MM-DD`, yes/no as true or false). */
+export const ATTRIBUTE_KINDS = ["text", "number", "date", "choice", "yesNo"] as const;
+/** One membership attribute the app declares (`createOrgsServer({ attributes })`), as a form field in the caller's language. */
+export const attributeField = formField.extend({ kind: z.enum(ATTRIBUTE_KINDS) });
+export type AttributeField = z.infer<typeof attributeField>;
 
 export const divisionDto = z.object({
   id: z.number(),
@@ -68,6 +75,8 @@ export const memberFacts = z.object({
   divisionIds: z.array(z.number()),
   activeFrom: z.string().nullable(),
   activeTo: z.string().nullable(),
+  /** The membership's attributes (`attributes.contract`), for conditions. */
+  attributes,
   by: z.number(),
   at: z.number(),
 });
@@ -90,6 +99,8 @@ export const orgsContract = defineContract({
       output: z.array(memberDto),
       vault: false,
     },
+    /** The membership attributes the app declares, as form fields in `language`: the org page edits members' values with them. */
+    attributeFields: { input: z.object({ language: z.string() }), output: z.array(attributeField), vault: false },
     /** One person's membership in an org (null = none, or not active on the date). For other modules. */
     membership: {
       input: z.object({ orgId: z.number(), userId: z.number(), activeOn: isoDate.optional() }),
@@ -147,6 +158,7 @@ export const orgsContract = defineContract({
       input: z.object({
         orgId: z.number(),
         userId: z.number(),
+        /** All of them (the stored ones are replaced). Declared ones are checked against their kind; others are kept as given. */
         attributes: attributes.optional(),
         divisionIds: z.array(z.number()).optional(),
         activeFrom: isoDate.nullable().optional(),
