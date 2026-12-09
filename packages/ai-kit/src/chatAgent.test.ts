@@ -67,8 +67,15 @@ describe("createChatAgent()", () => {
     expect(requests[2]?.messages).toHaveLength(6);
     expect(agent.messages.at(-1)).toEqual({ role: "assistant", content: "Varsågod." });
     expect(events.map((e) => e.type)).toEqual([
-      "turn.started", "tool.called", "tool.running", "tool.finished", "text.delta", "turn.finished",
-      "turn.started", "text.delta", "turn.finished",
+      "turn.started",
+      "tool.called",
+      "tool.running",
+      "tool.finished",
+      "text.delta",
+      "turn.finished",
+      "turn.started",
+      "text.delta",
+      "turn.finished",
     ]);
   });
 
@@ -118,8 +125,7 @@ describe("createChatAgent()", () => {
 
   it("an aborted request keeps the user's message and drops nothing else; errors reject", async () => {
     const chat: ChatClient = {
-      complete: ({ signal }) =>
-        new Promise((_, reject) => signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))),
+      complete: ({ signal }) => new Promise((_, reject) => signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))),
     };
     const agent = createChatAgent({ chat });
     const turn = agent.sendText("Hej");

@@ -100,7 +100,13 @@ export function createChatAgent(config: ChatAgentConfig): ChatAgent {
           role: "assistant",
           content: response.text || null,
           ...(response.toolCalls.length
-            ? { tool_calls: response.toolCalls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.arguments } })) }
+            ? {
+                tool_calls: response.toolCalls.map((call) => ({
+                  id: call.id,
+                  type: "function" as const,
+                  function: { name: call.name, arguments: call.arguments },
+                })),
+              }
             : {}),
         });
         if (response.toolCalls.length === 0) break;

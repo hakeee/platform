@@ -11,7 +11,10 @@ export interface GenerateOptions {
 }
 
 export class InvalidStructuredOutputError extends Error {
-  constructor(public readonly raw: string, public readonly cause: unknown) {
+  constructor(
+    public readonly raw: string,
+    public readonly cause: unknown,
+  ) {
     super("Ollama returned output that didn't match the expected schema");
   }
 }
@@ -68,10 +71,7 @@ export function createOllamaClient(config: OllamaClientConfig) {
    * caller sees `InvalidStructuredOutputError`, never a silently-accepted
    * malformed result.
    */
-  async function generateStructured<T extends z.ZodType>(
-    schema: T,
-    options: GenerateOptions,
-  ): Promise<z.infer<T>> {
+  async function generateStructured<T extends z.ZodType>(schema: T, options: GenerateOptions): Promise<z.infer<T>> {
     const format = toJSONSchema(schema);
 
     for (let attempt = 0; attempt < 2; attempt++) {

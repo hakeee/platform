@@ -21,9 +21,7 @@ function listSourceFiles(dir: string): string[] {
 
 describe("nothing in src/ touches disk", () => {
   it("has no node:fs import outside this guard", () => {
-    const offenders = listSourceFiles(new URL(".", import.meta.url).pathname).filter((path) =>
-      FORBIDDEN_IMPORT.test(readFileSync(path, "utf8")),
-    );
+    const offenders = listSourceFiles(new URL(".", import.meta.url).pathname).filter((path) => FORBIDDEN_IMPORT.test(readFileSync(path, "utf8")));
 
     expect(offenders).toEqual([]);
   });

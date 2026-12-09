@@ -172,7 +172,11 @@ async function prepare(text: string): Promise<string | undefined> {
   const route = await routeRequest(decider, { text, hasImage: !!image });
   console.log(`${at()}   d1 route: ${route.choice} (${Math.round(route.confidence * 100)}%, ${route.ms} ms)`);
   if (route.choice === "fast" || (route.choice === "vision" && !image)) return imageNote;
-  const call = { id: "pre", name: route.choice === "vision" ? "look_at_image" : "think_through", arguments: JSON.stringify(route.choice === "vision" ? { question: text } : { problem: text }) };
+  const call = {
+    id: "pre",
+    name: route.choice === "vision" ? "look_at_image" : "think_through",
+    arguments: JSON.stringify(route.choice === "vision" ? { question: text } : { problem: text }),
+  };
   console.log(`${at()} → ${call.name}(${call.arguments})`);
   const callStarted = performance.now();
   const outcome = await executeToolCall(tools, call, { signal: new AbortController().signal });

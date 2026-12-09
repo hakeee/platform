@@ -73,9 +73,7 @@ describe("createOllamaClient", () => {
     const schema = z.object({ mood: z.string() });
     const client = createOllamaClient({ baseUrl: "http://localhost:11434" });
 
-    await expect(client.generateStructured(schema, { model: "llama3.1:8b", prompt: "hi" })).rejects.toBeInstanceOf(
-      InvalidStructuredOutputError,
-    );
+    await expect(client.generateStructured(schema, { model: "llama3.1:8b", prompt: "hi" })).rejects.toBeInstanceOf(InvalidStructuredOutputError);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

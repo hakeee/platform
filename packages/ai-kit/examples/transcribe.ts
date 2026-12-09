@@ -71,7 +71,7 @@ else session.close();
 /** The samples of a PCM WAV file (finds the `data` chunk rather than assuming a 44-byte header). */
 function wavData(wav: Uint8Array): Uint8Array {
   const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
-  for (let offset = 12; offset + 8 <= wav.length; ) {
+  for (let offset = 12; offset + 8 <= wav.length;) {
     const id = String.fromCharCode(...wav.subarray(offset, offset + 4));
     const size = view.getUint32(offset + 4, true);
     if (id === "data") return wav.subarray(offset + 8, offset + 8 + size);

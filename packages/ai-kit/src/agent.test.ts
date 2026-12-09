@@ -41,7 +41,10 @@ class FakeSocket extends EventTarget {
       queueMicrotask(() => {
         if (typeof next === "string") {
           this.emit({ type: "response.output_text.delta", delta: next });
-          this.emit({ type: "response.done", response: { status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: next }] }] } });
+          this.emit({
+            type: "response.done",
+            response: { status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: next }] }] },
+          });
         } else {
           const output = (next ?? []).map((call, i) => ({ type: "function_call", call_id: `c${n}-${i}`, ...call }));
           this.emit({ type: "response.done", response: { status: "completed", output } });
@@ -134,7 +137,14 @@ describe("createVoiceAgent()", () => {
     await agent.sendText("När slutar mötet?", { note: "(A reasoning model says: 15:55)" });
     expect(socket.ofType("conversation.item.create")[0]).toEqual({
       type: "conversation.item.create",
-      item: { type: "message", role: "user", content: [{ type: "input_text", text: "När slutar mötet?" }, { type: "input_text", text: "(A reasoning model says: 15:55)" }] },
+      item: {
+        type: "message",
+        role: "user",
+        content: [
+          { type: "input_text", text: "När slutar mötet?" },
+          { type: "input_text", text: "(A reasoning model says: 15:55)" },
+        ],
+      },
     });
   });
 
@@ -245,7 +255,14 @@ describe("createVoiceAgent()", () => {
 
 describe("executeToolCall()", () => {
   it("reports unknown tools, bad JSON and thrown errors as outcomes", async () => {
-    const failing = defineTool({ name: "boom", description: "", parameters: z.object({}), run: () => { throw new Error("kaboom"); } });
+    const failing = defineTool({
+      name: "boom",
+      description: "",
+      parameters: z.object({}),
+      run: () => {
+        throw new Error("kaboom");
+      },
+    });
     const signal = new AbortController().signal;
     expect((await executeToolCall([failing], { id: "1", name: "nope", arguments: "{}" }, { signal })).status).toBe("unknown_tool");
     expect((await executeToolCall([failing], { id: "1", name: "boom", arguments: "{oops" }, { signal })).status).toBe("invalid_arguments");
@@ -289,7 +306,9 @@ describe("createChatClient()", () => {
 describe("createDecisionClient()", () => {
   it("posts questions to /v1/systemone and returns typed answers", async () => {
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
-      Response.json({ answers: { answer: { type: "choice", choice: "change", probabilities: { approve: 0.02, decline: 0.02, change: 0.96 }, confidence: 0.96 } } }),
+      Response.json({
+        answers: { answer: { type: "choice", choice: "change", probabilities: { approve: 0.02, decline: 0.02, change: 0.96 }, confidence: 0.96 } },
+      }),
     );
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     const decider = createDecisionClient({ baseUrl: "http://x", model: "decider" });

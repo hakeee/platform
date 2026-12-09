@@ -41,9 +41,7 @@ function useFakeSocket() {
 
 describe("transcribe()", () => {
   it("uploads the clip as multipart with language and returns trimmed text", async () => {
-    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
-      new Response(JSON.stringify({ text: " hej då " }), { status: 200 }),
-    );
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({ text: " hej då " }), { status: 200 }));
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
     const client = createSpeechClient({ baseUrl: "http://127.0.0.1:9931/" });

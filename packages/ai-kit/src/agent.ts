@@ -13,15 +13,7 @@
  * (e.g. the browser's speechSynthesis) if you need it spoken.
  */
 import { pcm16ToBase64 } from "./speech.ts";
-import {
-  executeToolCall,
-  toolOutputForModel,
-  toolParametersSchema,
-  type AnyTool,
-  type ConfirmDecision,
-  type ToolCall,
-  type ToolOutcome,
-} from "./tools.ts";
+import { executeToolCall, toolOutputForModel, toolParametersSchema, type AnyTool, type ConfirmDecision, type ToolCall, type ToolOutcome } from "./tools.ts";
 
 export interface ConfirmRequest {
   turnId: number;
@@ -162,7 +154,8 @@ export function createVoiceAgent(config: VoiceAgentConfig): Promise<VoiceAgent> 
   let turnAbort: AbortController | null = null;
 
   // The response being generated, and session.updated waiters (in order).
-  let current: { turnId: number; step: number; text: string; calls: ToolCall[]; resolve: (r: ResponseResult) => void; reject: (e: Error) => void } | null = null;
+  let current: { turnId: number; step: number; text: string; calls: ToolCall[]; resolve: (r: ResponseResult) => void; reject: (e: Error) => void } | null =
+    null;
   const awaitingUpdate: { resolve: () => void; reject: (e: Error) => void }[] = [];
 
   function send(event: Record<string, unknown>) {
@@ -376,7 +369,10 @@ export function createVoiceAgent(config: VoiceAgentConfig): Promise<VoiceAgent> 
           for (const item of event.response?.output ?? []) {
             if (item.type === "function_call") addCall(calls, item);
             if (item.type === "message") {
-              const full = (item.content ?? []).filter((part) => part.type === "output_text").map((part) => part.text ?? "").join("");
+              const full = (item.content ?? [])
+                .filter((part) => part.type === "output_text")
+                .map((part) => part.text ?? "")
+                .join("");
               if (full) text = full;
             }
           }
