@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { createOllamaClient, InvalidStructuredOutputError } from "./ollama.js";
+import { createOllamaClient, InvalidStructuredOutputError } from "./ollama.ts";
 
 function mockFetch(responses: unknown[]) {
   let call = 0;

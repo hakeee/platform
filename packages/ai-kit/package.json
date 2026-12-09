@@ -12,14 +12,21 @@
       "types": "./src/index.ts",
       "development": "./src/index.ts",
       "default": "./dist/index.js"
+    },
+    "./speech": {
+      "types": "./src/speech.ts",
+      "development": "./src/speech.ts",
+      "default": "./dist/speech.js"
     }
   },
   "main": "./dist/index.js",
   "types": "./src/index.ts",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p examples/tsconfig.json",
+    "test": "vitest run",
+    "demo": "pnpm --dir demo dev",
+    "llama": "llama serve --port ${LLAMA_PORT:-9931} --models-preset models.ini --models-max 4"
   },
   "dependencies": {
     "zod": "4.6.6"
