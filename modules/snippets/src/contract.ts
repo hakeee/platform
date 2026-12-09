@@ -33,6 +33,8 @@ export const snippetDto = z.object({
   body: z.record(z.string(), z.string()),
   /** The content as blocks per language. */
   content: z.record(z.string(), blocksSchema),
+  /** Counts saves of the content: an editor sends the one it started from (`update`'s `base`) to merge with others' saves. */
+  version: z.number(),
   tags: z.array(z.string()),
   sort: z.number(),
   archived: z.boolean(),
@@ -105,6 +107,12 @@ export const snippetsContract = defineContract({
      * knowledge source for the ai module: `createAiServer({ knowledge: [snippetsContract] })`).
      */
     knowledge: knowledgeQuery,
+    /** The others on a page now (seen in the last 30 s) and the block each is writing in. Kept in memory: one server process. */
+    presence: {
+      input: z.object({ pageId: z.number() }),
+      output: z.array(z.object({ userId: z.number(), blockId: z.string().nullable() })),
+      vault: false,
+    },
     /** The divisions pages can be kept for (`createSnippetsServer({ divisions })`), in `language`; empty without them. */
     divisions: {
       input: z.object({ language: z.string() }),
@@ -135,9 +143,20 @@ export const snippetsContract = defineContract({
       output: snippetDto,
       vault: false,
     },
-    /** Changes what's given; pages save as people type. */
+    /**
+     * Changes what's given; pages save as people type. With `content`, `base`
+     * is the content (and its version) the edit started from: when someone
+     * saved since, the two are merged block by block (`mergeContent`) instead
+     * of the later save replacing the other.
+     */
     update: {
-      input: z.object({ id: z.number(), title: languageText(200).optional(), body: translated(10_000).optional(), ...fields }),
+      input: z.object({
+        id: z.number(),
+        title: languageText(200).optional(),
+        body: translated(10_000).optional(),
+        ...fields,
+        base: z.object({ version: z.number(), content: z.record(z.string(), blocksSchema) }).optional(),
+      }),
       output: snippetDto,
       vault: false,
     },
@@ -150,6 +169,8 @@ export const snippetsContract = defineContract({
      * Only pages (and subpages) the caller wrote go private.
      */
     setPrivate: { input: z.object({ id: z.number(), private: z.boolean() }), output: snippetDto, vault: false },
+    /** Where the caller is on a page (the block they're writing in, or none), every few seconds while it's open; `away` when they leave. */
+    here: { input: z.object({ pageId: z.number(), blockId: z.string().max(40).nullable(), away: z.boolean().optional() }), output: z.object({}), vault: false },
     /**
      * Keeps an org page, with its subpages, for one division (or for the
      * whole org again, `null`). Only for a division the caller works in. A
@@ -176,6 +197,8 @@ export const snippetsContract = defineContract({
   },
   events: {
     changed: { payload: z.object({}), live: true, invalidates: ["list"] },
+    /** Who's on a page changed. */
+    presence: { payload: z.object({ pageId: z.number() }), live: true, invalidates: ["presence"] },
     /** A page was created. */
     created: pageFacts,
     /** A page was saved (the editor saves as people type: `day` lets a rule run once a day per page). */

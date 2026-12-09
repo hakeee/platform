@@ -1,6 +1,7 @@
 import { ChevronRight, FileText, GripVertical, Plus } from "lucide-react";
 import {
   Fragment,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -315,6 +316,8 @@ export function BlockEditor({
   parseText,
   labels: labelOverrides,
   autoFocus = false,
+  marks,
+  onActiveChange,
   className,
 }: {
   value: readonly EditorBlock[];
@@ -330,12 +333,19 @@ export function BlockEditor({
   parseText?(text: string): EditorBlock[];
   labels?: Partial<BlockEditorLabels>;
   autoFocus?: boolean;
+  /** Something to show beside blocks, by id: who else is writing there, when several people edit a page. */
+  marks?: Readonly<Record<string, ReactNode>>;
+  /** The block being written in, or null: to tell the others where you are. */
+  onActiveChange?(blockId: string | null): void;
   className?: string;
 }) {
   const labels: BlockEditorLabels = { ...LABELS, ...labelOverrides, types: { ...LABELS.types, ...labelOverrides?.types } };
   const [first] = useState(() => blank());
   const blocks: readonly EditorBlock[] = value.length ? value : [first];
   const [active, setActive] = useState<string | null>(null);
+  const activeChanged = useRef(onActiveChange);
+  activeChanged.current = onActiveChange;
+  useEffect(() => activeChanged.current?.(active), [active]);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null);
   /** Toggles opened or closed while reading (read-only): not saved. */
@@ -992,6 +1002,7 @@ export function BlockEditor({
         data-type={b.type}
         className={cn(
           "group/block relative flex items-start gap-1 rounded py-0.5",
+          marks?.[b.id] && "bg-primary/5 ring-1 ring-primary/30",
           b.type === "heading1" && "mt-6",
           b.type === "heading2" && "mt-4",
           b.type === "heading3" && "mt-3",
@@ -1066,6 +1077,11 @@ export function BlockEditor({
         )}
         {marker(b, index)}
         {body}
+        {marks?.[b.id] && (
+          <span className="shrink-0 self-center text-xs text-muted-foreground" data-mark={b.id}>
+            {marks[b.id]}
+          </span>
+        )}
       </div>
     );
   };

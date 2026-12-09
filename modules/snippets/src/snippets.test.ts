@@ -1,7 +1,7 @@
 import { defineServerModule, type ServerContext } from "@hakeee/module-host/server";
 import { createTestHost } from "@hakeee/testing";
 import { describe, expect, it } from "vitest";
-import { blocksToText, linkedPages, listNumbers, textToBlocks, type Block } from "./blocks.js";
+import { blocksToText, linkedPages, listNumbers, mergeBlocks, mergeContent, sameContent, textToBlocks, type Block } from "./blocks.js";
 import { snippetsContract } from "./contract.js";
 import { createSnippetsServer } from "./server.js";
 
@@ -410,5 +410,75 @@ describe("division pages", () => {
     expect((await snippets.commands.move(as(1, 1), { id: plan.id, shared: true })).divisionId).toBeNull();
     const shared = (await snippets.queries.list(as(2, 1), {})).find((s) => s.id === plan.id)!;
     await expect(snippets.commands.setDivision(as(1, 1), { id: shared.id, divisionId: 1 })).rejects.toThrow(/org's pages/);
+  });
+});
+
+describe("editing together", () => {
+  const p = (id: string, text: string, extra: Partial<Block> = {}): Block => ({ id, type: "paragraph", text, ...extra });
+
+  it("merges two people's edits block by block", () => {
+    const base = [p("a", "Intro"), p("b", "Steps"), p("c", "Notes")];
+    // I change a and add x after it; they change c, remove b and add y at the end.
+    const mine = [p("a", "Intro, longer"), p("x", "Mine"), p("b", "Steps"), p("c", "Notes")];
+    const theirs = [p("a", "Intro"), p("c", "Notes, theirs"), p("y", "Theirs")];
+    expect(mergeBlocks(base, mine, theirs).map((b) => `${b.id}:${b.text}`)).toEqual(["a:Intro, longer", "x:Mine", "c:Notes, theirs", "y:Theirs"]);
+
+    // Both changed one block: each field from the side that changed it, mine where both did.
+    const todo = [p("t", "Buy food", { type: "todo" })];
+    expect(mergeBlocks(todo, [p("t", "Buy dog food", { type: "todo" })], [p("t", "Buy food", { type: "todo", checked: true })])).toEqual([
+      { id: "t", type: "todo", text: "Buy dog food", checked: true },
+    ]);
+    expect(mergeBlocks(todo, [p("t", "Mine", { type: "todo" })], [p("t", "Theirs", { type: "todo" })])[0]!.text).toBe("Mine");
+
+    // Removed on one side but changed on the other: kept, where the other side had it.
+    expect(mergeBlocks(base, [p("a", "Intro"), p("c", "Notes")], [p("a", "Intro"), p("b", "Steps, changed"), p("c", "Notes")]).map((b) => b.id)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+    expect(mergeBlocks(base, [p("a", "Intro"), p("b", "Steps"), p("c", "Notes")], [p("a", "Intro"), p("c", "Notes")]).map((b) => b.id)).toEqual(["a", "c"]);
+
+    const merged = mergeContent({ cs: base }, { cs: mine, en: [p("e", "Hello")] }, { cs: theirs });
+    expect(Object.keys(merged)).toEqual(["cs", "en"]);
+    expect(sameContent(merged, { en: [p("e", "Hello")], cs: merged.cs! })).toBe(true);
+    expect(sameContent({ cs: base }, { cs: mine })).toBe(false);
+  });
+
+  it("merges a save made from an older version with what others saved since", async () => {
+    const { snippets, as } = setup();
+    const page = await snippets.commands.create(as(2, 1), { title: { cs: "Plán" }, content: { cs: [p("a", "Úvod"), p("b", "Postup")] } });
+    const start = { version: page.version, content: page.content };
+    // Tereza saves first; Jan's save starts from the same version.
+    const hers = await snippets.commands.update(as(3, 1), { id: page.id, content: { cs: [p("a", "Úvod"), p("b", "Postup: krok 1")] }, base: start });
+    expect(hers.version).toBe(page.version + 1);
+    const his = await snippets.commands.update(as(2, 1), { id: page.id, content: { cs: [p("a", "Úvod a cíl"), p("b", "Postup")] }, base: start });
+    expect(his.content.cs!.map((b) => b.text)).toEqual(["Úvod a cíl", "Postup: krok 1"]);
+    expect(his.version).toBe(page.version + 2);
+    expect(his.body.cs).toContain("Postup: krok 1");
+    // Without a base, a save replaces the content as before.
+    expect((await snippets.commands.update(as(2, 1), { id: page.id, content: { cs: [p("z", "Nové")] } })).content.cs!.map((b) => b.id)).toEqual(["z"]);
+  });
+
+  it("tells who is on a page and where, and that they left", async () => {
+    const heard: number[] = [];
+    const listener = defineServerModule({
+      id: "listener",
+      requires: [snippetsContract],
+      setup: (ctx) => ctx.on(snippetsContract, "presence", (_c, e) => void heard.push(e.pageId)),
+    });
+    const t = createTestHost([createSnippetsServer({}), listener], { authorize: authorize as never });
+    const snippets = t.host.client(snippetsContract);
+    const page = await snippets.commands.create(t.as(2, 1), { title: { cs: "Plán" } });
+    await snippets.commands.here(t.as(2, 1), { pageId: page.id, blockId: null });
+    await snippets.commands.here(t.as(3, 1), { pageId: page.id, blockId: "b1" });
+    await snippets.commands.here(t.as(3, 1), { pageId: page.id, blockId: "b1" }); // a heartbeat: nobody's told
+    expect(heard).toEqual([page.id, page.id]);
+    expect(await snippets.queries.presence(t.as(2, 1), { pageId: page.id })).toEqual([{ userId: 3, blockId: "b1" }]);
+    expect(await snippets.queries.presence(t.as(3, 1), { pageId: page.id })).toEqual([{ userId: 2, blockId: null }]);
+    await snippets.commands.here(t.as(3, 1), { pageId: page.id, blockId: null, away: true });
+    expect(await snippets.queries.presence(t.as(2, 1), { pageId: page.id })).toEqual([]);
+    expect(heard).toHaveLength(3);
+    // Only on pages they may see.
+    await expect(snippets.commands.here(t.as(3, 2), { pageId: page.id, blockId: null })).rejects.toThrow(/no such page/);
   });
 });

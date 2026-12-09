@@ -36,7 +36,7 @@ import {
 } from "@hakeee/ui";
 import { ChevronRight, Ellipsis, FileText, Plus, Search, Star } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { linkedPages, textToBlocks, type Block } from "./blocks.js";
+import { linkedPages, mergeContent, sameContent, textToBlocks, type Block } from "./blocks.js";
 import { snippetsContract, type Snippet, type SnippetPickerProps } from "./contract.js";
 import { snippetsStrings } from "./strings.js";
 
@@ -635,8 +635,10 @@ type Field = keyof Draft;
 
 /**
  * Saves a page as it's edited: what changed, 0.7 s after the last keystroke,
- * and right away when leaving it. Changes from elsewhere show up while
- * there's nothing unsaved here.
+ * and right away when leaving it. Several people can write at once: a save
+ * says which version it started from and the server merges it with others'
+ * (`mergeContent`); what others saved shows up here merged with what's
+ * being written, block by block.
  */
 function useAutosave(page: Snippet, run: Run) {
   const snippets = mod.useModule(snippetsContract);
@@ -645,8 +647,25 @@ function useAutosave(page: Snippet, run: Run) {
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const dirty = useRef(new Set<Field>());
   const latest = useRef(draft);
+  /** The content as the server last had it, and its version: what an edit here starts from. */
+  const synced = useRef({ version: page.version, content: page.content });
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const schedule = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => void flush(), 700);
+  };
+  /** Takes a newer version from the server, keeping what's written here and not saved yet. */
+  const takeServer = (p: Pick<Snippet, "version" | "content">, sent?: Content) => {
+    const base = sent ?? synced.current.content;
+    synced.current = { version: p.version, content: p.content };
+    const local = dirty.current.has("content") || sent ? mergeContent(base, latest.current.content, p.content) : p.content;
+    latest.current = { ...latest.current, content: local };
+    if (!sameContent(local, p.content)) {
+      dirty.current.add("content");
+      if (!timer.current) schedule();
+    }
+  };
   const flush = async () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
@@ -654,15 +673,21 @@ function useAutosave(page: Snippet, run: Run) {
     const fields = [...dirty.current];
     dirty.current.clear();
     const d = latest.current;
+    const content = fields.includes("content") ? Object.fromEntries(Object.entries(d.content).filter(([, v]) => v.length)) : undefined;
     const patch = {
       ...(fields.includes("title") ? { title: Object.fromEntries(Object.entries(d.title).filter(([, v]) => v.trim())) } : {}),
-      ...(fields.includes("content") ? { content: Object.fromEntries(Object.entries(d.content).filter(([, v]) => v.length)) } : {}),
+      ...(content ? { content, base: synced.current } : {}),
       ...(fields.includes("tags") ? { tags: d.tags } : {}),
       ...(fields.includes("icon") ? { icon: d.icon } : {}),
     };
     setStatus("saving");
     const saved = await run(() => snippets.commands.update.call({ id: page.id, ...patch }));
     if (!saved) fields.forEach((f) => dirty.current.add(f));
+    else if (content) {
+      // Others' blocks merged in by the server, and whatever was typed here meanwhile.
+      takeServer(saved, content);
+      setDraft(latest.current);
+    } else synced.current = { version: saved.version, content: saved.content };
     setStatus(saved ? "saved" : "error");
   };
   const change = <F extends Field>(field: F, value: Draft[F]) => {
@@ -670,18 +695,36 @@ function useAutosave(page: Snippet, run: Run) {
     setDraft(latest.current);
     dirty.current.add(field);
     setStatus("idle");
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => void flush(), 700);
+    schedule();
   };
   // Leaving the page saves what's left.
   useEffect(() => () => void flush(), []); // eslint-disable-line react-hooks/exhaustive-deps
-  // Someone else's change (or our own, saved) while nothing is unsaved here.
+  // Someone else's change (or our own, saved).
   useEffect(() => {
-    if (dirty.current.size || timer.current) return;
-    latest.current = fromPage(page);
+    if (page.version !== synced.current.version) takeServer(page);
+    const remote = fromPage(page);
+    for (const f of ["title", "tags", "icon"] as const) if (!dirty.current.has(f)) latest.current = { ...latest.current, [f]: remote[f] };
     setDraft(latest.current);
-  }, [page.updatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [page.updatedAt, page.version]); // eslint-disable-line react-hooks/exhaustive-deps
   return { draft, change, status, flush };
+}
+
+/**
+ * Who else is on the page and where: tells the others where the caller is
+ * (every 10 s, and when they move to another block) and that they've left.
+ */
+function usePresence(pageId: number) {
+  const snippets = mod.useModule(snippetsContract);
+  const [blockId, setBlockId] = useState<string | null>(null);
+  const others = snippets.queries.presence.useQuery({ pageId }, { refetchInterval: 15_000 }).data ?? [];
+  useEffect(() => {
+    const tell = () => void snippets.commands.here.call({ pageId, blockId }).catch(() => undefined);
+    tell();
+    const beat = setInterval(tell, 10_000);
+    return () => clearInterval(beat);
+  }, [pageId, blockId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => void snippets.commands.here.call({ pageId, blockId: null, away: true }).catch(() => undefined), [pageId]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { others, setBlockId };
 }
 
 function PageView({ page, pages, run, manageShared }: { page: Snippet; pages: readonly Snippet[]; run: Run; manageShared: boolean }) {
@@ -697,6 +740,8 @@ function PageView({ page, pages, run, manageShared }: { page: Snippet; pages: re
     page.content[userLanguage]?.length || page.title[userLanguage] || !Object.keys(page.title).length ? userLanguage : Object.keys(page.title)[0]!,
   );
   const { draft, change, status, flush } = useAutosave(page, run);
+  const { others, setBlockId } = usePresence(page.id);
+  const marks = Object.fromEntries(others.filter((o) => o.blockId).map((o) => [o.blockId!, <PersonName key={o.userId} id={o.userId} />]));
   const editor = useRef<HTMLDivElement>(null);
   const readOnly = page.archived || (page.shared && !manageShared);
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -762,6 +807,16 @@ function PageView({ page, pages, run, manageShared }: { page: Snippet; pages: re
           </span>
         ))}
         <span className="ml-auto flex items-center gap-2">
+          {others.length > 0 && (
+            <span className="flex items-center gap-1 text-xs" data-presence>
+              {t("alsoHere")}
+              {others.map((o) => (
+                <span key={o.userId} className="rounded-full bg-primary/10 px-1.5 text-foreground">
+                  <PersonName id={o.userId} />
+                </span>
+              ))}
+            </span>
+          )}
           <span aria-live="polite" className="text-xs">
             {status === "saving" ? t("saving") : status === "saved" ? t("saved") : status === "error" ? t("notSaved") : ""}
           </span>
@@ -886,6 +941,8 @@ function PageView({ page, pages, run, manageShared }: { page: Snippet; pages: re
           value={blocks as EditorBlock[]}
           onChange={(next) => change("content", { ...draft.content, [language]: next as Block[] })}
           readOnly={readOnly}
+          marks={marks}
+          onActiveChange={setBlockId}
           pages={editorPages}
           pageHref={(id) => host.href(snippetsContract.pages.page, { id })}
           onOpenPage={(id) => {

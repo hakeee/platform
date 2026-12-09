@@ -21,7 +21,8 @@ packages/   the platform itself
                         calendar with onBarChange/onCreate; AvailabilityGrid, WeekGrid, AgendaList, DateNavigator, MonthGrid; Timeline `links` draw what waits for what);
                         DataTable (TanStack Table + virtual rows: sort, filters, resize, reorder, hide, pin, selection,
                         row actions; kept as an import in dist, see vite.config.ts), Popover, DropdownMenu; BlockEditor
-                        (Notion-style blocks: / menu, markdown shortcuts, [[ page links, nesting, toggles, drag); FormFields
+                        (Notion-style blocks: / menu, markdown shortcuts, [[ page links, nesting, toggles, drag; `marks` and
+                        `onActiveChange` for several people writing at once); FormFields
                         and FormFieldsEditor (forms as data), QrCode, Toast (ToastProvider, useToast: a no-op without a provider)
 libs/       pure libraries, no database
   i18n        typed catalogs (Czech plurals etc.), translated fields { cs, en }, languages as data, Intl formatting, React hooks (./react)
@@ -66,7 +67,8 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   metrics, `metrics: [contracts]`, and the app's `own`; each tile measured as the viewer over a period against the span
   before, a number or bars, CSV; MetricTile; metrics sources: billing, time, bookings, forms, approvals), snippets (the team's pages: tree, blocks, links/backlinks, favourites, per-org and
   shared libraries, each person's private pages, pages kept for a division of the org (the app's `divisions`: their list
-  and who works in which), a knowledge source searched by words and, with an `embedder`, by meaning:
+  and who works in which), written together (each save says the version
+  it started from and is merged with others' block by block, `mergeContent`; who's on the page and in which block), a knowledge source searched by words and, with an `embedder`, by meaning:
   section vectors kept per text hash and model, made when a search first meets them); SnippetPicker), notes (NotesPanel; a context source), tasks (projects, boards
   with an editable timeline by person, column or task, tasks waiting for others (arrows, `unblocked` for rules); projects timeline; MyTasks), files (FilesPanel; uploads and downloads stream through its routes, `POST /files/upload?ref=&name=`, without the vault), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
   CalendarFeeds), push (an inbox per person and org of what `notify` sent: NotificationBell for the header, a
@@ -86,7 +88,8 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   read as the caller)
 apps/demo   every ui component and module web part against a real server with seeded data (`pnpm demo`, http://localhost:5190);
             documentation and inspiration for real pages. Add new components and module parts to it (private)
-tools/testing   createTestHost: in-memory SQLite, migrations, users with unlockable vaults; ./web (mountWeb) and ./dom for web parts (private)
+tools/testing   createTestHost: in-memory SQLite, migrations, users with unlockable vaults; ./web (mountWeb; `refresh()` stands in for
+                live events) and ./dom for web parts (private)
 scripts/    scaffold.sh, new-module.sh, generate.sh (migrations), check.sh (one package), export-schemas.ts
 schemas/    JSON Schema of every contract (generated: `pnpm schemas`), for backends in other languages
 ```
@@ -174,7 +177,9 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
 - Web parts: every module has one. Calendar links need
   `createWebHost({ publicUrl })`. Every module now peers on module-host `^0.3.0`, so they release after it.
 - Knowledge base: only snippets searches by meaning (`createSnippetsServer({ embedder })`); other knowledge sources
-  would use module-kit's `rankHybrid` the same way. Pages save last-write-wins (no live co-editing), and undo works within a block only.
+  would use module-kit's `rankHybrid` the same way. Pages are written together block by block, not
+  character by character: two people typing in one block at once, the later save's text wins (presence shows who's in
+  which block, kept in one server process's memory). Undo works within a block only.
 - Publishing (GitHub repo, first releases). web's link mode and Ebba already use `packages/*` (2026-12-02), but
   web's release installs still use the old repos' tarballs until then. Moving ai-kit in.
 - HodyPesTracker doesn't use any of this yet: its own messaging, notes, calendar and reminders modules move over in

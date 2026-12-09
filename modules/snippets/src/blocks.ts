@@ -171,3 +171,84 @@ export function textToBlocks(text: string): Block[] {
   }
   return blocks;
 }
+
+// --- editing together -------------------------------------------------------------------
+
+const BLOCK_FIELDS = ["type", "text", "indent", "checked", "collapsed", "icon", "pageId"] as const;
+const sameField = (a: Block, b: Block, f: (typeof BLOCK_FIELDS)[number]) => (a[f] ?? null) === (b[f] ?? null);
+const sameBlock = (a: Block, b: Block) => BLOCK_FIELDS.every((f) => sameField(a, b, f));
+
+/**
+ * Merges two people's edits of one language's blocks, both made from `base`:
+ * `mine` (being saved now) and `theirs` (saved meanwhile). A block changed
+ * on one side takes that change; changed on both, each field takes the side
+ * that changed it, mine where both did (a later save wins, but ticking a
+ * to-do doesn't undo someone's typing). A block removed on one side goes
+ * unless the other changed it. New blocks of both sides stay. The order is
+ * mine, with blocks only theirs has fitted in after the block they follow
+ * there.
+ */
+export function mergeBlocks(base: readonly Block[], mine: readonly Block[], theirs: readonly Block[]): Block[] {
+  const byId = (list: readonly Block[]) => new Map(list.map((b) => [b.id, b]));
+  const [was, m, t] = [byId(base), byId(mine), byId(theirs)];
+  const pick = (id: string): Block | undefined => {
+    const b = was.get(id);
+    const x = m.get(id);
+    const y = t.get(id);
+    if (!b) return x ?? y;
+    if (!x) return y && !sameBlock(y, b) ? y : undefined;
+    if (!y) return sameBlock(x, b) ? undefined : x;
+    if (sameBlock(x, b)) return y;
+    if (sameBlock(y, b)) return x;
+    const merged: Record<string, unknown> = { id };
+    for (const f of BLOCK_FIELDS) {
+      const v = sameField(x, b, f) ? y[f] : x[f];
+      if (v !== undefined) merged[f] = v;
+    }
+    return merged as Block;
+  };
+  const out: Block[] = [];
+  const placed = new Set<string>();
+  for (const x of mine) {
+    const b = pick(x.id);
+    if (b) (out.push(b), placed.add(x.id));
+  }
+  theirs.forEach((y, i) => {
+    if (placed.has(y.id)) return;
+    const b = pick(y.id);
+    if (!b) return;
+    let at = 0;
+    for (let j = i - 1; j >= 0; j--) {
+      const k = out.findIndex((o) => o.id === theirs[j]!.id);
+      if (k >= 0) {
+        at = k + 1;
+        break;
+      }
+    }
+    out.splice(at, 0, b);
+    placed.add(y.id);
+  });
+  return out;
+}
+
+/** `mergeBlocks` for every language of a page; a language left with no blocks drops out. */
+export function mergeContent(
+  base: Readonly<Record<string, readonly Block[]>>,
+  mine: Readonly<Record<string, readonly Block[]>>,
+  theirs: Readonly<Record<string, readonly Block[]>>,
+): Record<string, Block[]> {
+  const languages = [...new Set([...Object.keys(mine), ...Object.keys(theirs), ...Object.keys(base)])];
+  return Object.fromEntries(
+    languages.map((l) => [l, mergeBlocks(base[l] ?? [], mine[l] ?? [], theirs[l] ?? [])] as const).filter(([, blocks]) => blocks.length),
+  );
+}
+
+/** Whether two pages' contents are the same, block for block. */
+export function sameContent(a: Readonly<Record<string, readonly Block[]>>, b: Readonly<Record<string, readonly Block[]>>): boolean {
+  const languages = new Set([...Object.keys(a), ...Object.keys(b)].filter((l) => (a[l]?.length ?? 0) + (b[l]?.length ?? 0) > 0));
+  return [...languages].every((l) => {
+    const x = a[l] ?? [];
+    const y = b[l] ?? [];
+    return x.length === y.length && x.every((block, i) => block.id === y[i]!.id && sameBlock(block, y[i]!));
+  });
+}

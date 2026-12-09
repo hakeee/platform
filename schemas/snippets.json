@@ -146,6 +146,9 @@
                 }
               }
             },
+            "version": {
+              "type": "number"
+            },
             "tags": {
               "type": "array",
               "items": {
@@ -190,6 +193,7 @@
             "title",
             "body",
             "content",
+            "version",
             "tags",
             "sort",
             "archived",
@@ -314,6 +318,47 @@
             "heading",
             "text",
             "score"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "presence": {
+      "kind": "query",
+      "path": "/snippets/rpc/presence",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "pageId": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "pageId"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "userId": {
+              "type": "number"
+            },
+            "blockId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "userId",
+            "blockId"
           ],
           "additionalProperties": false
         }
@@ -1055,6 +1100,9 @@
               }
             }
           },
+          "version": {
+            "type": "number"
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -1099,6 +1147,7 @@
           "title",
           "body",
           "content",
+          "version",
           "tags",
           "sort",
           "archived",
@@ -1237,6 +1286,85 @@
                 ]
               }
             }
+          },
+          "base": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "number"
+              },
+              "content": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "maxItems": 5000,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40
+                      },
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "paragraph",
+                          "heading1",
+                          "heading2",
+                          "heading3",
+                          "bullet",
+                          "numbered",
+                          "todo",
+                          "toggle",
+                          "quote",
+                          "callout",
+                          "code",
+                          "divider",
+                          "page"
+                        ]
+                      },
+                      "text": {
+                        "type": "string",
+                        "maxLength": 20000
+                      },
+                      "indent": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 6
+                      },
+                      "checked": {
+                        "type": "boolean"
+                      },
+                      "collapsed": {
+                        "type": "boolean"
+                      },
+                      "icon": {
+                        "type": "string",
+                        "maxLength": 16
+                      },
+                      "pageId": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "type",
+                      "text"
+                    ]
+                  }
+                }
+              }
+            },
+            "required": [
+              "version",
+              "content"
+            ]
           }
         },
         "required": [
@@ -1360,6 +1488,9 @@
               }
             }
           },
+          "version": {
+            "type": "number"
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -1404,6 +1535,7 @@
           "title",
           "body",
           "content",
+          "version",
           "tags",
           "sort",
           "archived",
@@ -1554,6 +1686,9 @@
               }
             }
           },
+          "version": {
+            "type": "number"
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -1598,6 +1733,7 @@
           "title",
           "body",
           "content",
+          "version",
           "tags",
           "sort",
           "archived",
@@ -1748,6 +1884,9 @@
               }
             }
           },
+          "version": {
+            "type": "number"
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -1792,6 +1931,7 @@
           "title",
           "body",
           "content",
+          "version",
           "tags",
           "sort",
           "archived",
@@ -1942,6 +2082,9 @@
               }
             }
           },
+          "version": {
+            "type": "number"
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -1986,6 +2129,7 @@
           "title",
           "body",
           "content",
+          "version",
           "tags",
           "sort",
           "archived",
@@ -1995,6 +2139,45 @@
           "createdAt",
           "updatedAt"
         ],
+        "additionalProperties": false
+      }
+    },
+    "here": {
+      "kind": "command",
+      "path": "/snippets/rpc/here",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "pageId": {
+            "type": "number"
+          },
+          "blockId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "away": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pageId",
+          "blockId"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
         "additionalProperties": false
       }
     },
@@ -2139,6 +2322,9 @@
               }
             }
           },
+          "version": {
+            "type": "number"
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -2183,6 +2369,7 @@
           "title",
           "body",
           "content",
+          "version",
           "tags",
           "sort",
           "archived",
@@ -2342,6 +2529,9 @@
               }
             }
           },
+          "version": {
+            "type": "number"
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -2386,6 +2576,7 @@
           "title",
           "body",
           "content",
+          "version",
           "tags",
           "sort",
           "archived",
@@ -2532,6 +2723,9 @@
               }
             }
           },
+          "version": {
+            "type": "number"
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -2576,6 +2770,7 @@
           "title",
           "body",
           "content",
+          "version",
           "tags",
           "sort",
           "archived",
@@ -2726,6 +2921,9 @@
               }
             }
           },
+          "version": {
+            "type": "number"
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -2770,6 +2968,7 @@
           "title",
           "body",
           "content",
+          "version",
           "tags",
           "sort",
           "archived",
@@ -2847,6 +3046,21 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {}
+      }
+    },
+    "presence": {
+      "live": true,
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "pageId": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "pageId"
+        ]
       }
     },
     "created": {

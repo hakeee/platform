@@ -23,6 +23,8 @@ export const snippetsSnippet = sqliteTable(
     /** JSON string array. */
     tags: text("tags").notNull().default("[]"),
     sort: integer("sort").notNull().default(0),
+    /** Saves of the content, for merging people's edits made at the same time. */
+    version: integer("version").notNull().default(0),
     archived: integer("archived", { mode: "boolean" }).notNull().default(false),
     createdBy: integer("created_by"),
     updatedBy: integer("updated_by"),

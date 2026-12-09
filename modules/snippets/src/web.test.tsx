@@ -143,6 +143,60 @@ describe("pages", () => {
     await until(() => expect(page().textContent).toContain("Přivolání")); // in the breadcrumbs
   });
 
+  it("writes together: others' blocks arrive while you type, both saves keep their blocks, and it shows who's where", async () => {
+    const { snippets, as, mount } = setup(2, "/snippets/1");
+    const plan = await snippets.commands.create(as(2, 1), {
+      title: { cs: "Plán" },
+      content: {
+        cs: [
+          { id: "a", type: "paragraph", text: "Úvod" },
+          { id: "b", type: "paragraph", text: "Postup" },
+        ],
+      },
+    });
+    const web = mount();
+    await until(() => expect(page()?.textContent).toContain("Postup"));
+    const start = { version: plan.version, content: plan.content };
+
+    // Jan starts writing in the first block.
+    const block = (id: string) => page().querySelector<HTMLElement>(`[data-block="${id}"]`)!;
+    await act(
+      async () =>
+        void block("a")
+          .querySelector<HTMLElement>("[role=textbox]")!
+          .dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, button: 0 }) as unknown as Event),
+    );
+    const field = () => page().querySelector<HTMLTextAreaElement>("textarea")!;
+    await until(() => expect(field()).toBeTruthy());
+    await type(field(), "Úvod a cíl");
+
+    // Meanwhile Tereza, on the same page, writes in the second block and saves; Jan's screen hears of it.
+    await snippets.commands.here(as(3, 1), { pageId: plan.id, blockId: "b" });
+    await snippets.commands.update(as(3, 1), {
+      id: plan.id,
+      content: {
+        cs: [
+          { id: "a", type: "paragraph", text: "Úvod" },
+          { id: "b", type: "paragraph", text: "Postup: krok 1" },
+        ],
+      },
+      base: start,
+    });
+    await web.refresh();
+    await until(() => expect(block("b").textContent).toContain("Postup: krok 1"));
+    expect(field().value).toBe("Úvod a cíl");
+    expect(page().querySelector("[data-presence]")?.textContent).toContain("Také tu je:User 3");
+    expect(block("b").querySelector("[data-mark]")?.textContent).toBe("User 3");
+
+    // Jan's save keeps Tereza's block.
+    await until(async () => {
+      const saved = (await snippets.queries.list(as(2, 1), {})).find((p) => p.id === plan.id)!;
+      expect(saved.content.cs!.map((b) => b.text)).toEqual(["Úvod a cíl", "Postup: krok 1"]);
+    }, 3000);
+    // And Tereza sees Jan in the first block.
+    expect(await snippets.queries.presence(as(3, 1), { pageId: plan.id })).toEqual([{ userId: 2, blockId: "a" }]);
+  });
+
   it("shows pages inside, pages linking here, favourites and the archive", async () => {
     const { snippets, as, mount } = setup(2);
     const recall = await snippets.commands.create(as(2, 1), { title: { cs: "Přivolání" }, icon: "🐕", body: { cs: "Základ." } });

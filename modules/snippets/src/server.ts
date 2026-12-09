@@ -7,7 +7,7 @@ import { defineRecords, matchesQuery } from "@hakeee/module-kit/records";
 import { and, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { blocksToText, textToBlocks, type Block } from "./blocks.js";
+import { blocksToText, mergeContent, textToBlocks, type Block } from "./blocks.js";
 import { snippetsContract, type Snippet } from "./contract.js";
 import * as schema from "./schema.js";
 
@@ -155,6 +155,7 @@ export function createSnippetsServer(options: SnippetsOptions = {}) {
         title: json(r.title, {}),
         body: json(r.body, {}),
         content: contentOf(r),
+        version: r.version,
         tags: json(r.tags, []),
         sort: r.sort,
         archived: r.archived,
@@ -318,6 +319,20 @@ export function createSnippetsServer(options: SnippetsOptions = {}) {
         fillLater(missing.slice(embedBatch));
         return { queryVector, vectors: keyed.map((k) => stored.get(`${k.page.id}:${k.hash}`)) };
       };
+      // --- who's on a page -------------------------------------------------------------
+
+      const PRESENCE_MS = 30_000;
+      /** Per page, who is there and where: in memory, so per server process. */
+      const presence = new Map<number, Map<number, { blockId: string | null; at: number }>>();
+      const othersOn = (pageId: number, userId: number) => {
+        const people = presence.get(pageId);
+        if (!people) return [];
+        const fresh = Date.now() - PRESENCE_MS;
+        for (const [u, p] of people) if (p.at < fresh) people.delete(u);
+        if (!people.size) presence.delete(pageId);
+        return [...people].filter(([u]) => u !== userId).map(([u, p]) => ({ userId: u, blockId: p.blockId }));
+      };
+
       /** A changed page's vectors go; its sections are embedded again when next searched. */
       const forget = (id: number) => db.delete(snippetsEmbedding).where(eq(snippetsEmbedding.snippetId, id)).run();
 
@@ -426,6 +441,10 @@ export function createSnippetsServer(options: SnippetsOptions = {}) {
               .map((r) => toDto(r, favorites))
               .filter((s) => (!tag || s.tags.includes(tag)) && (!search || matches(s, search)))
               .sort((a, b) => Number(a.shared) - Number(b.shared) || a.sort - b.sort || a.id - b.id);
+          },
+          presence: async (call, { pageId }) => {
+            await visible(call, pageId);
+            return othersOn(pageId, call.userId);
           },
           divisions: async (call, { language }) => {
             if (!options.divisions) return [];
@@ -540,13 +559,16 @@ export function createSnippetsServer(options: SnippetsOptions = {}) {
             await announce(call, "created", row);
             return dtoOf(call, row.id);
           },
-          update: async (call, { id, title, body, content, tags, sort, icon }) => {
+          update: async (call, { id, title, body, content, tags, sort, icon, base }) => {
             const row = await visible(call, id);
             await mayWrite(call, row);
+            // Someone saved since this edit began: both go in, block by block.
+            const merged = content && base && base.version !== row.version ? mergeContent(base.content, content, contentOf(row)) : content;
             db.update(snippetsSnippet)
               .set({
                 ...(title ? { title: JSON.stringify(title) } : {}),
-                ...(await both(call, content, body)),
+                ...(await both(call, merged, body)),
+                ...(content || body ? { version: row.version + 1 } : {}),
                 ...(tags ? { tags: JSON.stringify(tags) } : {}),
                 ...(sort === undefined ? {} : { sort }),
                 ...(icon === undefined ? {} : { icon }),
@@ -625,6 +647,18 @@ export function createSnippetsServer(options: SnippetsOptions = {}) {
                 .run();
             await changed(call);
             return dtoOf(call, id);
+          },
+          here: async (call, { pageId, blockId, away }) => {
+            await visible(call, pageId);
+            const people = presence.get(pageId) ?? new Map<number, { blockId: string | null; at: number }>();
+            const before = people.get(call.userId);
+            if (away) people.delete(call.userId);
+            else people.set(call.userId, { blockId, at: Date.now() });
+            if (people.size) presence.set(pageId, people);
+            else presence.delete(pageId);
+            // The others hear when someone comes, goes or moves; a heartbeat alone stays quiet.
+            if (away ? before : !before || before.blockId !== blockId) await ctx.emit(call, "presence", { pageId });
+            return {};
           },
           setDivision: async (call, { id, divisionId }) => {
             const row = await visible(call, id);

@@ -158,12 +158,13 @@ export function mountWeb(test: TestHost, options: MountOptions) {
     act(() =>
       root.render(
         <LanguageProvider language={overrides.language ?? options.language ?? "en"} fallbacks={options.fallbacks}>
-          <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{app}</QueryClientProvider>
+          <QueryClientProvider client={(queries = new QueryClient({ defaultOptions: { queries: { retry: false } } }))}>{app}</QueryClientProvider>
         </LanguageProvider>,
       ),
     );
     return container;
   };
+  let queries: QueryClient | undefined;
   let container = render();
 
   return {
@@ -178,6 +179,10 @@ export function mountWeb(test: TestHost, options: MountOptions) {
     /** Renders afresh (empty cache), e.g. after `actAs` or to change vault state or language. */
     remount(overrides: Partial<Pick<MountOptions, "unlocked" | "language">> = {}) {
       container = render(overrides);
+    },
+    /** Fetches every query again, as live events do when someone else changes something (tests have no socket). */
+    async refresh() {
+      await act(async () => void (await queries?.invalidateQueries()));
     },
     /** Navigates client-side, as a link click would. */
     open(path: string) {

@@ -23,6 +23,32 @@ const key = (k: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(field
 const open = (id: string) => fireEvent.mouseDown(document.querySelector(`[data-block="${id}"] [role=textbox]`)!, { button: 0 });
 
 describe("BlockEditor", () => {
+  it("shows who else writes where, says where you write, and keeps your text when others' blocks change", () => {
+    const initial: EditorBlock[] = [
+      { id: "a", type: "paragraph", text: "Intro" },
+      { id: "b", type: "paragraph", text: "Steps" },
+    ];
+    const moved = vi.fn();
+    let push: (next: { blocks: EditorBlock[]; marks: Record<string, string> }) => void = () => {};
+    function Shared() {
+      const [state, setState] = useState({ blocks: initial, marks: { b: "Jan" } as Record<string, string> });
+      push = setState;
+      latest = state.blocks;
+      return <BlockEditor value={state.blocks} onChange={(blocks) => setState((s) => ({ ...s, blocks }))} marks={state.marks} onActiveChange={moved} />;
+    }
+    render(<Shared />);
+    expect(document.querySelector('[data-block="b"] [data-mark]')?.textContent).toBe("Jan");
+    expect(document.querySelector('[data-block="a"] [data-mark]')).toBeNull();
+    open("a");
+    expect(moved).toHaveBeenLastCalledWith("a");
+    write("Intro, longer");
+    // Another block changes underneath (someone else's save): the block being written keeps its text.
+    act(() => push({ blocks: [latest[0]!, { id: "b", type: "paragraph", text: "Steps: one" }], marks: {} }));
+    expect(field().value).toBe("Intro, longer");
+    expect(document.querySelector('[data-block="b"]')?.textContent).toContain("Steps: one");
+    expect(document.querySelector("[data-mark]")).toBeNull();
+  });
+
   it("writes blocks: Enter splits and continues lists, markdown shortcuts change the kind", () => {
     render(<Editor autoFocus />);
     write("Plan for Saturday");
