@@ -226,6 +226,12 @@ export interface ServerContext<C extends AnyContract | undefined, R extends read
   resources(): readonly ResourceInfo[];
   /** For your own routes: this module's call context, or a 423 reply and undefined. */
   requireCall(request: FastifyRequest, reply: FastifyReply): CallContextFor<L> | undefined;
+  /**
+   * For your own routes that need no vault (like a `vault: false` operation):
+   * the logged-in caller in the org the request acts in, or a refusal reply
+   * and undefined. Uses the host's `requireCaller`, else needs an unlocked vault.
+   */
+  requireCaller(request: FastifyRequest, reply: FastifyReply): Caller | undefined;
   /** This module's call context for a caller, e.g. a session id stored with a job. */
   callFor(caller: Caller): CallContextFor<L>;
   /** Background jobs declared in the module's `jobs`. */
@@ -772,6 +778,11 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
         const vaulted = options.requireVault(request, reply);
         const unlocked = vaulted && withOrg(request, reply, vaulted);
         return unlocked ? (buildCall(runtime, unlocked, unlocked.vault) as never) : undefined;
+      },
+      requireCaller(request, reply) {
+        const login = options.requireCaller ? options.requireCaller(request, reply) : options.requireVault(request, reply);
+        const caller = login && withOrg(request, reply, login);
+        return caller ? callerOf(caller) : undefined;
       },
       callFor(caller) {
         return callFor(runtime, caller) as never;

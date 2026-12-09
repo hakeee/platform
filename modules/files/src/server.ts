@@ -4,11 +4,13 @@ import { iso, parseRef, resolveOptions, type ModuleOptions, type RefAccess } fro
 import { defineAutomation, type Label } from "@hakeee/module-kit/automation";
 import { defineRecords } from "@hakeee/module-kit/records";
 import { and, desc, eq, inArray, like } from "drizzle-orm";
-import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { Transform, type Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { filesContract, type FileInfo } from "./contract.js";
+import { filesContract, ref as refSchema, type FileInfo } from "./contract.js";
 
 const L = (en: string, cs: string): Label => ({ en, cs });
 const sizeText = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} kB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
@@ -178,6 +180,70 @@ export function createFilesServer(options: FilesOptions) {
           size: row.size,
           by: call.userId,
         });
+      const tooLarge = () => new OperationError(413, `files can be at most ${Math.round(maxBytes / 1024 / 1024)} MB`);
+      /** Checks the caller may attach to `ref` and the type is accepted; the type, lower-cased without parameters. */
+      const accepted = async (call: Caller, ref: string, mimeType: string) => {
+        await requireRef(call, ref, "write");
+        const type = mimeType.split(";")[0]!.trim().toLowerCase();
+        if (!mimeTypes.has(type)) throw new OperationError(415, `files of type ${type || "unknown"} aren't accepted`);
+        return type;
+      };
+      /** Where an upload is written while it arrives: a fresh name under the org's `.uploads`. */
+      const partPath = (orgId: number) => join(options.dir, String(orgId), ".uploads", `${randomUUID()}.part`);
+      /**
+       * Files the bytes written to `part` under their hash (or drops them when
+       * the same bytes are already stored), records the file and attaches it.
+       * `part` is gone afterwards either way.
+       */
+      const store = async (call: Caller, f: { ref: string; name: string; type: string; part: string; size: number; sha: string }) => {
+        const orgId = orgOf(call);
+        try {
+          if (!f.size) throw new OperationError(400, "the file is empty");
+          const target = pathOf(orgId, f.sha);
+          if (!existsSync(target)) {
+            if (quota !== null && bytesUsed(orgId) + f.size > quota) throw new OperationError(413, "the organization's file storage is full");
+            mkdirSync(join(target, ".."), { recursive: true });
+            // Written aside then renamed, so a crash never leaves a half-written file under its hash.
+            renameSync(f.part, target);
+          }
+        } finally {
+          rmSync(f.part, { force: true });
+        }
+        const row = db
+          .insert(filesFile)
+          .values({ orgId, name: f.name.replace(/[/\\\0]/g, "_"), mimeType: f.type, size: f.size, sha256: f.sha, uploadedBy: call.userId, createdAt: now() })
+          .returning()
+          .get();
+        db.insert(filesLink).values({ fileId: row.id, orgId, ref: f.ref }).run();
+        await attached(call, row, f.ref);
+        await changed(call, f.ref);
+        return row;
+      };
+      /** Writes a request body to a part file as it arrives, hashing and counting it; refuses past `maxBytes`. */
+      const receive = async (body: Readable, part: string) => {
+        const hash = createHash("sha256");
+        let size = 0;
+        mkdirSync(join(part, ".."), { recursive: true });
+        try {
+          await pipeline(
+            body,
+            new Transform({
+              transform(chunk: Buffer, _encoding, next) {
+                size += chunk.length;
+                if (size > maxBytes) return next(tooLarge());
+                hash.update(chunk);
+                next(null, chunk);
+              },
+            }),
+            createWriteStream(part),
+          );
+        } catch (error) {
+          rmSync(part, { force: true });
+          throw error;
+        }
+        return { size, sha: hash.digest("hex") };
+      };
+
       const linkFile = async (call: Caller, id: number, ref: string) => {
         const row = await fileFor(call, id);
         await requireRef(call, ref, "write");
@@ -269,22 +335,50 @@ export function createFilesServer(options: FilesOptions) {
         erase: (_call, userId) => ({ anonymized: db.update(filesFile).set({ uploadedBy: null }).where(eq(filesFile.uploadedBy, userId)).run().changes }),
       });
 
-      ctx.routes((app) => {
+      ctx.routes(async (app) => {
         app.get<{ Params: { id: string } }>("/download/:id", async (request, reply) => {
-          const call = ctx.requireCall(request, reply);
+          const call = ctx.requireCaller(request, reply);
           if (!call) return;
           try {
             const row = await fileFor(call, Number(request.params.id));
+            const path = pathOf(row.orgId, row.sha256);
+            if (!existsSync(path)) throw new OperationError(404, "the file's contents are missing");
             reply
               .header("content-type", row.mimeType)
+              .header("content-length", statSync(path).size)
               .header("content-disposition", `attachment; filename*=UTF-8''${encodeURIComponent(row.name)}`)
               .header("x-content-type-options", "nosniff")
               .header("cache-control", "private, no-store");
-            return reply.send(readFileSync(pathOf(row.orgId, row.sha256)));
+            return reply.send(createReadStream(path));
           } catch (error) {
             if (error instanceof OperationError) return reply.code(error.status).send({ error: error.message });
             throw error;
           }
+        });
+        // Uploads stream to disk as they arrive (hashed on the way), so a large file never sits in memory or in base64.
+        await app.register(async (raw) => {
+          raw.removeAllContentTypeParsers();
+          raw.addContentTypeParser("*", (_request, payload, done) => done(null, payload));
+          raw.post<{ Querystring: { ref?: string; name?: string } }>("/upload", async (request, reply) => {
+            const call = ctx.requireCaller(request, reply);
+            if (!call) return;
+            const body = request.body as Readable | undefined;
+            try {
+              const ref = refSchema.safeParse(request.query.ref);
+              const name = (request.query.name ?? "").trim().slice(0, 200);
+              if (!ref.success || !name || !body) throw new OperationError(400, "upload needs ?ref=&name= and the file as the body");
+              const type = await accepted(call, ref.data, String(request.headers["content-type"] ?? ""));
+              if (Number(request.headers["content-length"] ?? 0) > maxBytes) throw tooLarge();
+              const part = partPath(orgOf(call));
+              const { size, sha } = await receive(body, part);
+              return toDto(await store(call, { ref: ref.data, name, type, part, size, sha }));
+            } catch (error) {
+              // Refused before reading: drain the body so the connection can answer.
+              body?.resume();
+              if (error instanceof OperationError) return reply.code(error.status).send({ error: error.message });
+              throw error;
+            }
+          });
         });
       });
 
@@ -371,31 +465,15 @@ export function createFilesServer(options: FilesOptions) {
         },
         commands: {
           upload: async (call, { ref, name, mimeType, base64 }) => {
-            await requireRef(call, ref, "write");
-            const type = mimeType.split(";")[0]!.trim().toLowerCase();
-            if (!mimeTypes.has(type)) throw new OperationError(415, `files of type ${type || "unknown"} aren't accepted`);
+            const type = await accepted(call, ref, mimeType);
             const data = Buffer.from(base64, "base64");
-            if (!data.length) throw new OperationError(400, "the file is empty");
-            if (data.length > maxBytes) throw new OperationError(413, `files can be at most ${Math.round(maxBytes / 1024 / 1024)} MB`);
+            if (data.length > maxBytes) throw tooLarge();
             const orgId = orgOf(call);
             const sha = createHash("sha256").update(data).digest("hex");
-            const target = pathOf(orgId, sha);
-            if (!existsSync(target)) {
-              if (quota !== null && bytesUsed(orgId) + data.length > quota) throw new OperationError(413, "the organization's file storage is full");
-              mkdirSync(join(target, ".."), { recursive: true });
-              // Write then rename, so a crash never leaves a half-written file under its hash.
-              writeFileSync(`${target}.part`, data);
-              renameSync(`${target}.part`, target);
-            }
-            const row = db
-              .insert(filesFile)
-              .values({ orgId, name: name.replace(/[/\\\0]/g, "_"), mimeType: type, size: data.length, sha256: sha, uploadedBy: call.userId, createdAt: now() })
-              .returning()
-              .get();
-            db.insert(filesLink).values({ fileId: row.id, orgId, ref }).run();
-            await attached(call, row, ref);
-            await changed(call, ref);
-            return toDto(row);
+            const part = partPath(orgId);
+            mkdirSync(join(part, ".."), { recursive: true });
+            writeFileSync(part, data);
+            return toDto(await store(call, { ref, name, type, part, size: data.length, sha }));
           },
           link: async (call, { id, ref }) => toDto(await linkFile(call, id, ref)),
           automate: automation.automate,

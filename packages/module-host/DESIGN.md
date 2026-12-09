@@ -144,6 +144,9 @@ export default defineServerModule({
   readable by anyone holding the login cookie, so it must be plain data.
   It needs the host option `requireCaller` (vault-service's
   `createRequireCaller`), and the host refuses to boot without it.
+  Custom routes get the same with `ctx.requireCaller(request, reply)` (the
+  caller in the request's org, or a refusal sent), where `ctx.requireCall`
+  needs the vault; files' upload and download use it.
 - **Events** run in-process after `emit` and are awaited, also while the
   emitter's vault is locked: the subscriber's `call.vault` then throws
   `ModuleVaultLockedError` when touched, so plain-data work still runs. Each subscriber

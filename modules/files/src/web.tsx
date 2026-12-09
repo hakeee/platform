@@ -9,7 +9,7 @@
  */
 import { formatDateTime, formatNumber } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
-import { ModuleRpcError, useCan, useMe, usePersonName, useWebHost, webModule } from "@hakeee/module-host/web";
+import { ModuleRpcError, useCan, useMe, usePersonName, useWebHost, webModule, type WebHost } from "@hakeee/module-host/web";
 import { Alert, AlertDescription, Badge, Button, Checkbox } from "@hakeee/ui";
 import { useRef, useState, type DragEvent } from "react";
 import { filesContract, type FileInfo, type FilesPanelProps } from "./contract.js";
@@ -43,18 +43,21 @@ export function formatSize(bytes: number, language: string): string {
   return formatNumber(bytes / size, language, { style: "unit", unit, unitDisplay: "short", maximumFractionDigits: unit === "byte" ? 0 : 1 });
 }
 
-/** The bytes as base64, in chunks so large files don't overflow the call stack. */
-async function base64Of(file: Blob): Promise<string> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
+/** Sends a file's bytes to the upload route as they're read (no base64, nothing held in memory) and returns the stored file. */
+async function send(host: WebHost, target: string, file: File): Promise<FileInfo> {
+  const query = new URLSearchParams({ ref: target, name: file.name });
+  const typed = file.type ? file : new File([file], file.name, { type: "application/octet-stream" });
+  const response = await host.post(`/files/upload?${query}`, typed);
+  const body = (await response.json().catch(() => ({}))) as FileInfo & { error?: string };
+  if (!response.ok) throw new ModuleRpcError(response.status, body.error ?? response.statusText);
+  return body;
 }
 
 /** Lists, uploads and manages the files attached to one record. */
 export function FilesPanel({ target, title, accept, share = false }: FilesPanelProps) {
   const t = mod.useT();
   const files = mod.useModule(filesContract);
+  const host = useWebHost();
   const [includeArchived, setIncludeArchived] = useState(false);
   const list = files.queries.list.useQuery({ ref: target, includeArchived });
   const [problems, setProblems] = useState<string[]>([]);
@@ -83,7 +86,7 @@ export function FilesPanel({ target, title, accept, share = false }: FilesPanelP
     for (const file of chosen) {
       setBusy(file.name);
       try {
-        await files.commands.upload.call({ ref: target, name: file.name, mimeType: file.type || "application/octet-stream", base64: await base64Of(file) });
+        await send(host, target, file);
         setDone(file.name);
       } catch (error) {
         failed.push(problemText(t, error, file.name));

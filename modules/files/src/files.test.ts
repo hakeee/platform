@@ -1,6 +1,7 @@
 import { defineServerModule, type ServerContext } from "@hakeee/module-host/server";
 import { createTestHost } from "@hakeee/testing";
-import { mkdtempSync, readdirSync } from "node:fs";
+import Fastify from "fastify";
+import { existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -22,7 +23,7 @@ const helper = defineServerModule({
 const authorize = async (caller: { userId: number }, action: string) => action !== "files:manageAll" || caller.userId === 1;
 const b64 = (s: string) => Buffer.from(s).toString("base64");
 
-function setup(extra: { quotaBytes?: number } = {}) {
+function setup(extra: { quotaBytes?: number; maxBytes?: number } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "files-"));
   const t = createTestHost([createFilesServer({ dir, access, ...extra }), helper], { authorize: authorize as never });
   return { ...t, dir, files: t.host.client(filesContract) };
@@ -127,5 +128,54 @@ describe("files for rules and AI", () => {
 
     await files.commands.setArchived(as(2, 1), { id: a.id, archived: true });
     expect(await portal("client:4")).toEqual([]);
+  });
+});
+
+describe("upload and download routes", () => {
+  it("streams uploads to disk by hash and downloads them, without the vault", async () => {
+    attached.length = 0;
+    const t = setup({ maxBytes: 64 * 1024 });
+    const app = Fastify();
+    await app.register(t.host.routes, { prefix: "/m" });
+    // No unlock: the routes need only a login.
+    const as = (user: number, org = 1) => ({ "x-test-user": String(user), "x-test-org": String(org) });
+    const upload = (user: number, query: string, payload: Buffer | string, type = "application/pdf") =>
+      app.inject({ method: "POST", url: `/m/files/upload?${query}`, headers: { ...as(user), "content-type": type }, payload });
+
+    const bytes = Buffer.alloc(40 * 1024, "a");
+    const ok = await upload(2, "ref=client:4&name=" + encodeURIComponent("smlouva č.1.pdf"), bytes);
+    expect(ok.statusCode).toBe(200);
+    const file = ok.json();
+    expect(file).toMatchObject({ name: "smlouva č.1.pdf", mimeType: "application/pdf", size: bytes.length, links: ["client:4"], uploadedBy: 2 });
+    expect(attached).toEqual(["smlouva č.1.pdf@client:4"]);
+    expect(Buffer.from((await t.files.queries.content(t.as(2, 1), { id: file.id })).base64, "base64").equals(bytes)).toBe(true);
+
+    const down = await app.inject({ method: "GET", url: `/m/files/download/${file.id}`, headers: as(1) });
+    expect(down.statusCode).toBe(200);
+    expect(down.headers["content-length"]).toBe(String(bytes.length));
+    expect(down.headers["content-disposition"]).toBe("attachment; filename*=UTF-8''smlouva%20%C4%8D.1.pdf");
+    expect(down.rawPayload.equals(bytes)).toBe(true);
+    expect((await app.inject({ method: "GET", url: `/m/files/download/${file.id}`, headers: as(3) })).statusCode).toBe(404);
+
+    // Refusals: what the record allows, the type, the size, a missing name; nothing stays half-written.
+    expect((await upload(3, "ref=client:4&name=a.pdf", "x")).statusCode).toBe(404);
+    expect((await upload(2, "ref=task:1&name=a.svg", "<svg/>", "image/svg+xml")).statusCode).toBe(415);
+    expect((await upload(2, "ref=task:1&name=big.pdf", Buffer.alloc(65 * 1024))).statusCode).toBe(413);
+    expect((await upload(2, "ref=task:1&name=empty.pdf", "")).statusCode).toBe(400);
+    expect((await upload(2, "ref=task:1", "x")).statusCode).toBe(400);
+    expect((await upload(2, "ref=bad&name=a.pdf", "x")).statusCode).toBe(400);
+    expect(readdirSync(join(t.dir, "1", ".uploads"))).toEqual([]);
+
+    // A body larger than it says is cut off at the cap as it arrives.
+    const sneaky = await app.inject({
+      method: "POST",
+      url: "/m/files/upload?ref=task:1&name=s.pdf",
+      headers: { ...as(2), "content-type": "application/pdf", "transfer-encoding": "chunked" },
+      payload: Buffer.alloc(70 * 1024),
+    });
+    expect(sneaky.statusCode).toBe(413);
+    expect(readdirSync(join(t.dir, "1", ".uploads"))).toEqual([]);
+    expect(existsSync(join(t.dir, "1", file.sha256.slice(0, 2), file.sha256))).toBe(true);
+    await app.close();
   });
 });

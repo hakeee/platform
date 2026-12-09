@@ -43,7 +43,10 @@ export interface FilesPanelProps {
  * their hash (never in SQLite), one directory per org; the database keeps the
  * metadata and the links. Reading a file needs access to one of the records it
  * is attached to (the app's rule), having uploaded it, or `files:manageAll`.
- * Download: `GET <module prefix>/files/download/:id`.
+ * Download: `GET <module prefix>/files/download/:id`; upload (what the web
+ * part uses): `POST <module prefix>/files/upload?ref=client:4&name=a.pdf` with
+ * the bytes as the body and the file's type as `content-type`, written to disk
+ * as they arrive; it answers the stored file (`fileDto`). Neither needs the vault.
  */
 export const filesContract = defineContract({
   id: "files",
@@ -72,7 +75,7 @@ export const filesContract = defineContract({
     portalFile: portalFileQuery,
   },
   commands: {
-    /** Uploads (base64; the size cap applies) and attaches the file to `ref`. The same bytes uploaded twice are stored once. */
+    /** Uploads (base64, for small files from other modules or scripts; browsers use the upload route) and attaches the file to `ref`. The same bytes uploaded twice are stored once. */
     upload: {
       input: z.object({ ref, name: z.string().trim().min(1).max(200), mimeType: z.string().max(100), base64: z.string() }),
       output: fileDto,

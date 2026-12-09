@@ -64,7 +64,7 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   metrics, `metrics: [contracts]`, and the app's `own`; each tile measured as the viewer over a period against the span
   before, a number or bars, CSV; MetricTile; metrics sources: billing, time, bookings, forms, approvals), snippets (the team's pages: tree, blocks, links/backlinks, favourites, per-org and
   shared libraries, each person's private pages, a knowledge source; SnippetPicker), notes (NotesPanel; a context source), tasks (projects, boards
-  with an editable timeline by person, column or task, tasks waiting for others (arrows, `unblocked` for rules); projects timeline; MyTasks), files (FilesPanel), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
+  with an editable timeline by person, column or task, tasks waiting for others (arrows, `unblocked` for rules); projects timeline; MyTasks), files (FilesPanel; uploads and downloads stream through its routes, `POST /files/upload?ref=&name=`, without the vault), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
   CalendarFeeds), push (an inbox per person and org of what `notify` sent: NotificationBell for the header, a
   notifications page; the app's `kinds` of notification with each person's channels (in the app, browser, email
   through the app's `email`) and quiet hours, NotificationSettings; PushToggle; ./sw for the app's service worker), rules (automation page: `automation: [contracts]`
@@ -166,8 +166,7 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
 
 ## Not done yet
 
-- Web parts: every module has one. Gaps: files uploads are
-  base64 RPCs within `maxBytes` (no streaming); membership attributes (orgs) are plain text fields; rule conditions pick values from a field's `choices`, people
+- Web parts: every module has one. Gaps: membership attributes (orgs) are plain text fields; rule conditions pick values from a field's `choices`, people
   or yes/no (other fields are typed text), and RecordRules finds rules that name a record (`client:4`, or `project: "4"`), not ones that act on every record of a kind. Calendar links need
   `createWebHost({ publicUrl })`. Every module now peers on module-host `^0.3.0`, so they release after it.
 - Knowledge base: word search only (BM25 on five-letter stems). Embeddings from a local model (Ollama) would add

@@ -416,7 +416,10 @@ export interface WebHost {
   rpc(contractId: string, op: string, input: unknown): Promise<unknown>;
   /** GET a path under `baseUrl` (credentials included). */
   get(path: string): Promise<unknown>;
-  /** POSTs JSON to a module route under `baseUrl` and hands back the raw response, e.g. to read a streamed answer. */
+  /**
+   * POSTs to a module route under `baseUrl` and hands back the raw response, e.g. to read a streamed answer.
+   * The body goes as JSON, or a `Blob` (a `File`) as its bytes, with its type, streamed by the browser.
+   */
   post(path: string, body: unknown, init?: { signal?: AbortSignal }): Promise<Response>;
   /** A path under `baseUrl` as a URL, for links to module routes (downloads): `host.url("/files/download/4")`. */
   url(path: string): string;
@@ -632,8 +635,9 @@ export function createWebHost(options: WebHostOptions): WebHost {
       doFetch(`${options.baseUrl}${path}`, {
         method: "POST",
         credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
+        ...(typeof Blob !== "undefined" && body instanceof Blob
+          ? { headers: { "content-type": body.type || "application/octet-stream" }, body }
+          : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
         ...(init.signal ? { signal: init.signal } : {}),
       }),
     url: (path) => `${options.baseUrl}${path}`,

@@ -107,7 +107,9 @@ export function mountWeb(test: TestHost, options: MountOptions) {
         "x-test-user": String(caller.userId),
         ...(caller.orgId === undefined ? {} : { "x-test-org": String(caller.orgId) }),
       },
-      ...(init.body === undefined ? {} : { payload: String(init.body) }),
+      ...(init.body === undefined || init.body === null
+        ? {}
+        : { payload: init.body instanceof Blob ? Buffer.from(await init.body.arrayBuffer()) : String(init.body) }),
     });
     return new Response(new Uint8Array(res.rawPayload), { status: res.statusCode, headers: res.headers as Record<string, string> });
   };
