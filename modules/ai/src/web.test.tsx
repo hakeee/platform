@@ -5,7 +5,7 @@ import { defineServerModule } from "@hakeee/module-host/server";
 import { createWebHost, memoryHistory, webModule, type PageProps } from "@hakeee/module-host/web";
 import { contextQuery, knowledgeQuery, rankPassages } from "@hakeee/module-kit/knowledge";
 import { createTestHost } from "@hakeee/testing";
-import { useState } from "react";
+import { act, useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { aiContract } from "./contract.js";
@@ -295,6 +295,34 @@ describe("assistant", () => {
     expect(replies()).toHaveLength(0);
     // Both answers were streamed from the module's route, with the records they were about.
     expect(calls).toEqual({ generate: 0, stream: 2 });
+  });
+
+  it("keeps the conversation, reopens it later and carries on, and deletes it", async () => {
+    const { ai, as, web } = setupAssistant("/help");
+    await type(await until(() => byLabel("Zpráva")), "Plán na sobotu?");
+    await submit(byLabel("Zpráva"));
+    await until(() => expect(replies()[0]?.textContent).toContain("Odpověď na: Plán na sobotu?"));
+    expect(text()).toContain("Uložená jen pro vás");
+    const [kept] = await ai.queries.conversations(as(2, 1), {});
+    expect(kept).toMatchObject({ title: "Plán na sobotu?", turns: 2 });
+
+    // Later, in a fresh page: pick it and carry on.
+    web.remount();
+    const earlier = await until(() => byLabel<HTMLSelectElement>("Předchozí konverzace…"));
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(earlier, String(kept!.id));
+      earlier.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await until(() => expect(replies()[0]?.textContent).toContain("Odpověď na: Plán na sobotu?"));
+    expect(document.querySelector("[data-context='client:4']")).not.toBeNull();
+    await click(button("Kratší"));
+    await until(() => expect(replies()).toHaveLength(2));
+    expect((await ai.queries.conversation(as(2, 1), { id: kept!.id })).messages).toHaveLength(4);
+    expect(await ai.queries.conversations(as(2, 1), {})).toHaveLength(1);
+
+    await click(button("Smazat tuto konverzaci"));
+    await until(() => expect(replies()).toHaveLength(0));
+    expect(await ai.queries.conversations(as(2, 1), {})).toEqual([]);
   });
 
   it("starts with a prompt someone wrote, from the prompts page", async () => {

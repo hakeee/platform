@@ -349,11 +349,80 @@ describe("streaming routes", () => {
     const res = await post("/chat/stream", turn, 2);
     expect(res.statusCode).toBe(200);
     expect(res.body).toBe("Answer to hello");
-    expect(JSON.parse(decodeURIComponent(String(res.headers["x-ai-turn"])))).toEqual({ sources: [], general: false, context: [] });
+    expect(JSON.parse(decodeURIComponent(String(res.headers["x-ai-turn"])))).toEqual({ sources: [], general: false, context: [], conversationId: null });
     expect((await post("/chat/stream", { ...turn, messages: [] }, 2)).statusCode).toBe(400);
     expect((await post("/stream", { task: "lessonNote", language: "en", facts: { dog: "Rex" } }, 2)).body).toMatch(/^Answer to/);
 
+    // Saved, a streamed turn is kept once it's written.
+    const saved = await post("/chat/stream", { ...turn, save: true }, 2);
+    const { conversationId } = JSON.parse(decodeURIComponent(String(saved.headers["x-ai-turn"])));
+    expect((await t.ai.queries.conversation(t.as(2, 1), { id: conversationId })).messages.map((m) => m.content)).toEqual(["hello", "Answer to hello"]);
+
     await t.ai.commands.saveSettings(t.as(1, 1), { enabled: false, allowCloud: false });
     expect((await post("/chat/stream", turn, 2)).statusCode).toBe(409);
+  });
+});
+
+describe("kept conversations", () => {
+  it("keeps a person's conversation turn by turn, privately, and lets them delete it", async () => {
+    const { ai, as } = setup([fakeProvider((r) => `Re: ${r.messages.at(-1)!.content.split("\n").at(-1)}`)]);
+    const first = await ai.commands.chat(as(2, 1), {
+      language: "en",
+      messages: [{ role: "user", content: "How do I teach recall?" }],
+      context: ["client:4"],
+      save: true,
+    });
+    expect(first.conversationId).toEqual(expect.any(Number));
+    const id = first.conversationId!;
+    await ai.commands.chat(as(2, 1), {
+      language: "en",
+      conversationId: id,
+      messages: [
+        { role: "user", content: "How do I teach recall?" },
+        { role: "assistant", content: first.text },
+        { role: "user", content: "Shorter." },
+      ],
+    });
+    expect(await ai.queries.conversations(as(2, 1), {})).toMatchObject([{ id, title: "How do I teach recall?", prompt: "assistant", turns: 4 }]);
+    const kept = await ai.queries.conversation(as(2, 1), { id });
+    expect(kept.messages.map((m) => [m.role, m.content])).toEqual([
+      ["user", "How do I teach recall?"],
+      ["assistant", "Re: How do I teach recall?"],
+      ["user", "Shorter."],
+      ["assistant", "Re: Shorter."],
+    ]);
+    // The earlier answer keeps what it drew on.
+    expect(kept.messages[1]!.reply).toMatchObject({ model: "fake", general: false });
+
+    // Without save, nothing is kept; nobody else sees or continues it.
+    await ai.commands.chat(as(2, 1), { language: "en", messages: [{ role: "user", content: "Just once" }] });
+    expect(await ai.queries.conversations(as(2, 1), {})).toHaveLength(1);
+    expect(await ai.queries.conversations(as(3, 1), {})).toEqual([]);
+    await expect(ai.queries.conversation(as(3, 1), { id })).rejects.toThrow(/no such conversation/);
+    await expect(ai.commands.chat(as(3, 1), { language: "en", conversationId: id, messages: [{ role: "user", content: "x" }] })).rejects.toThrow(
+      /no such conversation/,
+    );
+    await expect(ai.queries.conversation(as(2, 2), { id })).rejects.toThrow(/no such conversation/);
+
+    expect(await ai.commands.removeConversation(as(2, 1), { id })).toEqual({ ok: true });
+    expect(await ai.queries.conversations(as(2, 1), {})).toEqual([]);
+  });
+
+  it("goes with the person, and with a client it was about", async () => {
+    // biome-ignore lint: any contract
+    let privacy!: ServerContext<any, any, any>["privacy"];
+    const privacyCoordinator = defineServerModule({ id: "coord", setup: (ctx) => void (privacy = ctx.privacy) });
+    const t = createTestHost([createAiServer({ providers: [fakeProvider(() => "ok")], tasks }), privacyCoordinator], { authorize: authorize as never });
+    const ai = t.host.client(aiContract);
+    const ask = (user: number, context: string[]) =>
+      ai.commands.chat(t.as(user, 1), { language: "en", messages: [{ role: "user", content: "About them" }], context, save: true });
+    await ask(2, ["client:4"]);
+    await ask(2, ["client:44"]);
+    await ask(3, []);
+    expect(await privacy.run("export", t.as(1), "user", 3)).toMatchObject([{ module: "ai", result: { aiConversations: [{ title: "About them" }] } }]);
+    expect(await privacy.run("erase", t.as(1), "client", 4)).toEqual([{ module: "ai", result: { removed: 1 } }]);
+    expect((await ai.queries.conversations(t.as(2, 1), {})).length).toBe(1);
+    await privacy.run("erase", t.as(1), "user", 3);
+    expect(await ai.queries.conversations(t.as(3, 1), {})).toEqual([]);
   });
 });

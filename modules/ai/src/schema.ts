@@ -51,3 +51,22 @@ export const aiPrompt = sqliteTable(
   },
   (t) => [index("ai_prompt_org_idx").on(t.orgId, t.ownerId)],
 );
+
+/** A person's kept Assistant conversation: its turns as JSON, private to them. */
+export const aiConversation = sqliteTable(
+  "ai_conversation",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    orgId: integer("org_id").notNull(),
+    userId: integer("user_id").notNull(),
+    title: text("title").notNull(),
+    prompt: text("prompt").notNull(),
+    /** JSON string[]: the records attached. */
+    context: text("context").notNull().default("[]"),
+    /** JSON: the turns, answers with what they drew on. */
+    messages: text("messages").notNull().default("[]"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [index("ai_conversation_user_idx").on(t.orgId, t.userId, t.updatedAt)],
+);

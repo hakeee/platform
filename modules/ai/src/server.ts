@@ -1,17 +1,17 @@
 import { AiTimeoutError, AiUnavailableError, createAssistant, type Provider, type Task, type UsageEvent } from "@hakeee/ai";
 import { OperationError, type AnyContract } from "@hakeee/module-host";
 import { defineServerModule, type Caller } from "@hakeee/module-host/server";
-import { isoOrNull, json, resolveOptions, type ModuleOptions } from "@hakeee/module-kit";
+import { iso, isoOrNull, json, resolveOptions, type ModuleOptions } from "@hakeee/module-kit";
 import { defineAutomation, type Label } from "@hakeee/module-kit/automation";
-import { and, asc, eq, gte, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, like, lt, or } from "drizzle-orm";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import type { ContextInput, ContextItem, KnowledgeInput, Passage } from "@hakeee/module-kit/knowledge";
 import type { LookupInput, LookupItem } from "@hakeee/module-kit/records";
-import { aiContract, chatInput, draftInput, type ContextRef, type Prompt, type Source } from "./contract.js";
+import { aiContract, chatInput, draftInput, type ChatReply, type ContextRef, type Prompt, type Source } from "./contract.js";
 import * as schema from "./schema.js";
 
-const { aiPrompt, aiSetting, aiUsage } = schema;
+const { aiConversation, aiPrompt, aiSetting, aiUsage } = schema;
 
 export interface AiOptions extends ModuleOptions {
   /** In order of preference; cloud ones are used only in orgs that allowed them. */
@@ -48,6 +48,10 @@ export interface AiOptions extends ModuleOptions {
   lookup?: readonly AnyContract[];
   /** Overrides for the built-in assistant prompt conversations start with. */
   assistantTask?: Partial<Task> & { name?: Readonly<Record<string, string>>; description?: Readonly<Record<string, string>> };
+  /** How long a kept conversation stays after its last turn, in days. Default 180. */
+  keepConversationsDays?: number;
+  /** Privacy: which record type is the client subject; conversations about one go when it's erased. Default `client`. */
+  clientTarget?: string;
 }
 
 /**
@@ -283,13 +287,84 @@ export function createAiServer(options: AiOptions) {
       /** One turn of a conversation: the prompt, the records attached, the knowledge base. Behind `chat` and rules' "write with AI". */
       async function converse(call: Caller, input: typeof chatInput._output) {
         const turn = await prepareTurn(call, input);
+        const conversationId = keptFor(call, input);
         try {
           const d = await assistant.chat(turn.t, turn.input, turn.options);
-          return { text: d.text, provider: d.provider, model: d.model, kind: d.kind, ms: d.ms, ...turn.about };
+          const reply = { text: d.text, provider: d.provider, model: d.model, kind: d.kind, ms: d.ms, ...turn.about };
+          if (conversationId !== null) keep(conversationId, input, reply);
+          return { ...reply, conversationId };
         } catch (error) {
+          if (conversationId !== null && !input.conversationId) dropIfEmpty(conversationId);
           throw asOperationError(error);
         }
       }
+
+      // --- kept conversations: each person's own ---------------------------------------
+      const keepMs = (options.keepConversationsDays ?? 180) * 86_400_000;
+      const ownConversation = (call: Caller, id: number) => {
+        const row = db
+          .select()
+          .from(aiConversation)
+          .where(and(eq(aiConversation.id, id), eq(aiConversation.orgId, orgOf(call)), eq(aiConversation.userId, call.userId)))
+          .get();
+        if (!row) throw new OperationError(404, "no such conversation");
+        return row;
+      };
+      /** The conversation a turn goes into: the one named, a new one when asked to save, or none. */
+      const keptFor = (call: Caller, input: typeof chatInput._output): number | null => {
+        if (input.conversationId) return ownConversation(call, input.conversationId).id;
+        if (!input.save) return null;
+        const at = now();
+        // Old conversations go as new ones start.
+        db.delete(aiConversation)
+          .where(lt(aiConversation.updatedAt, at - keepMs))
+          .run();
+        const first =
+          input.messages
+            .find((m) => m.role === "user")
+            ?.content.trim()
+            .replace(/\s+/g, " ") ?? "";
+        return db
+          .insert(aiConversation)
+          .values({
+            orgId: orgOf(call),
+            userId: call.userId,
+            title: first.length > 80 ? `${first.slice(0, 79)}…` : first,
+            prompt: input.prompt ?? "assistant",
+            createdAt: at,
+            updatedAt: at,
+          })
+          .returning({ id: aiConversation.id })
+          .get().id;
+      };
+      /** Stores the conversation as it stands after an answer. */
+      const keep = (id: number, input: typeof chatInput._output, reply: ChatReply) => {
+        const { text, conversationId: _, ...about } = reply;
+        const messages = [...input.messages.map((m) => ({ ...m, reply: null })), { role: "assistant" as const, content: text, reply: about }];
+        // Earlier answers keep what they drew on.
+        const before = json<{ role: string; content: string; reply: unknown }[]>(
+          db.select().from(aiConversation).where(eq(aiConversation.id, id)).get()?.messages,
+          [],
+        );
+        for (const [i, m] of messages.entries())
+          if (m.role === "assistant" && m.reply === null && before[i]?.content === m.content) m.reply = before[i]!.reply as never;
+        db.update(aiConversation)
+          .set({ messages: JSON.stringify(messages), context: JSON.stringify(input.context ?? []), prompt: input.prompt ?? "assistant", updatedAt: now() })
+          .where(eq(aiConversation.id, id))
+          .run();
+      };
+      const dropIfEmpty = (id: number) =>
+        db
+          .delete(aiConversation)
+          .where(and(eq(aiConversation.id, id), eq(aiConversation.messages, "[]")))
+          .run();
+      const summary = (r: typeof aiConversation.$inferSelect) => ({
+        id: r.id,
+        title: r.title,
+        prompt: r.prompt,
+        turns: json<unknown[]>(r.messages, []).length,
+        updatedAt: iso(r.updatedAt),
+      });
 
       const L = (en: string, cs: string): Label => ({ en, cs });
       const automation = defineAutomation<Caller>({
@@ -349,16 +424,45 @@ export function createAiServer(options: AiOptions) {
         export: (_call, userId) => {
           const n = db.select({ id: aiUsage.id }).from(aiUsage).where(eq(aiUsage.userId, userId)).all().length;
           const prompts = db.select({ name: aiPrompt.name, system: aiPrompt.system }).from(aiPrompt).where(eq(aiPrompt.ownerId, userId)).all();
-          return n || prompts.length ? { ...(n ? { aiDrafts: n } : {}), ...(prompts.length ? { aiPrompts: prompts } : {}) } : undefined;
+          const conversations = db
+            .select()
+            .from(aiConversation)
+            .where(eq(aiConversation.userId, userId))
+            .all()
+            .map((r) => ({
+              title: r.title,
+              messages: json<{ role: string; content: string }[]>(r.messages, []).map(({ role, content }) => ({ role, content })),
+              updatedAt: iso(r.updatedAt),
+            }));
+          return n || prompts.length || conversations.length
+            ? {
+                ...(n ? { aiDrafts: n } : {}),
+                ...(prompts.length ? { aiPrompts: prompts } : {}),
+                ...(conversations.length ? { aiConversations: conversations } : {}),
+              }
+            : undefined;
         },
         erase: (_call, userId) => {
-          // Someone's own prompts are theirs: they go with them. The org's prompts they wrote stay, without their name.
-          const deleted = db.delete(aiPrompt).where(eq(aiPrompt.ownerId, userId)).run().changes;
+          // Someone's own prompts and conversations are theirs: they go with them. The org's prompts they wrote stay, without their name.
+          const deleted =
+            db.delete(aiPrompt).where(eq(aiPrompt.ownerId, userId)).run().changes +
+            db.delete(aiConversation).where(eq(aiConversation.userId, userId)).run().changes;
           const anonymized =
             db.update(aiUsage).set({ userId: null }).where(eq(aiUsage.userId, userId)).run().changes +
             db.update(aiPrompt).set({ createdBy: null }).where(eq(aiPrompt.createdBy, userId)).run().changes;
           return { anonymized, deleted };
         },
+      });
+
+      // A conversation with a client attached holds what was said about them: it goes when they're erased.
+      const clientTarget = options.clientTarget ?? "client";
+      const aboutClient = (id: number) => like(aiConversation.context, `%${JSON.stringify(`${clientTarget}:${id}`)}%`);
+      ctx.privacy.handle(clientTarget, {
+        export: (_call, id) => {
+          const n = db.select({ id: aiConversation.id }).from(aiConversation).where(aboutClient(id)).all().length;
+          return n ? { aiConversationsAbout: n } : undefined;
+        },
+        erase: (_call, id) => ({ removed: db.delete(aiConversation).where(aboutClient(id)).run().changes }),
       });
 
       ctx.routes((app) => {
@@ -393,12 +497,37 @@ export function createAiServer(options: AiOptions) {
           if (!parsed.success) return reply.code(400).send({ error: "invalid input" });
           try {
             const turn = await prepareTurn(call, parsed.data);
-            if (!assistant.providerFor({ allowCloud: turn.options.allowCloud })) throw new AiUnavailableError();
+            const provider = assistant.providerFor({ allowCloud: turn.options.allowCloud });
+            if (!provider) throw new AiUnavailableError();
+            const conversationId = keptFor(call, parsed.data);
+            const started = Date.now();
+            // Kept once the whole answer is written; a failed one leaves a new conversation out.
+            async function* written() {
+              let text = "";
+              try {
+                for await (const piece of assistant.streamChat(turn.t, turn.input, turn.options)) {
+                  text += piece;
+                  yield piece;
+                }
+              } catch (error) {
+                if (conversationId !== null && !parsed.data!.conversationId) dropIfEmpty(conversationId);
+                throw error;
+              }
+              if (conversationId !== null)
+                keep(conversationId, parsed.data!, {
+                  text: text.trim(),
+                  provider: provider!.id,
+                  model: provider!.model,
+                  kind: provider!.kind,
+                  ms: Date.now() - started,
+                  ...turn.about,
+                });
+            }
             return reply
               .type("text/plain; charset=utf-8")
               .header("cache-control", "no-store")
-              .header("x-ai-turn", encodeURIComponent(JSON.stringify(turn.about)))
-              .send(Readable.from(assistant.streamChat(turn.t, turn.input, turn.options)));
+              .header("x-ai-turn", encodeURIComponent(JSON.stringify({ ...turn.about, conversationId })))
+              .send(Readable.from(written()));
           } catch (error) {
             const e = asOperationError(error);
             if (e instanceof OperationError) return reply.code(e.status).send({ error: e.message });
@@ -409,6 +538,19 @@ export function createAiServer(options: AiOptions) {
 
       return {
         queries: {
+          conversations: (call) =>
+            db
+              .select()
+              .from(aiConversation)
+              .where(and(eq(aiConversation.orgId, orgOf(call)), eq(aiConversation.userId, call.userId), gte(aiConversation.updatedAt, now() - keepMs)))
+              .orderBy(desc(aiConversation.updatedAt), desc(aiConversation.id))
+              .limit(100)
+              .all()
+              .map(summary),
+          conversation: (call, { id }) => {
+            const row = ownConversation(call, id);
+            return { ...summary(row), context: json<string[]>(row.context, []), messages: json(row.messages, []) };
+          },
           automation: automation.catalog,
           status: (call) => {
             const s = settingsOf(orgOf(call));
@@ -519,6 +661,12 @@ export function createAiServer(options: AiOptions) {
             }
           },
           chat: (call, input) => converse(call, input),
+          removeConversation: (call, { id }) => {
+            db.delete(aiConversation)
+              .where(eq(aiConversation.id, ownConversation(call, id).id))
+              .run();
+            return { ok: true as const };
+          },
           automate: automation.automate,
           savePrompt: async (call, { id, name, description = "", system, scope, knowledge = false, tags = [] }) => {
             if (scope === "org") await manager(call);

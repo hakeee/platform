@@ -648,7 +648,7 @@ function Reply({
  * refine the answer ("shorter") and copy or use it. Nothing while AI is off or
  * no model is available.
  */
-export function Assistant({ context, prompt, tags, onUse, title }: AssistantProps) {
+export function Assistant({ context, prompt, tags, onUse, title, save = true }: AssistantProps) {
   const t = mod.useT();
   const language = useLanguage();
   const ai = mod.useModule(aiContract);
@@ -665,6 +665,9 @@ export function Assistant({ context, prompt, tags, onUse, title }: AssistantProp
   const [busy, setBusy] = useState(false);
   /** The answer as it's being written. */
   const [writing, setWriting] = useState<string | null>(null);
+  /** The kept conversation these turns belong to. */
+  const [conversationId, setConversationId] = useState<number | null>(null);
+  const earlier = ai.queries.conversations.useQuery({}, { enabled: save });
   const [problem, setProblem] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const promptsHref = usePageHref("prompts");
@@ -693,6 +696,7 @@ export function Assistant({ context, prompt, tags, onUse, title }: AssistantProp
         messages: next.map(({ role, content }) => ({ role, content })),
         ...(about.length ? { context: about.map((c) => c.ref) } : {}),
         ...(status.data?.knowledge ? { knowledge: { enabled: useKnowledge, ...(tags ? { tags: [...tags] } : {}) } } : {}),
+        ...(conversationId !== null ? { conversationId } : save ? { save: true } : {}),
       };
       const started = Date.now();
       const live = await streamed(host, "/chat/stream", input, setWriting);
@@ -708,6 +712,10 @@ export function Assistant({ context, prompt, tags, onUse, title }: AssistantProp
           }
         : await ai.commands.chat.call(input);
       setTurns([...next, { role: "assistant", content: reply.text, reply }]);
+      if (reply.conversationId) {
+        setConversationId(reply.conversationId);
+        void ai.queries.conversations.invalidate();
+      }
     } catch (error) {
       // The message comes back to the box, to send again.
       setTurns(turns);
@@ -719,6 +727,26 @@ export function Assistant({ context, prompt, tags, onUse, title }: AssistantProp
     }
   };
   const lastReply = turns.findLastIndex((x) => x.role === "assistant");
+  const reset = () => (setTurns([]), setProblem(null), setConversationId(null));
+  /** Opens a kept conversation: its turns, instructions and records, carried on from there. */
+  const reopen = async (id: number) => {
+    const c = await ai.queries.conversation.fetch({ id });
+    setTurns(
+      c.messages.map((m) => (m.reply ? { role: m.role, content: m.content, reply: { ...m.reply, text: m.content } } : { role: m.role, content: m.content })),
+    );
+    setKey(c.prompt);
+    setKnowledgeOn(null);
+    const named = c.messages.flatMap((m) => m.reply?.context ?? []);
+    setAttached(c.context.map((ref) => named.find((n) => n.ref === ref) ?? { ref, title: ref, link: null }));
+    setConversationId(c.id);
+    setProblem(null);
+  };
+  const remove = async () => {
+    if (conversationId === null) return;
+    await ai.commands.removeConversation.call({ id: conversationId });
+    await ai.queries.conversations.invalidate();
+    reset();
+  };
 
   return (
     <section className="space-y-3" aria-label={title ?? t("assistant.title")}>
@@ -750,6 +778,34 @@ export function Assistant({ context, prompt, tags, onUse, title }: AssistantProp
         </div>
         {chosen?.description && <p className="text-xs text-muted-foreground">{chosen.description}</p>}
         {status.data.context && <ContextPicker attached={about} onChange={setAttached} />}
+        {save && (!!earlier.data?.length || conversationId !== null) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {!!earlier.data?.length && (
+              <select
+                className={selectClass}
+                aria-label={t("assistant.earlier")}
+                value={conversationId ?? ""}
+                disabled={busy}
+                onChange={(e) => e.target.value && void reopen(Number(e.target.value))}
+              >
+                <option value="">{t("assistant.earlier")}</option>
+                {earlier.data.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title} · {formatDate(c.updatedAt.slice(0, 10), language)}
+                  </option>
+                ))}
+              </select>
+            )}
+            {conversationId !== null && (
+              <>
+                <span className="text-xs text-muted-foreground">{t("assistant.kept")}</span>
+                <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void remove()}>
+                  {t("assistant.remove")}
+                </Button>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {turns.length > 0 && (
@@ -801,7 +857,7 @@ export function Assistant({ context, prompt, tags, onUse, title }: AssistantProp
             {t("assistant.send")}
           </Button>
           {turns.length > 0 && (
-            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => (setTurns([]), setProblem(null))}>
+            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={reset}>
               {t("assistant.new")}
             </Button>
           )}

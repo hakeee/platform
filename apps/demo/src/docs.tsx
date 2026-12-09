@@ -419,7 +419,7 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
       },
       {
         name: "Assistant",
-        what: "A conversation: pick a prompt, attach records (client:1, or found by name), ask, refine (shorter, more formal…) and use the answer.",
+        what: "A conversation: pick a prompt, attach records (client:1, or found by name), ask, refine (shorter, more formal…) and use the answer. Answers appear as they're written, and conversations are kept for the person to reopen (save={false} to not keep them).",
         code: '<mod.Component of={aiContract.components.Assistant} context={["client:1"]} onUse={setText} />',
       },
       {

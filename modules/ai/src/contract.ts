@@ -102,6 +102,9 @@ export const chatInput = z.object({
       refs: z.array(z.string().max(80)).max(50).optional(),
     })
     .optional(),
+  /** Keep the conversation (the caller's own, `conversations`): a new one, or this one carried on. */
+  save: z.boolean().optional(),
+  conversationId: z.number().int().optional(),
 });
 
 /** A record a conversation was about, as its source named it. */
@@ -115,8 +118,21 @@ export type ContextRef = z.infer<typeof contextRefDto>;
 export const chatDto = answerDto.extend({
   /** The records given to the model (a record can come with several items: the client, the notes about them). */
   context: z.array(contextRefDto),
+  /** Where the turn was kept, when saved. */
+  conversationId: z.number().nullable().optional(),
 });
 export type ChatReply = z.infer<typeof chatDto>;
+
+/** A kept turn: the person's message, or an answer with what it drew on. */
+export const savedTurn = z.object({
+  role: z.enum(["user", "assistant"]),
+  content: z.string(),
+  reply: chatDto.omit({ text: true, conversationId: true }).nullable(),
+});
+export const conversationSummary = z.object({ id: z.number(), title: z.string(), prompt: z.string(), turns: z.number(), updatedAt: z.string() });
+export type ConversationSummary = z.infer<typeof conversationSummary>;
+export const conversationDto = conversationSummary.extend({ context: z.array(z.string()), messages: z.array(savedTurn) });
+export type Conversation = z.infer<typeof conversationDto>;
 
 export const settingsDto = z.object({
   enabled: z.boolean(),
@@ -160,6 +176,8 @@ export interface AssistantProps {
   onUse?: (text: string) => void;
   /** A heading over the panel; none by default. */
   title?: string;
+  /** Keep conversations for the person, to come back to (`conversations`). Default true. */
+  save?: boolean;
 }
 
 /** Props of the "ask the knowledge base" panel. */
@@ -189,6 +207,9 @@ export const aiContract = defineContract({
   /** Changing the org's AI settings and consent, and reading usage. */
   actions: ["manage"],
   queries: {
+    /** The caller's kept conversations, newest first (each person sees only their own). */
+    conversations: { input: z.object({}), output: z.array(conversationSummary), vault: false },
+    conversation: { input: z.object({ id: z.number().int() }), output: conversationDto, vault: false },
     /** For rules (`createRulesServer({ automation: [aiContract] })`): writing a text with a prompt, about the event's record. */
     automation: automationQuery,
     status: {
@@ -275,6 +296,8 @@ export const aiContract = defineContract({
      * messages, then the turns. Answers cite passages like ask's.
      */
     chat: { input: chatInput, output: chatDto, vault: false },
+    /** Deletes one of the caller's kept conversations. */
+    removeConversation: { input: z.object({ id: z.number().int() }), output: z.object({ ok: z.literal(true) }), vault: false },
     /** Rules' actions: write with AI (a draft, a summary, a digest), as the automation account; the text goes to the next action as `{last.text}`. */
     automate: automateCommand,
     savePrompt: { input: savePromptInput, output: promptDto, vault: false },

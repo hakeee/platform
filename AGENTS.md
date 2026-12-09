@@ -76,7 +76,8 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   notes (final notes for the client), messaging (emails sent to their address), files (shared on their record), plus the
   app's sections), ai (settings, assistant
   and prompts pages, DraftButton, AskKnowledge, Assistant: system prompts built in, from the app's tasks or written per org
-  or person, records attached as context, answers refined in turns, streamed as they are written (`/ai/stream`, `/ai/chat/stream`); `knowledge: [contracts]` and `context: [contracts]`
+  or person, records attached as context, answers refined in turns, streamed as they are written (`/ai/stream`, `/ai/chat/stream`), conversations kept per person
+  (`keepConversationsDays`, gone with the person or a client they were about); `knowledge: [contracts]` and `context: [contracts]`
   read as the caller)
 apps/demo   every ui component and module web part against a real server with seeded data (`pnpm demo`, http://localhost:5190);
             documentation and inspiration for real pages. Add new components and module parts to it (private)
@@ -166,7 +167,7 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
 ## Not done yet
 
 - Web parts: every module has one. Gaps: files uploads are
-  base64 RPCs within `maxBytes` (no streaming); Assistant conversations live in the page only (not saved); membership attributes (orgs) are plain text fields; rule conditions pick values from a field's `choices`, people
+  base64 RPCs within `maxBytes` (no streaming); membership attributes (orgs) are plain text fields; rule conditions pick values from a field's `choices`, people
   or yes/no (other fields are typed text), and RecordRules finds rules that name a record (`client:4`, or `project: "4"`), not ones that act on every record of a kind. Calendar links need
   `createWebHost({ publicUrl })`. Every module now peers on module-host `^0.3.0`, so they release after it.
 - Knowledge base: word search only (BM25 on five-letter stems). Embeddings from a local model (Ollama) would add
