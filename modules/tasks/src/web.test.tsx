@@ -70,6 +70,59 @@ describe("tasks web", () => {
     expect((await tasks.queries.board(as(1, 1), { projectId: project!.id })).tasks[0]!.completedAt).not.toBeNull();
   });
 
+  it("drags a card onto another column", async () => {
+    const { tasks, as, open } = setup("/tasks");
+    const project = await tasks.commands.saveProject(as(1, 1), { name: "Sezóna" });
+    const task = await tasks.commands.createTask(as(1, 1), { projectId: project.id, title: "Plakát" });
+    open(`/tasks/projects/${project.id}`);
+    await until(() => expect(card(task.id)).toBeTruthy());
+    // One transfer object carries the card from dragstart to drop, as in a browser.
+    const store = new Map<string, string>();
+    const dataTransfer = {
+      setData: (k: string, v: string) => void store.set(k, v),
+      getData: (k: string) => store.get(k) ?? "",
+      effectAllowed: "",
+      dropEffect: "",
+    };
+    const fire = (el: Element, type: string) =>
+      act(async () => {
+        el.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer }));
+      });
+    await fire(card(task.id)!, "dragstart");
+    await fire(column("doing"), "dragover");
+    await fire(column("doing"), "drop");
+    await until(() => expect(column("doing").textContent).toContain("Plakát"));
+    expect((await tasks.queries.board(as(1, 1), { projectId: project.id })).tasks[0]!.column).toBe("doing");
+  });
+
+  it("renames, reorders, adds and removes the board's columns, keeping ones with tasks", async () => {
+    const { tasks, as, open, actAs, remount } = setup("/tasks");
+    const project = await tasks.commands.saveProject(as(1, 1), { name: "Sezóna" });
+    await tasks.commands.createTask(as(1, 1), { projectId: project.id, title: "Plakát" });
+    open(`/tasks/projects/${project.id}`);
+    await click(await until(() => button("Upravit sloupce")));
+    // To do holds a task: it can't go.
+    expect(button("Odebrat K udělání").disabled).toBe(true);
+    await click(button("Odebrat Rozpracováno"));
+    await click(button("Přidat sloupec"));
+    await type(byLabel("Sloupec 2"), "Ke kontrole");
+    await click(button("Přidat sloupec"));
+    await type(byLabel("Sloupec 3"), "Tisk");
+    await click(button("Posunout Tisk doleva"));
+    await click(button("Uložit"));
+    await until(() => expect(column("tisk")).toBeTruthy());
+    const saved = (await tasks.queries.projects(as(1, 1), {}))[0]!.columns;
+    expect(saved.map((c) => c.name)).toEqual(["To do", "Tisk", "Ke kontrole", "Done"]);
+    expect(saved.map((c) => c.id)).toEqual(["todo", "tisk", "ke-kontrole", "done"]);
+    expect(column("todo").querySelector("h2")?.textContent).toContain("K udělání");
+
+    // Someone who doesn't own the project gets no editor.
+    actAs(2);
+    remount();
+    await until(() => expect(column("todo")).toBeTruthy());
+    expect(() => button("Upravit sloupce")).toThrow();
+  });
+
   it("edits a task's details, checklist, subtasks and comments, and deletes it", async () => {
     const { tasks, as, open } = setup("/tasks");
     const project = await tasks.commands.saveProject(as(1, 1), { name: "Sezóna" });

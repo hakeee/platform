@@ -577,6 +577,8 @@ function BoardPage({ params }: PageProps<typeof tasksContract.pages.board>) {
   const { run, problem } = useRunner();
   const [openTask, setOpenTask] = useState<number | null>(null);
   const [view, setView] = useStored<"board" | "timeline">("tasks.view", "board", ["board", "timeline"]);
+  const [editingColumns, setEditingColumns] = useState(false);
+  const may = useMayChange(board.data?.project ?? ({ ownerId: null } as unknown as Project));
 
   if (board.isPending) return <p className="text-sm text-muted-foreground">{t("loading")}</p>;
   if (board.isError) return <Problem>{problemText(t, board.error)}</Problem>;
@@ -594,14 +596,29 @@ function BoardPage({ params }: PageProps<typeof tasksContract.pages.board>) {
           <h1 className="text-2xl font-semibold">{project.name}</h1>
           {project.archived && <Badge variant="outline">{t("archived")}</Badge>}
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => void run(() => tasks.commands.saveProject.call({ id: project.id, name: project.name, archived: !project.archived }))}
-        >
-          {project.archived ? t("restore") : t("archive")}
-        </Button>
+        <div className="flex gap-2">
+          {may.project && (
+            <Button variant="ghost" size="sm" onClick={() => setEditingColumns(true)}>
+              {t("columns.edit")}
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void run(() => tasks.commands.saveProject.call({ id: project.id, name: project.name, archived: !project.archived }))}
+          >
+            {project.archived ? t("restore") : t("archive")}
+          </Button>
+        </div>
       </header>
+      {editingColumns && (
+        <ColumnsDialog
+          project={project}
+          counts={Object.fromEntries(project.columns.map((c) => [c.id, board.data.tasks.filter((task) => task.column === c.id).length]))}
+          run={run}
+          onClose={() => setEditingColumns(false)}
+        />
+      )}
       {project.description && <p className="whitespace-pre-wrap text-sm text-muted-foreground">{project.description}</p>}
       <Problem>{problem}</Problem>
       <SegmentedControl
@@ -643,6 +660,107 @@ function BoardPage({ params }: PageProps<typeof tasksContract.pages.board>) {
         )}
       </Sheet>
     </main>
+  );
+}
+
+/** A short id for a new column, from its name, not clashing with the others. */
+function columnId(name: string, taken: readonly string[]): string {
+  const base =
+    name
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 24) || "column";
+  let id = base;
+  for (let n = 2; taken.includes(id); n++) id = `${base}-${n}`;
+  return id;
+}
+
+/** Renaming, reordering, adding and removing the board's columns (2 to 12; ones holding tasks stay). */
+function ColumnsDialog({ project, counts, run, onClose }: { project: Project; counts: Record<string, number>; run: Run; onClose: () => void }) {
+  const t = mod.useT();
+  const tasks = mod.useModule(tasksContract);
+  const [columns, setColumns] = useState<Column[]>(() => project.columns.map((c) => ({ ...c, name: columnName(t, c) })));
+  const move = (i: number, by: number) => {
+    const next = [...columns];
+    const [c] = next.splice(i, 1);
+    next.splice(i + by, 0, c!);
+    setColumns(next);
+  };
+  const valid = columns.length >= 2 && columns.every((c) => c.name.trim());
+  const save = async () => {
+    // Names left as the default columns' translations are stored as before, so they stay translated.
+    // New columns get their ids from their names now.
+    const taken = columns.filter((c) => !c.id.startsWith("new:")).map((c) => c.id);
+    const stored = columns.map((c) => {
+      const before = project.columns.find((x) => x.id === c.id);
+      if (before) return columnName(t, before) === c.name ? before : { id: c.id, name: c.name.trim() };
+      const id = columnId(c.name, taken);
+      taken.push(id);
+      return { id, name: c.name.trim() };
+    });
+    if (await run(() => tasks.commands.saveProject.call({ id: project.id, name: project.name, columns: stored }))) onClose();
+  };
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("columns.title")}</DialogTitle>
+          <DialogDescription>{t("columns.hint")}</DialogDescription>
+        </DialogHeader>
+        <ol className="space-y-2">
+          {columns.map((c, i) => (
+            <li key={c.id} className="flex items-center gap-1">
+              <Input
+                aria-label={t("columns.name", { n: i + 1 })}
+                value={c.name}
+                maxLength={60}
+                onChange={(e) => setColumns(columns.map((x) => (x.id === c.id ? { ...x, name: e.target.value } : x)))}
+              />
+              <Button size="sm" variant="ghost" disabled={i === 0} aria-label={t("columns.up", { name: c.name })} onClick={() => move(i, -1)}>
+                ←
+              </Button>
+              <Button size="sm" variant="ghost" disabled={i === columns.length - 1} aria-label={t("columns.down", { name: c.name })} onClick={() => move(i, 1)}>
+                →
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={(counts[c.id] ?? 0) > 0 || columns.length <= 2}
+                aria-label={t("columns.remove", { name: c.name })}
+                onClick={() => setColumns(columns.filter((x) => x.id !== c.id))}
+              >
+                ✕
+              </Button>
+            </li>
+          ))}
+        </ol>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={columns.length >= 12}
+          onClick={() => {
+            const name = t("columns.newName");
+            // A new column goes before the last one, which means done.
+            const next = [...columns];
+            next.splice(Math.max(1, columns.length - 1), 0, { id: `new:${Date.now()}:${columns.length}`, name });
+            setColumns(next);
+          }}
+        >
+          {t("columns.add")}
+        </Button>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>
+            {t("cancel")}
+          </Button>
+          <Button disabled={!valid} onClick={() => void save()}>
+            {t("save")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

@@ -162,8 +162,7 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
 
 ## Not done yet
 
-- Web parts: every module has one. Gaps: tasks has no drag-and-drop test for the board, no column editor and no task
-  dependencies on the timeline; files uploads are
+- Web parts: every module has one. Gaps: tasks has no task dependencies on the timeline; files uploads are
   base64 RPCs within `maxBytes` (no streaming); ai's DraftButton and Assistant wait for the whole answer (the `/ai/stream`
   route isn't used yet), and Assistant conversations live in the page only (not saved); membership attributes (orgs) are plain text fields; rule conditions pick values from a field's `choices`, people
   or yes/no (other fields are typed text), and RecordRules finds rules that name a record (`client:4`, or `project: "4"`), not ones that act on every record of a kind. Calendar links need
