@@ -65,7 +65,8 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   rules react to `approved`/`rejected`; RecordApprovals, ApprovalsBadge), reports (dashboards per org of the modules'
   metrics, `metrics: [contracts]`, and the app's `own`; each tile measured as the viewer over a period against the span
   before, a number or bars, CSV; MetricTile; metrics sources: billing, time, bookings, forms, approvals), snippets (the team's pages: tree, blocks, links/backlinks, favourites, per-org and
-  shared libraries, each person's private pages, a knowledge source searched by words and, with an `embedder`, by meaning:
+  shared libraries, each person's private pages, pages kept for a division of the org (the app's `divisions`: their list
+  and who works in which), a knowledge source searched by words and, with an `embedder`, by meaning:
   section vectors kept per text hash and model, made when a search first meets them); SnippetPicker), notes (NotesPanel; a context source), tasks (projects, boards
   with an editable timeline by person, column or task, tasks waiting for others (arrows, `unblocked` for rules); projects timeline; MyTasks), files (FilesPanel; uploads and downloads stream through its routes, `POST /files/upload?ref=&name=`, without the vault), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
   CalendarFeeds), push (an inbox per person and org of what `notify` sent: NotificationBell for the header, a
@@ -173,8 +174,7 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
 - Web parts: every module has one. Calendar links need
   `createWebHost({ publicUrl })`. Every module now peers on module-host `^0.3.0`, so they release after it.
 - Knowledge base: only snippets searches by meaning (`createSnippetsServer({ embedder })`); other knowledge sources
-  would use module-kit's `rankHybrid` the same way. Pages save last-write-wins (no live co-editing), undo works within a block only, and pages are per org, shared or
-  private to a person (no per-division pages yet).
+  would use module-kit's `rankHybrid` the same way. Pages save last-write-wins (no live co-editing), and undo works within a block only.
 - Publishing (GitHub repo, first releases). web's link mode and Ebba already use `packages/*` (2026-12-02), but
   web's release installs still use the old repos' tarballs until then. Moving ai-kit in.
 - HodyPesTracker doesn't use any of this yet: its own messaging, notes, calendar and reminders modules move over in

@@ -98,6 +98,12 @@ function Problem({ children }: { children: ReactNode }) {
 }
 
 /** A page's title in the user's language (or another it has), or "Untitled". */
+/** The divisions pages can be kept for (none without the app's `divisions`). */
+function useDivisions() {
+  const language = useLanguage();
+  return mod.useModule(snippetsContract).queries.divisions.useQuery({ language }).data ?? [];
+}
+
 function useTitle() {
   const t = mod.useT();
   const { language, fallbacks } = useLanguageSettings();
@@ -295,6 +301,7 @@ function TreeItem({
   const titleOf = useTitle();
   const snippets = mod.useModule(snippetsContract);
   const children = kids(libraryOf(page), page.id);
+  const division = useDivisions().find((d) => d.id === page.divisionId)?.name;
   const [open, setOpen] = useState(depth === 0 && children.some((c) => c.id === current));
   const [drop, setDrop] = useState<"before" | "inside" | "after" | null>(null);
   // The page shown and the pages above it are open.
@@ -348,6 +355,11 @@ function TreeItem({
         <Link to={snippetsContract.pages.page} params={{ id: page.id }} className="flex min-w-0 flex-1 items-center gap-1.5 py-1">
           <span>{page.icon ?? "📄"}</span>
           <span className="truncate">{titleOf(page)}</span>
+          {page.parentId === null && division && (
+            <span className="shrink-0 rounded bg-muted px-1 text-[10px] text-muted-foreground" data-division={page.divisionId}>
+              {division}
+            </span>
+          )}
         </Link>
         {mayWrite && (
           <span className="flex opacity-0 focus-within:opacity-100 group-hover/item:opacity-100">
@@ -396,6 +408,8 @@ function PageMenu({ page, run, manageShared, small = false }: { page: Snippet; r
   const navigate = useNavigate();
   const mayWrite = !page.shared || manageShared;
   const me = useMe();
+  const divisions = useDivisions();
+  const orgPage = !page.shared && !page.private;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -431,6 +445,23 @@ function PageMenu({ page, run, manageShared, small = false }: { page: Snippet; r
           <DropdownMenuItem onSelect={() => void run(() => snippets.commands.setPrivate.call({ id: page.id, private: !page.private }))}>
             {page.private ? t("toTeam") : t("toPrivate")}
           </DropdownMenuItem>
+        )}
+        {orgPage && divisions.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            {divisions
+              .filter((d) => d.mine && d.id !== page.divisionId)
+              .map((d) => (
+                <DropdownMenuItem key={d.id} onSelect={() => void run(() => snippets.commands.setDivision.call({ id: page.id, divisionId: d.id }))}>
+                  {t("toDivision", { name: d.name })}
+                </DropdownMenuItem>
+              ))}
+            {page.divisionId !== null && (
+              <DropdownMenuItem onSelect={() => void run(() => snippets.commands.setDivision.call({ id: page.id, divisionId: null }))}>
+                {t("toWholeOrg")}
+              </DropdownMenuItem>
+            )}
+          </>
         )}
         {mayWrite && (
           <>
@@ -655,6 +686,7 @@ function useAutosave(page: Snippet, run: Run) {
 
 function PageView({ page, pages, run, manageShared }: { page: Snippet; pages: readonly Snippet[]; run: Run; manageShared: boolean }) {
   const t = mod.useT();
+  const division = useDivisions().find((d) => d.id === page.divisionId)?.name;
   const userLanguage = useLanguage();
   const titleOf = useTitle();
   const snippets = mod.useModule(snippetsContract);
@@ -760,6 +792,7 @@ function PageView({ page, pages, run, manageShared }: { page: Snippet; pages: re
       )}
       {page.shared && !manageShared && !page.archived && <p className="text-xs text-muted-foreground">{t("sharedReadOnly")}</p>}
       {page.private && <p className="text-xs text-muted-foreground">{t("privateNote")}</p>}
+      {division && <p className="text-xs text-muted-foreground">{t("divisionNote", { name: division })}</p>}
 
       <div className="space-y-2">
         <Popover>

@@ -266,7 +266,24 @@ const host = createServerHost({
         { key: "review", label: { en: "Next review", cs: "Příští hodnocení" }, kind: "date" },
       ],
     }),
-    createSnippetsServer({ embedder }),
+    createSnippetsServer({
+      embedder,
+      // Pages kept for a division of the org: its divisions and memberships come from the orgs module.
+      divisions: {
+        list: async (call, language) =>
+          call.orgId
+            ? (await host.client(orgsContract).queries.get(call, { orgId: call.orgId })).divisions
+                .filter((d) => !d.archived)
+                .map((d) => ({ id: d.id, name: d.name[language] ?? Object.values(d.name)[0] ?? "" }))
+            : [],
+        mine: async (call) => {
+          if (!call.orgId) return null;
+          const m = await host.client(orgsContract).queries.membership(call, { orgId: call.orgId, userId: call.userId });
+          // No divisions: they work in the whole org. Not a member: none.
+          return m ? (m.divisionIds.length ? m.divisionIds : null) : [];
+        },
+      },
+    }),
     clientsServer,
     createNotesServer({ access: anyClient }),
     createTasksServer(),

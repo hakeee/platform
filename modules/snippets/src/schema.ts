@@ -8,6 +8,8 @@ export const snippetsSnippet = sqliteTable(
     orgId: integer("org_id"),
     /** Set: a private page, only this person sees it (in its org), with its subpages. */
     ownerId: integer("owner_id"),
+    /** Set: an org page kept for one division (the app's), with its subpages. */
+    divisionId: integer("division_id"),
     /** The page it's under (same library); null = top level. */
     parentId: integer("parent_id"),
     /** An emoji. */

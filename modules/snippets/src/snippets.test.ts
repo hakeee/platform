@@ -338,3 +338,77 @@ describe("search by meaning", () => {
     expect((await snippets.queries.knowledge(t.as(3, 1), { query: "recall", language: "cs" })).map((p) => p.title)).toEqual(["Přivolání"]);
   });
 });
+
+describe("division pages", () => {
+  // Training (1) and Seminars (2); user 2 works in Training, user 3 in Seminars, user 1 in the whole org.
+  const DIVISIONS = [
+    { id: 1, name: { en: "Training", cs: "Výcvik" } },
+    { id: 2, name: { en: "Seminars", cs: "Semináře" } },
+  ];
+  const WORKS_IN: Record<number, number[] | null> = { 1: null, 2: [1], 3: [2] };
+  function setupDivisions() {
+    const t = createTestHost(
+      [
+        createSnippetsServer({
+          divisions: {
+            list: (_call, language) => DIVISIONS.map((d) => ({ id: d.id, name: language === "cs" ? d.name.cs : d.name.en })),
+            mine: (call) => (call.userId in WORKS_IN ? WORKS_IN[call.userId]! : []),
+          },
+        }),
+      ],
+      { authorize: authorize as never },
+    );
+    return { ...t, snippets: t.host.client(snippetsContract) };
+  }
+  const titles = async (snippets: ReturnType<typeof setupDivisions>["snippets"], as: ReturnType<typeof setupDivisions>["as"], user: number) =>
+    (await snippets.queries.list(as(user, 1), {})).map((s) => s.title.en).sort();
+
+  it("shows a division's pages, with their subpages, only to the people working in it", async () => {
+    const { snippets, as } = setupDivisions();
+    expect(await snippets.queries.divisions(as(2, 1), { language: "cs" })).toEqual([
+      { id: 1, name: "Výcvik", mine: true },
+      { id: 2, name: "Semináře", mine: false },
+    ]);
+    const plan = await snippets.commands.create(as(2, 1), { title: { en: "Training plan" }, body: { en: "Recall on Mondays." }, divisionId: 1 });
+    const week = await snippets.commands.create(as(2, 1), { title: { en: "Week 1" }, body: { en: "Recall basics." }, parentId: plan.id });
+    await snippets.commands.create(as(2, 1), { title: { en: "Everyone" }, body: { en: "Recall for all." } });
+    expect(week.divisionId).toBe(1);
+
+    expect(await titles(snippets, as, 2)).toEqual(["Everyone", "Training plan", "Week 1"]);
+    expect(await titles(snippets, as, 3)).toEqual(["Everyone"]);
+    expect(await titles(snippets, as, 1)).toEqual(["Everyone", "Training plan", "Week 1"]);
+    await expect(snippets.queries.knowledge(as(3, 1), { query: "recall", language: "en" })).resolves.toHaveLength(1);
+    expect(await snippets.queries.lookup(as(3, 1), { query: "plan" })).toEqual([]);
+    await expect(snippets.commands.update(as(3, 1), { id: plan.id, title: { en: "Mine now" } })).rejects.toThrow(/no such page/);
+
+    // Only for a division of the org you work in.
+    await expect(snippets.commands.create(as(3, 1), { title: { en: "x" }, divisionId: 1 })).rejects.toThrow(/division you work in/);
+    await expect(snippets.commands.create(as(2, 1), { title: { en: "x" }, divisionId: 9 })).rejects.toThrow(/no such division/);
+    await expect(snippets.commands.create(as(2, 1), { title: { en: "x" }, divisionId: 1, private: true })).rejects.toThrow(/org's pages/);
+  });
+
+  it("moves pages between divisions with their subpages, and out of them", async () => {
+    const { snippets, as } = setupDivisions();
+    const plan = await snippets.commands.create(as(1, 1), { title: { en: "Plan" }, divisionId: 1 });
+    const week = await snippets.commands.create(as(1, 1), { title: { en: "Week" }, parentId: plan.id });
+    await expect(snippets.commands.setDivision(as(2, 1), { id: plan.id, divisionId: 2 })).rejects.toThrow(/division you work in/);
+
+    expect((await snippets.commands.setDivision(as(1, 1), { id: plan.id, divisionId: 2 })).divisionId).toBe(2);
+    expect(await titles(snippets, as, 3)).toEqual(["Plan", "Week"]);
+    expect(await titles(snippets, as, 2)).toEqual([]);
+
+    // A subpage kept for another division leaves its page.
+    const moved = await snippets.commands.setDivision(as(1, 1), { id: week.id, divisionId: 1 });
+    expect([moved.parentId, moved.divisionId]).toEqual([null, 1]);
+    // Placed under a page, it joins that page's division.
+    expect((await snippets.commands.place(as(1, 1), { id: week.id, parentId: plan.id, index: 0 })).divisionId).toBe(2);
+
+    // The whole org again; the shared library and private pages have no divisions.
+    expect((await snippets.commands.setDivision(as(1, 1), { id: plan.id, divisionId: null })).divisionId).toBeNull();
+    expect(await titles(snippets, as, 2)).toEqual(["Plan", "Week"]);
+    await snippets.commands.setDivision(as(1, 1), { id: plan.id, divisionId: 2 });
+    expect((await snippets.commands.move(as(1, 1), { id: plan.id, shared: true })).divisionId).toBeNull();
+    const shared = (await snippets.queries.list(as(2, 1), {})).find((s) => s.id === plan.id)!;
+    await expect(snippets.commands.setDivision(as(1, 1), { id: shared.id, divisionId: 1 })).rejects.toThrow(/org's pages/);
+  });
+});

@@ -1,0 +1,1 @@
+ALTER TABLE `snippets_snippet` ADD `division_id` integer;

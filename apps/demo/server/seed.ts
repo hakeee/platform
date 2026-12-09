@@ -208,6 +208,13 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
     title: { en: "My notes for the season", cs: "Moje poznámky k sezóně" },
     body: { en: "Ask Jan about a second trainer for Saturdays.", cs: "Zeptat se Jana na druhého trenéra na soboty." },
   });
+  // Kept for the Seminars division: Jan and Hana see it, Tereza (Training only) doesn't.
+  await snippets.commands.create(owner, {
+    divisionId: seminars.id,
+    icon: "🎤",
+    title: { en: "Seminar speakers", cs: "Řečníci na semináře" },
+    body: { en: "Confirm the spring speakers by the end of January.", cs: "Potvrdit jarní řečníky do konce ledna." },
+  });
   await snippets.commands.create(owner, {
     shared: true,
     title: { en: "Opening hours", cs: "Otevírací doba" },

@@ -22,6 +22,8 @@ export const snippetDto = z.object({
   shared: z.boolean(),
   /** The caller's private page: nobody else sees it. */
   private: z.boolean(),
+  /** Kept for one division of the org (the app's `divisions`): only the people working in it see it, with its subpages. */
+  divisionId: z.number().nullable(),
   /** The page it's under; null at the top. */
   parentId: z.number().nullable(),
   /** An emoji, or null. */
@@ -103,6 +105,12 @@ export const snippetsContract = defineContract({
      * knowledge source for the ai module: `createAiServer({ knowledge: [snippetsContract] })`).
      */
     knowledge: knowledgeQuery,
+    /** The divisions pages can be kept for (`createSnippetsServer({ divisions })`), in `language`; empty without them. */
+    divisions: {
+      input: z.object({ language: z.string() }),
+      output: z.array(z.object({ id: z.number(), name: z.string(), mine: z.boolean() })),
+      vault: false,
+    },
     /** For AI conversations (`createAiServer({ context: [snippetsContract] })`): a page's text (`snippet:<id>`); with `query`, pages by title. */
     context: contextQuery,
     /** Pages by title, for pickers elsewhere and their labels. */
@@ -117,6 +125,8 @@ export const snippetsContract = defineContract({
         shared: z.boolean().optional(),
         /** Only the caller sees it (under a private page, it's private anyway). */
         private: z.boolean().optional(),
+        /** Only this division sees it (under a page, it's that page's division). */
+        divisionId: z.number().optional(),
         parentId: z.number().nullable().optional(),
         title: languageText(200).optional(),
         body: translated(10_000).optional(),
@@ -140,6 +150,12 @@ export const snippetsContract = defineContract({
      * Only pages (and subpages) the caller wrote go private.
      */
     setPrivate: { input: z.object({ id: z.number(), private: z.boolean() }), output: snippetDto, vault: false },
+    /**
+     * Keeps an org page, with its subpages, for one division (or for the
+     * whole org again, `null`). Only for a division the caller works in. A
+     * subpage kept apart from its page's division goes to the top.
+     */
+    setDivision: { input: z.object({ id: z.number(), divisionId: z.number().nullable() }), output: snippetDto, vault: false },
     /** Under another page (or the top, `null`) at a place among its siblings (0 = first). Not under itself or its own subpages. */
     place: { input: z.object({ id: z.number(), parentId: z.number().nullable(), index: z.number().int().min(0) }), output: snippetDto, vault: false },
     /** A copy next to it (without subpages). */

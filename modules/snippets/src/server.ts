@@ -64,6 +64,16 @@ export interface SnippetsOptions extends ModuleOptions {
   embedTimeoutMs?: number;
   /** Sections embedded while a search waits; the rest are made right after. Default 32. */
   embedBatch?: number;
+  /**
+   * The org's divisions, for pages kept for one of them (module-orgs' divisions, say). Without it, every page of
+   * the org is the whole org's.
+   */
+  divisions?: {
+    /** The divisions in the caller's org, named in `language`. */
+    list(call: Caller, language: string): Promise<readonly { id: number; name: string }[]> | readonly { id: number; name: string }[];
+    /** The divisions the caller works in; null: the whole org (they see every division's pages). */
+    mine(call: Caller): Promise<readonly number[] | null> | readonly number[] | null;
+  };
 }
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -108,9 +118,13 @@ export function createSnippetsServer(options: SnippetsOptions = {}) {
         },
       });
 
-      /** Every page the caller sees: their org's, the shared library's, and their own private ones. */
-      const visibleRows = (call: Caller) =>
-        db
+      /** The divisions the caller works in, for division pages; null: the whole org (or no divisions in the app). */
+      const scopeOf = async (call: Caller): Promise<readonly number[] | null> => (options.divisions ? await options.divisions.mine(call) : null);
+      const inScope = (scope: readonly number[] | null, r: Pick<Row, "divisionId">) => r.divisionId === null || scope === null || scope.includes(r.divisionId);
+      /** Every page the caller sees: their org's (those of their divisions), the shared library's, and their own private ones. */
+      const visibleRows = async (call: Caller) => {
+        const scope = await scopeOf(call);
+        return db
           .select()
           .from(snippetsSnippet)
           .where(
@@ -119,7 +133,9 @@ export function createSnippetsServer(options: SnippetsOptions = {}) {
               or(isNull(snippetsSnippet.ownerId), eq(snippetsSnippet.ownerId, call.userId)),
             ),
           )
-          .all();
+          .all()
+          .filter((r) => inScope(scope, r));
+      };
       const favoritesOf = (call: Caller) =>
         new Set(
           db
@@ -133,6 +149,7 @@ export function createSnippetsServer(options: SnippetsOptions = {}) {
         id: r.id,
         shared: r.orgId === null,
         private: r.ownerId !== null,
+        divisionId: r.divisionId,
         parentId: r.parentId,
         icon: r.icon,
         title: json(r.title, {}),
@@ -149,10 +166,15 @@ export function createSnippetsServer(options: SnippetsOptions = {}) {
       });
       const dtoOf = (call: Caller, id: number) => toDto(db.select().from(snippetsSnippet).where(eq(snippetsSnippet.id, id)).get()!, favoritesOf(call));
 
-      /** A page the caller's org may see (its own or a shared one), or 404. */
-      const visible = (call: Caller, id: number) => {
+      /** A page the caller may see (their org's, of their divisions, or a shared one, or their own private one), or 404. */
+      const visible = async (call: Caller, id: number) => {
         const row = db.select().from(snippetsSnippet).where(eq(snippetsSnippet.id, id)).get();
-        if (!row || (row.orgId !== null && row.orgId !== orgOf(call)) || (row.ownerId !== null && row.ownerId !== call.userId))
+        if (
+          !row ||
+          (row.orgId !== null && row.orgId !== orgOf(call)) ||
+          (row.ownerId !== null && row.ownerId !== call.userId) ||
+          !inScope(await scopeOf(call), row)
+        )
           throw new OperationError(404, "no such page");
         return row;
       };
@@ -308,9 +330,9 @@ export function createSnippetsServer(options: SnippetsOptions = {}) {
         };
       };
       /** Plain text per language from blocks, the other way from text. */
-      const both = (call: Caller, content: Content | undefined, body: Text | undefined): { content?: string; body?: string } => {
+      const both = async (call: Caller, content: Content | undefined, body: Text | undefined): Promise<{ content?: string; body?: string }> => {
         if (content) {
-          const rows = visibleRows(call);
+          const rows = await visibleRows(call);
           return {
             content: JSON.stringify(content),
             body: JSON.stringify(
@@ -329,6 +351,25 @@ export function createSnippetsServer(options: SnippetsOptions = {}) {
           };
         return {};
       };
+
+      /** A division the caller may keep pages for: one of the org's, and theirs. */
+      const requireDivision = async (call: Caller, divisionId: number) => {
+        const known = options.divisions && (await options.divisions.list(call, "en")).some((d) => d.id === divisionId);
+        if (!known) throw new OperationError(400, "no such division");
+        if (!inScope(await scopeOf(call), { divisionId })) throw new OperationError(403, "only for a division you work in");
+      };
+      /** Pages of a subtree kept for `divisionId`. */
+      const keepFor = (rows: readonly Row[], divisionId: number | null) =>
+        db
+          .update(snippetsSnippet)
+          .set({ divisionId })
+          .where(
+            inArray(
+              snippetsSnippet.id,
+              rows.map((r) => r.id),
+            ),
+          )
+          .run();
 
       /** A page and everything under it. */
       const subtree = (root: Row): Row[] => {
@@ -369,40 +410,45 @@ export function createSnippetsServer(options: SnippetsOptions = {}) {
             .run(),
         );
       };
-      const parentFor = (call: Caller, parentId: number | null | undefined, library: Library) => {
+      const parentFor = async (call: Caller, parentId: number | null | undefined, library: Library) => {
         if (parentId === null || parentId === undefined) return null;
-        const parent = visible(call, parentId);
+        const parent = await visible(call, parentId);
         if (!sameLibrary(parent, library)) throw new OperationError(400, "a page goes under a page of the same library");
         return parent;
       };
 
       return {
         queries: {
-          list: (call, { includeArchived, tag, search }) => {
+          list: async (call, { includeArchived, tag, search }) => {
             const favorites = favoritesOf(call);
-            return visibleRows(call)
+            return (await visibleRows(call))
               .filter((r) => includeArchived || !r.archived)
               .map((r) => toDto(r, favorites))
               .filter((s) => (!tag || s.tags.includes(tag)) && (!search || matches(s, search)))
               .sort((a, b) => Number(a.shared) - Number(b.shared) || a.sort - b.sort || a.id - b.id);
           },
+          divisions: async (call, { language }) => {
+            if (!options.divisions) return [];
+            const scope = await scopeOf(call);
+            return (await options.divisions.list(call, language)).map((d) => ({ id: d.id, name: d.name, mine: scope === null || scope.includes(d.id) }));
+          },
           automation: automation.catalog,
           lookup: defineRecords<Caller>({
             snippet: {
               label: { en: "Page", cs: "Stránka" },
-              search: (call, query, limit, language) =>
-                visibleRows(call)
+              search: async (call, query, limit, language) =>
+                (await visibleRows(call))
                   .filter((r) => !r.archived && Object.values(json<Text>(r.title, {})).some((t) => matchesQuery(t, query)))
                   .slice(0, limit)
                   .map((r) => ({ id: r.id, label: titleIn(json<Text>(r.title, {}), language) })),
-              get: (call, ids, language) =>
-                visibleRows(call)
+              get: async (call, ids, language) =>
+                (await visibleRows(call))
                   .filter((r) => ids.includes(String(r.id)))
                   .map((r) => ({ id: r.id, label: titleIn(json<Text>(r.title, {}), language) })),
             },
           }).lookup,
-          context: (call, { refs = [], query, language, limit = 10 }): ContextItem[] => {
-            const rows = visibleRows(call).filter((r) => !r.archived);
+          context: async (call, { refs = [], query, language, limit = 10 }): Promise<ContextItem[]> => {
+            const rows = (await visibleRows(call)).filter((r) => !r.archived);
             if (query !== undefined && !refs.length) {
               const q = query.trim().toLowerCase();
               return rows
@@ -427,7 +473,7 @@ export function createSnippetsServer(options: SnippetsOptions = {}) {
               });
           },
           knowledge: async (call, { query, language, limit, tags, refs }) => {
-            const rows = visibleRows(call).filter((r) => !r.archived);
+            const rows = (await visibleRows(call)).filter((r) => !r.archived);
             const wanted = refs && new Set(refs);
             const passages = rows
               .filter((r) => (!tags?.length || json<string[]>(r.tags, []).some((t) => tags.includes(t))) && (!wanted || wanted.has(refOf("snippet", r.id))))
@@ -454,10 +500,11 @@ export function createSnippetsServer(options: SnippetsOptions = {}) {
           },
         },
         commands: {
-          create: async (call, { shared, private: own, parentId, title, body, content, tags, sort, icon }) => {
+          create: async (call, { shared, private: own, divisionId, parentId, title, body, content, tags, sort, icon }) => {
             if (shared && own) throw new OperationError(400, "a page is shared or private, not both");
+            if (divisionId !== undefined && (shared || own)) throw new OperationError(400, "only the org's pages are kept for a division");
             // Under a page, it joins that page's library.
-            const above = parentId === null || parentId === undefined ? undefined : visible(call, parentId);
+            const above = parentId === null || parentId === undefined ? undefined : await visible(call, parentId);
             const library: Library = above
               ? { orgId: above.orgId, ownerId: above.ownerId }
               : { orgId: shared ? null : orgOf(call), ownerId: own ? call.userId : null };
@@ -465,18 +512,21 @@ export function createSnippetsServer(options: SnippetsOptions = {}) {
               throw new OperationError(400, "a page goes under a page of the same library");
             const orgId = library.orgId;
             await mayWrite(call, { orgId });
-            const parent = parentFor(call, parentId, library);
+            const parent = await parentFor(call, parentId, library);
+            // Under a page, it's that page's division's.
+            if (divisionId !== undefined && !parent) await requireDivision(call, divisionId);
             const t = now();
             const row = db
               .insert(snippetsSnippet)
               .values({
                 orgId,
                 ownerId: library.ownerId,
+                divisionId: parent ? parent.divisionId : library.orgId !== null && library.ownerId === null ? (divisionId ?? null) : null,
                 parentId: parent?.id ?? null,
                 icon: icon ?? null,
                 title: JSON.stringify(title ?? {}),
                 body: "{}",
-                ...both(call, content, body),
+                ...(await both(call, content, body)),
                 tags: JSON.stringify(tags ?? []),
                 sort: sort ?? Math.max(-1, ...siblingsOf(library, parent?.id ?? null).map((r) => r.sort)) + 1,
                 createdBy: call.userId,
@@ -491,12 +541,12 @@ export function createSnippetsServer(options: SnippetsOptions = {}) {
             return dtoOf(call, row.id);
           },
           update: async (call, { id, title, body, content, tags, sort, icon }) => {
-            const row = visible(call, id);
+            const row = await visible(call, id);
             await mayWrite(call, row);
             db.update(snippetsSnippet)
               .set({
                 ...(title ? { title: JSON.stringify(title) } : {}),
-                ...both(call, content, body),
+                ...(await both(call, content, body)),
                 ...(tags ? { tags: JSON.stringify(tags) } : {}),
                 ...(sort === undefined ? {} : { sort }),
                 ...(icon === undefined ? {} : { icon }),
@@ -511,7 +561,7 @@ export function createSnippetsServer(options: SnippetsOptions = {}) {
             return dtoOf(call, id);
           },
           setArchived: async (call, { id, archived }) => {
-            const row = visible(call, id);
+            const row = await visible(call, id);
             await mayWrite(call, row);
             const ids = subtree(row).map((r) => r.id);
             db.update(snippetsSnippet).set({ archived, updatedBy: call.userId, updatedAt: now() }).where(inArray(snippetsSnippet.id, ids)).run();
@@ -523,18 +573,22 @@ export function createSnippetsServer(options: SnippetsOptions = {}) {
           },
           automate: automation.automate,
           move: async (call, { id, shared }) => {
-            const row = visible(call, id);
+            const row = await visible(call, id);
             if (row.ownerId !== null) throw new OperationError(409, "a private page goes back to the org's pages first");
             if (!(await ctx.can(call, "snippets:manageShared"))) throw new OperationError(403, "moving pages needs snippets:manageShared");
             const orgId = shared ? null : orgOf(call);
             const ids = subtree(row).map((r) => r.id);
-            db.update(snippetsSnippet).set({ orgId, updatedAt: now() }).where(inArray(snippetsSnippet.id, ids)).run();
+            // The shared library has no divisions.
+            db.update(snippetsSnippet)
+              .set({ orgId, updatedAt: now(), ...(shared ? { divisionId: null } : {}) })
+              .where(inArray(snippetsSnippet.id, ids))
+              .run();
             if (!sameLibrary(row, { orgId, ownerId: null })) db.update(snippetsSnippet).set({ parentId: null }).where(eq(snippetsSnippet.id, id)).run();
             await changed(call);
             return dtoOf(call, id);
           },
           setPrivate: async (call, { id, private: own }) => {
-            const row = visible(call, id);
+            const row = await visible(call, id);
             if (row.orgId === null) throw new OperationError(409, "pages of the shared library aren't anyone's");
             if (own === (row.ownerId !== null)) return dtoOf(call, id);
             const pages = subtree(row).filter((r) => r.ownerId === row.ownerId);
@@ -543,7 +597,7 @@ export function createSnippetsServer(options: SnippetsOptions = {}) {
               throw new OperationError(403, "only pages you wrote (with their subpages) can be made private");
             const ownerId = own ? call.userId : null;
             db.update(snippetsSnippet)
-              .set({ ownerId, updatedAt: now() })
+              .set({ ownerId, updatedAt: now(), ...(own ? { divisionId: null } : {}) })
               .where(
                 inArray(
                   snippetsSnippet.id,
@@ -572,18 +626,37 @@ export function createSnippetsServer(options: SnippetsOptions = {}) {
             await changed(call);
             return dtoOf(call, id);
           },
-          place: async (call, { id, parentId, index }) => {
-            const row = visible(call, id);
+          setDivision: async (call, { id, divisionId }) => {
+            const row = await visible(call, id);
+            if (row.orgId === null || row.ownerId !== null) throw new OperationError(409, "only the org's pages are kept for a division");
             await mayWrite(call, row);
-            const parent = parentFor(call, parentId, row);
+            if (divisionId !== null) await requireDivision(call, divisionId);
+            if (row.divisionId === divisionId) return dtoOf(call, id);
+            keepFor(subtree(row), divisionId);
+            // Apart from its page's division, it goes to the top.
+            const parent = row.parentId === null ? undefined : db.select().from(snippetsSnippet).where(eq(snippetsSnippet.id, row.parentId)).get();
+            if (parent && parent.divisionId !== divisionId) {
+              db.update(snippetsSnippet).set({ parentId: null }).where(eq(snippetsSnippet.id, id)).run();
+              placeAt({ ...row, divisionId, parentId: null }, null, Number.MAX_SAFE_INTEGER);
+            }
+            db.update(snippetsSnippet).set({ updatedAt: now(), updatedBy: call.userId }).where(eq(snippetsSnippet.id, id)).run();
+            await changed(call);
+            return dtoOf(call, id);
+          },
+          place: async (call, { id, parentId, index }) => {
+            const row = await visible(call, id);
+            await mayWrite(call, row);
+            const parent = await parentFor(call, parentId, row);
             if (parent && subtree(row).some((r) => r.id === parent.id)) throw new OperationError(400, "a page can't go under itself or its own subpages");
             placeAt(row, parent?.id ?? null, index);
+            // Under a page, it and its subpages are that page's division's.
+            if (parent && parent.divisionId !== row.divisionId) keepFor(subtree(row), parent.divisionId);
             db.update(snippetsSnippet).set({ updatedAt: now() }).where(eq(snippetsSnippet.id, id)).run();
             await changed(call);
             return dtoOf(call, id);
           },
           duplicate: async (call, { id }) => {
-            const row = visible(call, id);
+            const row = await visible(call, id);
             await mayWrite(call, row);
             const t = now();
             const { id: _, ...copy } = row;
@@ -598,7 +671,7 @@ export function createSnippetsServer(options: SnippetsOptions = {}) {
             return dtoOf(call, created.id);
           },
           setFavorite: async (call, { id, favorite }) => {
-            visible(call, id);
+            await visible(call, id);
             const where = and(eq(snippetsFavorite.orgId, orgOf(call)), eq(snippetsFavorite.userId, call.userId), eq(snippetsFavorite.snippetId, id));
             if (!favorite) db.delete(snippetsFavorite).where(where).run();
             else if (!db.select().from(snippetsFavorite).where(where).get())

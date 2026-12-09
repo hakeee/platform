@@ -28,8 +28,10 @@ const access = (caller: { userId: number }, action: string) => action !== "snipp
 
 afterEach(unmountWeb);
 
-function setup(userId: number, path = "/snippets") {
-  const t = createTestHost([createSnippetsServer({})], { authorize: (async (caller: { userId: number }, action: string) => access(caller, action)) as never });
+function setup(userId: number, path = "/snippets", options: Parameters<typeof createSnippetsServer>[0] = {}) {
+  const t = createTestHost([createSnippetsServer(options)], {
+    authorize: (async (caller: { userId: number }, action: string) => access(caller, action)) as never,
+  });
   const snippets = t.host.client(snippetsContract);
   const mount = () => mountWeb(t, { serve: [snippetsContract], modules: [lessonsWeb, snippetsWeb], path, language: "cs", fallbacks: ["en"], userId, access });
   return { ...t, snippets, mount };
@@ -70,6 +72,39 @@ describe("pages", () => {
     expect(await snippets.queries.list(as(3, 1), {})).toEqual([]);
     await choose(tree(team.id), "Přesunout do našich stránek (uvidí ji tým)");
     await until(() => expect(document.querySelector('section[aria-label="Naše stránky"]')?.querySelector(`[data-page="${team.id}"]`)).not.toBeNull());
+  });
+
+  it("keeps a page for a division from its menu, marked in the tree and on the page", async () => {
+    // User 2 works in Výcvik (1); user 3 in Semináře (2).
+    const { snippets, as, mount } = setup(2, "/snippets", {
+      divisions: {
+        list: (_call, language) => [
+          { id: 1, name: language === "cs" ? "Výcvik" : "Training" },
+          { id: 2, name: language === "cs" ? "Semináře" : "Seminars" },
+        ],
+        mine: (call) => (call.userId === 2 ? [1] : [2]),
+      },
+    });
+    const plan = await snippets.commands.create(as(2, 1), { title: { cs: "Plán výcviku" } });
+    mount();
+    await until(() => expect(tree(plan.id)).toBeTruthy());
+    await act(
+      async () =>
+        void button("Možnosti stránky", tree(plan.id)).dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }) as unknown as Event),
+    );
+    const items = await until(() => {
+      const found = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].map((m) => m.textContent);
+      if (!found.includes("Jen pro pobočku Výcvik")) throw new Error("no division items yet");
+      return found;
+    });
+    // Only divisions the person works in.
+    expect(items).not.toContain("Jen pro pobočku Semináře");
+    await click([...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((m) => m.textContent === "Jen pro pobočku Výcvik")!);
+    await until(() => expect(tree(plan.id).querySelector("[data-division]")?.textContent).toBe("Výcvik"));
+    expect(await snippets.queries.list(as(3, 1), {})).toEqual([]);
+
+    await click(tree(plan.id).querySelector("a")!);
+    await until(() => expect(page()?.textContent).toContain("Stránku i její podstránky vidí jen lidé z pobočky Výcvik."));
   });
 
   it("creates a page, saves its title and blocks as they're written, and nests pages", async () => {
