@@ -47,6 +47,16 @@ function setup(path: string, userId: number, providers: Provider[]) {
 const local = () => fakeProvider((r) => `Rex dnes pracoval skvěle. (${r.messages[1]!.content.split("\n")[1]})`);
 const cloud = () => fakeProvider(() => "cloud text", { kind: "cloud" });
 const text = () => document.body.textContent ?? "";
+/** A provider that counts how it was asked: whole answers or streamed ones. */
+const counted = (p: Provider) => {
+  const calls = { generate: 0, stream: 0 };
+  const provider: Provider = {
+    ...p,
+    generate: (r) => (calls.generate++, p.generate(r)),
+    stream: (r) => (calls.stream++, p.stream!(r)),
+  };
+  return { calls, provider };
+};
 
 describe("AI settings page", () => {
   it("records consent before allowing cloud models, and withdraws it", async () => {
@@ -101,6 +111,15 @@ describe("DraftButton", () => {
     expect(text()).toContain("před uložením ho zkontrolujte");
     // A task the app doesn't have gets no button.
     expect(text()).not.toContain("Jiná úloha");
+  });
+
+  it("streams the draft from the module's route", async () => {
+    const { calls, provider } = counted(local());
+    setup("/lessons/note", 2, [provider]);
+    await click(await until(() => button("Napsat koncept s AI")));
+    await until(() => expect(byLabel<HTMLTextAreaElement>("Poznámka").value).toBe("Rex dnes pracoval skvěle. (- dog: Rex)"));
+    expect(calls).toEqual({ generate: 0, stream: 1 });
+    expect(text()).toContain("fake");
   });
 
   it("is absent while AI is off or only a cloud model without consent exists", async () => {
@@ -228,7 +247,7 @@ const clientsServer = defineServerModule({
 describe("assistant", () => {
   function setupAssistant(path: string, userId = 2, reply: (system: string, last: string) => string = (_s, last) => `Odpověď na: ${last}`) {
     const seen: string[] = [];
-    const provider = fakeProvider((r) => (seen.push(r.messages[0]!.content), reply(r.messages[0]!.content, r.messages.at(-1)!.content)));
+    const { calls, provider } = counted(fakeProvider((r) => (seen.push(r.messages[0]!.content), reply(r.messages[0]!.content, r.messages.at(-1)!.content))));
     const t = createTestHost(
       [docsServer, clientsServer, createAiServer({ providers: [provider], tasks, knowledge: [docsContract], context: [clientsContract] })],
       {
@@ -239,12 +258,12 @@ describe("assistant", () => {
     const ClientPage = () => <help.Component of={aiContract.components.Assistant} context={["client:4"]} onUse={(text) => used.push(text)} />;
     const page = help.define({ pages: { ask: ClientPage } });
     const web = mountWeb(t, { serve: [aiContract, docsContract, clientsContract], modules: [aiWeb, docsWeb, page], path, language: "cs", userId, access });
-    return { ...t, web, seen, used, ai: t.host.client(aiContract) };
+    return { ...t, web, seen, used, calls, ai: t.host.client(aiContract) };
   }
   const replies = () => [...document.querySelectorAll("[data-reply]")];
 
   it("talks about the attached client, then refines and uses the answer", async () => {
-    const { seen, used } = setupAssistant("/help");
+    const { seen, used, calls } = setupAssistant("/help");
     await until(() => expect(document.querySelector("[data-context='client:4']")?.textContent).toContain("Klient Anna Malá"));
     // Another client, found by name.
     await type(byLabel("Přidat klienta nebo záznam…"), "petr");
@@ -274,6 +293,8 @@ describe("assistant", () => {
 
     await click(button("Nová konverzace"));
     expect(replies()).toHaveLength(0);
+    // Both answers were streamed from the module's route, with the records they were about.
+    expect(calls).toEqual({ generate: 0, stream: 2 });
   });
 
   it("starts with a prompt someone wrote, from the prompts page", async () => {

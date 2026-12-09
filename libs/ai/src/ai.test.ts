@@ -107,6 +107,21 @@ describe("assistant", () => {
     const chunks: string[] = [];
     for await (const c of ai.stream({ ...note, maxChars: 7 }, { language: "en" })) chunks.push(c);
     expect(chunks.join("")).toBe("one two");
+    // A conversation turn streams the same way, with the whole conversation sent.
+    const seen: string[] = [];
+    const chat = createAssistant({ providers: [fakeProvider((r) => (seen.push(r.messages.map((m) => m.role).join(",")), "sure thing"))] });
+    const parts: string[] = [];
+    for await (const c of chat.streamChat(note, {
+      language: "en",
+      messages: [
+        { role: "user", content: "hi" },
+        { role: "assistant", content: "hello" },
+        { role: "user", content: "shorter" },
+      ],
+    }))
+      parts.push(c);
+    expect(parts).toEqual(["sure ", "thing"]);
+    expect(seen[0]).toMatch(/user,assistant,user$/);
 
     let calls = 0;
     const flaky = createAssistant({ providers: [fakeProvider(() => (++calls === 1 ? "not json" : '{"topics":["recall"]}'))] });

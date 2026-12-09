@@ -422,6 +422,11 @@ export function createAssistant(options: AssistantOptions) {
       return generate(task, buildChatMessages(task, input), call);
     },
 
+    /** The next answer in a conversation as it's written (see `chat`). */
+    async *streamChat(task: Task, input: ChatInput, call: CallOptions = {}): AsyncIterable<string> {
+      yield* streamed(task, buildChatMessages(task, input), call);
+    },
+
     /** The draft as it's written. Falls back to one chunk for providers without streaming. */
     async *stream(task: Task, input: DraftInput, call: CallOptions = {}): AsyncIterable<string> {
       yield* streamed(task, buildMessages(task, input), call);

@@ -7,8 +7,9 @@
  * <mod.Component of={aiContract.components.DraftButton} task="lessonNote" facts={{ dog: "Rex" }} onDraft={setText} />
  * ```
  *
- * The button asks for the whole draft at once (`draft`); the module's
- * streaming route is there for apps that want text to appear as it's written.
+ * The button and `Assistant` read the module's streaming routes (`/ai/stream`,
+ * `/ai/chat/stream`), so text appears as it's written; where those aren't
+ * served they ask `draft` and `chat` for the whole answer instead.
  * With a knowledge base (`createAiServer({ knowledge })`), drafts can draw on
  * it (`knowledge`) and `AskKnowledge` (also the `ask` page) answers questions
  * from it, citing the pages. `Assistant` (also the `ask` page) holds a
@@ -18,7 +19,7 @@
  */
 import { formatDate, formatNumber } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
-import { ModuleRpcError, useCan, useNavigateHref, usePersonName, useWebHost, webModule } from "@hakeee/module-host/web";
+import { ModuleRpcError, useCan, useNavigateHref, usePersonName, useWebHost, webModule, type WebHost } from "@hakeee/module-host/web";
 import {
   Alert,
   AlertDescription,
@@ -65,6 +66,42 @@ function problemText(t: T, error: unknown): string {
   }
   return t("error.other");
 }
+
+/**
+ * Reads a streamed answer from one of the module's routes, telling `onText`
+ * the text so far as it's written. Null when the route isn't there (the app
+ * serves the module elsewhere): the caller asks the RPC instead.
+ */
+async function streamed(host: WebHost, path: string, body: unknown, onText: (text: string) => void): Promise<{ text: string; headers: Headers } | null> {
+  const response = await host.post(`/ai${path}`, body);
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    const error = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new ModuleRpcError(response.status, error.error ?? response.statusText);
+  }
+  let text = "";
+  if (response.body) {
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += value;
+      onText(text);
+    }
+  } else {
+    text = await response.text();
+    onText(text);
+  }
+  return { text: text.trim(), headers: response.headers };
+}
+const headerJson = <T,>(headers: Headers, name: string, fallback: T): T => {
+  try {
+    const raw = headers.get(name);
+    return raw ? (JSON.parse(decodeURIComponent(raw)) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+};
 
 function Problem({ children }: { children: ReactNode }) {
   return children ? (
@@ -257,6 +294,7 @@ export function DraftButton({ task, facts, material, instruction, knowledge, onD
   const t = mod.useT();
   const language = useLanguage();
   const ai = mod.useModule(aiContract);
+  const host = useWebHost();
   const status = ai.queries.status.useQuery({});
   const [busy, setBusy] = useState(false);
   const [model, setModel] = useState<string | null>(null);
@@ -271,7 +309,7 @@ export function DraftButton({ task, facts, material, instruction, knowledge, onD
     setModel(null);
     setUsed([]);
     try {
-      const result = await ai.commands.draft.call({
+      const input = {
         task,
         language,
         ...(facts ? { facts: { ...facts } } : {}),
@@ -286,7 +324,12 @@ export function DraftButton({ task, facts, material, instruction, knowledge, onD
               },
             }
           : {}),
-      });
+      };
+      // The draft appears in the editor as it's written; the RPC answers in one go where the route isn't served.
+      const live = await streamed(host, "/stream", input, (text) => onDraft(text, []));
+      const result = live
+        ? { text: live.text, sources: headerJson<Source[]>(live.headers, "x-ai-sources", []), model: status.data?.provider?.model ?? "" }
+        : await ai.commands.draft.call(input);
       onDraft(result.text, result.sources);
       setModel(result.model);
       setUsed(result.sources);
@@ -609,6 +652,7 @@ export function Assistant({ context, prompt, tags, onUse, title }: AssistantProp
   const t = mod.useT();
   const language = useLanguage();
   const ai = mod.useModule(aiContract);
+  const host = useWebHost();
   const status = ai.queries.status.useQuery({});
   const prompts = ai.queries.prompts.useQuery({ language });
   const initial = context ? [...context] : [];
@@ -619,6 +663,8 @@ export function Assistant({ context, prompt, tags, onUse, title }: AssistantProp
   const [turns, setTurns] = useState<Turn[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  /** The answer as it's being written. */
+  const [writing, setWriting] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const promptsHref = usePageHref("prompts");
@@ -641,13 +687,26 @@ export function Assistant({ context, prompt, tags, onUse, title }: AssistantProp
     setBusy(true);
     setProblem(null);
     try {
-      const reply = await ai.commands.chat.call({
+      const input = {
         prompt: key,
         language,
         messages: next.map(({ role, content }) => ({ role, content })),
         ...(about.length ? { context: about.map((c) => c.ref) } : {}),
         ...(status.data?.knowledge ? { knowledge: { enabled: useKnowledge, ...(tags ? { tags: [...tags] } : {}) } } : {}),
-      });
+      };
+      const started = Date.now();
+      const live = await streamed(host, "/chat/stream", input, setWriting);
+      const provider = status.data?.provider;
+      const reply: ChatReply = live
+        ? {
+            text: live.text,
+            provider: provider?.id ?? "",
+            model: provider?.model ?? "",
+            kind: provider?.kind ?? "local",
+            ms: Date.now() - started,
+            ...headerJson<Pick<ChatReply, "sources" | "general" | "context">>(live.headers, "x-ai-turn", { sources: [], general: false, context: [] }),
+          }
+        : await ai.commands.chat.call(input);
       setTurns([...next, { role: "assistant", content: reply.text, reply }]);
     } catch (error) {
       // The message comes back to the box, to send again.
@@ -656,6 +715,7 @@ export function Assistant({ context, prompt, tags, onUse, title }: AssistantProp
       setProblem(problemText(t, error));
     } finally {
       setBusy(false);
+      setWriting(null);
     }
   };
   const lastReply = turns.findLastIndex((x) => x.role === "assistant");
@@ -705,11 +765,16 @@ export function Assistant({ context, prompt, tags, onUse, title }: AssistantProp
           ))}
         </ol>
       )}
-      {busy && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {t("ask.thinking")}
-        </p>
-      )}
+      {busy &&
+        (writing ? (
+          <p className="max-w-[85%] whitespace-pre-wrap rounded-lg border px-3 py-2 text-sm" aria-live="polite" data-writing>
+            {writing}
+          </p>
+        ) : (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t("ask.thinking")}
+          </p>
+        ))}
       {problem && <Problem>{problem}</Problem>}
       <form
         className="space-y-2"

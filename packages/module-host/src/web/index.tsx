@@ -416,6 +416,8 @@ export interface WebHost {
   rpc(contractId: string, op: string, input: unknown): Promise<unknown>;
   /** GET a path under `baseUrl` (credentials included). */
   get(path: string): Promise<unknown>;
+  /** POSTs JSON to a module route under `baseUrl` and hands back the raw response, e.g. to read a streamed answer. */
+  post(path: string, body: unknown, init?: { signal?: AbortSignal }): Promise<Response>;
   /** A path under `baseUrl` as a URL, for links to module routes (downloads): `host.url("/files/download/4")`. */
   url(path: string): string;
   /**
@@ -626,6 +628,14 @@ export function createWebHost(options: WebHostOptions): WebHost {
     async get(path) {
       return parse(await doFetch(`${options.baseUrl}${path}`, { credentials: "include" }));
     },
+    post: (path, body, init = {}) =>
+      doFetch(`${options.baseUrl}${path}`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        ...(init.signal ? { signal: init.signal } : {}),
+      }),
     url: (path) => `${options.baseUrl}${path}`,
     publicUrl: (path) => {
       if (options.publicUrl === undefined) return undefined;

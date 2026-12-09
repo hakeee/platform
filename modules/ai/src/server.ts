@@ -255,8 +255,8 @@ export function createAiServer(options: AiOptions) {
         if (!(await ctx.can(call, "ai:manage"))) throw new OperationError(403, "changing AI settings needs ai:manage");
       };
 
-      /** One turn of a conversation: the prompt, the records attached, the knowledge base. Behind `chat` and rules' "write with AI". */
-      async function converse(call: Caller, { prompt, language, messages, context: refs, knowledge: wanted }: typeof chatInput._output) {
+      /** What one turn of a conversation needs: the prompt's task, the records attached, the knowledge found. */
+      async function prepareTurn(call: Caller, { prompt, language, messages, context: refs, knowledge: wanted }: typeof chatInput._output) {
         const { task, knowledge: byDefault, tags: promptTags } = promptTask(call, prompt);
         if (messages.at(-1)?.role !== "user") throw new OperationError(400, "a conversation ends with the person's message");
         const useKnowledge = (wanted?.enabled ?? byDefault) && sources.length > 0;
@@ -272,18 +272,20 @@ export function createAiServer(options: AiOptions) {
           refs?.length ? contextOf(call, { refs, language }).then(merged) : Promise.resolve([]),
         ]);
         const { t, allowCloud, context: usage } = prepare(call, task);
+        return {
+          t,
+          input: { language, messages, context, knowledge },
+          options: { allowCloud, context: usage },
+          about: { sources: knowledge.map(toSource), general: useKnowledge && !knowledge.length, context: context.map(toContextRef) },
+        };
+      }
+
+      /** One turn of a conversation: the prompt, the records attached, the knowledge base. Behind `chat` and rules' "write with AI". */
+      async function converse(call: Caller, input: typeof chatInput._output) {
+        const turn = await prepareTurn(call, input);
         try {
-          const d = await assistant.chat(t, { language, messages, context, knowledge }, { allowCloud, context: usage });
-          return {
-            text: d.text,
-            provider: d.provider,
-            model: d.model,
-            kind: d.kind,
-            ms: d.ms,
-            sources: knowledge.map(toSource),
-            general: useKnowledge && !knowledge.length,
-            context: context.map(toContextRef),
-          };
+          const d = await assistant.chat(turn.t, turn.input, turn.options);
+          return { text: d.text, provider: d.provider, model: d.model, kind: d.kind, ms: d.ms, ...turn.about };
         } catch (error) {
           throw asOperationError(error);
         }
@@ -376,6 +378,27 @@ export function createAiServer(options: AiOptions) {
               .header("cache-control", "no-store")
               .header("x-ai-sources", encodeURIComponent(JSON.stringify(knowledge.map(toSource))))
               .send(Readable.from(stream));
+          } catch (error) {
+            const e = asOperationError(error);
+            if (e instanceof OperationError) return reply.code(e.status).send({ error: e.message });
+            throw e;
+          }
+        });
+        // A conversation's next answer as it's written; what `chat` returns besides the text comes in headers.
+        app.post("/chat/stream", async (request, reply) => {
+          const call = ctx.requireCall(request, reply);
+          if (!call) return;
+          if (!(await ctx.can(call, "ai:chat"))) return reply.code(403).send({ error: "not allowed" });
+          const parsed = chatInput.safeParse(request.body);
+          if (!parsed.success) return reply.code(400).send({ error: "invalid input" });
+          try {
+            const turn = await prepareTurn(call, parsed.data);
+            if (!assistant.providerFor({ allowCloud: turn.options.allowCloud })) throw new AiUnavailableError();
+            return reply
+              .type("text/plain; charset=utf-8")
+              .header("cache-control", "no-store")
+              .header("x-ai-turn", encodeURIComponent(JSON.stringify(turn.about)))
+              .send(Readable.from(assistant.streamChat(turn.t, turn.input, turn.options)));
           } catch (error) {
             const e = asOperationError(error);
             if (e instanceof OperationError) return reply.code(e.status).send({ error: e.message });

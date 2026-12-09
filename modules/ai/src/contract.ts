@@ -179,7 +179,9 @@ export interface AskKnowledgeProps {
  * AI is on, and whether text may go to a cloud model (an explicit, recorded
  * consent per org; local models need none). Every call is logged with sizes
  * and timings, never text. Output is always a draft for a person to edit.
- * Streaming: `POST <module prefix>/ai/stream` with the `draft` input.
+ * Streaming: `POST <module prefix>/ai/stream` with the `draft` input, and
+ * `POST <module prefix>/ai/chat/stream` with the `chat` input (sources and
+ * attached records in the `x-ai-turn` header, URI-encoded JSON).
  */
 export const aiContract = defineContract({
   id: "ai",

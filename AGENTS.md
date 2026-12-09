@@ -76,7 +76,7 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   notes (final notes for the client), messaging (emails sent to their address), files (shared on their record), plus the
   app's sections), ai (settings, assistant
   and prompts pages, DraftButton, AskKnowledge, Assistant: system prompts built in, from the app's tasks or written per org
-  or person, records attached as context, answers refined in turns; `knowledge: [contracts]` and `context: [contracts]`
+  or person, records attached as context, answers refined in turns, streamed as they are written (`/ai/stream`, `/ai/chat/stream`); `knowledge: [contracts]` and `context: [contracts]`
   read as the caller)
 apps/demo   every ui component and module web part against a real server with seeded data (`pnpm demo`, http://localhost:5190);
             documentation and inspiration for real pages. Add new components and module parts to it (private)
@@ -150,6 +150,9 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
   which transforms server code for the browser and breaks `import.meta.url`). Requests go to `host.client(contract)`
   as the current caller (`actAs`, `remount`), people come from the test `user` table, and `until`, `click`, `type`,
   `submit`, `byLabel` and `button` come with it (`modules/notes/src/web.test.tsx`, `modules/tasks/src/web.test.tsx`).
+  Other requests (module routes, `ctx.routes`) go to the real routes as the caller, with their vault unlocked.
+- Route tests register `host.routes` on a Fastify app and send `x-test-user: 3` (and `x-test-org: 1`) to call as that
+  user; routes needing the vault need `unlock(3)` first (`modules/ai/src/ai.test.ts`, "streaming routes").
 - Users in web parts: `useMe()`, `<PersonName>`, `usePeople()` from module-host/web (DESIGN.md "People"); never
   emails, and keep working without a `<PeopleProvider>`.
 - Apps with their own Tailwind build one stylesheet: ui's theme and `@source` for `@hakeee/ui` and the modules'
@@ -163,8 +166,7 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
 ## Not done yet
 
 - Web parts: every module has one. Gaps: files uploads are
-  base64 RPCs within `maxBytes` (no streaming); ai's DraftButton and Assistant wait for the whole answer (the `/ai/stream`
-  route isn't used yet), and Assistant conversations live in the page only (not saved); membership attributes (orgs) are plain text fields; rule conditions pick values from a field's `choices`, people
+  base64 RPCs within `maxBytes` (no streaming); Assistant conversations live in the page only (not saved); membership attributes (orgs) are plain text fields; rule conditions pick values from a field's `choices`, people
   or yes/no (other fields are typed text), and RecordRules finds rules that name a record (`client:4`, or `project: "4"`), not ones that act on every record of a kind. Calendar links need
   `createWebHost({ publicUrl })`. Every module now peers on module-host `^0.3.0`, so they release after it.
 - Knowledge base: word search only (BM25 on five-letter stems). Embeddings from a local model (Ollama) would add

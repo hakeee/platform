@@ -3,6 +3,10 @@
  * `user` table, every module's migrations applied, and users whose vaults can
  * be unlocked and locked. Calls go through `host.client(contract)` as a given
  * user, the same path in-process callers take.
+ *
+ * Module routes (`ctx.routes`) are served by `host.routes`; register them on
+ * a Fastify app and send `x-test-user: 3` (and `x-test-org: 1`) to call as
+ * that user. Routes needing the vault need `unlock(3)` first.
  */
 import { createLegacyScope, createVaultScope, deriveScopeKeys, generateDek, type VaultHandle } from "@hakeee/vault-service";
 import { createServerHost, type AnyServerModule } from "@hakeee/module-host/server";
@@ -14,6 +18,12 @@ export interface TestCaller {
   sessionId: string;
   orgId?: number;
 }
+
+/** The caller a route test names in its headers (`x-test-user`). */
+const testCaller = (headers: Record<string, string | string[] | undefined>) => {
+  const userId = Number(headers["x-test-user"]);
+  return Number.isInteger(userId) && userId > 0 ? { userId, sessionId: `s-${userId}` } : undefined;
+};
 
 export function createTestHost(
   modules: readonly AnyServerModule[],
@@ -35,10 +45,15 @@ export function createTestHost(
     modules,
     db: db as never,
     vaultFor,
-    requireVault: (_request, reply) => void reply.code(423).send({ error: "vault locked" }),
-    requireCaller: (_request, reply) => void reply.code(401).send({ error: "login required" }),
+    requireVault: (request, reply) => {
+      const caller = testCaller(request.headers);
+      const vault = caller && vaultFor(caller.sessionId);
+      if (caller && vault) return { ...caller, vault };
+      return void reply.code(caller ? 423 : 401).send({ error: caller ? "vault locked" : "login required" });
+    },
+    requireCaller: (request, reply) => testCaller(request.headers) ?? void reply.code(401).send({ error: "login required" }),
     // Orgs on, so the boot guard checks that every table has org_id (or is declared global).
-    orgs: { resolve: () => undefined },
+    orgs: { resolve: (request) => (request.headers["x-test-org"] ? Number(request.headers["x-test-org"]) : undefined) },
     ...(options.authorize ? { authorize: options.authorize } : {}),
   });
   host.migrate();

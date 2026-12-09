@@ -4,6 +4,7 @@ import { defineServerModule, type ServerContext } from "@hakeee/module-host/serv
 import { contextQuery, knowledgeQuery, rankPassages } from "@hakeee/module-kit/knowledge";
 import { defineRecords, lookupQuery, matchesQuery } from "@hakeee/module-kit/records";
 import { createTestHost } from "@hakeee/testing";
+import Fastify from "fastify";
 import { describe, expect, it } from "vitest";
 import { aiContract } from "./contract.js";
 import { createAiServer } from "./server.js";
@@ -330,5 +331,29 @@ describe("ai for rules", () => {
     expect(seen[0]).toContain("Client Anna Malá");
     expect(seen[0]).toContain("Rex");
     expect(t.sqlite.prepare("SELECT user_id FROM ai_usage").all()).toEqual([{ user_id: 9 }]);
+  });
+});
+
+describe("streaming routes", () => {
+  it("streams drafts and conversation turns as the caller, with what the turn drew on in a header", async () => {
+    const t = setup([fakeProvider((r) => `Answer to ${r.messages.at(-1)!.content.split("\n").at(-1)}`)]);
+    const app = Fastify();
+    await app.register(t.host.routes, { prefix: "/m" });
+    const post = (url: string, payload: unknown, user?: number) =>
+      app.inject({ method: "POST", url: `/m/ai${url}`, payload: payload as object, headers: user ? { "x-test-user": String(user), "x-test-org": "1" } : {} });
+    const turn = { prompt: "assistant", language: "en", messages: [{ role: "user", content: "hello" }] };
+
+    expect((await post("/chat/stream", turn)).statusCode).toBe(401);
+    expect((await post("/chat/stream", turn, 2)).statusCode).toBe(423);
+    t.unlock(2);
+    const res = await post("/chat/stream", turn, 2);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toBe("Answer to hello");
+    expect(JSON.parse(decodeURIComponent(String(res.headers["x-ai-turn"])))).toEqual({ sources: [], general: false, context: [] });
+    expect((await post("/chat/stream", { ...turn, messages: [] }, 2)).statusCode).toBe(400);
+    expect((await post("/stream", { task: "lessonNote", language: "en", facts: { dog: "Rex" } }, 2)).body).toMatch(/^Answer to/);
+
+    await t.ai.commands.saveSettings(t.as(1, 1), { enabled: false, allowCloud: false });
+    expect((await post("/chat/stream", turn, 2)).statusCode).toBe(409);
   });
 });

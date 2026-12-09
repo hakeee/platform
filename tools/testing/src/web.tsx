@@ -12,6 +12,7 @@
  * so access rules, org scoping and errors are the server's own.
  */
 import "./dom.js";
+import Fastify, { type FastifyInstance } from "fastify";
 import { LanguageProvider } from "@hakeee/i18n/react";
 import type { AnyContract } from "@hakeee/module-host";
 import {
@@ -86,7 +87,33 @@ export function mountWeb(test: TestHost, options: MountOptions) {
     ]),
   );
 
-  const fetch = (async (url: string, init: RequestInit) => {
+  // Module routes (`ctx.routes`, e.g. a streamed answer) go to the real routes, as the current caller.
+  let routes: Promise<FastifyInstance> | undefined;
+  const route = async (url: string, init: RequestInit) => {
+    // The page counts as unlocked (the default), so the caller's vault is too.
+    if (options.unlocked ?? true) test.unlock(caller.userId);
+    routes ??= (async () => {
+      const app = Fastify();
+      await app.register(test.host.routes, { prefix: "/m" });
+      return app;
+    })();
+    const res = await (
+      await routes
+    ).inject({
+      method: (init.method ?? "GET") as "GET",
+      url,
+      headers: {
+        ...(init.headers as Record<string, string> | undefined),
+        "x-test-user": String(caller.userId),
+        ...(caller.orgId === undefined ? {} : { "x-test-org": String(caller.orgId) }),
+      },
+      ...(init.body === undefined ? {} : { payload: String(init.body) }),
+    });
+    return new Response(new Uint8Array(res.rawPayload), { status: res.statusCode, headers: res.headers as Record<string, string> });
+  };
+
+  const fetch = (async (url: string, init: RequestInit = {}) => {
+    if (!/\/rpc\//.test(url)) return route(url, init);
     const [, contractId, op] = /\/([^/]+)\/rpc\/([^/?]+)/.exec(url) ?? [];
     const client = clients.get(contractId ?? "");
     const fn = client && (client.queries[op!] ?? client.commands[op!]);
