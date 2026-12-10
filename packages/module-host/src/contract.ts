@@ -89,12 +89,16 @@ export function component<Props extends object = Record<never, never>>(): Compon
  *
  * - `live: true` also pushes it to the emitting user's browsers over the
  *   host's WebSocket (opt-in: an event's payload goes to the client).
+ * - `live: "org"` pushes it to everyone connected in the emitter's org (all
+ *   their tabs, vault locked or not), for data the whole org sees, such as a
+ *   shared schedule. The payload must carry nothing private (usually `{}`):
+ *   it only tells browsers to refetch, and the refetch is authorized as usual.
  * - `invalidates` names this contract's queries to refetch in the browser
  *   when it arrives - live updates with no client code at all.
  */
 export interface EventDef<S extends Schema = Schema> {
   readonly payload: S;
-  readonly live?: boolean;
+  readonly live?: boolean | "org";
   readonly invalidates?: readonly string[];
 }
 
@@ -253,7 +257,7 @@ export type AnyContract = Contract<ContractDef>;
 type EventConstraint<C extends ContractDef> = {
   readonly events?: {
     readonly [K in keyof Section<C, "events">]: Section<C, "events">[K] extends { readonly payload: unknown }
-      ? { readonly payload: Schema; readonly live?: boolean; readonly invalidates?: readonly (keyof Section<C, "queries"> & string)[] }
+      ? { readonly payload: Schema; readonly live?: boolean | "org"; readonly invalidates?: readonly (keyof Section<C, "queries"> & string)[] }
       : Schema;
   };
 };

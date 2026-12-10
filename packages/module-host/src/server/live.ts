@@ -31,6 +31,8 @@ interface LiveSocket {
 interface Who {
   readonly userId: number;
   readonly sessionId: string;
+  /** The org the tab acts in (the host's `orgs.resolve` at connect; 0 without orgs). */
+  readonly orgId?: number;
 }
 
 interface Entry {
@@ -76,6 +78,14 @@ export function createLiveHub(options: { vaultFor(sessionId: string): VaultHandl
       }
     },
 
+    /**
+     * To every tab in an org, locked or not: `live: "org"` events, which carry no private data (only "refetch
+     * this"), for what the whole org sees.
+     */
+    publishOrg(orgId: number, message: LiveMessage): void {
+      for (const [socket, entry] of sockets) if ((entry.who.orgId ?? 0) === orgId) send(socket, message);
+    },
+
     /** A session locked or unlocked: tell its tabs now rather than at the next heartbeat. */
     vaultChanged(change: VaultChange): void {
       for (const [socket, entry] of sockets) {
@@ -93,6 +103,8 @@ export function createLiveHub(options: { vaultFor(sessionId: string): VaultHandl
       app: FastifyInstance,
       /** Who may open a socket: the host's `requireCaller` (logged in), or `requireVault` (unlocked) without one. */
       admit: (request: FastifyRequest, reply: FastifyReply) => Who | undefined,
+      /** The org a tab acts in, for `publishOrg`. */
+      orgOf?: (request: FastifyRequest, who: Who) => number | undefined,
     ): Promise<void> {
       // Reuse the app's own registration if it has one (it may need
       // websockets elsewhere, or `injectWS` in tests); otherwise bring it.
@@ -123,7 +135,7 @@ export function createLiveHub(options: { vaultFor(sessionId: string): VaultHandl
             }
             const who = admit(request, reply);
             if (!who) return reply;
-            pending.set(request, { userId: who.userId, sessionId: who.sessionId });
+            pending.set(request, { userId: who.userId, sessionId: who.sessionId, orgId: orgOf?.(request, who) ?? 0 });
           },
         },
         (socket, request) => {

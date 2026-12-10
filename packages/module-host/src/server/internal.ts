@@ -61,11 +61,14 @@ export function createRemoteInvoker(remote: RemoteDef, onLocked: () => never) {
   };
 }
 
-export async function relayLive(relay: { url: string; secret: string }, userId: number, message: LiveMessage): Promise<void> {
+/** Who a relayed live message is for: one user's tabs, or everyone in an org (`live: "org"`). */
+export type LiveTarget = { readonly userId: number } | { readonly orgId: number };
+
+export async function relayLive(relay: { url: string; secret: string }, to: LiveTarget, message: LiveMessage): Promise<void> {
   const response = await fetch(`${relay.url}/live`, {
     method: "POST",
     headers: { "content-type": "application/json", [SECRET_HEADER]: relay.secret },
-    body: JSON.stringify({ userId, message }),
+    body: JSON.stringify({ ...to, message }),
   });
   if (!response.ok) throw new ModuleRemoteError(`live relay failed: ${response.status}`);
 }
@@ -73,7 +76,7 @@ export async function relayLive(relay: { url: string; secret: string }, userId: 
 export interface InternalHandlers {
   secret: string;
   invoke(contractId: string, opName: string, version: number, caller: { userId: number; sessionId: string; orgId?: number }, input: unknown): Promise<unknown>;
-  publish(userId: number, message: LiveMessage): void;
+  publish(to: LiveTarget, message: LiveMessage): void;
 }
 
 export function registerInternalRoutes(app: FastifyInstance, handlers: InternalHandlers): void {
@@ -97,12 +100,12 @@ export function registerInternalRoutes(app: FastifyInstance, handlers: InternalH
     },
   );
 
-  app.post<{ Body: { userId?: unknown; message?: LiveMessage } }>("/live", async (request) => {
-    const { userId, message } = request.body ?? {};
-    if (typeof userId !== "number" || !message || (message.type !== "event" && message.type !== "jobs")) {
-      throw new OperationError(400, "{ userId, message } required");
+  app.post<{ Body: { userId?: unknown; orgId?: unknown; message?: LiveMessage } }>("/live", async (request) => {
+    const { userId, orgId, message } = request.body ?? {};
+    if ((typeof userId !== "number" && typeof orgId !== "number") || !message || (message.type !== "event" && message.type !== "jobs")) {
+      throw new OperationError(400, "{ userId or orgId, message } required");
     }
-    handlers.publish(userId, message);
+    handlers.publish(typeof orgId === "number" ? { orgId } : { userId: userId as number }, message);
     return { ok: true };
   });
 }

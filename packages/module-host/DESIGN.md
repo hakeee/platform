@@ -356,6 +356,13 @@ Events marked `live: true` are pushed over a WebSocket
     carry decrypted content. A socket stays open across lock and unlock.
   - Set `live.origins`: browsers send cookies with WebSocket handshakes and
     CORS doesn't apply.
+  - `live: "org"` sends an event to **everyone connected in the emitter's
+    org** instead (the org each socket acts in comes from `orgs.resolve` when
+    it connects; 0 without orgs), locked or not. It's for what the whole org
+    sees, like a shared schedule: someone plans a session and everyone's
+    schedule refetches. The payload must carry nothing private (usually
+    `{}`); the refetch is authorized as usual. A `liveRelay` forwards these
+    too.
 - **Browser:** mount `<LiveConnection onVaultChange={...} />` once logged in
   (or where the vault is unlocked, without `requireCaller`). `onVaultChange`
   hears about locks and unlocks, e.g. to re-check vault state. An

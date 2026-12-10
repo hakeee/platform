@@ -548,7 +548,14 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
   const publishLive = (userId: number, message: LiveMessage) => {
     live?.publish(userId, message);
     if (options.liveRelay) {
-      relayLive(options.liveRelay, userId, message).catch((error) => logError(error, "module-host: live relay failed"));
+      relayLive(options.liveRelay, { userId }, message).catch((error) => logError(error, "module-host: live relay failed"));
+    }
+  };
+
+  const publishLiveOrg = (orgId: number, message: LiveMessage) => {
+    live?.publishOrg(orgId, message);
+    if (options.liveRelay) {
+      relayLive(options.liveRelay, { orgId }, message).catch((error) => logError(error, "module-host: live relay failed"));
     }
   };
 
@@ -673,9 +680,9 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
         logError(error, `"${runtime.module.id}" failed handling ${contract.id}.${event}`);
       }
     }
-    if ((ref as { live?: boolean }).live) {
-      publishLive(caller.userId, { type: "event", contract: contract.id, event, payload });
-    }
+    const liveMode = (ref as { live?: boolean | "org" }).live;
+    if (liveMode === "org") publishLiveOrg(caller.orgId ?? 0, { type: "event", contract: contract.id, event, payload });
+    else if (liveMode) publishLive(caller.userId, { type: "event", contract: contract.id, event, payload });
   };
 
   async function enqueueFor(runtime: Runtime, caller: Caller, name: string, payload: unknown, enqueueOptions: EnqueueOptions, at = Date.now()) {
@@ -993,7 +1000,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
     liveConnectionCount: () => live?.connectionCount() ?? 0,
     async routes(app) {
       if (live) {
-        await live.register(app, options.requireCaller ?? options.requireVault);
+        await live.register(app, options.requireCaller ?? options.requireVault, (request, who) => options.orgs?.resolve(request, who));
         const unsubscribe = options.vaultEvents?.((change) => live.vaultChanged(change));
         if (unsubscribe) app.addHook("onClose", async () => unsubscribe());
       }
@@ -1162,7 +1169,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
           if (!runsLocked(op)) await options.prepareVault?.(caller.sessionId);
           return invoke(provider, op, callForOp(provider, op, caller), input);
         },
-        publish: (userId, message) => live?.publish(userId, message),
+        publish: (to, message) => ("orgId" in to ? live?.publishOrg(to.orgId, message) : live?.publish(to.userId, message)),
       });
     },
   };

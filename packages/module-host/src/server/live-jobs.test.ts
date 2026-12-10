@@ -133,6 +133,42 @@ describe("live updates", () => {
     await app.close();
   });
 
+  it('pushes live: "org" events to everyone connected in the emitter\'s org, locked or not, and no other org', async () => {
+    const scheduleContract = defineContract({
+      id: "schedule",
+      version: 1,
+      queries: { week: { input: z.object({}), output: z.array(z.string()) } },
+      events: { changed: { payload: z.object({}), live: "org", invalidates: ["week"] } },
+    });
+    let ctx: { emit(caller: unknown, event: string, payload: unknown): Promise<void> } | undefined;
+    const schedule = defineServerModule({ contract: scheduleContract, implement: { queries: { week: () => [] } }, setup: (c) => void (ctx = c as never) });
+    const orgOfUser: Record<number, number> = { 1: 1, 2: 1, 3: 2 };
+    const { host } = build([schedule], {
+      live: { heartbeatMs: 60_000 },
+      // Locked tabs may connect (the caller is known from the session header alone).
+      requireCaller: (request) => {
+        const sessionId = request.headers["x-session"] as string;
+        return { sessionId, userId: Number(sessionId.slice(1)) };
+      },
+      orgs: { resolve: (_request, caller) => orgOfUser[caller.userId] },
+    });
+    const app = Fastify();
+    await app.register(websocket);
+    await app.register(host.routes, { prefix: "/m" });
+    await app.ready();
+    unlock("u1", 1);
+    // User 2 is locked; user 3 is in another org.
+    const sockets = await Promise.all(["u1", "u2", "u3"].map((s) => open(app, { "x-session": s })));
+
+    await ctx!.emit({ userId: 1, sessionId: "u1", orgId: 1 }, "changed", {});
+    const event = { type: "event", contract: "schedule", event: "changed", payload: {} };
+    await vi.waitFor(() => expect(sockets[1]!.got()).toEqual([event]));
+    expect(sockets[0]!.got()).toEqual([event]);
+    expect(sockets[2]!.got()).toEqual([]);
+    for (const s of sockets) s.ws.terminate();
+    await app.close();
+  });
+
   it("keeps a socket open across a lock, holding events back and reporting the state", async () => {
     const { app } = await liveApp();
     const alice = unlock("a1", 1);
