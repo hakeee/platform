@@ -332,7 +332,8 @@ export function createPushServer(options: PushOptions) {
           db.insert(pushNotification)
             .values(toInbox.map((userId) => ({ orgId, userId, title, body, url: url ?? null, tag: tag ?? null, createdAt: at })))
             .run();
-          if (toInbox.includes(call.userId)) await changed(call);
+          // Each recipient's bell refreshes at once (their open tabs), not only the sender's.
+          await ctx.emit(call, "inboxChanged", {}, { liveTo: toInbox });
         }
         let emailed = 0;
         if (toEmail.length && options.email) {

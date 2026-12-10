@@ -56,7 +56,7 @@ const notesContract = defineContract({
   },
 });
 
-let notesCtx: { emit(caller: unknown, event: string, payload: unknown): Promise<void> } | undefined;
+let notesCtx: { emit(caller: unknown, event: string, payload: unknown, options?: { liveTo?: number[] }): Promise<void> } | undefined;
 const notes = defineServerModule({
   contract: notesContract,
   implement: { queries: { list: () => [] } },
@@ -166,6 +166,20 @@ describe("live updates", () => {
     expect(sockets[0]!.got()).toEqual([event]);
     expect(sockets[2]!.got()).toEqual([]);
     for (const s of sockets) s.ws.terminate();
+    await app.close();
+  });
+
+  it("pushes a live event to the people named in liveTo instead of the caller", async () => {
+    const { app } = await liveApp();
+    const alice = unlock("a1", 1);
+    unlock("b1", 2);
+    const a = await open(app, { "x-session": "a1" });
+    const b = await open(app, { "x-session": "b1" });
+    await notesCtx!.emit(alice, "changed", { id: 3 }, { liveTo: [2] });
+    await vi.waitFor(() => expect(b.got()).toHaveLength(1));
+    expect(a.got()).toEqual([]);
+    a.ws.terminate();
+    b.ws.terminate();
     await app.close();
   });
 

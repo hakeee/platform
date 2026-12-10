@@ -356,6 +356,9 @@ Events marked `live: true` are pushed over a WebSocket
     carry decrypted content. A socket stays open across lock and unlock.
   - Set `live.origins`: browsers send cookies with WebSocket handshakes and
     CORS doesn't apply.
+  - `ctx.emit(call, event, payload, { liveTo: [userIds] })` sends a `live: true`
+    event to those people's tabs instead of the caller's: a notification for
+    someone else refreshes their bell (the push module does this).
   - `live: "org"` sends an event to **everyone connected in the emitter's
     org** instead (the org each socket acts in comes from `orgs.resolve` when
     it connects; 0 without orgs), locked or not. It's for what the whole org

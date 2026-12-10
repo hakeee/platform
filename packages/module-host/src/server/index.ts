@@ -176,11 +176,16 @@ export interface ServerContext<C extends AnyContract | undefined, R extends read
   readonly db: ModuleDb;
   /** A client for a contract this module implements or requires. Anything else is a type error. */
   use<U extends ContractOf<R[number]>>(contract: U): Client<U>;
-  /** Publishes one of this module's own events. Subscribers run before this resolves; their errors are logged, not thrown. */
+  /**
+   * Publishes one of this module's own events. Subscribers run before this resolves; their errors are logged,
+   * not thrown. A `live: true` event goes to the caller's tabs, or with `liveTo` to these people's tabs instead
+   * (a notification for someone else: their bell refreshes, not the sender's).
+   */
   emit<E extends (C extends AnyContract ? keyof C["events"] & string : never)>(
     caller: Caller,
     event: E,
     payload: C extends AnyContract ? Input<EventPayload<C, E>> : never,
+    options?: { readonly liveTo?: readonly number[] },
   ): Promise<void>;
   /** Subscribes to an event of this module's own contract or one it requires. */
   on<U extends ContractOf<R[number]> | (C extends AnyContract ? C : never), E extends keyof U["events"] & string>(
@@ -669,7 +674,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
     return { queries: section(contract.queries), commands: section(contract.commands) } as unknown as Client<AnyContract>;
   };
 
-  const emit = async (contract: AnyContract, event: string, caller: Caller, rawPayload: unknown) => {
+  const emit = async (contract: AnyContract, event: string, caller: Caller, rawPayload: unknown, liveTo?: readonly number[]) => {
     const ref = (contract.events as Record<string, { payload: Schema }>)[event];
     if (!ref) throw new Error(`contract "${contract.id}" has no event "${event}"`);
     const payload = await validate(ref.payload, rawPayload, `${contract.id}.${event} event`);
@@ -682,7 +687,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
     }
     const liveMode = (ref as { live?: boolean | "org" }).live;
     if (liveMode === "org") publishLiveOrg(caller.orgId ?? 0, { type: "event", contract: contract.id, event, payload });
-    else if (liveMode) publishLive(caller.userId, { type: "event", contract: contract.id, event, payload });
+    else if (liveMode) for (const userId of new Set(liveTo ?? [caller.userId])) publishLive(userId, { type: "event", contract: contract.id, event, payload });
   };
 
   async function enqueueFor(runtime: Runtime, caller: Caller, name: string, payload: unknown, enqueueOptions: EnqueueOptions, at = Date.now()) {
@@ -750,9 +755,9 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
         assertVisible(contract);
         return clientFor(contract) as never;
       },
-      emit(caller, event, payload) {
+      emit(caller, event, payload, emitOptions) {
         if (!module.contract) throw new Error(`"${module.id}" has no contract, so no events`);
-        return emit(module.contract, event, caller, payload);
+        return emit(module.contract, event, caller, payload, emitOptions?.liveTo);
       },
       on(contract, event, handler) {
         assertVisible(contract);
