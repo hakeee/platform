@@ -688,7 +688,7 @@ describe("mode: single - passkey ownership", () => {
       method: "POST",
       url: "/vault/methods/passkey",
       cookies: { [cookie.name]: cookie.value },
-      payload: { response: {}, prfOutput: "cHJmLW91dA", label: "device" },
+      payload: { response: {}, prfOutput: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", label: "device" },
     });
     expect(registerRes.statusCode).toBe(200);
     return registerRes.cookies.find((c: { name: string }) => c.name === "session") ?? cookie;
@@ -718,7 +718,7 @@ describe("mode: single - passkey ownership", () => {
       method: "POST",
       url: "/vault/methods/passkey/auth-verify",
       cookies: { [cookie.name]: cookie.value },
-      payload: { response: { id: "cred-b" }, prfOutput: "cHJmLW91dA" },
+      payload: { response: { id: "cred-b" }, prfOutput: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8" },
     });
     expect(foreignRes.statusCode).toBe(401);
 
@@ -726,7 +726,7 @@ describe("mode: single - passkey ownership", () => {
       method: "POST",
       url: "/vault/methods/passkey/auth-verify",
       cookies: { [cookie.name]: cookie.value },
-      payload: { response: { id: "cred-a" }, prfOutput: "cHJmLW91dA" },
+      payload: { response: { id: "cred-a" }, prfOutput: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8" },
     });
     expect(ownRes.statusCode).toBe(200);
   });
@@ -855,7 +855,7 @@ describe("passkey and recovery-key unlock methods", () => {
       method: "POST",
       url: "/vault/methods/passkey",
       cookies: { [cookie.name]: cookie.value },
-      payload: { response: {}, prfOutput: "cHJmLW91dHB1dC0x", label: "Test device" },
+      payload: { response: {}, prfOutput: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", label: "Test device" },
     });
     expect(registerRes.statusCode).toBe(200);
 
@@ -872,11 +872,24 @@ describe("passkey and recovery-key unlock methods", () => {
       method: "POST",
       url: "/vault/methods/passkey/auth-verify",
       cookies: { [freshCookie.name]: freshCookie.value },
-      payload: { response: { id: "cred-1" }, prfOutput: "cHJmLW91dHB1dC0x" },
+      payload: { response: { id: "cred-1" }, prfOutput: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8" },
     });
 
     expect(verifyRes.statusCode).toBe(200);
     expect(verifyRes.json()).toEqual({ status: "unlocked" });
+  });
+
+  it("refuses malformed recovery keys at registration (they would wrap the DEK under a known KEK)", async () => {
+    // Node's base64url decoder would silently decode all of these to ~nothing.
+    for (const bad of ["a", "!!!!", "short", "AAAAAAAAAAAAAAAAAAAAAA"]) {
+      const res = await app.inject({
+        method: "POST",
+        url: "/vault/methods/recovery",
+        cookies: { [cookie.name]: cookie.value },
+        payload: { recoveryKey: bad },
+      });
+      expect(res.statusCode, bad).toBe(400);
+    }
   });
 
   it("registers a recovery key and unlocks a fresh session with it", async () => {
@@ -1730,7 +1743,7 @@ describe("hardening from the 2026-11 audit", () => {
 
 describe("mode: single - one-tap passkey login of a remembered browser", () => {
   const webauthn = { rpID: "localhost", rpName: "Test App", origin: "http://localhost:5173" };
-  const PRF_OUT = "cHJmLW91dA";
+  const PRF_OUT = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
 
   /** One browser with a cookie jar: the session and the known-device cookie, like a real one. */
   function browser(app: ReturnType<typeof buildTestApp>["app"], jar: Record<string, string> = {}) {

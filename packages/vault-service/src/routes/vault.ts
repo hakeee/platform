@@ -46,8 +46,27 @@ const recoveryKeyBodySchema = z.object({ recoveryKey: z.string().min(1) });
 const changePasswordBodySchema = z.object({ newPassword: z.string().min(1) });
 
 /** The frontend displays the key chunked with dashes for readability - cosmetic only, stripped before decoding. */
+/**
+ * A recovery key is exactly 24 random bytes, base64url (dashes/whitespace are
+ * just grouping for readability). Strict on purpose: Node's base64url decoder
+ * is lenient — it silently drops invalid characters, so "a" or "!!!!" would
+ * decode to zero bytes and wrap the DEK under a KEK anyone can recompute
+ * (HKDF of the empty string), no brute force needed. Throws on anything else.
+ */
 function decodeRecoveryKey(value: string): Buffer {
-  return Buffer.from(value.replace(/[\s-]/g, ""), "base64url");
+  const cleaned = value.replace(/[\s-]/g, "");
+  if (!/^[A-Za-z0-9_-]+$/.test(cleaned)) throw new Error("malformed recovery key");
+  const decoded = Buffer.from(cleaned, "base64url");
+  if (decoded.length !== 24) throw new Error("malformed recovery key");
+  return decoded;
+}
+
+/** A WebAuthn PRF output is exactly 32 bytes, base64url — same lenient-decoder hazard as above. */
+function decodePrfOutput(value: string): Buffer {
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error("malformed PRF output");
+  const decoded = Buffer.from(value, "base64url");
+  if (decoded.length !== 32) throw new Error("malformed PRF output");
+  return decoded;
 }
 
 export interface VaultRoutesConfig {
@@ -370,7 +389,14 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
       }
 
       const verified = await verifyPasskeyRegistration(webauthn, response, expectedChallenge);
-      const wrappedDek = wrapDekForPasskey(session.dek, Buffer.from(prfOutput, "base64url"));
+      let prfBytes: Buffer;
+      try {
+        prfBytes = decodePrfOutput(prfOutput);
+      } catch {
+        reply.code(400).send({ error: "that passkey output isn't valid - try registering again" });
+        return;
+      }
+      const wrappedDek = wrapDekForPasskey(session.dek, prfBytes);
 
       await db.insert(vaultUnlockMethod).values({
         userId: session.userId,
@@ -463,7 +489,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
 
       let dek: Buffer;
       try {
-        dek = unlockWithPasskey(Buffer.from(prfOutput, "base64url"), methodRow.wrappedDek);
+        dek = unlockWithPasskey(decodePrfOutput(prfOutput), methodRow.wrappedDek);
       } catch {
         audit(request, "vault.unlock", "failed", methodRow.userId, "passkey");
         reply.code(401).send({ error: "wrong passkey" });
@@ -483,7 +509,13 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
       if (!(await allowed(session, request, reply, "vault:setRecoveryKey"))) return;
 
       const { recoveryKey } = recoveryKeyBodySchema.parse(request.body);
-      const wrappedDek = wrapDekForRecovery(session.dek, decodeRecoveryKey(recoveryKey));
+      let wrappedDek: Buffer;
+      try {
+        wrappedDek = wrapDekForRecovery(session.dek, decodeRecoveryKey(recoveryKey));
+      } catch {
+        reply.code(400).send({ error: "that recovery key isn't valid - generate a new one and try again" });
+        return;
+      }
 
       // Only one recovery key per user by convention - generating a new
       // one replaces any existing row rather than accumulating.
