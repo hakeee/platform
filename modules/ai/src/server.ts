@@ -227,7 +227,9 @@ export function createAiServer(options: AiOptions) {
       /** One item per record: what other sources say about it (notes about a client) goes under the record's own title. */
       const merged = (items: readonly ContextItem[]): ContextItem[] => {
         const byRef = new Map<string, ContextItem>();
-        for (const item of items) {
+        // The record's own item (the one linking to its page) leads, whatever order the sources answered in.
+        const ordered = [...items].sort((a, b) => Number(!a.link) - Number(!b.link));
+        for (const item of ordered) {
           const first = byRef.get(item.ref);
           if (!first) byRef.set(item.ref, { ...item, facts: { ...item.facts } });
           else
