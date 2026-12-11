@@ -14,6 +14,7 @@ export * from "./auth/password.js";
 export * from "./auth/passwordPolicy.js";
 export * from "./auth/accountResolution.js";
 export * from "./auth/oidc.js";
+export * from "./auth/logoutToken.js";
 export * from "./auth/totp.js";
 export * from "./auth/mfa.js";
 export * from "./auth/device.js";

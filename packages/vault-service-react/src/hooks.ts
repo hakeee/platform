@@ -96,7 +96,7 @@ export function useForgetAccount(): UseMutationResult<{ status: string }, Error,
   });
 }
 
-export function useLogout(): UseMutationResult<{ status: string }, Error, void> {
+export function useLogout(): UseMutationResult<{ status: string; logoutUrl?: string }, Error, void> {
   const client = useVaultServiceClient();
   const queryClient = useQueryClient();
   return useMutation({

@@ -9,7 +9,8 @@ import { z } from "zod";
 import { createAttemptLimiter, ipBucket, MIN_SECRET_LENGTH, type AttemptLimit } from "../attemptLimiter.js";
 import { createDeviceCookies, deriveDeviceKey } from "../auth/device.js";
 import { auditor, securityNotifier, type AuditHandler, type AuthAuditEvent, type SecurityEventHandler } from "../securityEvents.js";
-import { buildAuthorizationRequest, createOidcClient, handleOidcCallback, type OidcConfig } from "../auth/oidc.js";
+import { buildAuthorizationRequest, buildLogoutUrl, createOidcClient, handleOidcCallback, oidcProviderId, type OidcConfig } from "../auth/oidc.js";
+import { verifyLogoutToken } from "../auth/logoutToken.js";
 import { hashPassword, needsRehash, verifyPasswordHash } from "../auth/password.js";
 import { passwordPolicyProblem, type PasswordPolicy } from "../auth/passwordPolicy.js";
 import { resolveOidcAccount, type OidcLoginError } from "../auth/accountResolution.js";
@@ -93,7 +94,12 @@ export interface LoginEvent {
 export interface AuthRoutesConfig {
   db: BetterSQLite3Database<any>;
   mode: AuthMode;
-  oidc?: OidcConfig;
+  /**
+   * One identity provider, or several (per install): `GET /oidc/providers` lists
+   * them and `/oidc/login?provider=<id>` picks one (default: the first). Each
+   * config's `id` (default: its issuer URL) names it in URLs and sessions.
+   */
+  oidc?: OidcConfig | readonly OidcConfig[];
   /** Where to send the browser after a successful OIDC login (your web app's own origin). */
   postLoginRedirectUrl: string;
   /**
@@ -226,7 +232,10 @@ export function amrShowsMfa(claims: Record<string, unknown>): boolean {
  * set).
  */
 export function createAuthRoutes(config: AuthRoutesConfig) {
-  const { db, mode, oidc, postLoginRedirectUrl, sessionCache, onLogin } = config;
+  const { db, mode, postLoginRedirectUrl, sessionCache, onLogin } = config;
+  const oidcConfigs: readonly OidcConfig[] = config.oidc ? (Array.isArray(config.oidc) ? config.oidc : [config.oidc]) : [];
+  /** The provider config for an id (the first configured when none is named). */
+  const oidcProvider = (id?: string): OidcConfig | undefined => (id === undefined ? oidcConfigs[0] : oidcConfigs.find((c) => oidcProviderId(c) === id));
   const invites = createInviteStore(db);
   const emailTokens = createEmailTokenStore(db);
   const sessions = createSessionStore(db);
@@ -329,16 +338,37 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     await verifyPasswordHash(await dummyHash, password);
   };
 
-  // Discovery hits the issuer over the network - cached for the process
-  // lifetime, same idea as the DEK cache avoiding redoing expensive setup
+  // Discovery hits the issuer over the network - cached per provider for the
+  // process lifetime, same idea as the DEK cache avoiding redoing expensive setup
   // per request.
-  let oidcClientPromise: ReturnType<typeof createOidcClient> | undefined;
-  function getOidcClient() {
-    if (!oidc) throw new Error("oidc config missing");
-    if (!oidcClientPromise) {
-      oidcClientPromise = createOidcClient(oidc);
+  const oidcClients = new Map<string, ReturnType<typeof createOidcClient>>();
+  function getOidcClient(provider: OidcConfig) {
+    const id = oidcProviderId(provider);
+    let promise = oidcClients.get(id);
+    if (!promise) {
+      promise = createOidcClient(provider);
+      oidcClients.set(id, promise);
     }
-    return oidcClientPromise;
+    return promise;
+  }
+  /** JWKS documents by issuer, for back-channel logout verification (cached like discovery). */
+  const jwksByIssuer = new Map<string, Promise<unknown>>();
+  function jwksFor(issuer: string): Promise<unknown> {
+    let promise = jwksByIssuer.get(issuer);
+    if (!promise) {
+      promise = (async () => {
+        const provider = oidcConfigs.find((c) => c.issuerUrl.replace(/\/+$/, "") === issuer.replace(/\/+$/, ""));
+        if (!provider) throw new Error("unknown issuer");
+        const client = await getOidcClient(provider);
+        const jwksUri = client.serverMetadata().jwks_uri;
+        if (!jwksUri) throw new Error("issuer has no jwks_uri");
+        const response = await fetch(jwksUri);
+        if (!response.ok) throw new Error("jwks fetch failed");
+        return response.json();
+      })();
+      jwksByIssuer.set(issuer, promise);
+    }
+    return promise;
   }
 
   /**
@@ -989,24 +1019,39 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     });
 
     /** Sends the browser to the IdP. State, nonce and PKCE verifier wait in the encrypted session cookie until the callback. */
-    async function redirectToIdp(request: FastifyRequest, reply: FastifyReply) {
-      const oidcClient = await getOidcClient();
-      const { url, state, nonce, codeVerifier } = await buildAuthorizationRequest(oidcClient, oidc!);
+    async function redirectToIdp(request: FastifyRequest, reply: FastifyReply, provider: OidcConfig) {
+      const oidcClient = await getOidcClient(provider);
+      const { url, state, nonce, codeVerifier } = await buildAuthorizationRequest(oidcClient, provider);
       const session = typedSession(request);
       session.set("oidcState", state);
       session.set("oidcNonce", nonce);
       session.set("oidcCodeVerifier", codeVerifier);
+      session.set("oidcProvider", oidcProviderId(provider));
       return reply.redirect(url);
     }
 
-    app.get("/oidc/login", async (request, reply) => {
-      if (mode !== "oidc" || !oidc) {
+    /** The configured providers, for a login screen that offers a choice. */
+    app.get("/oidc/providers", async (request, reply) => {
+      if (mode !== "oidc" || oidcConfigs.length === 0) {
         reply.code(404).send({ error: 'auth mode is not "oidc"' });
+        return;
+      }
+      return { providers: oidcConfigs.map((c) => ({ id: oidcProviderId(c), label: c.label ?? oidcProviderId(c) })) };
+    });
+
+    app.get<{ Querystring: { provider?: string } }>("/oidc/login", async (request, reply) => {
+      if (mode !== "oidc" || oidcConfigs.length === 0) {
+        reply.code(404).send({ error: 'auth mode is not "oidc"' });
+        return;
+      }
+      const provider = oidcProvider(request.query.provider);
+      if (!provider) {
+        reply.code(400).send({ error: "unknown identity provider" });
         return;
       }
       // A plain login isn't an invite, even if this browser opened one earlier.
       unsetSessionKeys(typedSession(request), ["inviteToken"]);
-      return redirectToIdp(request, reply);
+      return redirectToIdp(request, reply, provider);
     });
 
     // --- invites ---------------------------------------------------------------
@@ -1070,12 +1115,14 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     });
 
     /** OIDC: remembers the invite and sends the person to the IdP; the callback ties their login to the invited account. */
-    app.get<{ Params: { token: string } }>("/invites/:token/start", async (request, reply) => {
-      if (mode !== "oidc" || !oidc) return reply.code(404).send({ error: 'auth mode is not "oidc"' });
+    app.get<{ Params: { token: string }; Querystring: { provider?: string } }>("/invites/:token/start", async (request, reply) => {
+      if (mode !== "oidc" || oidcConfigs.length === 0) return reply.code(404).send({ error: 'auth mode is not "oidc"' });
+      const provider = oidcProvider(request.query.provider);
+      if (!provider) return reply.code(400).send({ error: "unknown identity provider" });
       const invite = openInvite(request, reply, request.params.token);
       if (!invite) return;
       typedSession(request).set("inviteToken", request.params.token);
-      return redirectToIdp(request, reply);
+      return redirectToIdp(request, reply, provider);
     });
 
     /**
@@ -1095,7 +1142,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     };
 
     app.get("/oidc/callback", async (request, reply) => {
-      if (mode !== "oidc" || !oidc) {
+      if (mode !== "oidc" || oidcConfigs.length === 0) {
         reply.code(404).send({ error: 'auth mode is not "oidc"' });
         return;
       }
@@ -1109,12 +1156,13 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         return refuseOidc(request, reply, 400, "failed", "no pending oidc login for this session");
       }
 
-      const oidcClient = await getOidcClient();
-      const currentUrl = new URL(request.url, new URL(oidc.redirectUrl).origin);
+      const provider = oidcProvider(session.get("oidcProvider")) ?? oidcConfigs[0]!;
+      const oidcClient = await getOidcClient(provider);
+      const currentUrl = new URL(request.url, new URL(provider.redirectUrl).origin);
 
       let claims: Awaited<ReturnType<typeof handleOidcCallback>>;
       try {
-        claims = await handleOidcCallback(oidcClient, oidc, { currentUrl, codeVerifier, expectedState, expectedNonce });
+        claims = await handleOidcCallback(oidcClient, provider, { currentUrl, codeVerifier, expectedState, expectedNonce });
       } catch (error) {
         // A stale or tampered callback, or the IdP refusing the code: the person can simply try again.
         request.log.warn({ err: error }, "oidc callback failed");
@@ -1218,8 +1266,47 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       session.set("oidcState", "");
       session.set("oidcNonce", "");
       session.set("oidcCodeVerifier", "");
+      // Kept (in the encrypted cookie) for RP-initiated logout; the provider names whose end-session URL to build.
+      session.set("oidcProvider", oidcProviderId(provider));
+      if (claims.idToken) session.set("oidcIdToken", claims.idToken);
 
       reply.redirect(postLoginRedirectUrl);
+    });
+
+    /**
+     * Back-channel logout: the IdP POSTs a signed logout token when its session
+     * ends; every local login (and token) of that person ends here too, without
+     * waiting for the next login's claims check. Invalid tokens get the spec's
+     * 400 and end nothing.
+     */
+    app.post("/oidc/backchannel-logout", async (request, reply) => {
+      if (mode !== "oidc" || oidcConfigs.length === 0) return reply.code(404).send({ error: "not_found" });
+      const body = (request.body ?? {}) as { logout_token?: unknown };
+      const token = typeof body.logout_token === "string" ? body.logout_token : undefined;
+      if (!token) return reply.code(400).send({ error: "invalid_logout_token" });
+      let claims;
+      try {
+        claims = await verifyLogoutToken(token, {
+          providers: oidcConfigs.map((c) => ({ issuer: c.issuerUrl, clientId: c.clientId })),
+          jwksFor,
+        });
+      } catch (error) {
+        audit(request, "oidc.refused", "refused", { detail: "backchannel-logout" });
+        request.log.warn({ err: error }, "oidc backchannel logout token refused");
+        return reply.code(400).send({ error: "invalid_logout_token" });
+      }
+      const [identity] = await db
+        .select()
+        .from(userIdentity)
+        .where(and(eq(userIdentity.provider, "oidc"), eq(userIdentity.issuer, claims.iss), eq(userIdentity.subject, claims.sub)));
+      if (identity) {
+        db.update(user).set({ sessionsValidAfter: new Date() }).where(eq(user.id, identity.userId)).run();
+        sessions.revokeAllForUser(identity.userId);
+        apiTokens.revokeAll(identity.userId);
+        sessionCache?.dropUser(identity.userId);
+        audit(request, "logout", "ok", { userId: identity.userId, detail: "oidc-backchannel" });
+      }
+      return {};
     });
 
     // --- api tokens: personal access tokens for this login (service accounts are the app's server-side business) ---
@@ -1300,7 +1387,19 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         revokeSession(db, sessionId);
         audit(request, "logout", "ok", { userId: Number(loggedOut) });
       }
+      // RP-initiated logout: when the login's provider opted in, hand the browser
+      // the IdP's end-session URL (the local session is already gone either way).
+      const idToken = session.get("oidcIdToken");
+      const provider = oidcProvider(session.get("oidcProvider"));
       session.delete();
+      if (provider?.endSession && idToken) {
+        try {
+          const logoutUrl = buildLogoutUrl(await getOidcClient(provider), { idToken, postLogoutRedirectUrl: postLoginRedirectUrl });
+          return { status: "logged_out", logoutUrl };
+        } catch (error) {
+          request.log.warn({ err: error }, "building the OIDC logout url failed");
+        }
+      }
       return { status: "logged_out" };
     });
   };

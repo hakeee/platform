@@ -6,6 +6,18 @@ export interface OidcConfig {
   clientId: string;
   clientSecret: string;
   redirectUrl: string;
+  /**
+   * This provider's id in URLs (`/auth/oidc/login?provider=<id>`) and sessions.
+   * Default: the issuer URL. Required in practice when several providers are configured.
+   */
+  id?: string;
+  /** Display name for provider pickers (`GET /auth/oidc/providers`). Default: the id. */
+  label?: string;
+  /**
+   * RP-initiated logout: `POST /auth/logout` also returns the IdP's end-session URL
+   * (built from the login's ID token) for the browser to be sent to. Default false.
+   */
+  endSession?: boolean;
   /** Scopes to request. Default `["openid", "email"]`; add what your IdP needs to put roles or groups in the ID token. */
   scopes?: readonly string[];
   /**
@@ -17,6 +29,11 @@ export interface OidcConfig {
    * use their own shapes entirely, which is why this isn't baked in here.
    */
   isAuthorizedClaims?: (claims: Record<string, unknown>) => boolean;
+}
+
+/** A provider config's id (see `OidcConfig.id`). */
+export function oidcProviderId(config: OidcConfig): string {
+  return config.id ?? config.issuerUrl;
 }
 
 export interface OidcAuthorizationRequest {
@@ -77,6 +94,7 @@ export async function handleOidcCallback(oidcClient: client.Configuration, confi
   }
 
   const isAuthorizedClaims = config.isAuthorizedClaims ?? (() => true);
+  const idToken = (tokens as unknown as { id_token?: string }).id_token;
 
   return {
     issuer: String(claims.iss),
@@ -85,5 +103,11 @@ export async function handleOidcCallback(oidcClient: client.Configuration, confi
     emailVerified: claims.email_verified === true,
     isAuthorized: isAuthorizedClaims(claims as Record<string, unknown>),
     raw: { ...(claims as Record<string, unknown>) },
+    ...(idToken ? { idToken } : {}),
   };
+}
+
+/** The IdP's end-session URL for RP-initiated logout (needs `end_session_endpoint` at the issuer). */
+export function buildLogoutUrl(oidcClient: client.Configuration, params: { idToken: string; postLogoutRedirectUrl: string }): string {
+  return client.buildEndSessionUrl(oidcClient, { id_token_hint: params.idToken, post_logout_redirect_uri: params.postLogoutRedirectUrl }).toString();
 }

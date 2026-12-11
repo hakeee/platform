@@ -275,6 +275,18 @@ login and the rest after unlock:
 
 ## OIDC rules
 
+- Several providers per install: `oidc` may be an array of configs (each with an
+  optional `id`/`label`). `GET /auth/oidc/providers` lists them,
+  `/auth/oidc/login?provider=<id>` (and invite starts) pick one — default the
+  first — and the callback runs against the provider the login started with.
+  Per-org issuers are not a thing; identity rows already key on issuer+subject.
+- Logout lifecycle: a provider with `endSession: true` makes `POST /auth/logout`
+  also return the IdP's end-session URL (RP-initiated logout, built from the
+  login's ID token, kept in the encrypted session cookie) — send the browser
+  there. `POST /auth/oidc/backchannel-logout` accepts the IdP's signed logout
+  token (signature/audience/expiry/event verified against the issuer's JWKS,
+  `verifyLogoutToken`); a valid one ends every local login and token of that
+  person immediately, an invalid one gets 400 `invalid_logout_token`.
 - The app's `isAuthorizedClaims` runs on **every** login, so taking the
   role away at the IdP locks the person out here.
 - `oidcRequireMfa`: `true` refuses ID tokens whose `amr` doesn't list

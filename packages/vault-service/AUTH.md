@@ -174,13 +174,20 @@ Very — one-way and app-wired, in both directions of travel:
    encrypted under humans' vaults is not theirs to read, by construction. The
    internal worker secret stays for process plumbing (`src/routes/internal.ts`);
    per-caller audit is via IAM's `onOperation` like any call.
-8. **OIDC breadth and lifecycle.** One issuer for the whole install (no per-org IdP,
-   no SAML, no second provider, no social login), no RP-initiated or back-channel
-   logout — a user disabled at the IdP keeps an existing session until the 7-day cap
-   or next login — and only Zitadel has a provisioner. Add multi-IdP config,
-   SLO/back-channel logout, `acr_values`/`max_age` step-up, and provisioner adapters
-   (Keycloak/Entra) or incoming SCIM as enterprise demand appears. Group sync beyond
-   the Zitadel claim shape is already possible via a custom `rolesFromClaims`.
+8. **OIDC breadth and lifecycle.** — *done as: per-install provider list + both
+   logout channels.* `oidc` accepts an array (back-compatible single object);
+   providers are listed at `GET /auth/oidc/providers`, chosen with
+   `?provider=<id>` on login/invite starts, and the callback runs against the
+   session's provider. `endSession: true` per provider gives RP-initiated logout
+   (`POST /auth/logout` returns the end-session URL; the ID token is kept in the
+   encrypted session cookie for `id_token_hint`), and
+   `POST /auth/oidc/backchannel-logout` verifies the IdP's logout token
+   (`src/auth/logoutToken.ts`: RS256/ES256 vs the issuer JWKS, aud/exp/event)
+   and ends that person's logins and tokens at once. Still open, deliberately
+   deferred until an app needs it: per-org issuers, SAML, `acr_values`/`max_age`
+   step-up at the IdP (policy `when` covers the local side), and provisioner
+   adapters beyond Zitadel / incoming SCIM. Group sync beyond the Zitadel claim
+   shape remains custom `rolesFromClaims`.
 9. **Single-process stores.** The DEK cache (`src/sessionCache.ts`), all attempt
    limiters, IAM's statement cache and the known-device key (random per process
    without an MFA key) are in-memory. A restart locks every vault (by design) but

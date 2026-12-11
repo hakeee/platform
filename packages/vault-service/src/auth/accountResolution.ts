@@ -13,6 +13,8 @@ export interface OidcClaims {
   isAuthorized: boolean;
   /** Every claim of the ID token, e.g. for mapping IdP roles in `onLogin`. */
   raw?: Record<string, unknown>;
+  /** The raw ID token, kept in the session for RP-initiated logout (`id_token_hint`). */
+  idToken?: string;
 }
 
 /** What the caller found by querying its own storage before calling resolveOidcAccount. */

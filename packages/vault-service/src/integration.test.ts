@@ -35,6 +35,7 @@ vi.mock("./auth/oidc.js", async (importOriginal) => {
       codeVerifier: "test-verifier",
     })),
     handleOidcCallback: vi.fn(),
+    buildLogoutUrl: vi.fn(() => "https://idp.example.com/session/end?done=1"),
   };
 });
 
@@ -44,7 +45,7 @@ import {
   verifyPasskeyAuthentication,
   verifyPasskeyRegistration,
 } from "./crypto/webauthn.js";
-import { handleOidcCallback } from "./auth/oidc.js";
+import { buildAuthorizationRequest, buildLogoutUrl, handleOidcCallback } from "./auth/oidc.js";
 import { createRequireAuth } from "./requireAuth.js";
 import { createRequireCaller } from "./requireCaller.js";
 import { createRequireApiTokenCaller } from "./apiTokens.js";
@@ -2213,5 +2214,80 @@ describe("api tokens", () => {
       .set({ expiresAt: new Date(Date.now() - 1000) })
       .run();
     expect((await b("GET", "/token-whoami", undefined, bearer(token))).statusCode).toBe(401);
+  });
+});
+
+describe("oidc: several providers, RP logout, back-channel refusal", () => {
+  const corp = {
+    id: "corp",
+    label: "Corp SSO",
+    issuerUrl: "https://corp.example.com",
+    clientId: "corp-client",
+    clientSecret: "corp-secret",
+    redirectUrl: "http://localhost:3000/auth/oidc/callback",
+    endSession: true,
+  };
+  const google = {
+    id: "google",
+    issuerUrl: "https://google.example.com",
+    clientId: "google-client",
+    clientSecret: "google-secret",
+    redirectUrl: "http://localhost:3000/auth/oidc/callback",
+  };
+
+  function jar(app: ReturnType<typeof buildTestApp>["app"]) {
+    const cookies = new Map<string, string>();
+    const call = async (method: "GET" | "POST", url: string, payload?: unknown) => {
+      const res = await app.inject({ method, url, cookies: Object.fromEntries(cookies), ...(payload === undefined ? {} : { payload: payload as object }) });
+      for (const c of res.cookies) c.value ? cookies.set(c.name, c.value) : cookies.delete(c.name);
+      return res;
+    };
+    return Object.assign(call, { cookies });
+  }
+
+  it("lists providers and starts the login at the named one", async () => {
+    const { app } = buildTestApp("oidc", { oidc: [corp, google] });
+    await app.ready();
+    expect((await app.inject({ method: "GET", url: "/auth/oidc/providers" })).json()).toEqual({
+      providers: [
+        { id: "corp", label: "Corp SSO" },
+        { id: "google", label: "google" },
+      ],
+    });
+    const b = jar(app);
+    expect((await b("GET", "/auth/oidc/login?provider=google")).statusCode).toBe(302);
+    expect(vi.mocked(buildAuthorizationRequest).mock.lastCall![1].issuerUrl).toBe("https://google.example.com");
+    expect((await b("GET", "/auth/oidc/login?provider=nope")).statusCode).toBe(400);
+    // No provider named: the first configured one.
+    expect((await b("GET", "/auth/oidc/login")).statusCode).toBe(302);
+    expect(vi.mocked(buildAuthorizationRequest).mock.lastCall![1].issuerUrl).toBe("https://corp.example.com");
+  });
+
+  it("RP-initiated logout: the logout answer carries the IdP end-session URL built from the login's ID token", async () => {
+    const { app } = buildTestApp("oidc", { oidc: [corp, google] });
+    await app.ready();
+    vi.mocked(handleOidcCallback).mockResolvedValueOnce({
+      issuer: "https://corp.example.com",
+      subject: "corp-sub-1",
+      email: "anna@corp.example",
+      emailVerified: true,
+      isAuthorized: true,
+      raw: { amr: ["mfa"] },
+      idToken: "the-id-token",
+    } as never);
+    const b = jar(app);
+    await b("GET", "/auth/oidc/login?provider=corp");
+    expect((await b("GET", "/auth/oidc/callback?code=x&state=test-state")).statusCode).toBe(302);
+    expect((await b("POST", "/auth/logout")).json()).toEqual({ status: "logged_out", logoutUrl: "https://idp.example.com/session/end?done=1" });
+    expect(vi.mocked(buildLogoutUrl).mock.lastCall![1]).toMatchObject({ idToken: "the-id-token" });
+  });
+
+  it("back-channel logout refuses a garbage token without ending anything", async () => {
+    const { app } = buildTestApp("oidc", { oidc: [corp, google] });
+    await app.ready();
+    const res = await app.inject({ method: "POST", url: "/auth/oidc/backchannel-logout", payload: { logout_token: "garbage" } });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ error: "invalid_logout_token" });
+    expect((await app.inject({ method: "POST", url: "/auth/oidc/backchannel-logout", payload: {} })).statusCode).toBe(400);
   });
 });

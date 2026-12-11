@@ -167,9 +167,11 @@ function Shell({
   // the next login shouldn't land on a page this account happened to be on.
   const logOut = () =>
     logout.mutate(undefined, {
-      onSuccess: () => {
+      onSuccess: (result) => {
         queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== vaultServiceQueryKey[0] });
-        host.history.push("/");
+        // RP-initiated logout: the IdP ends its session too, then sends the browser back.
+        if (result.logoutUrl) window.location.assign(result.logoutUrl);
+        else host.history.push("/");
       },
     });
 
