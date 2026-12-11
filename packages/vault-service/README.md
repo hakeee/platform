@@ -324,7 +324,9 @@ For `single` mode. Pass `mfa` to `createAuthRoutes`:
   (stored hashed, each works once). The first authenticator or passkey
   comes with recovery codes, shown once.
 - After the password, someone with a factor (or for whom `required(userId)`
-  says yes) gets `{status: "mfa_required", factors}` or
+  — or the conditional `requiredWhen(ctx)`, judged on `{ ip, userAgent,
+  knownDevice, seenBefore, previousLoginAt, created }` — says yes) gets
+  `{status: "mfa_required", factors}` or
   `{status: "mfa_setup_required"}` instead of a login. The session is then
   half logged in (`mfaUserId`, no `authUserId`) for 10 minutes: requireAuth
   and the vault routes see nobody, and `/auth/status` says

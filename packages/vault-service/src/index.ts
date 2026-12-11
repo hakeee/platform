@@ -37,7 +37,7 @@ export * from "./securityEvents.js";
 export { ipBucket, type AttemptLimiter } from "./attemptLimiter.js";
 
 export * from "./routes/auth.js";
-export { type MfaConfig, type MfaStage } from "./routes/mfa.js";
+export { type MfaConfig, type MfaRequiredContext, type MfaStage } from "./routes/mfa.js";
 export * from "./routes/vault.js";
 export * from "./routes/internal.js";
 

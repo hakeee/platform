@@ -80,9 +80,18 @@ export function createSessionStore(db: BetterSQLite3Database<any>) {
      * one has the same ip + user-agent. Compared in JS so nulls match nulls.
      * Rows are pruned past expiry + a grace day, so "known" only reaches that far back.
      */
-    deviceHistory(userId: number, ip: string | null, userAgent: string | null): { returning: boolean; known: boolean } {
-      const rows = db.select({ ip: userSession.ip, userAgent: userSession.userAgent }).from(userSession).where(eq(userSession.userId, userId)).all();
-      return { returning: rows.length > 0, known: rows.some((r) => r.ip === ip && r.userAgent === userAgent) };
+    deviceHistory(userId: number, ip: string | null, userAgent: string | null): { returning: boolean; known: boolean; previousLoginAt: string | null } {
+      const rows = db
+        .select({ ip: userSession.ip, userAgent: userSession.userAgent, authAt: userSession.authAt })
+        .from(userSession)
+        .where(eq(userSession.userId, userId))
+        .all();
+      const previousLoginAt = rows.reduce<Date | null>((latest, r) => (latest === null || r.authAt > latest ? r.authAt : latest), null);
+      return {
+        returning: rows.length > 0,
+        known: rows.some((r) => r.ip === ip && r.userAgent === userAgent),
+        previousLoginAt: previousLoginAt?.toISOString() ?? null,
+      };
     },
 
     /** The row for a session id, when it is a live login (not revoked, not expired, same user when given). */

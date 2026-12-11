@@ -1017,6 +1017,43 @@ describe("mode: single - two-step login (MFA)", () => {
     expect(events.map((e) => e.created)).toEqual([true, false]);
   });
 
+  it("requiredWhen: a second factor is demanded from unseen devices, with the login's risk context", async () => {
+    const contexts: { userId: number; seenBefore: boolean; knownDevice: boolean; previousLoginAt: string | null; created: boolean }[] = [];
+    const { app } = buildTestApp("single", {
+      mfa: {
+        key: randomBytes(32),
+        issuer: "Test App",
+        webauthn,
+        requiredWhen: (ctx) => {
+          contexts.push(ctx);
+          return ctx.previousLoginAt !== null && !ctx.seenBefore;
+        },
+      },
+    });
+    await app.ready();
+    const login = (ua: string, cookies?: Record<string, string>) =>
+      app.inject({
+        method: "POST",
+        url: "/auth/login",
+        headers: { "user-agent": ua },
+        ...(cookies ? { cookies } : {}),
+        payload: { email: "me@example.com", password: "correct-password" },
+      });
+
+    // First login (creates the account): nothing to compare against, no second step.
+    const first = await login("browser-a");
+    expect(first.json()).toEqual({ status: "logged_in" });
+    expect(contexts.at(-1)).toMatchObject({ created: true, seenBefore: false, previousLoginAt: null });
+    // Same device again (with the known-device cookie this browser was issued): still straight in.
+    const deviceCookie = first.cookies.find((c) => c.name === "known_device")!.value;
+    expect((await login("browser-a", { known_device: deviceCookie })).json()).toEqual({ status: "logged_in" });
+    expect(contexts.at(-1)).toMatchObject({ created: false, seenBefore: true, knownDevice: true });
+    expect(typeof contexts.at(-1)?.previousLoginAt).toBe("string");
+    // A never-seen device: the second step is demanded (setup, having no factor yet).
+    expect((await login("browser-b")).json()).toEqual({ status: "mfa_setup_required" });
+    expect(contexts.at(-1)).toMatchObject({ userId: 1, seenBefore: false, knownDevice: false, userAgent: "browser-b" });
+  });
+
   it("logs in with a recovery code once per code", async () => {
     const { app } = buildTestApp(
       "single",

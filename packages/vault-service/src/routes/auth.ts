@@ -417,6 +417,21 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     await onLogin?.({ userId, created, provider, ...(claims ? { claims } : {}) });
   }
 
+  /** The risk context `requiredWhen` judges a password login by: device cookie + session history. */
+  const mfaRequiredContext = (request: FastifyRequest, userId: number, created: boolean) => {
+    const userAgent = request.headers["user-agent"] ?? null;
+    const history = sessions.deviceHistory(userId, request.ip, userAgent);
+    return {
+      userId,
+      ip: request.ip,
+      userAgent,
+      knownDevice: devices.read(request, userId) !== undefined,
+      seenBefore: history.known,
+      previousLoginAt: history.previousLoginAt,
+      created,
+    };
+  };
+
   const mfa =
     config.mfa && mode === "single"
       ? createMfaRoutes({
@@ -426,6 +441,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
           completeLogin: (request, reply, userId, created) => completeLogin(request, reply, userId, created, "local", undefined, "local", true),
           devices,
           reauthFailures,
+          requiredContext: mfaRequiredContext,
           notify,
           audit,
         })
@@ -436,7 +452,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     const session = typedSession(request);
     if (mfa) {
       const kinds = mfa.store.primaryKinds(userId);
-      if (kinds.length > 0 || (await config.mfa!.required?.(userId))) {
+      if (kinds.length > 0 || (await mfa.requiredFor(mfaRequiredContext(request, userId, created)))) {
         mfa.begin(session, userId, kinds.length > 0 ? "verify" : "setup", created, (id) => {
           sessionCache?.dropSession(id);
           sessions.revokeBySessionId(id);

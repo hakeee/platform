@@ -32,10 +32,35 @@ export interface MfaConfig {
    */
   required?: (userId: number) => boolean | Promise<boolean>;
   /**
+   * Conditional/risk-based requirement, consulted at each password login in
+   * addition to `required`: e.g. "a second factor is required from devices
+   * we've never seen" (`!ctx.seenBefore && ctx.previousLoginAt !== null`), or a
+   * grace period ("not asked again within 30 days of the last login"). When it
+   * says yes and they have no factor yet, the login stops at setting one up;
+   * when they have one, they're asked for it as usual. (Someone who set a
+   * factor up is always asked — this only *adds* requirements, never waives.)
+   */
+  requiredWhen?: (ctx: MfaRequiredContext) => boolean | Promise<boolean>;
+  /**
    * Wrong codes per account and browser before a 429. Default 10; the first
    * block lasts 15 minutes, each next one twice as long (up to a day).
    */
   maxFailures?: number;
+}
+
+/** What a login looks like, for `requiredWhen`: enough to judge its risk without reaching into the session. */
+export interface MfaRequiredContext {
+  userId: number;
+  ip: string;
+  userAgent: string | null;
+  /** This browser brought our known-device cookie for this account (it fully logged in here before). */
+  knownDevice: boolean;
+  /** The session registry has a login for this account from this ip + browser before. */
+  seenBefore: boolean;
+  /** When this account last logged in (any device), ISO; null if never. */
+  previousLoginAt: string | null;
+  /** The account was created by this very login flow (signup or invite accept). */
+  created: boolean;
 }
 
 export type MfaStage = "verify" | "setup";
@@ -66,6 +91,8 @@ export interface MfaRoutesDeps {
   devices: DeviceCookies;
   /** Wrong passwords on a logged-in session, per account: shared with changing the password, so a stolen cookie can't guess it. */
   reauthFailures: AttemptLimiter;
+  /** Builds the risk context for `requiredWhen` from a request (device cookie + session history). */
+  requiredContext: (request: FastifyRequest, userId: number, created: boolean) => MfaRequiredContext;
   notify: (event: SecurityEvent) => void;
   audit: (request: FastifyRequest, action: AuthAuditEvent["action"], outcome: AuthAuditEvent["outcome"], extra?: { userId?: number; detail?: string }) => void;
 }
@@ -173,7 +200,9 @@ export function createMfaRoutes(deps: MfaRoutesDeps) {
     return true;
   }
 
-  const isRequired = async (userId: number) => (await config.required?.(userId)) ?? false;
+  /** Whether a second factor is required for this login: always-on (`required`) or conditional (`requiredWhen`). */
+  const isRequired = async (ctx: MfaRequiredContext) =>
+    Boolean(((await config.required?.(ctx.userId)) ?? false) || (config.requiredWhen ? await config.requiredWhen(ctx) : false));
 
   /** After a new authenticator or passkey: recovery codes the first time, and the login finishes if it was waiting on setup. */
   async function enrolled(request: FastifyRequest, reply: FastifyReply, who: Caller, factor: "totp" | "passkey") {
@@ -195,7 +224,7 @@ export function createMfaRoutes(deps: MfaRoutesDeps) {
       const factors = store.list(who.userId);
       return {
         stage: who.stage,
-        required: await isRequired(who.userId),
+        required: await isRequired(deps.requiredContext(request, who.userId, who.created)),
         // Mid-login, only which kinds exist: enough to offer the right form.
         kinds: [...new Set(factors.map((f) => f.kind))],
         factors: who.stage === "full" ? factors : [],
@@ -341,7 +370,8 @@ export function createMfaRoutes(deps: MfaRoutesDeps) {
       if (!factor) return reply.code(404).send({ error: "no such factor" });
       if (factor.kind === "recovery") return reply.code(400).send({ error: "recovery codes are replaced, not removed" });
       const others = store.list(who.userId).filter((f) => f.kind !== "recovery" && f.id !== factor.id);
-      if (others.length === 0 && (await isRequired(who.userId))) return reply.code(409).send({ error: "two-step login is required: add another factor first" });
+      if (others.length === 0 && (await isRequired(deps.requiredContext(request, who.userId, false))))
+        return reply.code(409).send({ error: "two-step login is required: add another factor first" });
       store.remove(who.userId, factor.id);
       notify({ userId: who.userId, kind: "factor-removed", factor: factor.kind });
       audit(request, "mfa.factor-removed", "ok", { userId: who.userId, detail: factor.kind });
@@ -349,5 +379,5 @@ export function createMfaRoutes(deps: MfaRoutesDeps) {
     });
   }
 
-  return { store, begin, pending, routes };
+  return { store, begin, pending, routes, requiredFor: isRequired };
 }

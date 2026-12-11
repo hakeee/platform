@@ -220,7 +220,12 @@ Very — one-way and app-wired, in both directions of travel:
 ## P2 — polish and trade-offs
 
 12. **Conditional/risk-based MFA** beyond `required(userId)`: new device, org role,
-    grace periods. Item 4 covers most of this at the policy layer.
+    grace periods. Item 4 covers most of this at the policy layer. — *done as
+    `requiredWhen(ctx)`*: consulted at each password login alongside `required`,
+    with `{ userId, ip, userAgent, knownDevice, seenBefore, previousLoginAt,
+    created }` (device cookie + session history), so apps can demand a factor
+    from unseen devices, exempt grace periods, or key off anything else they
+    know about the user. It only adds requirements — enrollees are always asked.
 13. **Secret rotation stories.** TOTP secrets sit under one static MFA key (rotating
     means re-enrolling everyone) — consider key versioning like the recovery-code
     `h1:` prefix, and migrate the still-accepted plain-sha256 legacy recovery hashes
