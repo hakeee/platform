@@ -44,8 +44,14 @@ function setup(options: Partial<Parameters<typeof createIam>[0]> = {}) {
   const sqlite = new Database(":memory:");
   sqlite.exec("CREATE TABLE user (id INTEGER PRIMARY KEY, email TEXT NOT NULL, display_name TEXT NOT NULL)");
   const db = drizzle(sqlite);
+  const serviceIds = new Set<number>();
   const accounts = {
-    list: (): IamAccount[] => sqlite.prepare("SELECT id, email, display_name AS displayName FROM user ORDER BY id").all() as IamAccount[],
+    list: (): IamAccount[] =>
+      (sqlite.prepare("SELECT id, email, display_name AS displayName FROM user ORDER BY id").all() as IamAccount[]).map((a) => ({
+        ...a,
+        service: serviceIds.has(a.id),
+        login: !serviceIds.has(a.id),
+      })),
     async create(input: { email: string; password: string; displayName: string }) {
       if (sqlite.prepare("SELECT 1 FROM user WHERE email = ?").get(input.email)) return { error: "email-taken" as const };
       const r = sqlite.prepare("INSERT INTO user (email, display_name) VALUES (?, ?)").run(input.email, input.displayName);
@@ -79,6 +85,22 @@ function setup(options: Partial<Parameters<typeof createIam>[0]> = {}) {
     },
     async resetMfa(userId: number) {
       accountCalls.push(`resetMfa ${userId}`);
+    },
+    async createService(input: { email: string; displayName: string }) {
+      if (sqlite.prepare("SELECT 1 FROM user WHERE email = ?").get(input.email)) return { error: "email-taken" as const };
+      const r = sqlite.prepare("INSERT INTO user (email, display_name) VALUES (?, ?)").run(input.email, input.displayName);
+      const id = Number(r.lastInsertRowid);
+      serviceIds.add(id);
+      return { id };
+    },
+    apiTokens: {
+      create(userId: number) {
+        return { id: 900 + userId, token: `hake_test-${userId}`, expiresAt: null };
+      },
+      revoke(id: number, userId: number) {
+        accountCalls.push(`revokeToken ${id} of ${userId}`);
+        return id === 900 + userId;
+      },
     },
   };
   const iam = createIam({ accounts, defaultRoles: ["member"], oidc: { roleMap: { "app-admin": "admin" } }, ...options });
@@ -148,6 +170,23 @@ describe("IAM", () => {
 
     await iam.commands.deleteRole(asRoot, { name: "admin" });
     expect(await iam.queries.orgRoles(asRoot, { orgId: 2 })).toEqual([]);
+  });
+
+  it("creates a service account with roles and a first token, and revokes tokens", async () => {
+    const root = env.addUser("root@example.com");
+    const iam = env.host.client(iamContract);
+    const asRoot = unlock(root);
+    const created = await iam.commands.createServiceUser(asRoot, { email: "ci@example.com", roles: ["member"], name: "ci" });
+    expect(created).toMatchObject({ token: expect.stringMatching(/^hake_/) });
+    const users = await iam.queries.users(asRoot, {});
+    expect(users.find((u) => u.id === created.id)).toMatchObject({ service: true, login: false, roles: [{ name: "member", source: "manual" }] });
+    expect(env.iam.authorize({ userId: created.id, sessionId: "token:1" }, "notes:list")).toBe(true);
+
+    await iam.commands.revokeApiToken(asRoot, { userId: created.id, tokenId: 900 + created.id });
+    expect(accountCalls).toContain(`revokeToken ${900 + created.id} of ${created.id}`);
+    await expect(iam.commands.revokeApiToken(asRoot, { userId: root, tokenId: 1 })).rejects.toThrow(/root/);
+    await expect(iam.commands.createServiceUser(asRoot, { email: "ci@example.com", roles: [] })).rejects.toThrow(/already exists/);
+    expect((await iam.queries.settings(asRoot, {})).canCreateServiceUsers).toBe(true);
   });
 
   it("step-up policies: an allow gated on a fresh second-factor login", async () => {

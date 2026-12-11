@@ -29,6 +29,7 @@ export * from "./accounts.js";
 export * from "./invites.js";
 export * from "./emailTokens.js";
 export * from "./sessions.js";
+export * from "./apiTokens.js";
 export * from "./provisioning/index.js";
 export * from "./accountStatus.js";
 export * from "./securityEvents.js";

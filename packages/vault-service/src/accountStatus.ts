@@ -113,6 +113,7 @@ export const SELF_SERVICE_ACTIONS = [
   "vault:changePassphrase",
   "auth:changePassword",
   "auth:changeEmail",
+  "auth:createApiToken",
 ] as const;
 export type SelfServiceAction = (typeof SELF_SERVICE_ACTIONS)[number];
 

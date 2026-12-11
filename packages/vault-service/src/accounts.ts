@@ -5,9 +5,10 @@ import { user, userIdentity, userInvite, userMfaFactor, vaultUnlockMethod } from
 import type { SessionCache } from "./sessionCache.js";
 import { createInviteStore, type InviteState } from "./invites.js";
 import { createEmailTokenStore, type EmailTokenKind } from "./emailTokens.js";
-import { userEmailToken, userSession } from "./schema.js";
+import { userApiToken, userEmailToken, userSession } from "./schema.js";
 import { createSessionStore } from "./sessions.js";
 import { passwordPolicyProblem, type PasswordPolicy } from "./auth/passwordPolicy.js";
+import { createApiTokenStore } from "./apiTokens.js";
 import type { IdentityProvisioner } from "./provisioning/index.js";
 
 /**
@@ -62,6 +63,8 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
         id: number;
         email: string;
         displayName: string;
+        /** A machine account: token login only, no password, no vault. */
+        service: boolean;
         disabled: boolean;
         mfa: boolean;
         login: boolean;
@@ -71,7 +74,14 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
       }[]
     > {
       const rows = await db
-        .select({ id: user.id, email: user.email, displayName: user.displayName, disabledAt: user.disabledAt, emailVerifiedAt: user.emailVerifiedAt })
+        .select({
+          id: user.id,
+          email: user.email,
+          displayName: user.displayName,
+          disabledAt: user.disabledAt,
+          emailVerifiedAt: user.emailVerifiedAt,
+          isServiceAccount: user.isServiceAccount,
+        })
         .from(user)
         .orderBy(asc(user.id));
       const withMfa = new Set(
@@ -89,8 +99,9 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
           .all()
           .map((r) => r.userId),
       );
-      return rows.map(({ disabledAt, emailVerifiedAt, ...rest }) => ({
+      return rows.map(({ disabledAt, emailVerifiedAt, isServiceAccount, ...rest }) => ({
         ...rest,
+        service: isServiceAccount,
         disabled: disabledAt !== null,
         emailVerified: emailVerifiedAt !== null,
         mfa: withMfa.has(rest.id),
@@ -189,6 +200,7 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
         tx.delete(userInvite).where(eq(userInvite.userId, userId)).run();
         tx.delete(userEmailToken).where(eq(userEmailToken.userId, userId)).run();
         tx.delete(userSession).where(eq(userSession.userId, userId)).run();
+        tx.delete(userApiToken).where(eq(userApiToken.userId, userId)).run();
         tx.update(user)
           .set({ displayName: options.displayName ?? `Erased user #${userId}`, email: `erased-${userId}@erased.invalid`, sessionsValidAfter: new Date() })
           .where(eq(user.id, userId))
@@ -286,11 +298,23 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
 
     async create(input: {
       email: string;
-      password: string;
+      /** Required unless `service`: a service account has no password login. */
+      password?: string;
       displayName: string;
+      /** A machine account: token login only, no password identity, no vault. */
+      service?: boolean;
     }): Promise<{ id: number } | { error: "email-taken" } | { error: "weak-password"; reason: string }> {
       const [existing] = await db.select({ id: user.id }).from(user).where(eq(user.email, input.email));
       if (existing) return { error: "email-taken" };
+      if (input.service) {
+        const [created] = await db
+          .insert(user)
+          .values({ email: input.email, displayName: input.displayName, createdAt: new Date(), isServiceAccount: true })
+          .returning();
+        if (!created) throw new Error("user insert returned no row");
+        return { id: created.id };
+      }
+      if (!input.password) throw new Error("create needs a password (or service: true)");
       const problem = await passwordPolicyProblem(input.password, options.passwordPolicy, "password");
       if (problem) return { error: "weak-password", reason: problem };
       const passwordHash = await hashPassword(input.password);
@@ -299,6 +323,9 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
       await db.insert(userIdentity).values({ userId: created.id, provider: "local", passwordHash });
       return { id: created.id };
     },
+
+    /** Creates (or revokes) API tokens server-side, for apps/admin tools managing them. */
+    apiTokens: createApiTokenStore(db),
   };
 }
 

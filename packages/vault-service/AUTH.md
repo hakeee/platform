@@ -162,11 +162,18 @@ Very — one-way and app-wired, in both directions of travel:
 
 ## P1 — breadth
 
-7. **API keys / service accounts / personal access tokens.** Machine access today is
-   a static shared worker secret with no rotation, identity or per-caller audit
-   (`src/routes/internal.ts`), and background jobs need a human's unlocked session.
-   Hashed, expiring, revocable tokens bound to IAM roles fit the existing policy
-   model, and the portal's token handling is the pattern to copy.
+7. **API keys / service accounts / personal access tokens.** — *done (dedicated
+   service users, as decided).* `user_api_token` (hashed, expirable, revocable,
+   `last_used_at`) authenticates as a real user row: people get PATs via
+   `POST/GET/DELETE /auth/api-tokens` (deny-able self-service `auth:createApiToken`),
+   machines get service accounts (`is_service_account`, no password/vault/login)
+   administered by IAM's `createServiceUser`/`revokeApiToken` with ordinary roles.
+   `createRequireApiTokenCaller(db)` composes into the host's `requireCaller`
+   (falling through to the cookie caller with no Bearer header). Token callers have
+   no vault session, so they reach `vault: false` operations only — module data
+   encrypted under humans' vaults is not theirs to read, by construction. The
+   internal worker secret stays for process plumbing (`src/routes/internal.ts`);
+   per-caller audit is via IAM's `onOperation` like any call.
 8. **OIDC breadth and lifecycle.** One issuer for the whole install (no per-org IdP,
    no SAML, no second provider, no social login), no RP-initiated or back-channel
    logout — a user disabled at the IdP keeps an existing session until the 7-day cap

@@ -167,6 +167,14 @@ login and the rest after unlock:
   to one derived from the MFA key (random per process without MFA, so
   devices are forgotten on restart); `secure` defaults to the request
   being HTTPS. Needs `@fastify/cookie`, which secure-session registers.
+- API tokens: `POST/GET /auth/api-tokens`, `DELETE /auth/api-tokens/:id` manage the
+  logged-in account's personal access tokens (shown once, stored hashed, expirable,
+  revocable). Service accounts are machine principals (`accounts.create({ service:
+  true })`, no password, no vault) whose only login is a token; module-host IAM's
+  `createServiceUser`/`revokeApiToken` administer them with roles. Authenticate
+  token callers with `createRequireApiTokenCaller(db)` composed into the host's
+  `requireCaller` (falls through to the cookie caller without a Bearer header):
+  IAM roles apply, but with no vault session only `vault: false` operations run.
 - Cross-site guard (`webOrigins` on `createAuthRoutes`/`createVaultRoutes`, or
   `origins` on `createRequireAuth`): state-changing requests whose `Origin` is
   present and not yours are refused 403 before anything runs — the reason the

@@ -94,6 +94,15 @@ export interface SessionInfo {
   userAgent: string | null;
 }
 
+/** One API token of the logged-in account (`GET /auth/api-tokens`): metadata only, never the token itself. */
+export interface ApiTokenInfo {
+  id: number;
+  name: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+}
+
 export interface VaultMethod {
   id: number;
   method: "password" | "passkey" | "recovery";

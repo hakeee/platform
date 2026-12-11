@@ -55,7 +55,9 @@ export interface AuthAuditEvent {
     | "vault.method-removed"
     | "password.reset" // detail: requested / ok
     | "email.verify"
-    | "email.change";
+    | "email.change"
+    | "api-token.create"
+    | "api-token.revoke";
   outcome: "ok" | "failed" | "blocked" | "refused";
   /** The account, when known. */
   userId?: number;

@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { createInviteStore } from "../invites.js";
 import { createEmailTokenStore, type EmailTokenKind } from "../emailTokens.js";
 import { createSessionStore } from "../sessions.js";
+import { createApiTokenStore } from "../apiTokens.js";
 import { z } from "zod";
 import { createAttemptLimiter, ipBucket, MIN_SECRET_LENGTH, type AttemptLimit } from "../attemptLimiter.js";
 import { createDeviceCookies, deriveDeviceKey } from "../auth/device.js";
@@ -229,6 +230,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
   const invites = createInviteStore(db);
   const emailTokens = createEmailTokenStore(db);
   const sessions = createSessionStore(db);
+  const apiTokens = createApiTokenStore(db);
   // Invite tokens are unguessable; this only keeps someone from hammering the lookup.
   const inviteMisses = createAttemptLimiter({ max: 20, windowMs: 15 * 60_000 });
   const emailTokenMisses = createAttemptLimiter({ max: 20, windowMs: 15 * 60_000 });
@@ -1218,6 +1220,37 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       session.set("oidcCodeVerifier", "");
 
       reply.redirect(postLoginRedirectUrl);
+    });
+
+    // --- api tokens: personal access tokens for this login (service accounts are the app's server-side business) ---
+
+    app.get("/api-tokens", async (request, reply) => {
+      const userId = requireLoggedIn(request, reply);
+      if (userId === undefined) return;
+      return { tokens: apiTokens.list(userId) };
+    });
+
+    app.post("/api-tokens", async (request, reply) => {
+      const userId = requireLoggedIn(request, reply);
+      if (userId === undefined) return;
+      if (config.authorize && !(await config.authorize({ userId, sessionId: typedSession(request).get("id") ?? "" }, "auth:createApiToken"))) {
+        return reply.code(403).send({ error: "not allowed: auth:createApiToken" });
+      }
+      const { name, expiresDays } = z
+        .object({ name: z.string().trim().min(1).max(80), expiresDays: z.number().int().positive().max(3650).optional() })
+        .parse(request.body);
+      const created = apiTokens.create(userId, { name, expiresDays });
+      audit(request, "api-token.create", "ok", { userId, detail: name });
+      return { id: created.id, token: created.token, expiresAt: created.expiresAt?.toISOString() ?? null };
+    });
+
+    app.delete("/api-tokens/:id", async (request, reply) => {
+      const userId = requireLoggedIn(request, reply);
+      if (userId === undefined) return;
+      const { id } = z.object({ id: z.coerce.number().int() }).parse(request.params);
+      if (!apiTokens.revoke(id, userId)) return reply.code(404).send({ error: "not found" });
+      audit(request, "api-token.revoke", "ok", { userId });
+      return { status: "revoked" };
     });
 
     // --- sessions: list devices, revoke one, sign out everywhere else -------------------

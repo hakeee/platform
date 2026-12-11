@@ -89,6 +89,8 @@ export const iamContract = defineContract({
           displayName: z.string(),
           root: z.boolean(),
           disabled: z.boolean(),
+          /** A machine account: token login only, no password, no vault. */
+          service: z.boolean(),
           /** Has a way to log in (a password or an IdP login). False while an invite is open. */
           login: z.boolean(),
           /** Has a second login factor; null where the accounts don't track it. */
@@ -140,6 +142,8 @@ export const iamContract = defineContract({
         canInvite: z.boolean(),
         /** The app emails invite links itself; otherwise the admin passes the link on. */
         emailsInvites: z.boolean(),
+        /** Service accounts (machine principals with an API token) can be created here. */
+        canCreateServiceUsers: z.boolean(),
         canResetMfa: z.boolean(),
         /** OIDC: roles set here are granted at the identity provider too (see `IamAccounts.setIdpRoles`). */
         rolesAtIdp: z.boolean(),
@@ -162,6 +166,23 @@ export const iamContract = defineContract({
       }),
       output: z.object({ id: z.number(), invite: inviteSchema.optional() }),
     },
+    /**
+     * A service account: a machine principal with no password and no vault, plus its
+     * first API token (shown once). It acts through the roles given here; tokens are
+     * managed server-side (`accounts.apiTokens`) or revoked with `revokeApiToken`.
+     */
+    createServiceUser: {
+      input: z.object({
+        email: z.email(),
+        displayName: z.string().optional(),
+        roles: z.array(z.string()),
+        name: z.string().optional(),
+        expiresDays: z.number().int().positive().max(3650).optional(),
+      }),
+      output: z.object({ id: z.number(), token: z.string(), expiresAt: z.string().nullable() }),
+    },
+    /** Revokes one of an account's API tokens. Not root. */
+    revokeApiToken: { input: z.object({ userId: z.number(), tokenId: z.number() }), output: none },
     /** A fresh invite link for someone who hasn't accepted theirs yet (the old one stops working). */
     invite: { input: z.object({ userId: z.number() }), output: inviteSchema },
     revokeInvite: { input: z.object({ userId: z.number() }), output: none },

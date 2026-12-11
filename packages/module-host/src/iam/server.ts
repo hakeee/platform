@@ -19,6 +19,8 @@ export interface IamAccount {
   id: number;
   email: string;
   displayName: string;
+  /** A machine account (token login only). Default false. */
+  service?: boolean;
   disabled?: boolean;
   /** Has a way to log in. Default true. */
   login?: boolean;
@@ -61,6 +63,16 @@ export interface IamAccounts {
    * granted there, so the IdP stays where roles live.
    */
   setIdpRoles?(userId: number, roles: readonly string[]): Promise<{ ok: true } | { error: "no-idp" } | { error: "idp"; message: string }>;
+  /** A machine account with no password and no vault (vault-service's `accounts.create({ service: true })`). */
+  createService?(input: { email: string; displayName: string }): Promise<{ id: number } | { error: "email-taken" }>;
+  /** API tokens for an account (vault-service's `createApiTokenStore`), for `createServiceUser`/`revokeApiToken`. */
+  apiTokens?: {
+    create(
+      userId: number,
+      input: { name: string; expiresDays?: number },
+    ): { id: number; token: string; expiresAt: Date | null } | Promise<{ id: number; token: string; expiresAt: Date | null }>;
+    revoke(id: number, userId: number): boolean | Promise<boolean>;
+  };
 }
 
 /** What `invites.send` gets: everything for the email, including the one-time link. */
@@ -418,6 +430,7 @@ export function createIam(options: IamOptions) {
               id: a.id,
               email: a.email,
               displayName: a.displayName,
+              service: a.service ?? false,
               disabled: a.disabled ?? false,
               login: a.login ?? true,
               mfa: a.mfa ?? null,
@@ -463,6 +476,7 @@ export function createIam(options: IamOptions) {
             canRevokeSessions: options.accounts.revokeSessions !== undefined,
             canInvite: canInvite(),
             emailsInvites: canInvite() && options.invites?.send !== undefined,
+            canCreateServiceUsers: options.accounts.createService !== undefined && options.accounts.apiTokens !== undefined,
             canResetMfa: options.accounts.resetMfa !== undefined,
             rolesAtIdp: rolesAtIdp(),
           }),
@@ -502,6 +516,24 @@ export function createIam(options: IamOptions) {
             if ("error" in result) throw new OperationError(409, "an account with that email already exists");
             replaceRoles(result.id, "manual", input.roles);
             return { id: result.id };
+          },
+          createServiceUser: async (_call, input) => {
+            seed();
+            if (!options.accounts.createService || !options.accounts.apiTokens) throw new OperationError(400, "service accounts aren't set up here");
+            assertRolesExist(input.roles);
+            const displayName = input.displayName?.trim() || nameFromEmail(input.email);
+            const created = await options.accounts.createService({ email: input.email, displayName });
+            if ("error" in created) throw new OperationError(409, "an account with that email already exists");
+            // Roles at the IdP don't apply (no IdP identity): service accounts carry manual roles.
+            replaceRoles(created.id, "manual", input.roles);
+            const token = await options.accounts.apiTokens.create(created.id, { name: input.name?.trim() || "api", expiresDays: input.expiresDays });
+            return { id: created.id, token: token.token, expiresAt: token.expiresAt?.toISOString() ?? null };
+          },
+          revokeApiToken: async (call, { userId, tokenId }) => {
+            if (!options.accounts.apiTokens) throw new OperationError(400, "api tokens aren't set up here");
+            assertTarget(call.userId, userId, "token-revoked by someone else");
+            if (!(await options.accounts.apiTokens.revoke(tokenId, userId))) throw new OperationError(404, "no such token");
+            return {};
           },
           invite: async (call, { userId }) => {
             if (!canInvite()) throw new OperationError(400, "invites aren't set up here");

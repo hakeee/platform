@@ -47,6 +47,7 @@ import {
 import { handleOidcCallback } from "./auth/oidc.js";
 import { createRequireAuth } from "./requireAuth.js";
 import { createRequireCaller } from "./requireCaller.js";
+import { createRequireApiTokenCaller } from "./apiTokens.js";
 import { createAccountStore } from "./accounts.js";
 import { createInviteStore } from "./invites.js";
 import { createRequireVault } from "./requireVault.js";
@@ -102,6 +103,14 @@ function buildTestApp(
     { prefix: "/auth" },
   );
   app.register(createInternalRoutes({ workerSecret: WORKER_SECRET, sessionCache }), { prefix: "/internal" });
+
+  // Stand-in for an app's token-authenticated route (bearer instead of the cookie).
+  const requireApiToken = createRequireApiTokenCaller(db);
+  app.get("/token-whoami", async (request, reply) => {
+    const caller = requireApiToken(request, reply);
+    if (!caller) return reply.sent ? reply : reply.code(401).send({ error: "login required" });
+    return caller;
+  });
 
   const requireCaller = createRequireCaller({ db, mode, noneMode: { placeholderEmail: "local@test.internal" } });
   const requireVault = createRequireVault(sessionCache);
@@ -2140,5 +2149,69 @@ describe("cross-site guard (webOrigins)", () => {
       payload: { email: "me@example.com", password: "correct-password" },
     });
     expect(res.statusCode).toBe(200);
+  });
+});
+
+describe("api tokens", () => {
+  function browser(app: ReturnType<typeof buildTestApp>["app"]) {
+    const jar = new Map<string, string>();
+    const call = async (method: "GET" | "POST" | "DELETE", url: string, payload?: unknown, headers?: Record<string, string>) => {
+      const res = await app.inject({
+        method,
+        url,
+        cookies: Object.fromEntries(jar),
+        ...(headers ? { headers } : {}),
+        ...(payload === undefined ? {} : { payload: payload as object }),
+      });
+      for (const c of res.cookies) c.value ? jar.set(c.name, c.value) : jar.delete(c.name);
+      return res;
+    };
+    return Object.assign(call, { jar });
+  }
+  const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+
+  it("a personal token authenticates as its owner until revoked; the list never shows secrets", async () => {
+    const { app } = buildTestApp("single");
+    await app.ready();
+    const b = browser(app);
+    await b("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
+    const created = (await b("POST", "/auth/api-tokens", { name: "ci" })).json();
+    expect(created.token).toMatch(/^hake_/);
+    expect(created.expiresAt).toBeNull();
+
+    const list = (await b("GET", "/auth/api-tokens")).json().tokens;
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ name: "ci", lastUsedAt: null });
+    expect(JSON.stringify(list)).not.toContain(created.token);
+
+    expect((await b("GET", "/token-whoami", undefined, bearer(created.token))).json()).toMatchObject({ userId: 1, sessionId: `token:${created.id}` });
+    expect((await b("GET", "/token-whoami", undefined, bearer("hake_bogus"))).statusCode).toBe(401);
+    expect((await b("GET", "/token-whoami")).statusCode).toBe(401);
+
+    expect((await b("DELETE", `/auth/api-tokens/${created.id}`)).json()).toEqual({ status: "revoked" });
+    expect((await b("GET", "/token-whoami", undefined, bearer(created.token))).statusCode).toBe(401);
+    expect((await b("GET", "/auth/api-tokens")).json().tokens).toHaveLength(0);
+    // Not idempotent-looking on purpose: revoking again (or someone else's) is a 404.
+    expect((await b("DELETE", `/auth/api-tokens/${created.id}`)).statusCode).toBe(404);
+  });
+
+  it("service accounts have no password login and act only by token; expired tokens die", async () => {
+    const { app, db } = buildTestApp("single");
+    await app.ready();
+    const accounts = createAccountStore(db);
+    const svc = await accounts.create({ email: "ci@example.com", displayName: "CI", service: true });
+    expect(svc).toEqual({ id: 1 });
+    const { token } = accounts.apiTokens.create(1, { name: "ci", expiresDays: 30 });
+
+    const b = browser(app);
+    expect((await b("POST", "/auth/login", { email: "ci@example.com", password: "correct-password" })).statusCode).toBe(401);
+    expect((await b("GET", "/token-whoami", undefined, bearer(token))).json()).toMatchObject({ userId: 1 });
+    expect((await accounts.list())[0]).toMatchObject({ service: true, login: false });
+
+    await db
+      .update(schema.userApiToken)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .run();
+    expect((await b("GET", "/token-whoami", undefined, bearer(token))).statusCode).toBe(401);
   });
 });

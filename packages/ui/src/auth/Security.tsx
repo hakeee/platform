@@ -9,9 +9,13 @@ import {
   useRevokeOtherSessions,
   useRevokeSession,
   useSessions,
+  useApiTokens,
+  useCreateApiToken,
   useRegisterRecoveryKey,
+  useRevokeApiToken,
   useRevokeVaultMethod,
   useVaultMethods,
+  type ApiTokenInfo,
   type SessionInfo,
   type VaultMethod,
 } from "@hakeee/vault-service-react";
@@ -52,6 +56,7 @@ export function SecurityPage() {
       <h1 className="w-full max-w-xl text-2xl font-semibold">Security</h1>
       <EmailCard />
       <SessionsCard />
+      <ApiTokensCard />
       <TwoStepLoginCard />
       <WhenUnlocked fallback={<LockedNotice what="your passkeys, recovery key and passphrase settings" />}>
         <UnlockedSecurityCards />
@@ -469,6 +474,117 @@ export function SessionsCard() {
             </Button>
             <Button type="button" variant="destructive" disabled={busy} onClick={confirm}>
               {busy ? "Signing out…" : "Sign out"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  );
+}
+
+/**
+ * API tokens (personal access tokens) for scripts and integrations: they act
+ * with this account's permissions but carry no vault, so they reach only
+ * non-vault operations. A created token's secret is shown once.
+ */
+export function ApiTokensCard() {
+  const status = useAuthStatus().data;
+  const tokens = useApiTokens({ enabled: status?.mode !== "none" && status?.authenticated === true });
+  const create = useCreateApiToken();
+  const revoke = useRevokeApiToken();
+  const [name, setName] = useState("");
+  const [created, setCreated] = useState<string | null>(null);
+  const [revoking, setRevoking] = useState<ApiTokenInfo | null>(null);
+  if (!status || status.mode === "none" || !status.authenticated || tokens.isError) return null;
+  const list = tokens.data?.tokens ?? [];
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!name.trim()) return;
+    create.mutate({ name: name.trim() }, { onSuccess: (result) => setCreated(result.token) });
+  }
+
+  return (
+    <Card className="w-full max-w-xl">
+      <CardHeader>
+        <CardTitle>API tokens</CardTitle>
+        <CardDescription>
+          For scripts and integrations: a token acts with your permissions, without a vault. Keep it secret — revoke it here if it leaks.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {created ? (
+          <>
+            <p className="text-sm text-muted-foreground">This is the only time the token is shown. Store it somewhere safe now.</p>
+            <code className="select-all break-all rounded-md border border-border bg-muted p-3 text-center font-mono text-sm">{created}</code>
+            <div>
+              <Button
+                type="button"
+                onClick={() => {
+                  setCreated(null);
+                  setName("");
+                  create.reset();
+                }}
+              >
+                Done — I've stored it
+              </Button>
+            </div>
+          </>
+        ) : (
+          <PolicyGate action="auth:createApiToken">
+            <form onSubmit={submit} className="flex gap-2">
+              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Token name (e.g. laptop script)" aria-label="Token name" />
+              <Button type="submit" disabled={create.isPending || !name.trim()}>
+                {create.isPending ? "Creating…" : "Create token"}
+              </Button>
+            </form>
+          </PolicyGate>
+        )}
+        {create.isError && !created && (
+          <Alert variant="destructive">
+            <AlertDescription>Couldn't create the token — try again.</AlertDescription>
+          </Alert>
+        )}
+        {tokens.isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
+        {!tokens.isPending && list.length === 0 && <p className="text-sm text-muted-foreground">No API tokens yet.</p>}
+        {list.map((token) => (
+          <div key={token.id} className="flex items-center justify-between gap-3 border-b border-border pb-3 last:border-0 last:pb-0">
+            <div className="min-w-0">
+              <span className="text-sm font-medium">{token.name}</span>
+              <span className="block truncate text-xs text-muted-foreground">
+                Created {formatDate(token.createdAt)}
+                {token.lastUsedAt ? ` · last used ${formatDate(token.lastUsedAt)}` : " · never used"}
+                {token.expiresAt ? ` · expires ${formatDate(token.expiresAt)}` : ""}
+              </span>
+            </div>
+            <Button type="button" variant="secondary" size="sm" disabled={revoke.isPending} onClick={() => setRevoking(token)}>
+              Revoke
+            </Button>
+          </div>
+        ))}
+      </CardContent>
+      <Dialog open={revoking !== null} onOpenChange={(open) => !open && setRevoking(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Revoke this token?</DialogTitle>
+            <DialogDescription>“{revoking?.name}” stops working right away. Anything using it loses access.</DialogDescription>
+          </DialogHeader>
+          {revoke.isError && (
+            <Alert variant="destructive">
+              <AlertDescription>Couldn't revoke it — try again.</AlertDescription>
+            </Alert>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={() => setRevoking(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={revoke.isPending}
+              onClick={() => revoking && revoke.mutate(revoking.id, { onSuccess: () => setRevoking(null) })}
+            >
+              {revoke.isPending ? "Revoking…" : "Revoke"}
             </Button>
           </DialogFooter>
         </DialogContent>

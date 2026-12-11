@@ -16,6 +16,7 @@ import type {
   MfaStatus,
   PasskeyLoginResult,
   RememberedAccount,
+  ApiTokenInfo,
   SessionInfo,
   VaultMethod,
   VaultStatus,
@@ -189,6 +190,32 @@ export function useRevokeOtherSessions(): UseMutationResult<{ status: string }, 
   return useMutation({
     mutationFn: () => client.request("/auth/sessions/revoke-others", { method: "POST" }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: vaultServiceQueryKey }),
+  });
+}
+
+/** This account's API tokens (personal access tokens): metadata only — a token's secret is shown once, at creation. */
+export function useApiTokens(options: { enabled?: boolean } = {}): UseQueryResult<{ tokens: ApiTokenInfo[] }> {
+  const client = useVaultServiceClient();
+  return useQuery({ queryKey: ["vaultService", "apiTokens"], queryFn: () => client.request("/auth/api-tokens"), enabled: options.enabled ?? true });
+}
+
+/** Creates a token for this account. The secret comes back once — store it now. */
+export function useCreateApiToken(): UseMutationResult<{ id: number; token: string; expiresAt: string | null }, Error, { name: string; expiresDays?: number }> {
+  const client = useVaultServiceClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body) => client.request("/auth/api-tokens", { method: "POST", body: JSON.stringify(body) }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["vaultService", "apiTokens"] }),
+  });
+}
+
+/** Revokes one of this account's tokens by row id. */
+export function useRevokeApiToken(): UseMutationResult<{ status: string }, Error, number> {
+  const client = useVaultServiceClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => client.request(`/auth/api-tokens/${id}`, { method: "DELETE" }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["vaultService", "apiTokens"] }),
   });
 }
 

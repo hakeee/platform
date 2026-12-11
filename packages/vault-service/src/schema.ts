@@ -25,6 +25,12 @@ export const user = sqliteTable("user", {
   sessionsValidAfter: integer("sessions_valid_after", { mode: "timestamp_ms" }),
   /** Set when the person proved they own `email` (verification link, or a verified OIDC claim). */
   emailVerifiedAt: integer("email_verified_at", { mode: "timestamp_ms" }),
+  /**
+   * A service account (machine principal), not a person: no login password, no
+   * vault, no passkeys — it authenticates with API tokens (`user_api_token`) and
+   * acts through IAM roles like any other user. Humans may also hold tokens.
+   */
+  isServiceAccount: integer("is_service_account", { mode: "boolean" }).notNull().default(false),
 });
 
 export const userIdentity = sqliteTable("user_identity", {
@@ -144,6 +150,25 @@ export const userSession = sqliteTable("user_session", {
   expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
   ip: text("ip"),
   userAgent: text("user_agent"),
+  revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
+});
+
+/**
+ * API tokens (personal access tokens for people, the only login for service
+ * accounts). Only the token's sha256 is stored; the token itself is shown once
+ * at creation. A token authenticates as its user — IAM roles decide what it may
+ * do — and carries no vault: token callers reach `vault: false` operations only.
+ */
+export const userApiToken = sqliteTable("user_api_token", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => user.id),
+  name: text("name").notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" }),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }),
   revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
 });
 
