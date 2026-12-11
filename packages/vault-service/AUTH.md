@@ -209,9 +209,13 @@ Very — one-way and app-wired, in both directions of travel:
     page shows expiries on role badges and offers a "Roles until" picker when
     managing a user. Policy-level temporal conditions remain out — item 4's
     `when` covers the caller's side; assignment expiry covers the grant's.
-11. **Richer security notifications.** `onSecurityEvent` covers password/factor
-    changes and MFA blocks (`src/securityEvents.ts`) but not new-device sign-ins or
-    new unlock methods. Apps must wire `onAudit` themselves to get login alerts.
+11. **Richer security notifications.** — *done.* `onSecurityEvent` gains
+    `new-device` (a completed login from an ip + user-agent the account has no
+    recorded login from, via the session registry's `deviceHistory`; first-ever
+    logins and known devices stay silent) and the vault routes take their own
+    `onSecurityEvent` reporting `unlock-method-added` / `unlock-method-removed`
+    (passkey/recovery, with the method) and `passphrase-changed`. Apps now get
+    login and vault-change alerts from the one hook, without wiring `onAudit`.
 
 ## P2 — polish and trade-offs
 

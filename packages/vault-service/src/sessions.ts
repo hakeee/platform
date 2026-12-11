@@ -74,6 +74,17 @@ export function createSessionStore(db: BetterSQLite3Database<any>) {
         .run();
     },
 
+    /**
+     * What this account's recorded logins say about a device: `returning` when
+     * it has any login row at all (live or ended, within pruning), `known` when
+     * one has the same ip + user-agent. Compared in JS so nulls match nulls.
+     * Rows are pruned past expiry + a grace day, so "known" only reaches that far back.
+     */
+    deviceHistory(userId: number, ip: string | null, userAgent: string | null): { returning: boolean; known: boolean } {
+      const rows = db.select({ ip: userSession.ip, userAgent: userSession.userAgent }).from(userSession).where(eq(userSession.userId, userId)).all();
+      return { returning: rows.length > 0, known: rows.some((r) => r.ip === ip && r.userAgent === userAgent) };
+    },
+
     /** The row for a session id, when it is a live login (not revoked, not expired, same user when given). */
     live(sessionId: string, userId?: number) {
       const row = bySessionId(sessionId);

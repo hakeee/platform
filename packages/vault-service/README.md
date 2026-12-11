@@ -243,7 +243,12 @@ login and the rest after unlock:
   `factor-removed`, `recovery-codes-replaced` and `mfa-blocked` (too many
   wrong codes: someone may have the password), with `{ userId, kind,
   factor? }`, e.g. to email the person. It runs after the change; a
-  failure is only logged.
+  failure is only logged. On the auth routes it also reports `new-device`
+  (a login from an ip + browser the account hadn't logged in from before,
+  with `{ ip, userAgent }`; a first login doesn't count), and
+  `createVaultRoutes` takes its own `onSecurityEvent` for
+  `unlock-method-added` / `unlock-method-removed` (with `{ method }`) and
+  `passphrase-changed` — so apps get login alerts without wiring `onAudit`.
 
 ## Invites
 

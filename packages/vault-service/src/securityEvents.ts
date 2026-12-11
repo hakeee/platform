@@ -8,12 +8,35 @@
  * - `mfa-blocked`: too many wrong second-factor codes; someone may have their password.
  * - `email-verified` / `email-changed`: the account's email address was proved or moved
  *   (a reset link sets the login password only — it never touches the vault passphrase).
+ * - `new-device`: a login completed from an ip + user-agent this account hadn't
+ *   logged in from before (within the session registry's retention). The first
+ *   login of a new account doesn't count — there's nothing to compare against.
+ * - `unlock-method-added` / `unlock-method-removed`: a way to open the vault
+ *   (passkey, recovery key) was registered or revoked; `passphrase-changed`:
+ *   the vault passphrase was re-wrapped under a new one.
  */
 export interface SecurityEvent {
   userId: number;
-  kind: "password-changed" | "factor-added" | "factor-removed" | "recovery-codes-replaced" | "mfa-blocked" | "email-verified" | "email-changed";
+  kind:
+    | "password-changed"
+    | "factor-added"
+    | "factor-removed"
+    | "recovery-codes-replaced"
+    | "mfa-blocked"
+    | "email-verified"
+    | "email-changed"
+    | "new-device"
+    | "unlock-method-added"
+    | "unlock-method-removed"
+    | "passphrase-changed";
   /** factor-added / factor-removed: which kind of factor. */
   factor?: "totp" | "passkey";
+  /** unlock-method-added / unlock-method-removed: which way of opening the vault. */
+  method?: "passkey" | "recovery" | "password";
+  /** new-device: where the login came from. */
+  ip?: string | null;
+  /** new-device: the browser (user-agent) that logged in. */
+  userAgent?: string | null;
 }
 
 /** Runs after the change is saved. Failures are logged, never undo the change. */

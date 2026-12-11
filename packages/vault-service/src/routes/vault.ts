@@ -28,7 +28,7 @@ import { user, vaultUnlockMethod } from "../schema.js";
 import { ensureSessionId, typedSession } from "../session.js";
 import { sessionCacheInternals, type SessionCache } from "../sessionCache.js";
 import type { SelfServiceAction, SelfServiceAuthorizer } from "../accountStatus.js";
-import { auditor, type AuditHandler, type AuthAuditEvent } from "../securityEvents.js";
+import { auditor, securityNotifier, type AuditHandler, type AuthAuditEvent, type SecurityEventHandler } from "../securityEvents.js";
 import { routeErrorHandler } from "./errors.js";
 import { crossSiteGuard } from "../requireAuth.js";
 
@@ -65,6 +65,8 @@ export interface VaultRoutesConfig {
   webOrigins?: readonly string[];
   /** Unlocks (and failed ones), passphrase changes, unlock methods added or removed: for an audit trail. */
   onAudit?: AuditHandler;
+  /** An unlock method was added/removed or the passphrase changed, for the app to tell the person about (see securityEvents.ts). */
+  onSecurityEvent?: SecurityEventHandler;
 }
 
 interface UnlockedVault {
@@ -85,6 +87,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
   const { cacheSession, getSession } = sessionCacheInternals(sessionCache);
   let logError: (error: unknown) => void = (error) => console.error("vault-service: onAudit failed", error);
   const record = auditor(config.onAudit, (error) => logError(error));
+  const notify = securityNotifier(config.onSecurityEvent, (error) => logError(error));
   const audit = (request: FastifyRequest, action: AuthAuditEvent["action"], outcome: AuthAuditEvent["outcome"], userId: number | undefined, detail?: string) =>
     record({ action, outcome, ip: request.ip, ...(userId !== undefined ? { userId } : {}), ...(detail ? { detail } : {}) });
 
@@ -384,6 +387,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
       typed.set("passkeyChallenge", "");
       typed.set("passkeyPrfSalt", "");
       audit(request, "vault.method-added", "ok", session.userId, "passkey");
+      notify({ userId: session.userId, kind: "unlock-method-added", method: "passkey" });
       return { status: "registered" };
     });
 
@@ -494,6 +498,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
       });
 
       audit(request, "vault.method-added", "ok", session.userId, "recovery key");
+      notify({ userId: session.userId, kind: "unlock-method-added", method: "recovery" });
       return { status: "registered" };
     });
 
@@ -523,6 +528,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
         return;
       }
       audit(request, "vault.passphrase-change", "ok", session.userId);
+      notify({ userId: session.userId, kind: "passphrase-changed" });
       return { status: "changed" };
     });
 
@@ -549,6 +555,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
 
       await db.delete(vaultUnlockMethod).where(eq(vaultUnlockMethod.id, id));
       audit(request, "vault.method-removed", "ok", userId, methodRow.method);
+      notify({ userId, kind: "unlock-method-removed", method: methodRow.method as "passkey" | "recovery" | "password" });
       return { status: "revoked" };
     });
   };

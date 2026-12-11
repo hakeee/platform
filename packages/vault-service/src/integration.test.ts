@@ -2291,3 +2291,63 @@ describe("oidc: several providers, RP logout, back-channel refusal", () => {
     expect((await app.inject({ method: "POST", url: "/auth/oidc/backchannel-logout", payload: {} })).statusCode).toBe(400);
   });
 });
+
+describe("security notifications: new device and vault changes", () => {
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+
+  it("tells the app about a login from a never-seen device — not a first login, not a known device", async () => {
+    const events: unknown[] = [];
+    const { app } = buildTestApp("single", { onSecurityEvent: (e) => void events.push(e) });
+    await app.ready();
+    const login = (ua: string) =>
+      app.inject({ method: "POST", url: "/auth/login", headers: { "user-agent": ua }, payload: { email: "me@example.com", password: "correct-password" } });
+
+    expect((await login("browser-a")).statusCode).toBe(200); // first ever login (creates the account)
+    await tick();
+    expect(events).toEqual([]);
+    expect((await login("browser-a")).statusCode).toBe(200); // known device
+    await tick();
+    expect(events).toEqual([]);
+    expect((await login("browser-b")).statusCode).toBe(200); // never-seen device
+    await tick();
+    expect(events).toEqual([{ userId: 1, kind: "new-device", ip: "127.0.0.1", userAgent: "browser-b" }]);
+    expect((await login("browser-b")).statusCode).toBe(200); // now known too
+    await tick();
+    expect(events).toHaveLength(1);
+  });
+
+  it("tells the app when a recovery key is set, the passphrase changes, and a method is removed", async () => {
+    const events: unknown[] = [];
+    const { app } = buildTestApp("single", {}, { onSecurityEvent: (e) => void events.push(e) });
+    await app.ready();
+    const jar = new Map<string, string>();
+    const call = async (method: "GET" | "POST" | "PUT" | "DELETE", url: string, payload?: unknown) => {
+      const res = await app.inject({ method, url, cookies: Object.fromEntries(jar), ...(payload === undefined ? {} : { payload: payload as object }) });
+      for (const c of res.cookies) c.value ? jar.set(c.name, c.value) : jar.delete(c.name);
+      return res;
+    };
+    await call("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
+    await call("POST", "/vault/unlock", { password: "a correct passphrase" });
+
+    expect((await call("POST", "/vault/methods/recovery", { recoveryKey: "Ab3x-K9fZ-Qp7w-Tz1m-Lk5j-Nc8h-Rv2d-Xg4y" })).statusCode).toBe(200);
+    await tick();
+    expect(events).toEqual([{ userId: 1, kind: "unlock-method-added", method: "recovery" }]);
+
+    expect((await call("PUT", "/vault/methods/password", { newPassword: "another fine passphrase" })).statusCode).toBe(200);
+    await tick();
+    expect(events).toEqual([
+      { userId: 1, kind: "unlock-method-added", method: "recovery" },
+      { userId: 1, kind: "passphrase-changed" },
+    ]);
+
+    const recovery = (await call("GET", "/vault/methods")).json().methods.find((m: { method: string }) => m.method === "recovery");
+    expect(recovery).toBeDefined();
+    expect((await call("DELETE", `/vault/methods/${recovery.id}`)).statusCode).toBe(200);
+    await tick();
+    expect(events).toEqual([
+      { userId: 1, kind: "unlock-method-added", method: "recovery" },
+      { userId: 1, kind: "passphrase-changed" },
+      { userId: 1, kind: "unlock-method-removed", method: "recovery" },
+    ]);
+  });
+});

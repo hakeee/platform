@@ -406,7 +406,12 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     unsetSessionKeys(session, [...MFA_SESSION_KEYS, ...PASSKEY_LOGIN_KEYS, ...PASSKEY_DISCOVER_KEYS]);
     startLogin(session, userId, secondFactor);
     const sessionId = session.get("id");
-    if (sessionId) sessions.create({ sessionId, userId, ip: request.ip, userAgent: request.headers["user-agent"] ?? null });
+    const userAgent = request.headers["user-agent"] ?? null;
+    // Before recording: is this a device (ip + browser) this account has logged in from before?
+    const history = sessions.deviceHistory(userId, request.ip, userAgent);
+    if (sessionId) sessions.create({ sessionId, userId, ip: request.ip, userAgent });
+    // A returning account on a never-seen device: worth telling them about right away.
+    if (!created && history.returning && !history.known) notify({ userId, kind: "new-device", ip: request.ip, userAgent });
     if (provider === "local") devices.issue(request, reply, userId);
     audit(request, "login", "ok", { userId, detail: how });
     await onLogin?.({ userId, created, provider, ...(claims ? { claims } : {}) });
