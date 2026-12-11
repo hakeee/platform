@@ -879,6 +879,58 @@ describe("passkey and recovery-key unlock methods", () => {
     expect(verifyRes.json()).toEqual({ status: "unlocked" });
   });
 
+  it("vault passkey challenges are single-use: a replayed assertion gets no second try", async () => {
+    vi.mocked(createPasskeyRegistrationChallenge).mockResolvedValueOnce({
+      options: { challenge: "reg-challenge-2" } as never,
+      challenge: "reg-challenge-2",
+      prfSalt: "cHJmLXNhbHQtMQ",
+    });
+    const regOptions = await app.inject({ method: "POST", url: "/vault/methods/passkey/register-options", cookies: { [cookie.name]: cookie.value } });
+    cookie = regOptions.cookies.find((c: { name: string }) => c.name === "session") ?? cookie;
+    vi.mocked(verifyPasskeyRegistration).mockResolvedValueOnce({
+      credentialId: "cred-replay",
+      publicKey: Buffer.from("fake-public-key-2"),
+      counter: 0,
+    });
+    const registered = await app.inject({
+      method: "POST",
+      url: "/vault/methods/passkey",
+      cookies: { [cookie.name]: cookie.value },
+      payload: { response: {}, prfOutput: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", label: "Replay device" },
+    });
+    expect(registered.statusCode).toBe(200);
+
+    vi.mocked(createPasskeyAuthenticationChallenge).mockResolvedValueOnce({
+      options: { challenge: "auth-challenge-2" } as never,
+      challenge: "auth-challenge-2",
+      prfSaltByCredentialId: { "cred-replay": "cHJmLXNhbHQtMQ" },
+    });
+    const optionsRes = await app.inject({ method: "GET", url: "/vault/methods/passkey/auth-options" });
+    const freshCookie = optionsRes.cookies.find((c: { name: string }) => c.name === "session")!;
+    const verify = (counter: number) => {
+      vi.mocked(verifyPasskeyAuthentication).mockResolvedValueOnce({ newCounter: counter });
+      return app.inject({
+        method: "POST",
+        url: "/vault/methods/passkey/auth-verify",
+        cookies: { [freshCookie.name]: freshCookie.value },
+        payload: { response: { id: "cred-replay" }, prfOutput: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8" },
+      });
+    };
+    const first = await verify(1);
+    expect(first.statusCode).toBe(200);
+    // Same assertion again with the session as the first attempt left it (challenge cleared):
+    // a stateless cookie snapshot from before can't be burned server-side, but the
+    // sign-counter check rejects that replay in production.
+    const latest = first.cookies.find((c: { name: string }) => c.name === "session")!;
+    const replay = await app.inject({
+      method: "POST",
+      url: "/vault/methods/passkey/auth-verify",
+      cookies: { [latest.name]: latest.value },
+      payload: { response: { id: "cred-replay" }, prfOutput: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8" },
+    });
+    expect(replay.statusCode).toBe(400);
+  });
+
   it("refuses malformed recovery keys at registration (they would wrap the DEK under a known KEK)", async () => {
     // Node's base64url decoder would silently decode all of these to ~nothing.
     for (const bad of ["a", "!!!!", "short", "AAAAAAAAAAAAAAAAAAAAAA"]) {

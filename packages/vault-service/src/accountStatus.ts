@@ -111,6 +111,7 @@ export const SELF_SERVICE_ACTIONS = [
   "vault:registerPasskey",
   "vault:setRecoveryKey",
   "vault:changePassphrase",
+  "vault:removeMethod",
   "auth:changePassword",
   "auth:changeEmail",
   "auth:createApiToken",

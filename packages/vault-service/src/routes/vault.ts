@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { createDbAttemptLimiter } from "../attemptLimiter.js";
+import { createDbAttemptLimiter, ipBucket } from "../attemptLimiter.js";
 import { passwordPolicyProblem, type PasswordPolicy } from "../auth/passwordPolicy.js";
 import {
   createPasskeyAuthenticationChallenge,
@@ -109,6 +109,25 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
   const notify = securityNotifier(config.onSecurityEvent, (error) => logError(error));
   const audit = (request: FastifyRequest, action: AuthAuditEvent["action"], outcome: AuthAuditEvent["outcome"], userId: number | undefined, detail?: string) =>
     record({ action, outcome, ip: request.ip, ...(userId !== undefined ? { userId } : {}), ...(detail ? { detail } : {}) });
+
+  /**
+   * Vault passkey challenges (registration and unlock), mirroring the login
+   * flow's discipline: stamped when issued, live five minutes, and consumed
+   * by the first verification attempt — success or failure — so a captured
+   * assertion can't be replayed for the session's lifetime.
+   */
+  const PASSKEY_CHALLENGE_MS = 5 * 60_000;
+  const stampPasskeyChallenge = (typed: ReturnType<typeof typedSession>, challenge: string) => {
+    typed.set("passkeyChallenge", challenge);
+    typed.set("passkeyChallengeAt", String(Date.now()));
+  };
+  const takePasskeyChallenge = (typed: ReturnType<typeof typedSession>): string | undefined => {
+    const challenge = typed.get("passkeyChallenge");
+    const issuedAt = Number(typed.get("passkeyChallengeAt") ?? 0);
+    typed.set("passkeyChallenge", "");
+    typed.set("passkeyChallengeAt", "");
+    return challenge && Date.now() - issuedAt <= PASSKEY_CHALLENGE_MS ? challenge : undefined;
+  };
 
   /** Caches the session the same way for every unlock path (password, passkey, bootstrap). */
   function startSession(request: FastifyRequest, unlocked: UnlockedVault, how: "passphrase" | "recovery" | "passkey"): void {
@@ -368,7 +387,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
       );
 
       const typed = typedSession(request);
-      typed.set("passkeyChallenge", challenge.challenge);
+      stampPasskeyChallenge(typed, challenge.challenge);
       typed.set("passkeyPrfSalt", challenge.prfSalt);
 
       return { options: challenge.options, prfSalt: challenge.prfSalt };
@@ -381,14 +400,20 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
 
       const { response, prfOutput, label } = registerPasskeyBodySchema.parse(request.body);
       const typed = typedSession(request);
-      const expectedChallenge = typed.get("passkeyChallenge");
+      const expectedChallenge = takePasskeyChallenge(typed);
       const prfSalt = typed.get("passkeyPrfSalt");
       if (!expectedChallenge || !prfSalt) {
         reply.code(400).send({ error: "no pending passkey registration for this session" });
         return;
       }
 
-      const verified = await verifyPasskeyRegistration(webauthn, response, expectedChallenge);
+      let verified: Awaited<ReturnType<typeof verifyPasskeyRegistration>>;
+      try {
+        verified = await verifyPasskeyRegistration(webauthn, response, expectedChallenge);
+      } catch {
+        reply.code(400).send({ error: "that passkey response isn't valid - try registering again" });
+        return;
+      }
       let prfBytes: Buffer;
       try {
         prfBytes = decodePrfOutput(prfOutput);
@@ -430,25 +455,34 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
         passkeys.flatMap((m) => (m.credentialId && m.prfSalt ? [{ credentialId: m.credentialId, prfSalt: m.prfSalt }] : [])),
       );
 
-      typedSession(request).set("passkeyChallenge", challenge.challenge);
+      stampPasskeyChallenge(typedSession(request), challenge.challenge);
       return { options: challenge.options, prfSaltByCredentialId: challenge.prfSaltByCredentialId };
     });
 
     app.post("/methods/passkey/auth-verify", async (request, reply) => {
       const { response, prfOutput } = authVerifyPasskeyBodySchema.parse(request.body);
       const typed = typedSession(request);
-      const expectedChallenge = typed.get("passkeyChallenge");
+      const expectedChallenge = takePasskeyChallenge(typed);
       if (!expectedChallenge) {
         reply.code(400).send({ error: "no pending passkey login for this session" });
         return;
       }
+      // Every failed attempt counts against the same unlock limiter as passphrase guesses.
+      const failPasskeyUnlock = (userId: number | undefined) => {
+        unlockFailures.fail(userId !== undefined ? String(userId) : ipBucket(request.ip));
+        audit(request, "vault.unlock", "failed", userId, "passkey");
+      };
 
-      const [methodRow] = await db
-        .select()
-        .from(vaultUnlockMethod)
-        .where(and(eq(vaultUnlockMethod.credentialId, response.id), eq(vaultUnlockMethod.method, "passkey")));
+      const credentialId = (response as { id?: string } | null)?.id;
+      const [methodRow] = credentialId
+        ? await db
+            .select()
+            .from(vaultUnlockMethod)
+            .where(and(eq(vaultUnlockMethod.credentialId, credentialId), eq(vaultUnlockMethod.method, "passkey")))
+        : [];
 
       if (!methodRow?.publicKey) {
+        failPasskeyUnlock(await resolveUserIdForStatus(request));
         reply.code(401).send({ error: "unknown passkey" });
         return;
       }
@@ -456,9 +490,11 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
       // could unlock someone else's vault into their own session.
       const expectedUserId = await resolveUserIdForStatus(request);
       if (expectedUserId !== undefined && methodRow.userId !== expectedUserId) {
+        failPasskeyUnlock(expectedUserId);
         reply.code(401).send({ error: "unknown passkey" });
         return;
       }
+      if (tooManyUnlocks(request, methodRow.userId, reply)) return;
       const storedCounter = methodRow.counter ?? 0;
 
       let verified: { newCounter: number };
@@ -469,7 +505,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
           counter: storedCounter,
         });
       } catch {
-        audit(request, "vault.unlock", "failed", methodRow.userId, "passkey");
+        failPasskeyUnlock(methodRow.userId);
         reply.code(401).send({ error: "passkey verification failed" });
         return;
       }
@@ -482,7 +518,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
       // backwards.
       const isCounterlessAuthenticator = storedCounter === 0 && verified.newCounter === 0;
       if (!isCounterlessAuthenticator && verified.newCounter <= storedCounter) {
-        audit(request, "vault.unlock", "failed", methodRow.userId, "passkey");
+        failPasskeyUnlock(methodRow.userId);
         reply.code(401).send({ error: "passkey counter did not increase - possible cloned authenticator" });
         return;
       }
@@ -491,14 +527,14 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
       try {
         dek = unlockWithPasskey(decodePrfOutput(prfOutput), methodRow.wrappedDek);
       } catch {
-        audit(request, "vault.unlock", "failed", methodRow.userId, "passkey");
+        failPasskeyUnlock(methodRow.userId);
         reply.code(401).send({ error: "wrong passkey" });
         return;
       }
 
       await db.update(vaultUnlockMethod).set({ counter: verified.newCounter, lastUsedAt: new Date() }).where(eq(vaultUnlockMethod.id, methodRow.id));
 
-      typed.set("passkeyChallenge", "");
+      unlockFailures.clear(String(methodRow.userId));
       startSession(request, { userId: methodRow.userId, dek }, "passkey");
       return { status: "unlocked" };
     });
@@ -569,6 +605,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
     app.delete("/methods/:id", async (request, reply) => {
       const session = getSessionOrReject(request, reply);
       if (!session) return;
+      if (!(await allowed(session, request, reply, "vault:removeMethod"))) return;
       const userId = session.userId;
       const { id } = z.object({ id: z.coerce.number().int() }).parse(request.params);
 
