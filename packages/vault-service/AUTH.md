@@ -269,18 +269,19 @@ Very — one-way and app-wired, in both directions of travel:
 Items 1–3 as one coherent piece: a small lifecycle/session table set modelled on
 invites and portal sessions, plus discoverable passkeys. That closes the
 most-often-hit end-user gaps while reusing machinery (hashed tokens, rate limits,
-audit) that already exists.
+audit) that already exists. — *Landed (items 1–3), and the rest of the roadmap
+followed item by item; every item above is marked with how it was settled.*
 
-## Open design questions
+## Open design questions — all settled
 
-- Session registry: a side table recording stateless-cookie session ids (metadata +
-  per-session revocation), or a move to fully DB-backed sessions like the portal's?
-  The former keeps today's cookie; the latter is simpler to reason about and fits
-  item 9.
-- Step-up shape (item 4): new policy conditions (`auth_age`, `mfa_enrolled`) vs. a
-  separate "fresh auth" check on declared sensitive actions.
-- API tokens (item 7): a token as a principal with roles, IAM-checked like a user —
-  the Caller type would need a principal kind, or tokens map to a dedicated service
-  user row.
-- Multi-IdP (item 8): per-install list of providers first; per-org issuers only when
-  an app actually needs tenant IdPs.
+- Session registry (item 2): side table — the stateless cookie stays, rows are
+  the source of truth for existence/revocation.
+- Step-up shape (item 4): policy conditions (`when`), as decided; no separate
+  per-action fresh-auth check.
+- API tokens (item 7): dedicated service user rows (no new principal kind);
+  people hold personal tokens on their own row.
+- Multi-IdP (item 8): per-install provider list, as decided; per-org issuers
+  deferred until an app needs tenant IdPs.
+- Password policy (item 5): pluggable breach checker with a built-in top list.
+- Conditional MFA (item 12): `requiredWhen(ctx)` at the login, policy `when`
+  at the action layer — the two compose, neither replaces the other.
