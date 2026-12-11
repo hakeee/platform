@@ -19,6 +19,7 @@ import { messagingContract } from "@hakeee/module-messaging/contract";
 import { notesContract } from "@hakeee/module-notes/contract";
 import { orgsContract } from "@hakeee/module-orgs/contract";
 import { portalContract } from "@hakeee/module-portal/contract";
+import { profileContract } from "@hakeee/module-profile/contract";
 import { pushContract } from "@hakeee/module-push/contract";
 import { rulesContract } from "@hakeee/module-rules/contract";
 import { searchContract } from "@hakeee/module-search/contract";
@@ -56,6 +57,7 @@ export const demo = webModule({
   contract: demoContract,
   requires: [
     orgsContract,
+    profileContract,
     tasksContract,
     bookingsContract,
     formsContract,
@@ -374,6 +376,18 @@ function SettingsPage() {
   return (
     <main className="space-y-10">
       <h1 className="text-2xl font-semibold">Settings</h1>
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold">Language</h2>
+        <p className="text-sm text-muted-foreground">
+          Each person's language, the same in every studio and on every device (the profile module). The app follows it, and push writes notifications given per
+          language (`title: {"{ en, cs }"}`) in each recipient's: switch to Czech and send yourself a test notification below.
+        </p>
+        <Code>{`<mod.Component of={profileContract.components.LanguagePicker} />
+<ProfileLanguage onLanguage={setLanguage} />                    // in the app, inside ModuleHostProvider
+// server: createProfileServer({ languages: ["en", "cs"] });
+//         createPushServer({ languageOf: (call, userIds) => profile.queries.languages(call, { userIds }) })`}</Code>
+        <demo.Component of={profileContract.components.LanguagePicker} />
+      </section>
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Notifications in the app</h2>
         <p className="text-sm text-muted-foreground">

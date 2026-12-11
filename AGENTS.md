@@ -78,7 +78,10 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   with an editable timeline by person, column or task, tasks waiting for others (arrows, `unblocked` for rules); projects timeline; MyTasks), files (FilesPanel; uploads and downloads stream through its routes, `POST /files/upload?ref=&name=`, without the vault), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
   CalendarFeeds), push (an inbox per person and org of what `notify` sent: NotificationBell for the header, a
   notifications page; the app's `kinds` of notification with each person's channels (in the app, browser, email
-  through the app's `email`) and quiet hours, NotificationSettings; PushToggle; ./sw for the app's service worker), rules (automation page: `automation: [contracts]`
+  through the app's `email`) and quiet hours, NotificationSettings; PushToggle; ./sw for the app's service worker; a
+  notification given per language, `title: { en, cs }`, is written in each person's, `createPushServer({ languageOf })`),
+  profile (each person's own settings, the same in every org: their language, LanguagePicker; `ProfileLanguage` makes the
+  app follow it on every device; the `languages` query for whoever writes to people), rules (automation page: `automation: [contracts]`
   plus the app's own triggers (events, or dates on its records) and actions, schedules, date triggers, `{last.x}` chaining; rules shown as flows with a
   run strip, "coming up" and a map of what starts what; RecordRules: the rules naming one record, then those acting on every record of its kind (a trigger field holding the kind, `ref: "client"` or kind `ref`, that no condition narrows away); records picked by searching the modules' `lookup`; conditions fit the field's kind (a list, a person, yes/no, more or less than a
   number, after or before a day: fields of kind `date`, timestamps compared by their day); typing `{` in a text param offers the values available there,

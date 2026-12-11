@@ -26,6 +26,8 @@ export interface NotificationBellProps {
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const quietHours = z.object({ from: clock, to: clock, timeZone: z.string().min(1).max(60) });
 export type QuietHours = z.infer<typeof quietHours>;
+/** A text, or one per language with `en` always there. */
+const text = (max: number) => z.union([z.string().max(max), z.object({ en: z.string().max(max) }).catchall(z.string().max(max))]);
 export const channels = z.object({ inbox: z.boolean(), push: z.boolean(), email: z.boolean() });
 export const preferencesDto = z.object({
   /** The app's kinds of notification, each with the caller's channels (or the kind's defaults). */
@@ -89,8 +91,9 @@ export const pushContract = defineContract({
     notify: {
       input: z.object({
         userIds: z.array(z.number()).min(1).max(1000),
-        title: z.string().max(120),
-        body: z.string().max(500),
+        /** Text, or a text per language (`{ en, cs }`) written in each person's (`createPushServer({ languageOf })`). */
+        title: text(120),
+        body: text(500),
         url: z.string().max(500).optional(),
         tag: z.string().max(60).optional(),
         /** Which of the app's kinds it is (`createPushServer({ kinds })`): each person's preferences for it decide the channels. Default `general`. */

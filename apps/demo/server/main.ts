@@ -43,6 +43,8 @@ import { createOrgsServer } from "@hakeee/module-orgs/server";
 import { createPortalServer } from "@hakeee/module-portal/server";
 import { portalContract } from "@hakeee/module-portal/contract";
 import { createPushServer } from "@hakeee/module-push/server";
+import { profileContract } from "@hakeee/module-profile/contract";
+import { createProfileServer } from "@hakeee/module-profile/server";
 import { createRulesServer } from "@hakeee/module-rules/server";
 import { createSearchServer } from "@hakeee/module-search/server";
 import { snippetsContract } from "@hakeee/module-snippets/contract";
@@ -238,6 +240,8 @@ const push = createPushServer({
     task: { label: { en: "Tasks", cs: "Úkoly" } },
     approval: { label: { en: "Approvals", cs: "Schvalování" }, email: true },
   },
+  // Notifications given per language reach each person in theirs (Settings → Language).
+  languageOf: (call, userIds) => host.client(profileContract).queries.languages(call, { userIds }),
   // The email channel: the people's addresses are the app's; messaging sends it.
   email: async (call, m) => {
     for (const id of m.userIds) {
@@ -247,7 +251,7 @@ const push = createPushServer({
         to: person.email,
         toName: person.name,
         template: "notification",
-        language: "en",
+        language: m.language,
         vars: { title: m.title, body: m.body, link: m.url ? `${WEB_ORIGIN}${m.url}` : WEB_ORIGIN },
       });
     }
@@ -257,6 +261,8 @@ const push = createPushServer({
 const host = createServerHost({
   modules: [
     iam.module,
+    // Each person's language, the same in every studio: the app follows it, push writes in it.
+    createProfileServer({ languages: ["en", "cs"] }),
     // Typed membership attributes: the org page edits them, rules test them ("someone joins on a DPP").
     createOrgsServer({
       attributes: [
@@ -706,8 +712,15 @@ app.post("/demo/notify-me", async (request) => {
   const sender = PEOPLE.find((p) => p.id === userId)!.name;
   return host.client(pushContract).commands.notify(caller, {
     userIds: [PEOPLE.some((p) => p.id === to) ? to : userId],
-    title: to === userId ? "Hello from the demo" : `${sender} says hello`,
-    body: to === userId ? "This is in your inbox (the bell), and in your browsers if notifications are on." : "Sent from the demo's Settings page.",
+    // In the recipient's language (their profile), whoever sends it.
+    title: to === userId ? { en: "Hello from the demo", cs: "Ahoj z ukázky" } : { en: `${sender} says hello`, cs: `${sender} vás zdraví` },
+    body:
+      to === userId
+        ? {
+            en: "This is in your inbox (the bell), and in your browsers if notifications are on.",
+            cs: "Je to ve vašich oznámeních (zvoneček) a v prohlížečích, kde máte oznámení zapnutá.",
+          }
+        : { en: "Sent from the demo's Settings page.", cs: "Posláno ze stránky Nastavení v ukázce." },
     url: "/demo/settings",
   });
 });

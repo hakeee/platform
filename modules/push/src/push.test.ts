@@ -157,14 +157,16 @@ describe("push privacy", () => {
 describe("notification preferences", () => {
   function prefsSetup(clock: () => number) {
     sent.length = 0;
-    const emailed: { userIds: number[]; title: string; kind: string }[] = [];
+    const emailed: { userIds: number[]; title: string; kind: string; language?: string }[] = [];
     const t = createTestHost([
       createPushServer({
         subject: "mailto:admin@example.com",
         now: clock,
         sender: () => ({ send: async (sub, payload) => void sent.push({ endpoint: sub.endpoint, payload }) }),
         kinds: { mention: { label: { en: "Mentions", cs: "Zmínky" }, email: true }, invoice: { label: "Invoices", push: false } },
-        email: (_call, m) => void emailed.push({ userIds: m.userIds, title: m.title, kind: m.kind }),
+        email: (_call, m) => void emailed.push({ userIds: m.userIds, title: m.title, kind: m.kind, language: m.language }),
+        // User 3 reads Czech.
+        languageOf: (_call, ids) => ids.map((userId) => ({ userId, language: userId === 3 ? "cs" : "en" })),
       }),
     ]);
     return { ...t, push: t.host.client(pushContract), emailed };
@@ -184,7 +186,7 @@ describe("notification preferences", () => {
       failed: 0,
       emailed: 1,
     });
-    expect(emailed).toEqual([{ userIds: [2], title: "Jan mentioned you", kind: "mention" }]);
+    expect(emailed).toEqual([{ userIds: [2], title: "Jan mentioned you", kind: "mention", language: "en" }]);
     expect((await push.commands.notify(as(1, 1), { userIds: [2], title: "FV1 paid", body: "", kind: "invoice" })).sent).toBe(0);
 
     // User 2 turns mentions down to the app only, in org 1; org 2 keeps the defaults.
@@ -195,6 +197,25 @@ describe("notification preferences", () => {
     await push.commands.notify(as(1, 1), { userIds: [2], title: "Unwanted", body: "" });
     expect((await push.queries.inbox(as(2, 1), {})).items.map((i) => i.title)).toEqual(["Again", "FV1 paid", "Jan mentioned you"]);
     await expect(push.commands.savePreferences(as(2, 1), { kinds: [{ key: "nope", inbox: true, push: true, email: true }] })).rejects.toThrow(/no kind/);
+  });
+
+  it("writes a notification given per language in each person's", async () => {
+    const { push, as, emailed } = prefsSetup(() => Date.UTC(2026, 11, 1, 12));
+    await push.commands.subscribe(as(3), { endpoint: "https://fcm.googleapis.com/p3", keys });
+    await push.commands.notify(as(1, 1), {
+      userIds: [2, 3, 4],
+      title: { en: "Jan mentioned you", cs: "Jan vás zmínil" },
+      body: "Agility",
+      kind: "mention",
+    });
+    expect((await push.queries.inbox(as(2, 1), {})).items.map((i) => i.title)).toEqual(["Jan mentioned you"]);
+    expect((await push.queries.inbox(as(3, 1), {})).items.map((i) => [i.title, i.body])).toEqual([["Jan vás zmínil", "Agility"]]);
+    expect(JSON.parse(sent.at(-1)!.payload)).toMatchObject({ title: "Jan vás zmínil" });
+    // One email per language.
+    expect(emailed).toEqual([
+      { userIds: [2, 4], title: "Jan mentioned you", kind: "mention", language: "en" },
+      { userIds: [3], title: "Jan vás zmínil", kind: "mention", language: "cs" },
+    ]);
   });
 
   it("holds browser pushes back in quiet hours, which may run past midnight", async () => {

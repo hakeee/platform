@@ -15,6 +15,7 @@ import { messagingWeb } from "@hakeee/module-messaging/web";
 import { notesWeb } from "@hakeee/module-notes/web";
 import { orgsWeb } from "@hakeee/module-orgs/web";
 import { PortalApp, portalWeb } from "@hakeee/module-portal/web";
+import { ProfileLanguage, profileWeb } from "@hakeee/module-profile/web";
 import { pushWeb } from "@hakeee/module-push/web";
 import { reportsWeb } from "@hakeee/module-reports/web";
 import { rulesWeb } from "@hakeee/module-rules/web";
@@ -48,6 +49,7 @@ const host = createWebHost({
     messagingWeb,
     calendarWeb,
     pushWeb,
+    profileWeb,
     rulesWeb,
     aiWeb,
     portalWeb,
@@ -76,6 +78,8 @@ function App() {
             <ConfirmProvider>
               <ToastProvider closeLabel={language === "cs" ? "Zavřít" : "Close"}>
                 <LiveConnection />
+                {/* The person's language from their profile, on every device. */}
+                <ProfileLanguage onLanguage={changeLanguage} />
                 <Shell language={language} languages={LANGUAGES} onLanguage={changeLanguage} />
               </ToastProvider>
             </ConfirmProvider>

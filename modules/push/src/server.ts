@@ -47,7 +47,15 @@ export interface PushOptions {
    */
   kinds?: Readonly<Record<string, NotificationKind>>;
   /** Emails a notification to these people (the app knows their addresses). Without it there's no email channel. */
-  email?: (call: Caller, message: { userIds: number[]; title: string; body: string; url?: string; kind: string }) => unknown | Promise<unknown>;
+  email?: (
+    call: Caller,
+    message: { userIds: number[]; title: string; body: string; url?: string; kind: string; language: string },
+  ) => unknown | Promise<unknown>;
+  /**
+   * People's languages (the profile module's `languages` query, asked as the sender), so a notification given per language
+   * (`{ en, cs }`) is written in each person's. Without it, and for anyone it leaves out, English.
+   */
+  languageOf?: (call: Caller, userIds: number[]) => readonly { userId: number; language: string }[] | Promise<readonly { userId: number; language: string }[]>;
 }
 
 export interface NotificationKind {
@@ -314,11 +322,17 @@ export function createPushServer(options: PushOptions) {
           tag,
           kind = "general",
           inbox = true,
-        }: { userIds: number[]; title: string; body: string; url?: string; tag?: string; kind?: string; inbox?: boolean },
+        }: { userIds: number[]; title: Label; body: Label; url?: string; tag?: string; kind?: string; inbox?: boolean },
       ) {
         const orgId = orgOf(call);
         const at = now();
         const people = [...new Set(userIds)];
+        // Each person reads it in their language (only asked when there's more than one text).
+        const languages = new Map<number, string>();
+        if ((typeof title !== "string" || typeof body !== "string") && options.languageOf)
+          for (const { userId, language } of await options.languageOf(call, people)) languages.set(userId, language);
+        const languageOf = (userId: number) => languages.get(userId) ?? "en";
+        const textOf = (userId: number) => ({ title: say(title, languageOf(userId)), body: say(body, languageOf(userId)) });
         const wants = channelsOf(orgId, people, kind in kinds ? kind : "general");
         const toInbox = inbox ? people.filter((u) => wants.get(u)!.inbox) : [];
         // Quiet hours hold back browser pushes only; the inbox keeps it for later.
@@ -330,23 +344,27 @@ export function createPushServer(options: PushOptions) {
             .where(and(inArray(pushNotification.userId, toInbox), lt(pushNotification.readAt, at - keepReadMs)))
             .run();
           db.insert(pushNotification)
-            .values(toInbox.map((userId) => ({ orgId, userId, title, body, url: url ?? null, tag: tag ?? null, createdAt: at })))
+            .values(toInbox.map((userId) => ({ orgId, userId, ...textOf(userId), url: url ?? null, tag: tag ?? null, createdAt: at })))
             .run();
           // Each recipient's bell refreshes at once (their open tabs), not only the sender's.
           await ctx.emit(call, "inboxChanged", {}, { liveTo: toInbox });
         }
         let emailed = 0;
         if (toEmail.length && options.email) {
-          await options.email(call, { userIds: toEmail, title, body, ...(url ? { url } : {}), kind });
+          // One email per language.
+          for (const language of new Set(toEmail.map(languageOf))) {
+            const group = toEmail.filter((u) => languageOf(u) === language);
+            await options.email(call, { userIds: group, ...textOf(group[0]!), ...(url ? { url } : {}), kind, language });
+          }
           emailed = toEmail.length;
         }
         const { sender } = ready();
         const subs = toPush.length ? db.select().from(pushSubscription).where(inArray(pushSubscription.userId, toPush)).all() : [];
-        const payload = JSON.stringify({ title, body, ...(url ? { url } : {}), ...(tag ? { tag } : {}) });
+        const payloadOf = (userId: number) => JSON.stringify({ ...textOf(userId), ...(url ? { url } : {}), ...(tag ? { tag } : {}) });
         const result = { sent: 0, removed: 0, failed: 0, emailed };
         for (const s of subs) {
           try {
-            await sender.send({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload);
+            await sender.send({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payloadOf(s.userId));
             db.update(pushSubscription).set({ lastOkAt: now() }).where(eq(pushSubscription.id, s.id)).run();
             result.sent++;
           } catch (error) {

@@ -31,6 +31,7 @@
     "@hakeee/module-notes": "workspace:*",
     "@hakeee/module-orgs": "workspace:*",
     "@hakeee/module-portal": "workspace:*",
+    "@hakeee/module-profile": "workspace:*",
     "@hakeee/module-push": "workspace:*",
     "@hakeee/module-reports": "workspace:*",
     "@hakeee/module-rules": "workspace:*",
