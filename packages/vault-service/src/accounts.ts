@@ -4,6 +4,8 @@ import { hashPassword } from "./auth/password.js";
 import { user, userIdentity, userInvite, userMfaFactor, vaultUnlockMethod } from "./schema.js";
 import type { SessionCache } from "./sessionCache.js";
 import { createInviteStore, type InviteState } from "./invites.js";
+import { createEmailTokenStore, type EmailTokenKind } from "./emailTokens.js";
+import { userEmailToken } from "./schema.js";
 import type { IdentityProvisioner } from "./provisioning/index.js";
 
 /**
@@ -23,6 +25,7 @@ export interface AccountStoreOptions {
 
 export function createAccountStore(db: BetterSQLite3Database<any>, options: AccountStoreOptions = {}) {
   const invites = createInviteStore(db, { days: options.inviteDays });
+  const emailTokens = createEmailTokenStore(db);
   const provisioner = options.provisioner;
   /** The person's subject at the provisioning IdP, if they have one there. */
   const idpSubject = (userId: number) =>
@@ -57,11 +60,13 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
         disabled: boolean;
         mfa: boolean;
         login: boolean;
+        /** The person proved they own `email` (verification link, or a verified OIDC claim). */
+        emailVerified: boolean;
         invite: { state: InviteState; expiresAt: string } | null;
       }[]
     > {
       const rows = await db
-        .select({ id: user.id, email: user.email, displayName: user.displayName, disabledAt: user.disabledAt })
+        .select({ id: user.id, email: user.email, displayName: user.displayName, disabledAt: user.disabledAt, emailVerifiedAt: user.emailVerifiedAt })
         .from(user)
         .orderBy(asc(user.id));
       const withMfa = new Set(
@@ -79,9 +84,10 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
           .all()
           .map((r) => r.userId),
       );
-      return rows.map(({ disabledAt, ...rest }) => ({
+      return rows.map(({ disabledAt, emailVerifiedAt, ...rest }) => ({
         ...rest,
         disabled: disabledAt !== null,
+        emailVerified: emailVerifiedAt !== null,
         mfa: withMfa.has(rest.id),
         login: withLogin.has(rest.id),
         invite: invites.state(rest.id),
@@ -168,6 +174,7 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
         tx.delete(vaultUnlockMethod).where(eq(vaultUnlockMethod.userId, userId)).run();
         tx.delete(userMfaFactor).where(eq(userMfaFactor.userId, userId)).run();
         tx.delete(userInvite).where(eq(userInvite.userId, userId)).run();
+        tx.delete(userEmailToken).where(eq(userEmailToken.userId, userId)).run();
         tx.update(user)
           .set({ displayName: options.displayName ?? `Erased user #${userId}`, email: `erased-${userId}@erased.invalid`, sessionsValidAfter: new Date() })
           .where(eq(user.id, userId))
@@ -252,6 +259,15 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
 
     async revokeInvite(userId: number): Promise<void> {
       invites.revoke(userId);
+    },
+
+    /**
+     * A one-time email link token (password reset, email verification, email
+     * change), for apps that run their own flow instead of the auth routes.
+     * Only its hash is stored; issuing one revokes earlier open ones of the kind.
+     */
+    issueEmailToken(userId: number, kind: EmailTokenKind, options: { newEmail?: string; minutes?: number } = {}): { token: string; expiresAt: Date } {
+      return emailTokens.issue(userId, kind, options);
     },
 
     async create(input: { email: string; password: string; displayName: string }): Promise<{ id: number } | { error: "email-taken" }> {

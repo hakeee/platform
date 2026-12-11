@@ -88,6 +88,58 @@ export function useChangeLoginPassword(): UseMutationResult<{ status: string }, 
   });
 }
 
+/** Asks for a password-reset link. Always "ok" when enabled, so it doesn't reveal which emails have an account. The link resets the *login* password only — never the vault passphrase. */
+export function useRequestPasswordReset(): UseMutationResult<{ status: string }, Error, { email: string }> {
+  const client = useVaultServiceClient();
+  return useMutation({
+    mutationFn: (body) => client.request("/auth/password-reset/request", { method: "POST", body: JSON.stringify(body) }),
+  });
+}
+
+/** Sets a new login password from a reset link's token. Ends every other login. */
+export function useConfirmPasswordReset(): UseMutationResult<{ status: string }, Error, { token: string; password: string }> {
+  const client = useVaultServiceClient();
+  return useMutation({
+    mutationFn: (body) => client.request("/auth/password-reset/confirm", { method: "POST", body: JSON.stringify(body) }),
+  });
+}
+
+/** Sends a verification link to the logged-in person's own address. */
+export function useRequestEmailVerification(): UseMutationResult<{ status: string }, Error, void> {
+  const client = useVaultServiceClient();
+  return useMutation({
+    mutationFn: () => client.request("/auth/email/verification/request", { method: "POST" }),
+  });
+}
+
+/** Proves ownership of the account's email from a verification link's token. */
+export function useConfirmEmailVerification(): UseMutationResult<{ status: string }, Error, { token: string }> {
+  const client = useVaultServiceClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body) => client.request("/auth/email/verification/confirm", { method: "POST", body: JSON.stringify(body) }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["vaultService", "authStatus"] }),
+  });
+}
+
+/** Starts an email change (password re-typed): the link goes to the new address. */
+export function useRequestEmailChange(): UseMutationResult<{ status: string }, Error, { newEmail: string; currentPassword: string }> {
+  const client = useVaultServiceClient();
+  return useMutation({
+    mutationFn: (body) => client.request("/auth/email/change/request", { method: "POST", body: JSON.stringify(body) }),
+  });
+}
+
+/** Moves the account to the new email from the link's token, and proves the new address. Ends other logins. */
+export function useConfirmEmailChange(): UseMutationResult<{ status: string }, Error, { token: string }> {
+  const client = useVaultServiceClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body) => client.request("/auth/email/change/confirm", { method: "POST", body: JSON.stringify(body) }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: vaultServiceQueryKey }),
+  });
+}
+
 /** Full-page navigation, not a fetch - the IdP's login page isn't something the client's request() can handle. */
 export function useOidcLoginUrl(): string {
   const client = useVaultServiceClient();

@@ -6,10 +6,12 @@
  * - `factor-added` / `factor-removed`: an authenticator app or login passkey.
  * - `recovery-codes-replaced`: a new set of recovery codes (old ones stop working).
  * - `mfa-blocked`: too many wrong second-factor codes; someone may have their password.
+ * - `email-verified` / `email-changed`: the account's email address was proved or moved
+ *   (a reset link sets the login password only — it never touches the vault passphrase).
  */
 export interface SecurityEvent {
   userId: number;
-  kind: "password-changed" | "factor-added" | "factor-removed" | "recovery-codes-replaced" | "mfa-blocked";
+  kind: "password-changed" | "factor-added" | "factor-removed" | "recovery-codes-replaced" | "mfa-blocked" | "email-verified" | "email-changed";
   /** factor-added / factor-removed: which kind of factor. */
   factor?: "totp" | "passkey";
 }
@@ -50,7 +52,10 @@ export interface AuthAuditEvent {
     | "vault.unlock" // detail: passphrase / recovery / passkey
     | "vault.passphrase-change"
     | "vault.method-added"
-    | "vault.method-removed";
+    | "vault.method-removed"
+    | "password.reset" // detail: requested / ok
+    | "email.verify"
+    | "email.change";
   outcome: "ok" | "failed" | "blocked" | "refused";
   /** The account, when known. */
   userId?: number;

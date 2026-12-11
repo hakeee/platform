@@ -36,6 +36,13 @@
       "when": 1795347780063,
       "tag": "0004_revoked_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797027437840,
+      "tag": "0005_email_tokens",
+      "breakpoints": true
     }
   ]
 }

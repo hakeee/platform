@@ -23,6 +23,8 @@ export const user = sqliteTable("user", {
   disabledAt: integer("disabled_at", { mode: "timestamp_ms" }),
   /** Sessions that logged in before this are no longer valid ("log out everywhere"). */
   sessionsValidAfter: integer("sessions_valid_after", { mode: "timestamp_ms" }),
+  /** Set when the person proved they own `email` (verification link, or a verified OIDC claim). */
+  emailVerifiedAt: integer("email_verified_at", { mode: "timestamp_ms" }),
 });
 
 export const userIdentity = sqliteTable("user_identity", {
@@ -100,6 +102,28 @@ export const userInvite = sqliteTable("user_invite", {
  * this a copy of the cookie would keep working after logout. Rows are kept
  * a while longer than any session can live, then pruned.
  */
+/**
+ * One-time links sent to an email address: proving ownership of the account's
+ * address (`verify`), resetting the login password (`reset`), or moving the
+ * account to a new address (`change-email`, whose new address is `newEmail`).
+ * Only the token's sha256 is stored, like invites. A token proves control of the
+ * address it was sent to — nothing about the vault: resetting the login password
+ * never touches the vault passphrase or its unlock methods.
+ */
+export const userEmailToken = sqliteTable("user_email_token", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => user.id),
+  kind: text("kind", { enum: ["reset", "verify", "change-email"] }).notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  newEmail: text("new_email"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  usedAt: integer("used_at", { mode: "timestamp_ms" }),
+  revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
+});
+
 export const revokedSession = sqliteTable("revoked_session", {
   sessionId: text("session_id").primaryKey(),
   revokedAt: integer("revoked_at", { mode: "timestamp_ms" }).notNull(),

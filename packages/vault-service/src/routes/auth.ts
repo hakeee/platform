@@ -2,6 +2,7 @@ import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { and, eq, sql } from "drizzle-orm";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { createInviteStore } from "../invites.js";
+import { createEmailTokenStore, type EmailTokenKind } from "../emailTokens.js";
 import { z } from "zod";
 import { createAttemptLimiter, ipBucket, MIN_SECRET_LENGTH, type AttemptLimit } from "../attemptLimiter.js";
 import { createDeviceCookies, deriveDeviceKey } from "../auth/device.js";
@@ -49,6 +50,28 @@ const changePasswordBodySchema = z.object({
   currentPassword: z.string().min(1),
   newPassword: z.string().min(MIN_SECRET_LENGTH, `at least ${MIN_SECRET_LENGTH} characters`),
 });
+const resetRequestBodySchema = z.object({ email: z.email() });
+const tokenBodySchema = z.object({ token: z.string().min(1) });
+const resetConfirmBodySchema = z.object({
+  token: z.string().min(1),
+  password: z.string().min(MIN_SECRET_LENGTH, `choose a password of at least ${MIN_SECRET_LENGTH} characters`),
+});
+const emailChangeRequestBodySchema = z.object({
+  newEmail: z.email(),
+  currentPassword: z.string().min(1),
+});
+
+/** What `emailTokens.deliver` gets: everything for the email, including the one-time link token. */
+export interface EmailTokenMail {
+  kind: EmailTokenKind;
+  userId: number;
+  /** The address the link is sent to (the new address for `change-email`). */
+  email: string;
+  /** `change-email` only: the address the account will move to. */
+  newEmail?: string;
+  token: string;
+  expiresAt: string;
+}
 
 /** Handed to `onLogin` after every successful login. */
 export interface LoginEvent {
@@ -153,6 +176,20 @@ export interface AuthRoutesConfig {
    * `webauthn`: usually the same as the vault routes'.
    */
   passkeyLogin?: { webauthn: WebauthnConfig };
+  /**
+   * One-time email links (single mode): password reset, email verification and
+   * email change, served under `/password-reset` and `/email`. `deliver` sends
+   * the link (build the URL from configuration, never a request); without it
+   * those routes answer 404. A reset changes the *login* password only — it
+   * never touches the vault passphrase. Lifetimes default to 60 minutes
+   * (reset, change) and a day (verify).
+   */
+  emailTokens?: {
+    deliver(mail: EmailTokenMail): void | Promise<void>;
+    resetMinutes?: number;
+    verifyMinutes?: number;
+    changeMinutes?: number;
+  };
 }
 
 /** The default `oidcRequireMfa` check: the IdP says the login used more than one factor. */
@@ -169,8 +206,11 @@ export function amrShowsMfa(claims: Record<string, unknown>): boolean {
 export function createAuthRoutes(config: AuthRoutesConfig) {
   const { db, mode, oidc, postLoginRedirectUrl, sessionCache, onLogin } = config;
   const invites = createInviteStore(db);
+  const emailTokens = createEmailTokenStore(db);
   // Invite tokens are unguessable; this only keeps someone from hammering the lookup.
   const inviteMisses = createAttemptLimiter({ max: 20, windowMs: 15 * 60_000 });
+  const emailTokenMisses = createAttemptLimiter({ max: 20, windowMs: 15 * 60_000 });
+  const resetRequests = createAttemptLimiter({ max: 5, windowMs: 15 * 60_000 });
   const mayLinkByEmail = async (userId: number) => (typeof config.linkByEmail === "function" ? await config.linkByEmail(userId) : config.linkByEmail !== false);
   const oidcMfaOk = (claims: Record<string, unknown>) =>
     !config.oidcRequireMfa || (typeof config.oidcRequireMfa === "function" ? config.oidcRequireMfa(claims) : amrShowsMfa(claims));
@@ -196,6 +236,57 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     outcome: AuthAuditEvent["outcome"],
     extra: Partial<Omit<AuthAuditEvent, "action" | "outcome" | "ip">> = {},
   ) => record({ action, outcome, ip: request.ip, ...extra });
+
+  /** Issues an email-link token and delivers it; a delivery failure is logged, never shown. False when email links aren't configured. */
+  async function issueAndDeliver(request: FastifyRequest, kind: EmailTokenKind, userId: number, email: string, newEmail?: string): Promise<boolean> {
+    if (!config.emailTokens) return false;
+    const configured =
+      kind === "reset" ? config.emailTokens.resetMinutes : kind === "verify" ? config.emailTokens.verifyMinutes : config.emailTokens.changeMinutes;
+    const { token, expiresAt } = emailTokens.issue(userId, kind, { newEmail, minutes: configured });
+    try {
+      await config.emailTokens.deliver({ kind, userId, email, ...(newEmail ? { newEmail } : {}), token, expiresAt: expiresAt.toISOString() });
+    } catch (error) {
+      request.log.error({ err: error }, "vault-service: delivering an email token failed");
+    }
+    return true;
+  }
+
+  /** The open token of `kind` behind a link, or sends the generic miss reply (404/429) and returns undefined. */
+  function openEmailToken(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    token: string,
+    kind: EmailTokenKind,
+    auditAction: "password.reset" | "email.verify" | "email.change",
+  ) {
+    const wait = emailTokenMisses.blockedFor(ipBucket(request.ip));
+    if (wait > 0) {
+      audit(request, auditAction, "blocked");
+      reply.code(429).header("retry-after", wait).send({ error: "too many attempts; try again later" });
+      return undefined;
+    }
+    const found = emailTokens.find(token);
+    if (!found || found.kind !== kind) {
+      audit(request, auditAction, "failed");
+      emailTokenMisses.fail(ipBucket(request.ip));
+      reply.code(404).send({ error: "this link has expired or was already used - ask for a new one" });
+      return undefined;
+    }
+    return found;
+  }
+
+  /** The logged-in user of this session, or sends the 401 the password-change route sends. */
+  function requireLoggedIn(request: FastifyRequest, reply: FastifyReply): number | undefined {
+    const session = typedSession(request);
+    const authUserId = session.get("authUserId");
+    if (authUserId === undefined || sessionStatus(db, session) !== "ok") {
+      if (authUserId !== undefined) session.delete();
+      reply.code(401).send({ error: "login required" });
+      return undefined;
+    }
+    return Number(authUserId);
+  }
+
   const bootstrapEmail = config.bootstrapEmail?.trim().toLowerCase() || undefined;
   /** Whether a login for an unknown account may create it. `verified`: the email is known to be the person's (OIDC). */
   const signupOpen = async (email: string | undefined, verified: boolean) => {
@@ -327,7 +418,20 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       if (status === "ended") session.delete();
       // Password done, second factor still to come (or to set up).
       const step = status === "anonymous" ? mfa?.pending(session)?.stage : undefined;
-      return { mode, authenticated: status === "ok", ...(step ? { mfa: step } : {}) };
+      const who =
+        status === "ok"
+          ? db
+              .select({ email: user.email, emailVerifiedAt: user.emailVerifiedAt })
+              .from(user)
+              .where(eq(user.id, Number(session.get("authUserId"))))
+              .get()
+          : undefined;
+      return {
+        mode,
+        authenticated: status === "ok",
+        ...(step ? { mfa: step } : {}),
+        ...(who ? { email: who.email, emailVerified: who.emailVerifiedAt !== null } : {}),
+      };
     });
 
     /**
@@ -496,6 +600,9 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
 
         await db.insert(userIdentity).values({ userId: createdUser.id, provider: "local", passwordHash });
 
+        // The address is only what the person typed; offer to prove it owns it.
+        await issueAndDeliver(request, "verify", createdUser.id, email);
+
         return passwordAccepted(request, reply, createdUser.id, true);
       }
 
@@ -567,6 +674,162 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       sessionCache?.dropUser(userId, sessionId);
       notify({ userId, kind: "password-changed" });
       audit(request, "password.change", "ok", { userId });
+      return { status: "changed" };
+    });
+
+    // --- email links: password reset, verification, email change (single mode) --------
+    // A reset link proves control of the mailbox, so it may set a new *login*
+    // password. It never touches the vault passphrase: whoever lost that still
+    // needs their recovery key, by design.
+
+    /** Always answers the same (when enabled), so it doesn't reveal which emails have an account. */
+    app.post("/password-reset/request", async (request, reply) => {
+      if (mode !== "single" || !config.emailTokens) return reply.code(404).send({ error: "password reset is not enabled" });
+      const { email } = resetRequestBodySchema.parse(request.body);
+      const accountKey = email.toLowerCase();
+      const key = `${accountKey} ${ipBucket(request.ip)}`;
+      const wait = resetRequests.blockedFor(key);
+      if (wait > 0) {
+        audit(request, "password.reset", "blocked", { email: accountKey });
+        return reply.code(429).header("retry-after", wait).send({ error: "too many failed attempts; try again later" });
+      }
+      resetRequests.fail(key);
+      const [existingUser] = await db
+        .select()
+        .from(user)
+        .where(sql`lower(${user.email}) = ${accountKey}`)
+        .limit(1);
+      let userId: number | undefined;
+      if (existingUser && !existingUser.disabledAt) {
+        const [identity] = await db
+          .select()
+          .from(userIdentity)
+          .where(and(eq(userIdentity.userId, existingUser.id), eq(userIdentity.provider, "local")));
+        if (identity?.passwordHash) {
+          userId = existingUser.id;
+          await issueAndDeliver(request, "reset", existingUser.id, existingUser.email);
+        }
+      }
+      audit(request, "password.reset", "ok", { email: accountKey, ...(userId !== undefined ? { userId } : {}), detail: "requested" });
+      return { status: "ok" };
+    });
+
+    app.post("/password-reset/confirm", async (request, reply) => {
+      if (mode !== "single" || !config.emailTokens) return reply.code(404).send({ error: "password reset is not enabled" });
+      const { token, password } = resetConfirmBodySchema.parse(request.body);
+      const found = openEmailToken(request, reply, token, "reset", "password.reset");
+      if (!found) return;
+      const [identity] = await db
+        .select()
+        .from(userIdentity)
+        .where(and(eq(userIdentity.userId, found.userId), eq(userIdentity.provider, "local")));
+      const [owner] = await db.select({ disabledAt: user.disabledAt }).from(user).where(eq(user.id, found.userId));
+      if (!identity?.passwordHash || !owner || owner.disabledAt) {
+        reply.code(404).send({ error: "this link has expired or was already used - ask for a new one" });
+        return;
+      }
+      // Used up first, atomically: two requests racing with the same link can't both set a password.
+      if (!emailTokens.consume(found.id)) return reply.code(404).send({ error: "this link has expired or was already used - ask for a new one" });
+      await db
+        .update(userIdentity)
+        .set({ passwordHash: await hashPassword(password) })
+        .where(eq(userIdentity.id, identity.id));
+      // Whoever was logged in with the old password is out, vaults locking too.
+      db.update(user).set({ sessionsValidAfter: new Date() }).where(eq(user.id, found.userId)).run();
+      sessionCache?.dropUser(found.userId);
+      emailTokens.revokeAll(found.userId);
+      notify({ userId: found.userId, kind: "password-changed" });
+      audit(request, "password.reset", "ok", { userId: found.userId });
+      return { status: "changed" };
+    });
+
+    /** Sends a verification link to the logged-in person's own address. */
+    app.post("/email/verification/request", async (request, reply) => {
+      if (mode !== "single" || !config.emailTokens) return reply.code(404).send({ error: "email verification is not enabled" });
+      const userId = requireLoggedIn(request, reply);
+      if (userId === undefined) return;
+      const [row] = await db.select({ email: user.email }).from(user).where(eq(user.id, userId));
+      if (row) await issueAndDeliver(request, "verify", userId, row.email);
+      audit(request, "email.verify", "ok", { userId, detail: "requested" });
+      return { status: "ok" };
+    });
+
+    app.post("/email/verification/confirm", async (request, reply) => {
+      if (mode !== "single" || !config.emailTokens) return reply.code(404).send({ error: "email verification is not enabled" });
+      const { token } = tokenBodySchema.parse(request.body);
+      const found = openEmailToken(request, reply, token, "verify", "email.verify");
+      if (!found) return;
+      const [owner] = await db.select({ disabledAt: user.disabledAt }).from(user).where(eq(user.id, found.userId));
+      if (!owner || owner.disabledAt) return reply.code(404).send({ error: "this link has expired or was already used - ask for a new one" });
+      if (!emailTokens.consume(found.id)) return reply.code(404).send({ error: "this link has expired or was already used - ask for a new one" });
+      db.update(user).set({ emailVerifiedAt: new Date() }).where(eq(user.id, found.userId)).run();
+      notify({ userId: found.userId, kind: "email-verified" });
+      audit(request, "email.verify", "ok", { userId: found.userId });
+      return { status: "verified" };
+    });
+
+    /** Starts an email change: reauth with the login password, then the link goes to the new address. */
+    app.post("/email/change/request", async (request, reply) => {
+      if (mode !== "single" || !config.emailTokens) return reply.code(404).send({ error: "email change is not enabled" });
+      const userId = requireLoggedIn(request, reply);
+      if (userId === undefined) return;
+      const session = typedSession(request);
+      if (config.authorize && !(await config.authorize({ userId, sessionId: session.get("id") ?? "" }, "auth:changeEmail"))) {
+        return reply.code(403).send({ error: "not allowed: auth:changeEmail" });
+      }
+      const { newEmail, currentPassword } = emailChangeRequestBodySchema.parse(request.body);
+      const wait = reauthFailures.blockedFor(String(userId));
+      if (wait > 0) {
+        audit(request, "reauth", "blocked", { userId });
+        return reply.code(429).header("retry-after", wait).send({ error: "too many failed attempts; try again later" });
+      }
+      const [identity] = await db
+        .select()
+        .from(userIdentity)
+        .where(and(eq(userIdentity.userId, userId), eq(userIdentity.provider, "local")));
+      if (!identity?.passwordHash || !(await verifyPasswordHash(identity.passwordHash, currentPassword))) {
+        reauthFailures.fail(String(userId));
+        audit(request, "reauth", "failed", { userId, detail: "wrong current password" });
+        return reply.code(401).send({ error: "wrong password" });
+      }
+      const [row] = await db.select().from(user).where(eq(user.id, userId));
+      const newKey = newEmail.toLowerCase();
+      if (row && newKey === row.email.toLowerCase()) return reply.code(400).send({ error: "that's your current email" });
+      const [taken] = await db
+        .select({ id: user.id })
+        .from(user)
+        .where(sql`lower(${user.email}) = ${newKey}`)
+        .limit(1);
+      if (taken && taken.id !== userId) return reply.code(409).send({ error: "an account with that email already exists" });
+      await issueAndDeliver(request, "change-email", userId, newEmail, newEmail);
+      audit(request, "email.change", "ok", { userId, detail: "requested" });
+      return { status: "ok" };
+    });
+
+    /** The link to the new address moves the account there (and proves it owns it). Other sessions end. */
+    app.post("/email/change/confirm", async (request, reply) => {
+      if (mode !== "single" || !config.emailTokens) return reply.code(404).send({ error: "email change is not enabled" });
+      const { token } = tokenBodySchema.parse(request.body);
+      const found = openEmailToken(request, reply, token, "change-email", "email.change");
+      if (!found || !found.newEmail) return;
+      const [owner] = await db.select({ disabledAt: user.disabledAt }).from(user).where(eq(user.id, found.userId));
+      if (!owner || owner.disabledAt) return reply.code(404).send({ error: "this link has expired or was already used - ask for a new one" });
+      if (!emailTokens.consume(found.id)) return reply.code(404).send({ error: "this link has expired or was already used - ask for a new one" });
+      const newKey = found.newEmail.toLowerCase();
+      const [taken] = await db
+        .select({ id: user.id })
+        .from(user)
+        .where(sql`lower(${user.email}) = ${newKey}`)
+        .limit(1);
+      if (taken && taken.id !== found.userId) return reply.code(409).send({ error: "an account with that email already exists" });
+      db.update(user).set({ email: found.newEmail, emailVerifiedAt: new Date() }).where(eq(user.id, found.userId)).run();
+      const session = typedSession(request);
+      const ownSession = session.get("authUserId") === String(found.userId);
+      endOtherSessions(db, session, found.userId);
+      sessionCache?.dropUser(found.userId, ownSession ? (session.get("id") ?? "") : undefined);
+      emailTokens.revokeAll(found.userId);
+      notify({ userId: found.userId, kind: "email-changed" });
+      audit(request, "email.change", "ok", { userId: found.userId });
       return { status: "changed" };
     });
 
@@ -771,7 +1034,12 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         const email = claims.email ?? `${claims.subject}@${claims.issuer}`;
         const [createdUser] = await db
           .insert(user)
-          .values({ displayName: claimedName(claims.raw) ?? (claims.email ? nameFromEmail(claims.email) : "New user"), email, createdAt: new Date() })
+          .values({
+            displayName: claimedName(claims.raw) ?? (claims.email ? nameFromEmail(claims.email) : "New user"),
+            email,
+            createdAt: new Date(),
+            ...(claims.emailVerified ? { emailVerifiedAt: new Date() } : {}),
+          })
           .returning();
         if (!createdUser) throw new Error("user insert returned no row");
 

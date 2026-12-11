@@ -1814,3 +1814,100 @@ describe("mode: single - one-tap passkey login of a remembered browser", () => {
     expect((await b("POST", "/auth/passkey/options")).statusCode).toBe(404);
   });
 });
+
+describe("email links: password reset, verification, email change", () => {
+  function browser(app: ReturnType<typeof buildTestApp>["app"]) {
+    const jar = new Map<string, string>();
+    const call = async (method: "GET" | "POST", url: string, payload?: unknown) => {
+      const res = await app.inject({ method, url, cookies: Object.fromEntries(jar), ...(payload === undefined ? {} : { payload: payload as object }) });
+      for (const c of res.cookies) c.value ? jar.set(c.name, c.value) : jar.delete(c.name);
+      return res;
+    };
+    return Object.assign(call, { jar });
+  }
+
+  function mailApp() {
+    const mails: { kind: string; email: string; newEmail?: string; token: string }[] = [];
+    const built = buildTestApp("single", { emailTokens: { deliver: (mail) => void mails.push(mail) } });
+    return { ...built, mails };
+  }
+
+  it("a reset link sets a new login password, ends other logins, and leaves the vault passphrase alone", async () => {
+    const { app, mails } = mailApp();
+    await app.ready();
+    const mine = browser(app);
+    await mine("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await mine("POST", "/vault/unlock", { password: "vault-passphrase" });
+    const copy = browser(app);
+    copy.jar.set("session", mine.jar.get("session")!);
+    expect((await copy("GET", "/whoami")).statusCode).toBe(200);
+
+    const before = mails.length;
+    // Unknown accounts get the same answer, and no mail.
+    expect((await mine("POST", "/auth/password-reset/request", { email: "nobody@example.com" })).json()).toEqual({ status: "ok" });
+    expect(mails.length).toBe(before);
+    expect((await mine("POST", "/auth/password-reset/request", { email: "ME@example.com" })).json()).toEqual({ status: "ok" });
+    const reset = mails.find((m) => m.kind === "reset")!;
+    expect(reset.email).toBe("me@example.com");
+
+    const fresh = browser(app);
+    expect((await fresh("POST", "/auth/password-reset/confirm", { token: "bogus", password: "password2" })).statusCode).toBe(404);
+    expect((await fresh("POST", "/auth/password-reset/confirm", { token: reset.token, password: "password2" })).json()).toEqual({ status: "changed" });
+    // One-time: the same link can't set another password.
+    expect((await fresh("POST", "/auth/password-reset/confirm", { token: reset.token, password: "password3" })).statusCode).toBe(404);
+    // The copied cookie's login ended everywhere.
+    expect((await copy("GET", "/whoami")).statusCode).toBe(401);
+    // Old login password out, new one in — and the vault passphrase is untouched.
+    expect((await fresh("POST", "/auth/login", { email: "me@example.com", password: "password1" })).statusCode).toBe(401);
+    expect((await fresh("POST", "/auth/login", { email: "me@example.com", password: "password2" })).statusCode).toBe(200);
+    expect((await fresh("POST", "/vault/unlock", { password: "vault-passphrase" })).statusCode).toBe(200);
+  });
+
+  it("verification: signup is offered a link to its own address, confirming proves it", async () => {
+    const { app, mails } = mailApp();
+    await app.ready();
+    const mine = browser(app);
+    await mine("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    expect((await mine("GET", "/auth/status")).json()).toMatchObject({ email: "me@example.com", emailVerified: false });
+    const verify = mails.find((m) => m.kind === "verify")!;
+    expect(verify.email).toBe("me@example.com");
+    const fresh = browser(app);
+    expect((await fresh("POST", "/auth/email/verification/confirm", { token: verify.token })).json()).toEqual({ status: "verified" });
+    expect((await fresh("POST", "/auth/email/verification/confirm", { token: verify.token })).statusCode).toBe(404);
+    expect((await mine("GET", "/auth/status")).json()).toMatchObject({ emailVerified: true });
+  });
+
+  it("changing email: password re-typed, link to the new address moves the account and ends other logins", async () => {
+    // Closed signup, so logging in with the old address afterwards is a refusal, not a fresh account.
+    const mails: { kind: string; email: string; newEmail?: string; token: string }[] = [];
+    const { app } = buildTestApp("single", { signup: "closed", emailTokens: { deliver: (mail) => void mails.push(mail) } });
+    await app.ready();
+    const mine = browser(app);
+    await mine("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    const copy = browser(app);
+    copy.jar.set("session", mine.jar.get("session")!);
+
+    expect((await mine("POST", "/auth/email/change/request", { newEmail: "new@example.com", currentPassword: "wrong" })).statusCode).toBe(401);
+    expect((await mine("POST", "/auth/email/change/request", { newEmail: "new@example.com", currentPassword: "password1" })).json()).toEqual({ status: "ok" });
+    const change = mails.find((m) => m.kind === "change-email")!;
+    expect(change.email).toBe("new@example.com");
+    expect(change.newEmail).toBe("new@example.com");
+
+    const fresh = browser(app);
+    expect((await fresh("POST", "/auth/email/change/confirm", { token: change.token })).json()).toEqual({ status: "changed" });
+    expect((await copy("GET", "/whoami")).statusCode).toBe(401);
+    expect((await fresh("POST", "/auth/login", { email: "me@example.com", password: "password1" })).statusCode).toBe(401);
+    expect((await fresh("POST", "/auth/login", { email: "new@example.com", password: "password1" })).statusCode).toBe(200);
+    expect((await fresh("GET", "/auth/status")).json()).toMatchObject({ email: "new@example.com", emailVerified: true });
+  });
+
+  it("the routes are off unless email delivery is configured", async () => {
+    const { app } = buildTestApp("single");
+    await app.ready();
+    const b = browser(app);
+    expect((await b("POST", "/auth/login", { email: "me@example.com", password: "password1" })).statusCode).toBe(200);
+    expect((await b("POST", "/auth/password-reset/request", { email: "me@example.com" })).statusCode).toBe(404);
+    expect((await b("POST", "/auth/email/verification/request")).statusCode).toBe(404);
+    expect((await b("POST", "/auth/email/change/request", { newEmail: "x@example.com", currentPassword: "password1" })).statusCode).toBe(404);
+  });
+});

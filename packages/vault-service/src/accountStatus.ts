@@ -62,7 +62,13 @@ export function endOtherSessions(db: BetterSQLite3Database<any>, session: TypedS
 }
 
 /** Self-service actions an app's authorizer may deny (e.g. module-host IAM, as deny-only rules). Lock and logout are never checked. */
-export const SELF_SERVICE_ACTIONS = ["vault:registerPasskey", "vault:setRecoveryKey", "vault:changePassphrase", "auth:changePassword"] as const;
+export const SELF_SERVICE_ACTIONS = [
+  "vault:registerPasskey",
+  "vault:setRecoveryKey",
+  "vault:changePassphrase",
+  "auth:changePassword",
+  "auth:changeEmail",
+] as const;
 export type SelfServiceAction = (typeof SELF_SERVICE_ACTIONS)[number];
 
 /** Optional hook on the auth/vault routes: return false to refuse a self-service action (403). */

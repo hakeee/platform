@@ -6,6 +6,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Ellipsis, Lock, LockOpen, LogOut } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button, ConfirmProvider, PaletteSelect, Sheet, SheetContent, SheetHeader, SheetTitle, ThemeToggle, cn, type PaletteOption } from "../index.js";
+import { EmailChangeScreen, ResetPasswordScreen, VerifyEmailScreen } from "./EmailLink.js";
+import { emailChangeTokenFrom, emailVerificationTokenFrom, passwordResetTokenFrom } from "./emailLink.js";
 import { InviteScreen } from "./Invite.js";
 import { inviteTokenFrom } from "./inviteLink.js";
 import { LoginScreen } from "./Login.js";
@@ -67,11 +69,24 @@ export function PlatformApp({
     window.history.replaceState(null, "", window.location.pathname.replace(/invite\/[^/]+\/?$/, ""));
     setInviteToken(null);
   };
+  // An email link (`/reset-password/<token>`, `/verify-email/<token>`, `/change-email/<token>`) likewise.
+  const [resetToken, setResetToken] = useState(() => passwordResetTokenFrom(window.location.pathname));
+  const [verifyToken, setVerifyToken] = useState(() => emailVerificationTokenFrom(window.location.pathname));
+  const [changeToken, setChangeToken] = useState(() => emailChangeTokenFrom(window.location.pathname));
+  const leaveEmailLink = () => {
+    window.history.replaceState(null, "", window.location.pathname.replace(/\/(reset-password|verify-email|change-email)\/[^/]+\/?$/, ""));
+    setResetToken(null);
+    setVerifyToken(null);
+    setChangeToken(null);
+  };
   if (gate.status === "pending") return null;
   if (gate.status === "offline") return <main className="p-6">Can't reach the server.</main>;
   if (inviteToken) {
     return <InviteScreen token={inviteToken} loggedIn={gate.status !== "login-required"} oidcProvider={oidcProvider} onDone={leaveInvite} />;
   }
+  if (resetToken) return <ResetPasswordScreen token={resetToken} onDone={leaveEmailLink} />;
+  if (verifyToken) return <VerifyEmailScreen token={verifyToken} onDone={leaveEmailLink} />;
+  if (changeToken) return <EmailChangeScreen token={changeToken} onDone={leaveEmailLink} />;
   switch (gate.status) {
     case "login-required":
       // After the password: the second step, or setting one up when it's required and missing.

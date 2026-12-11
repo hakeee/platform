@@ -67,13 +67,17 @@ mail delivery for invites/security events, and the WebAuthn RP config.
 
 ## P0 — missing lifecycle basics
 
-1. **Self-service password reset, email verification and email change.** A local
-   signup proves nothing about the email (README warns to keep the server private
-   until the first account exists) and a forgotten login password means asking an
-   admin. Reuse the invite machinery: hashed, expiring, rate-limited,
-   enumeration-safe tokens, plus a reauth-gated email change. The reset must say
-   plainly that it does **not** restore the vault passphrase — login password and
-   vault passphrase stay separate.
+1. **Self-service password reset, email verification and email change.** — *done.*
+   `POST /auth/password-reset/{request,confirm}` (enumeration-safe, rate-limited),
+   `POST /auth/email/verification/{request,confirm}` and
+   `POST /auth/email/change/{request,confirm}` (reauth-gated; the link goes to the
+   new address) over the `user_email_token` table (`src/emailTokens.ts`), enabled by
+   `emailTokens: { deliver }` in `createAuthRoutes` — the app builds the link, so
+   any UI works. Signup offers a verification link; OIDC accounts created with a
+   verified claim start verified. A reset changes the *login* password only and says
+   so — vault passphrase recovery stays the recovery key's job. Headless hooks in
+   vault-service-react; screens in `@hakeee/ui/auth` (`PlatformApp` routes
+   `…/reset-password|verify-email|change-email/<token>`).
 2. **Session/device management.** Sessions are stateless, so there is nothing to
    list: no "your devices", no revoke-one-device, no IP/UA/last-seen.
    "Log out everywhere" is one global timestamp, and the known-device cookie can't be

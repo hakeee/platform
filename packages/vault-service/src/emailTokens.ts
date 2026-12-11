@@ -1,0 +1,76 @@
+import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import { and, eq, isNull } from "drizzle-orm";
+import { createHash, randomBytes } from "node:crypto";
+import { userEmailToken } from "./schema.js";
+
+export type EmailTokenKind = "reset" | "verify" | "change-email";
+
+/** Default lifetimes: a reset or email-change link works for an hour, a verification link for a day. */
+export const EMAIL_TOKEN_MINUTES: Record<EmailTokenKind, number> = { reset: 60, verify: 24 * 60, "change-email": 60 };
+
+const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
+
+/**
+ * One-time links sent to an email address (password reset, email verification,
+ * email change). Only the token's hash is stored. Issuing a token of a kind
+ * revokes that person's earlier open tokens of the same kind.
+ */
+export function createEmailTokenStore(db: BetterSQLite3Database<any>) {
+  return {
+    issue(userId: number, kind: EmailTokenKind, options: { newEmail?: string; minutes?: number } = {}): { token: string; expiresAt: Date } {
+      const token = randomBytes(32).toString("base64url");
+      const now = new Date();
+      const expiresAt = new Date(now.getTime() + (options.minutes ?? EMAIL_TOKEN_MINUTES[kind]) * 60_000);
+      db.transaction((tx) => {
+        tx.update(userEmailToken)
+          .set({ revokedAt: now })
+          .where(and(eq(userEmailToken.userId, userId), eq(userEmailToken.kind, kind), isNull(userEmailToken.usedAt), isNull(userEmailToken.revokedAt)))
+          .run();
+        tx.insert(userEmailToken)
+          .values({ userId, kind, tokenHash: hashToken(token), newEmail: options.newEmail ?? null, createdAt: now, expiresAt })
+          .run();
+      });
+      return { token, expiresAt };
+    },
+
+    /** The open token behind a link (unused, unrevoked, unexpired), or undefined. */
+    find(token: string): { id: number; userId: number; kind: EmailTokenKind; newEmail: string | null; expiresAt: Date } | undefined {
+      const row = db
+        .select()
+        .from(userEmailToken)
+        .where(eq(userEmailToken.tokenHash, hashToken(token)))
+        .get();
+      if (!row || row.usedAt || row.revokedAt || row.expiresAt.getTime() <= Date.now()) return undefined;
+      return { id: row.id, userId: row.userId, kind: row.kind as EmailTokenKind, newEmail: row.newEmail, expiresAt: row.expiresAt };
+    },
+
+    /** Uses the token up. False when already used/revoked (e.g. by a racing request). Consume first, then apply. */
+    consume(id: number): boolean {
+      const done = db
+        .update(userEmailToken)
+        .set({ usedAt: new Date() })
+        .where(and(eq(userEmailToken.id, id), isNull(userEmailToken.usedAt), isNull(userEmailToken.revokedAt)))
+        .returning({ id: userEmailToken.id })
+        .all();
+      return done.length > 0;
+    },
+
+    revokeAll(userId: number, kind?: EmailTokenKind): void {
+      db.update(userEmailToken)
+        .set({ revokedAt: new Date() })
+        .where(
+          kind
+            ? and(eq(userEmailToken.userId, userId), eq(userEmailToken.kind, kind), isNull(userEmailToken.usedAt), isNull(userEmailToken.revokedAt))
+            : and(eq(userEmailToken.userId, userId), isNull(userEmailToken.usedAt), isNull(userEmailToken.revokedAt)),
+        )
+        .run();
+    },
+
+    /** Everything about the account (erasure). */
+    removeAll(userId: number): void {
+      db.delete(userEmailToken).where(eq(userEmailToken.userId, userId)).run();
+    },
+  };
+}
+
+export type EmailTokenStore = ReturnType<typeof createEmailTokenStore>;

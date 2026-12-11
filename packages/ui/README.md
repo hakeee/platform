@@ -100,6 +100,11 @@ loads them.
   - Invites: a page at `…/invite/<token>` shows `InviteScreen` instead of the
     app: set a password (single) or continue to the IdP (OIDC). Static
     hosting must serve `index.html` for that path.
+  - Email links (vault-service `emailTokens`): `…/reset-password/<token>`,
+    `…/verify-email/<token>` and `…/change-email/<token>` show
+    `ResetPasswordScreen` / `VerifyEmailScreen` / `EmailChangeScreen` instead
+    of the app, like invites. The login page has "Forgot your password?" and
+    the Security page an Email card (verify, change).
 - **`@hakeee/ui/access`**: `accessWeb`, the admin pages for module-host's
   built-in IAM (Users, Roles, Policies). Users invites people when IAM has
   `invites` (status, new link, revoke) and resets two-step login. Install it in

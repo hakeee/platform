@@ -9,6 +9,9 @@ export interface AuthStatus {
   mode: AuthMode;
   authenticated: boolean;
   mfa?: MfaStage;
+  /** Once logged in: the account's email, and whether its ownership was proved. */
+  email?: string;
+  emailVerified?: boolean;
 }
 
 /** What `POST /auth/login` answers: logged in, or on to the second step. */

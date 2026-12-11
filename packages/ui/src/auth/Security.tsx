@@ -4,6 +4,8 @@ import {
   useAuthStatus,
   useChangeLoginPassword,
   useChangePassword,
+  useRequestEmailChange,
+  useRequestEmailVerification,
   useRegisterRecoveryKey,
   useRevokeVaultMethod,
   useVaultMethods,
@@ -44,6 +46,7 @@ export function SecurityPage() {
   return (
     <main className="flex flex-col items-center gap-4 p-6">
       <h1 className="w-full max-w-xl text-2xl font-semibold">Security</h1>
+      <EmailCard />
       <TwoStepLoginCard />
       <WhenUnlocked fallback={<LockedNotice what="your passkeys, recovery key and passphrase settings" />}>
         <UnlockedSecurityCards />
@@ -291,6 +294,91 @@ export function RecoveryKeyCard({ existing, loading }: { existing: VaultMethod |
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </Card>
+  );
+}
+
+/**
+ * The account's email (single mode): prove it owns the address with a link, or
+ * move the account to a new address (link to the new address, password re-typed).
+ * Without neither route on the server the card says so instead of failing.
+ */
+export function EmailCard() {
+  const status = useAuthStatus().data;
+  const verify = useRequestEmailVerification();
+  const change = useRequestEmailChange();
+  const [newEmail, setNewEmail] = useState("");
+  const [current, setCurrent] = useState("");
+  if (!status || status.mode !== "single" || !status.email) return null;
+
+  const unavailable = (verify.error instanceof ApiError && verify.error.status === 404) || (change.error instanceof ApiError && change.error.status === 404);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (newEmail && current) change.mutate({ newEmail, currentPassword: current });
+  }
+
+  return (
+    <Card className="w-full max-w-xl">
+      <CardHeader>
+        <CardTitle>Email</CardTitle>
+        <CardDescription>
+          {status.email}
+          {status.emailVerified ? " — verified." : " — not verified yet. Verify it so password resets reach you."}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {unavailable ? (
+          <p className="text-sm text-muted-foreground">Email links aren't enabled on this server.</p>
+        ) : (
+          <>
+            {!status.emailVerified && (
+              <>
+                {verify.isSuccess && <p className="text-sm text-muted-foreground">We sent a verification link to {status.email}.</p>}
+                {verify.isError && (
+                  <Alert variant="destructive">
+                    <AlertDescription>Couldn't send it — try again.</AlertDescription>
+                  </Alert>
+                )}
+                <div>
+                  <Button type="button" variant="secondary" onClick={() => verify.mutate()} disabled={verify.isPending}>
+                    {verify.isPending ? "Sending…" : "Send verification link"}
+                  </Button>
+                </div>
+              </>
+            )}
+            <PolicyGate action="auth:changeEmail">
+              <form onSubmit={submit} className="flex flex-col gap-3 border-t border-border pt-3">
+                <Input type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="New email" autoComplete="email" />
+                <Input
+                  type="password"
+                  value={current}
+                  onChange={(e) => setCurrent(e.target.value)}
+                  placeholder="Current password"
+                  autoComplete="current-password"
+                />
+                {change.isSuccess && <p className="text-sm text-muted-foreground">We sent a link to {newEmail} — open it there to finish the change.</p>}
+                {change.isError && (
+                  <Alert variant="destructive">
+                    <AlertDescription>
+                      {change.error instanceof ApiError && change.error.status === 401
+                        ? "That's not your current password."
+                        : change.error instanceof ApiError && change.error.status === 409
+                          ? "An account with that email already exists."
+                          : "Couldn't send it — try again."}
+                    </AlertDescription>
+                  </Alert>
+                )}
+                <div>
+                  <Button type="submit" disabled={change.isPending || !newEmail || !current}>
+                    {change.isPending ? "Sending…" : "Send link to new email"}
+                  </Button>
+                </div>
+              </form>
+            </PolicyGate>
+          </>
+        )}
+      </CardContent>
     </Card>
   );
 }

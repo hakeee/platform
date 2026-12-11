@@ -6,6 +6,7 @@ import {
   useOidcLoginUrl,
   usePasskeyLogin,
   useRememberedAccount,
+  useRequestPasswordReset,
   type AuthMode,
   type OidcLoginError,
 } from "@hakeee/vault-service-react";
@@ -135,15 +136,66 @@ function OidcLogin({ provider }: { provider: string }) {
   );
 }
 
+/** "Forgot your password?": asks the server to email a reset link. The answer never reveals whether the account exists. */
+function ForgotPassword({ initialEmail, onBack }: { initialEmail: string; onBack: () => void }) {
+  const [email, setEmail] = useState(initialEmail);
+  const reset = useRequestPasswordReset();
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (email) reset.mutate({ email });
+  }
+
+  const error =
+    reset.error instanceof ApiError && reset.error.status === 404
+      ? "Password reset isn't available on this server. Ask an admin to reset it."
+      : reset.error instanceof ApiError && reset.error.status === 429
+        ? "Too many tries. Wait a few minutes and try again."
+        : reset.isError
+          ? "Couldn't reach the server - try again."
+          : null;
+
+  return (
+    <main className="flex min-h-dvh flex-col items-center justify-center p-6">
+      <form onSubmit={submit} className="flex w-full max-w-sm flex-col gap-3">
+        <h1 className="text-2xl font-semibold">Reset your password</h1>
+        {reset.isSuccess ? (
+          <p className="text-sm text-muted-foreground">
+            If an account exists for {email}, we sent it a reset link. The link changes your login password only — your vault passphrase stays as it was.
+          </p>
+        ) : (
+          <>
+            <Input type="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" autoComplete="email" />
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+            <Button type="submit" disabled={reset.isPending || !email}>
+              {reset.isPending ? "Sending…" : "Send reset link"}
+            </Button>
+          </>
+        )}
+        <Button type="button" variant="link" className="px-0" onClick={onBack}>
+          Back to log in
+        </Button>
+      </form>
+    </main>
+  );
+}
+
 function PasswordLogin() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [forgot, setForgot] = useState(false);
   const login = useLogin();
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (email && password) login.mutate({ email, password });
   }
+
+  if (forgot) return <ForgotPassword initialEmail={email} onBack={() => setForgot(false)} />;
 
   const error =
     login.error instanceof ApiError && login.error.status === 401
@@ -169,6 +221,9 @@ function PasswordLogin() {
         )}
         <Button type="submit" disabled={login.isPending || !email || !password}>
           {login.isPending ? "Logging in…" : "Log in"}
+        </Button>
+        <Button type="button" variant="link" className="px-0" onClick={() => setForgot(true)}>
+          Forgot your password?
         </Button>
       </form>
     </main>

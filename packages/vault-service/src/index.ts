@@ -26,6 +26,7 @@ export * from "./requireAuth.js";
 export * from "./requireCaller.js";
 export * from "./accounts.js";
 export * from "./invites.js";
+export * from "./emailTokens.js";
 export * from "./provisioning/index.js";
 export * from "./accountStatus.js";
 export * from "./securityEvents.js";
