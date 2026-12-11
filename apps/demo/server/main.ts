@@ -12,6 +12,7 @@ import {
   ollamaEmbedder,
   ollamaProvider,
   openAiCompatibleEmbedder,
+  limitProvider,
   openAiCompatibleProvider,
   type Embedder,
   type Provider,
@@ -182,8 +183,13 @@ const embedder: Embedder =
         });
 
 // LLM_URL: a local server speaking the OpenAI API (colibri, llama.cpp, LM Studio); OLLAMA_URL: Ollama; neither: a fake model.
+// A local server with one slot takes one request at a time (LLM_CONCURRENT, default 1); the rest wait their turn here.
 const providers: Provider[] = process.env.LLM_URL
-  ? [openAiCompatibleProvider({ id: "local", baseUrl: process.env.LLM_URL, model: process.env.LLM_MODEL ?? "default", kind: "local" })]
+  ? [
+      limitProvider(openAiCompatibleProvider({ id: "local", baseUrl: process.env.LLM_URL, model: process.env.LLM_MODEL ?? "default", kind: "local" }), {
+        concurrent: Number(process.env.LLM_CONCURRENT ?? 1),
+      }),
+    ]
   : process.env.OLLAMA_URL
     ? [
         ollamaProvider({

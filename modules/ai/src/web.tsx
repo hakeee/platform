@@ -59,9 +59,9 @@ type T = ReturnType<typeof mod.useT>;
 function problemText(t: T, error: unknown): string {
   if (error instanceof ModuleRpcError) {
     if (error.status === 409) return t("error.off");
-    if (error.status === 503) return t("error.unavailable");
+    if (error.status === 503) return /busy/.test(error.message) ? t("error.busy") : t("error.unavailable");
     if (error.status === 504) return t("error.timeout");
-    if (error.status === 403) return t("error.forbidden");
+    if (error.status === 403) return /no consent to AI/.test(error.message) ? t("noConsent") : t("error.forbidden");
     if (error.status === 400 && /consent/.test(error.message)) return t("error.consent");
   }
   return t("error.other");

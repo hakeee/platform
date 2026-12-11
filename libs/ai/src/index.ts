@@ -176,6 +176,82 @@ export function openAiCompatibleProvider(options: {
   };
 }
 
+/**
+ * A provider that takes `concurrent` requests at a time (default 1); the others wait their turn, in order, up to
+ * `maxQueue` (default 8), and beyond that are refused as busy. For a local model with one slot (colibri,
+ * llama.cpp with one KV slot): requests wait here rather than time out in the server's queue. A waiting request
+ * whose signal aborts (a timeout, a closed page) leaves the queue; a stream holds its turn until it's read or dropped.
+ */
+export function limitProvider(
+  provider: Provider,
+  options: { concurrent?: number; maxQueue?: number } = {},
+): Provider & { readonly waiting: number; readonly active: number } {
+  const concurrent = Math.max(1, options.concurrent ?? 1);
+  const maxQueue = options.maxQueue ?? 8;
+  let active = 0;
+  const queue: { go: () => void; fail: (reason: unknown) => void }[] = [];
+  const acquire = (signal?: AbortSignal) =>
+    new Promise<void>((resolve, reject) => {
+      if (signal?.aborted) return reject(signal.reason);
+      if (active < concurrent) {
+        active++;
+        return resolve();
+      }
+      if (queue.length >= maxQueue) return reject(new AiUnavailableError("the AI is busy with other requests; try again in a moment"));
+      const entry = {
+        go: () => {
+          signal?.removeEventListener("abort", leave);
+          active++;
+          resolve();
+        },
+        fail: reject,
+      };
+      const leave = () => {
+        const i = queue.indexOf(entry);
+        if (i >= 0) queue.splice(i, 1);
+        reject(signal!.reason);
+      };
+      signal?.addEventListener("abort", leave, { once: true });
+      queue.push(entry);
+    });
+  const release = () => {
+    active--;
+    queue.shift()?.go();
+  };
+  const limited: Provider & { readonly waiting: number; readonly active: number } = {
+    id: provider.id,
+    kind: provider.kind,
+    model: provider.model,
+    get waiting() {
+      return queue.length;
+    },
+    get active() {
+      return active;
+    },
+    async generate(request) {
+      await acquire(request.signal);
+      try {
+        return await provider.generate(request);
+      } finally {
+        release();
+      }
+    },
+    ...(provider.stream
+      ? {
+          async *stream(request: GenerateRequest) {
+            await acquire(request.signal);
+            try {
+              yield* provider.stream!(request);
+            } finally {
+              release();
+            }
+          },
+        }
+      : {}),
+  };
+  return limited;
+}
+
 /** A provider that answers with a function: for tests, demos without a model, and offline development. */
 export function fakeProvider(
   answer: (request: GenerateRequest) => string | Promise<string>,

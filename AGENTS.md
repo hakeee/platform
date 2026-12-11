@@ -34,7 +34,8 @@ libs/       pure libraries, no database
   business    money, VAT per date, IBAN, document numbering; country profiles ./cz (IČO, accounts, QR Platba), ./sk, ./se, ./eu (EPC QR)
   export      one sheet model: CSV (formula guard, parser for imports), ./xlsx, ./pdf
   schedule    recurrence, terms with breaks, exceptions, occurrence keys, rotas, clashes, free slots, time zones
-  ai          providers (Ollama, OpenAI-compatible, fake) and embedders for search by meaning (the same three) and an assistant: consent for cloud, timeouts, redaction, usage events
+  ai          providers (Ollama, OpenAI-compatible, fake) and embedders for search by meaning (the same three) and an assistant: consent for cloud, timeouts, redaction, usage events;
+              `limitProvider` for a local server with one slot (colibri): one request at a time, the rest wait in order
   module-kit  what every module shares: orgOf, refs between modules, JSON columns; ./knowledge: the `knowledge` query a
               knowledge source declares (passages with links), BM25 ranking over accent-folded stems, merged by rank with
               vectors' cosine when the source has an embedder (`rankHybrid`), and the `context`

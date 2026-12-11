@@ -7,6 +7,7 @@ import {
   createAssistant,
   fakeEmbedder,
   fakeProvider,
+  limitProvider,
   ollamaEmbedder,
   ollamaProvider,
   openAiCompatibleEmbedder,
@@ -249,5 +250,46 @@ describe("embedders", () => {
     expect(dot(a!, b!)).toBeGreaterThan(0.4);
     expect(dot(a!, c!)).toBeLessThan(0.1);
     expect(a!.length).toBe(256);
+  });
+});
+
+describe("limitProvider", () => {
+  it("takes one request at a time, in order; refuses beyond the queue; lets a waiting one leave", async () => {
+    const log: string[] = [];
+    let running = 0;
+    const slow = fakeProvider(async (r) => {
+      running++;
+      expect(running).toBe(1);
+      const name = r.messages[0]!.content;
+      log.push(`start ${name}`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      log.push(`end ${name}`);
+      running--;
+      return name;
+    });
+    const p = limitProvider(slow, { maxQueue: 2 });
+    const ask = (name: string, signal?: AbortSignal) => p.generate({ messages: [{ role: "user", content: name }], ...(signal ? { signal } : {}) });
+    const a = ask("a");
+    const left = new AbortController();
+    const b = ask("b", left.signal);
+    const c = ask("c");
+    expect(p.waiting).toBe(2);
+    await expect(ask("d")).rejects.toThrow(/busy/);
+    left.abort(new Error("page closed"));
+    await expect(b).rejects.toThrow(/page closed/);
+    expect((await Promise.all([a, c])).map((x) => x.text)).toEqual(["a", "c"]);
+    expect(log).toEqual(["start a", "end a", "start c", "end c"]);
+    expect([p.active, p.waiting]).toEqual([0, 0]);
+  });
+
+  it("holds the turn for a stream until it's read", async () => {
+    const p = limitProvider(fakeProvider((r) => r.messages[0]!.content));
+    const first = p.stream!({ messages: [{ role: "user", content: "one" }] })[Symbol.asyncIterator]();
+    await first.next();
+    expect(p.active).toBe(1);
+    const second = p.generate({ messages: [{ role: "user", content: "two" }] });
+    expect(p.waiting).toBe(1);
+    while (!(await first.next()).done);
+    expect((await second).text).toBe("two");
   });
 });
