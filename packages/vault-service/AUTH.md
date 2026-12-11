@@ -256,6 +256,82 @@ Very — one-way and app-wired, in both directions of travel:
     further admins). No behaviour change; `productionProblems` already had a
     test refusing `AUTH_MODE=none`.
 
+## Security audit, 2026-12-12
+
+Five parallel audits (crypto/vault core, login/MFA/passkey/OIDC, tokens & data
+layer, HTTP routes/CSRF, config/deployment seams). Headline: no unauthenticated
+bypass of vault or login was found — the crypto core (AES-256-GCM envelopes,
+Argon2id params, HKDF scope derivation, WebAuthn wiring) verified sound. The
+exploitable surface was defaults and seams. Fixed in that pass, one commit each:
+
+- Async `onAudit` rejections could crash the process; internal routes leaked raw
+  errors (no safe error handler).
+- Email case split accounts (case-sensitive writes, insensitive logins):
+  canonical lowercase everywhere + unique `lower(email)` index (0009).
+- OIDC could link a verified IdP login into a merely-typed squatter account
+  (pre-hijacking): linking now requires the target's proven email.
+- `createRequireVault` trusted the in-memory cache alone: with a db it now
+  enforces session status (disabled/revoked/ended → locked, DEK dropped) and
+  always checks the cached vault belongs to the cookie's user.
+- Personal API tokens were mintable from a bare cookie and survived every
+  password rotation: minting re-authenticates, rotations revoke all tokens.
+- Recovery keys/PRF outputs were length-unvalidated: Node's lenient base64url
+  decoded garbage to zero bytes (DEK wrapped under a computable KEK). Now
+  exactly 24 / 32 bytes, canonical charset.
+- Vault passkey challenges never expired and were reusable after failure, and
+  passkey unlock failures weren't rate-limited: stamped 5-minute single-use
+  challenges, shared unlock limiter, audited denials; malformed bodies 400.
+  Method deletion bypassed the authorizer entirely — now `vault:removeMethod`.
+- Email-token/invite consumption didn't recheck expiry after async handler
+  work; secret inputs were uncapped (Argon2 amplification). Both fixed.
+- README example now wires `db` + `webOrigins` (it previously showed neither).
+
+Still open, tracked here rather than half-fixed (each wants a design decision,
+not a patch):
+
+1. **Unlocked-session persistence.** Adding unlock methods, changing the
+   passphrase, and (password-only) factor changes need no fresh
+   re-authentication at the vault layer: a stolen unlocked cookie becomes
+   persistent access. Needs step-up defaults (recent-factor or password proof)
+   and auth facts in the self-service authorizer caller.
+2. **DEK capability lifetime.** `VaultHandle`/`VaultScope` objects survive
+   lock/logout/idle-expiry; nothing is zeroized; idle expiry slides on mere
+   reads (status polls, live-socket heartbeats) with no absolute unlock cap.
+   Also: session id is not rotated at unlock, so a cookie copied while locked
+   becomes vault-capable when the victim unlocks.
+3. **Module-host internal channel trusts the caller.** Body-supplied
+   `userId`/`orgId`/`auth` facts are believed, so the single internal secret is
+   root-equivalent for `vault:false` ops and defeats `when` step-up. Needs
+   server-side re-derivation and per-contract secrets.
+4. **`productionProblems` is an advisory env lint.** Docs say it "refuses"
+   starts; nothing calls it, and it checks env names, not the config actually
+   constructed (open signup + first-visitor root claim is the sharp edge).
+   Enforce at boot from real config; tighten `COOKIE_SECURE`/`TRUST_PROXY`/
+   secret-reuse/OIDC-issuer checks.
+5. **Limiter TOCTOU.** Login/unlock/reauth check before the async verify and
+   count after — parallel bursts get concurrency-sized budgets; the DB
+   limiter's increments aren't atomic across processes. Reserve-before-verify
+   plus single-statement upserts.
+6. **Creation races and missing unicity.** Closed-signup double-first-account
+   race, open signup has no creation throttle, no DB uniqueness on
+   `(provider, issuer, subject)` or passkey `credential_id`.
+7. **OIDC lifecycle edges.** Discovery/JWKS cached for process life (poisoned
+   on transient failure, key rotation never picked up), sid-only logout tokens
+   rejected, pending state never expires or clears on failure, MFA-pending
+   snapshots ignore `sessionsValidAfter`.
+8. **Known-device cookie** is irrevocable for 180 days and survives password
+   rotation; needs a server-side device epoch.
+9. **Mail endpoints** need per-account global caps (per-IP-only today):
+   link-churn mail-bombing, unthrottled verification requests, email-change
+   enumeration via 409.
+10. **Plaintext session ids at rest** (`user_session.session_id`) beside their
+    hashes — key the cache/internal routes by hash and drop the column.
+11. **Assorted hardening:** KDF params from DB unbounded (DoS via tampered
+    row) and no vault rehash-on-unlock; passkey counter update not atomic;
+    account-store privileged ops unaudited and silent on nonexistent users;
+    internal routes unaudited with no secret-strength floor; GET-initiated
+    OIDC login is login-CSRF-able; CSRF guard still opt-in for standalone use.
+
 ## Deliberately kept absent
 
 - **SMS OTP** — phishable and SIM-swappable; email OTP only ever as a recovery path

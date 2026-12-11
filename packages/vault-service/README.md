@@ -51,12 +51,15 @@ import { migrateVaultService, createAuthRoutes, createVaultRoutes, createInterna
 migrateVaultService(db);
 migrate(db, { migrationsFolder: "./migrations" }); // your app's own
 
-const requireAuth = createRequireAuth("single");
-app.register(createAuthRoutes({ db, mode: "single", postLoginRedirectUrl: "https://your-app" }), { prefix: "/auth" });
+const requireAuth = createRequireAuth("single", { db, origins: ["https://your-app"] });
+app.register(
+  createAuthRoutes({ db, mode: "single", postLoginRedirectUrl: "https://your-app", webOrigins: ["https://your-app"], sessionCache }),
+  { prefix: "/auth" },
+);
 app.register(createInternalRoutes({ workerSecret: process.env.WORKER_SECRET!, sessionCache }), { prefix: "/internal" });
 app.register(async (protected_) => {
   protected_.addHook("onRequest", requireAuth);
-  protected_.register(createVaultRoutes({ db, mode: "single", webauthn, noneMode, sessionCache }), { prefix: "/vault" });
+  protected_.register(createVaultRoutes({ db, mode: "single", webauthn, noneMode, sessionCache, webOrigins: ["https://your-app"] }), { prefix: "/vault" });
 });
 ```
 
@@ -169,7 +172,10 @@ login and the rest after unlock:
   being HTTPS. Needs `@fastify/cookie`, which secure-session registers.
 - API tokens: `POST/GET /auth/api-tokens`, `DELETE /auth/api-tokens/:id` manage the
   logged-in account's personal access tokens (shown once, stored hashed, expirable,
-  revocable). Service accounts are machine principals (`accounts.create({ service:
+  revocable). Minting re-asks for the login password when the account has one (a
+  bare cookie can't mint a lasting credential), and every rotation — password
+  change or reset, admin password/MFA reset, disable, revoke-everywhere — revokes
+  all of the account's tokens. Service accounts are machine principals (`accounts.create({ service:
   true })`, no password, no vault) whose only login is a token; module-host IAM's
   `createServiceUser`/`revokeApiToken` administer them with roles. Authenticate
   token callers with `createRequireApiTokenCaller(db)` composed into the host's
