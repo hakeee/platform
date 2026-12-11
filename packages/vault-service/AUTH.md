@@ -65,6 +65,38 @@ mail delivery for invites/security events, and the WebAuthn RP config.
   `productionProblems()` refusing prod starts with weak settings (mandatory MFA,
   `linkByEmail` off, HTTPS origins) in `packages/module-host/src/kit`.
 
+## How separated is vault-service auth from the rest of the platform?
+
+Very — one-way and app-wired, in both directions of travel:
+
+- **vault-service depends on nothing platform.** Its only deps are crypto/OIDC
+  libraries; peers are fastify, secure-session and drizzle. No file in its `src/`
+  imports module-host (only comments mention it). It runs standalone (Ebba did
+  before module-host existed) and headless: routes + hooks, no UI assumptions.
+- **module-host depends on vault-service for types only.** It peer-depends on
+  `@hakeee/vault-service` and imports `VaultHandle`/`VaultScope` types (the
+  `scope()` contract) — never its route factories or account logic. Tests import
+  its crypto helpers as fixtures. Without IAM installed, the host's `authorize`
+  is simply absent and everything is allowed (Ebba-style apps).
+- **Composition is the app's wiring, checked structurally by TS at that site:**
+  `createRequireVault`/`createRequireCaller` return `{userId, sessionId, vault?,
+  auth?}`, satisfying the host's `Caller`/`UnlockedRequest`; `sessionCache.onChange`
+  feeds `vaultEvents`; the account store is handed to IAM as its `IamAccounts`
+  interface, its `onLogin` event mirrored structurally as `IamLoginEvent`.
+  Shared shapes that exist twice on purpose — `AuthFacts`/`CallerAuthFacts`,
+  `AuthAuditEvent` in the audit module, `SELF_SERVICE_ACTIONS` strings passed as
+  `extraActions` — are the seams; drift is caught where they're wired, and they
+  keep either package usable without the other.
+- **The database is the one deliberate coupling:** one SQLite file, vault-service
+  owns the `user*` tables and their migrations, other packages redeclare `user`
+  only to satisfy foreign keys. The session cookie's keys (`authUserId`, `id`,
+  `authMfa`, …) are vault-service's alone; the host only ever sees the opaque
+  session id.
+- **The one place everything meets is `@hakeee/ui/auth`** (`PlatformApp`, the
+  screens): it composes vault-service-react, module-host and IAM for apps that
+  want the ready-made UI. Nothing in the core packages needs it — it exists so
+  any UI can be built on the headless pieces, or not built at all.
+
 ## P0 — missing lifecycle basics
 
 1. **Self-service password reset, email verification and email change.** — *done.*
@@ -99,11 +131,18 @@ mail delivery for invites/security events, and the WebAuthn RP config.
    this logs in without unlocking (the usual unlock step follows). Hook
    `useDiscoverablePasskeyLogin` + the login page's "Log in with a passkey instead"
    button. Conditional (autofill) mediation isn't triggered automatically.
-4. **Step-up / fresh auth expressible in policy.** Conditions can only test
-   `${user.id}`/`${org.id}` equality — no "MFA enrolled", "authenticated <15 min
-   ago", IP or device conditions, and no operators beyond equality. Sensitive
-   commands (disable user, export, `iam:putPolicy`) deserve a freshness concept
-   instead of today's ad-hoc proxies (unlocked vault, password re-entry).
+4. **Step-up / fresh auth expressible in policy.** — *done (policy conditions, as
+   decided).* IAM statements gain `when: { mfa?, emailVerified?, authWithinMinutes? }`
+   (`packages/module-host/src/iam/policy.ts`): the statement applies only while the
+   caller's stamped facts match — unstamped facts never match (fail-closed allows;
+   a `when` deny bites only while stale, e.g. deny writes older than 15 minutes).
+   Facts ride on `Caller.auth` (`authenticatedAt`, `mfa`, `emailVerified`), stamped
+   by vault-service's `requireCaller`/`requireVault` from the session row + account
+   + a second-factor marker set at login (MFA verify, passkey login, OIDC `amr`),
+   carried across the internal channel and captured into job rows at enqueue.
+   `myAccess` returns the facts so browser `useCan` agrees with the server. Root
+   stays exempt. IP/device conditions remain out — device identity beyond the
+   known-device cookie isn't a server-side fact yet.
 5. **Stronger password policy.** Minimum is 8 characters (`src/attemptLimiter.ts`),
    with no breached-password check, no org-level minimum, and login-hash Argon2
    params fixed at library defaults with no upgrade-on-login — unlike vault KDF

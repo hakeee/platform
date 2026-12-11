@@ -75,6 +75,37 @@ export function endOtherSessions(db: BetterSQLite3Database<any>, session: TypedS
   if (own) session.set("loginAt", String(now));
 }
 
+/**
+ * Login facts for policy step-up conditions (module-host IAM's `when`): when the
+ * login completed, whether it completed a second factor, and whether the account's
+ * email ownership was proved. Structurally module-host's `Caller["auth"]`.
+ */
+export interface AuthFacts {
+  authenticatedAt?: number;
+  mfa?: boolean;
+  emailVerified?: boolean;
+}
+
+/**
+ * The facts for this session, read from its DB row (login time) and the account
+ * (email proved), plus the second-factor marker stamped into the session at login.
+ * Undefined when the session has no login.
+ */
+export function authFactsOf(db: BetterSQLite3Database<any>, session: TypedSession): AuthFacts | undefined {
+  const authUserId = session.get("authUserId");
+  if (authUserId === undefined) return undefined;
+  const userId = Number(authUserId);
+  const row = db.select({ emailVerifiedAt: user.emailVerifiedAt }).from(user).where(eq(user.id, userId)).get();
+  const id = session.get("id");
+  const login = id ? createSessionStore(db).findBySessionId(id) : undefined;
+  const loginAt = Number(session.get("loginAt") ?? 0);
+  return {
+    authenticatedAt: login?.authAt.getTime() ?? (loginAt || undefined),
+    mfa: session.get("authMfa") === "1",
+    emailVerified: row?.emailVerifiedAt != null,
+  };
+}
+
 /** Self-service actions an app's authorizer may deny (e.g. module-host IAM, as deny-only rules). Lock and logout are never checked. */
 export const SELF_SERVICE_ACTIONS = [
   "vault:registerPasskey",

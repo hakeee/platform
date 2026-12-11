@@ -10,6 +10,14 @@ export const policyStatementSchema = z.object({
   kind: z.enum(["query", "command"]).optional(),
   resources: z.array(z.string().min(1)).optional(),
   conditions: z.record(z.string().min(1), z.union([z.string(), z.array(z.string())])).optional(),
+  /** Caller facts that must hold (step-up auth): second factor done, email proved, login completed within N minutes. */
+  when: z
+    .object({
+      mfa: z.boolean().optional(),
+      emailVerified: z.boolean().optional(),
+      authWithinMinutes: z.number().positive().optional(),
+    })
+    .optional(),
 });
 
 export const policyDocumentSchema = z.object({
@@ -48,6 +56,14 @@ export const iamContract = defineContract({
         statements: z.array(policyStatementSchema),
         /** Self-service actions (allowed unless denied) and whether this user may take them. */
         selfService: z.array(z.object({ action: z.string(), allowed: z.boolean() })),
+        /** The login facts statements' `when` is checked against, as the server stamped them. */
+        auth: z
+          .object({
+            authenticatedAt: z.number().optional(),
+            mfa: z.boolean().optional(),
+            emailVerified: z.boolean().optional(),
+          })
+          .optional(),
       }),
       vault: false,
     },

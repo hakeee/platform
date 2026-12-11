@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { timingSafeEqual } from "node:crypto";
 import { OperationError, type AnyContract, type OperationRef } from "../contract.js";
+import { callerOf, type Caller, type CallerAuthFacts } from "../client.js";
 import { ModuleCompositionError } from "../resolve.js";
 import type { LiveMessage } from "./live.js";
 
@@ -41,13 +42,13 @@ export class ModuleRemoteError extends Error {}
 export const REMOTE_LOCKED = 423;
 
 export function createRemoteInvoker(remote: RemoteDef, onLocked: () => never) {
-  return async (contract: AnyContract, op: OperationRef, caller: { userId: number; sessionId: string; orgId?: number }, input: unknown) => {
+  return async (contract: AnyContract, op: OperationRef, caller: Caller, input: unknown) => {
     let response: Response;
     try {
       response = await fetch(`${remote.url}/rpc/${contract.id}/${op.name}`, {
         method: "POST",
         headers: { "content-type": "application/json", [SECRET_HEADER]: remote.secret, [VERSION_HEADER]: String(contract.version) },
-        body: JSON.stringify({ caller: { userId: caller.userId, sessionId: caller.sessionId, orgId: caller.orgId }, input }),
+        body: JSON.stringify({ caller: callerOf(caller), input }),
       });
     } catch (error) {
       throw new ModuleRemoteError(`remote host for "${contract.id}" unreachable: ${(error as Error).message}`);
@@ -75,7 +76,7 @@ export async function relayLive(relay: { url: string; secret: string }, to: Live
 
 export interface InternalHandlers {
   secret: string;
-  invoke(contractId: string, opName: string, version: number, caller: { userId: number; sessionId: string; orgId?: number }, input: unknown): Promise<unknown>;
+  invoke(contractId: string, opName: string, version: number, caller: Caller, input: unknown): Promise<unknown>;
   publish(to: LiveTarget, message: LiveMessage): void;
 }
 
@@ -86,19 +87,31 @@ export function registerInternalRoutes(app: FastifyInstance, handlers: InternalH
     }
   });
 
-  app.post<{ Params: { contract: string; op: string }; Body: { caller?: { userId?: unknown; sessionId?: unknown; orgId?: unknown }; input?: unknown } }>(
-    "/rpc/:contract/:op",
-    async (request) => {
-      const { caller, input } = request.body ?? {};
-      if (typeof caller?.userId !== "number" || typeof caller.sessionId !== "string") {
-        throw new OperationError(400, "caller { userId, sessionId } required");
-      }
-      const version = Number(request.headers[VERSION_HEADER]);
-      if (caller.orgId !== undefined && typeof caller.orgId !== "number") throw new OperationError(400, "caller.orgId must be a number");
-      const who = { userId: caller.userId, sessionId: caller.sessionId, ...(typeof caller.orgId === "number" && { orgId: caller.orgId }) };
-      return handlers.invoke(request.params.contract, request.params.op, version, who, input ?? {});
-    },
-  );
+  app.post<{
+    Params: { contract: string; op: string };
+    Body: { caller?: { userId?: unknown; sessionId?: unknown; orgId?: unknown; auth?: unknown }; input?: unknown };
+  }>("/rpc/:contract/:op", async (request) => {
+    const { caller, input } = request.body ?? {};
+    if (typeof caller?.userId !== "number" || typeof caller.sessionId !== "string") {
+      throw new OperationError(400, "caller { userId, sessionId } required");
+    }
+    const version = Number(request.headers[VERSION_HEADER]);
+    if (caller.orgId !== undefined && typeof caller.orgId !== "number") throw new OperationError(400, "caller.orgId must be a number");
+    // Login facts are optional and best-effort: keep only well-typed fields.
+    const rawAuth = (caller.auth ?? {}) as { authenticatedAt?: unknown; mfa?: unknown; emailVerified?: unknown };
+    const auth: CallerAuthFacts = {
+      ...(typeof rawAuth.authenticatedAt === "number" ? { authenticatedAt: rawAuth.authenticatedAt } : {}),
+      ...(typeof rawAuth.mfa === "boolean" ? { mfa: rawAuth.mfa } : {}),
+      ...(typeof rawAuth.emailVerified === "boolean" ? { emailVerified: rawAuth.emailVerified } : {}),
+    };
+    const who: Caller = {
+      userId: caller.userId,
+      sessionId: caller.sessionId,
+      ...(typeof caller.orgId === "number" && { orgId: caller.orgId }),
+      ...(Object.keys(auth).length > 0 && { auth }),
+    };
+    return handlers.invoke(request.params.contract, request.params.op, version, who, input ?? {});
+  });
 
   app.post<{ Body: { userId?: unknown; orgId?: unknown; message?: LiveMessage } }>("/live", async (request) => {
     const { userId, orgId, message } = request.body ?? {};

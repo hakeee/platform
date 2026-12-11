@@ -503,6 +503,13 @@ Every operation is an **action**: `module:operation` (`notes:list`,
     Wildcards work anywhere and matching is case-insensitive. An explicit
     deny beats any allow, and anything not allowed is denied.
   - `kind: "query" | "command"` narrows a statement to reads or writes.
+  - **`when` (step-up auth):** a statement may require caller facts — the login
+    completed a second factor (`mfa`), the email was proved (`emailVerified`), or
+    completed within N minutes (`authWithinMinutes`) — and applies only while they
+    hold. Facts ride on `Caller.auth`, stamped by the app's auth wiring
+    (vault-service's `requireCaller`/`requireVault`); unstamped facts never match,
+    so a `when` allow is fail-closed and a `when` deny bites only while stale.
+    Jobs carry the facts captured at enqueue. Root is exempt, as with everything.
   - **Records.** `resources` (`clients:client/42`, `clients:client/*`) and
     `conditions` (`{ "clients:trainers": "${user.id}" }`) scope a statement
     to some records. A contract declares its record types

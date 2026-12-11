@@ -150,6 +150,29 @@ describe("IAM", () => {
     expect(await iam.queries.orgRoles(asRoot, { orgId: 2 })).toEqual([]);
   });
 
+  it("step-up policies: an allow gated on a fresh second-factor login", async () => {
+    const root = env.addUser("root@example.com");
+    const anna = env.addUser("anna@example.com");
+    const iam = env.host.client(iamContract);
+    const asRoot = unlock(root);
+    await iam.commands.putPolicy(asRoot, {
+      name: "FreshMfaWrite",
+      description: "Writes need a fresh login that completed a second factor.",
+      document: { version: 1, statements: [{ effect: "allow", actions: ["notes:create"], when: { mfa: true, authWithinMinutes: 15 } }] },
+    });
+    await iam.commands.putRole(asRoot, { name: "writer", description: "", policies: ["FreshMfaWrite"] });
+    await iam.commands.setUserRoles(asRoot, { userId: anna, roles: ["writer"] });
+    const a = unlock(anna);
+    const now = Date.now();
+    expect(env.iam.authorize({ ...a, auth: { authenticatedAt: now - 5 * 60_000, mfa: true } }, "notes:create")).toBe(true);
+    expect(env.iam.authorize({ ...a, auth: { authenticatedAt: now - 5 * 60_000, mfa: false } }, "notes:create")).toBe(false);
+    expect(env.iam.authorize({ ...a, auth: { authenticatedAt: now - 60 * 60_000, mfa: true } }, "notes:create")).toBe(false);
+    expect(env.iam.authorize(a, "notes:create")).toBe(false); // no facts stamped
+    const mine = await iam.queries.myAccess({ ...a, auth: { authenticatedAt: now, mfa: true } }, {});
+    expect(mine.auth).toMatchObject({ mfa: true });
+    expect(mine.statements.at(0)?.when).toEqual({ mfa: true, authWithinMinutes: 15 });
+  });
+
   it("makes the first account root, allowed everything; others get nothing without roles", async () => {
     const root = env.addUser("root@example.com");
     const other = env.addUser("other@example.com");

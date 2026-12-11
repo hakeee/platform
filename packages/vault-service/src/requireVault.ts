@@ -1,17 +1,27 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
+import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { typedSession } from "./session.js";
 import type { SessionCache, VaultHandle } from "./sessionCache.js";
+import { authFactsOf, type AuthFacts } from "./accountStatus.js";
 
 export interface UnlockedVaultRequest {
   /** The vault session id - e.g. to enqueue background work a worker can later run against this session. */
   sessionId: string;
   userId: number;
   vault: VaultHandle;
+  /** Login facts for policy step-up conditions (module-host IAM `when`). */
+  auth?: AuthFacts;
 }
 
 export interface RequireVaultOptions {
   /** HTTP status for a locked vault. Default 423 (Locked). */
   lockedStatus?: number;
+  /**
+   * With the db, the returned `auth` also carries the proven-email fact (and the
+   * DB login time) — two indexed reads per call. Without it, `auth` comes from
+   * the session cookie alone (login time, second-factor marker).
+   */
+  db?: BetterSQLite3Database<any>;
 }
 
 /**
@@ -33,7 +43,8 @@ export function createRequireVault(sessionCache: SessionCache, options: RequireV
   const lockedStatus = options.lockedStatus ?? 423;
 
   return function requireVault(request: FastifyRequest, reply: FastifyReply): UnlockedVaultRequest | undefined {
-    const sessionId = typedSession(request).get("id");
+    const session = typedSession(request);
+    const sessionId = session.get("id");
     const vault = sessionId !== undefined ? sessionCache.getVault(sessionId) : undefined;
 
     if (sessionId === undefined || !vault) {
@@ -41,6 +52,9 @@ export function createRequireVault(sessionCache: SessionCache, options: RequireV
       return undefined;
     }
 
-    return { sessionId, userId: vault.userId, vault };
+    const auth = options.db
+      ? authFactsOf(options.db, session)
+      : { authenticatedAt: Number(session.get("loginAt") ?? 0) || undefined, mfa: session.get("authMfa") === "1" };
+    return { sessionId, userId: vault.userId, vault, auth };
   };
 }

@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { OperationError, type ActionKind, type ResourceCheck } from "../contract.js";
-import type { Caller } from "../client.js";
+import type { Caller, CallerAuthFacts } from "../client.js";
 import { defineServerModule } from "../server/index.js";
 import { iamContract } from "./contract.js";
 import {
@@ -242,12 +242,12 @@ export function createIam(options: IamOptions) {
     listActions()
       .filter((a) => a.kind === "self-service")
       .map((a) => a.action);
-  const allowedFor = (userId: number, action: string, resource?: ResourceCheck, orgId?: number): boolean => {
+  const allowedFor = (userId: number, action: string, resource?: ResourceCheck, orgId?: number, auth?: CallerAuthFacts): boolean => {
     // Always allowed to run; record checks (iam:people's people) still go through policies.
     if (ALWAYS_ALLOWED.has(action) && resource === undefined) return true;
     seed();
     if (userId === root()) return true;
-    const request = { userId, orgId, resource };
+    const request = { userId, orgId, resource, auth };
     const statements = statementsFor(userId, orgId);
     if (infoOf(action)?.kind === "self-service") return !isDenied(statements, action, infoOf, request);
     return evaluate(statements, action, infoOf, request);
@@ -362,7 +362,8 @@ export function createIam(options: IamOptions) {
               userId: call.userId,
               root: call.userId === root(),
               statements: statementsFor(call.userId, call.orgId),
-              selfService: selfServiceActions().map((action) => ({ action, allowed: allowedFor(call.userId, action, undefined, call.orgId) })),
+              selfService: selfServiceActions().map((action) => ({ action, allowed: allowedFor(call.userId, action, undefined, call.orgId, call.auth) })),
+              ...(call.auth ? { auth: call.auth } : {}),
             };
           },
           people: async (call, { ids }) => {
@@ -395,6 +396,7 @@ export function createIam(options: IamOptions) {
                   "iam:people",
                   iamContract.resources.person.of(a.id, { orgs: [...(orgs.get(a.id) ?? [])], roles: roles.get(a.id) ?? [] }),
                   call.orgId,
+                  call.auth,
                 ),
             );
             return visible.map((a) => ({ id: a.id, name: a.displayName }));
@@ -621,7 +623,7 @@ export function createIam(options: IamOptions) {
      * actions are allowed unless a policy explicitly denies them).
      */
     authorize(caller: Caller, action: string, resource?: ResourceCheck): boolean {
-      return allowedFor(caller.userId, action, resource, caller.orgId);
+      return allowedFor(caller.userId, action, resource, caller.orgId, caller.auth);
     },
 
     /** Whether this account is root (e.g. to keep it out of vault-service's `linkByEmail`). */

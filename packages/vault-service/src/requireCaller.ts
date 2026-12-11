@@ -3,13 +3,15 @@ import { eq } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { AuthMode } from "./auth/mode.js";
 import { user } from "./schema.js";
-import { sessionStatus } from "./accountStatus.js";
+import { authFactsOf, sessionStatus, type AuthFacts } from "./accountStatus.js";
 import { ensureSessionId, typedSession } from "./session.js";
 
 export interface LoggedInCaller {
   userId: number;
   /** The session id; the same one the vault unlocks under, once it does. */
   sessionId: string;
+  /** Login facts for policy step-up conditions (module-host IAM `when`). */
+  auth?: AuthFacts;
 }
 
 export interface RequireCallerConfig {
@@ -51,6 +53,6 @@ export function createRequireCaller(config: RequireCallerConfig) {
       reply.code(401).send({ error: "login required" });
       return undefined;
     }
-    return { userId: Number(authUserId), sessionId: ensureSessionId(session) };
+    return { userId: Number(authUserId), sessionId: ensureSessionId(session), auth: authFactsOf(config.db, session) };
   };
 }

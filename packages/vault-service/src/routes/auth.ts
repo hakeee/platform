@@ -326,7 +326,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
    * a vault left unlocked under the old id (another login in this browser)
    * can't carry over to the new one.
    */
-  function startLogin(session: TypedSession, userId: number): void {
+  function startLogin(session: TypedSession, userId: number, secondFactor = false): void {
     const oldId = session.get("id");
     if (oldId) {
       sessionCache?.dropSession(oldId);
@@ -336,6 +336,9 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     session.set("authUserId", String(userId));
     // Compared with the user's sessions_valid_after ("log out everywhere").
     session.set("loginAt", String(Date.now()));
+    // Stamped for policy step-up conditions (`authFactsOf`): this login completed a second factor.
+    unsetSessionKeys(session, ["authMfa"]);
+    if (secondFactor) session.set("authMfa", "1");
   }
 
   /** A real login: fresh session id, a known-device cookie for password and passkey logins, then the app's onLogin. */
@@ -347,10 +350,11 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     provider: "local" | "oidc",
     claims?: Record<string, unknown>,
     how: string = provider,
+    secondFactor = false,
   ) {
     const session = typedSession(request);
     unsetSessionKeys(session, [...MFA_SESSION_KEYS, ...PASSKEY_LOGIN_KEYS, ...PASSKEY_DISCOVER_KEYS]);
-    startLogin(session, userId);
+    startLogin(session, userId, secondFactor);
     const sessionId = session.get("id");
     if (sessionId) sessions.create({ sessionId, userId, ip: request.ip, userAgent: request.headers["user-agent"] ?? null });
     if (provider === "local") devices.issue(request, reply, userId);
@@ -363,7 +367,8 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       ? createMfaRoutes({
           db,
           config: config.mfa,
-          completeLogin: (request, reply, userId, created) => completeLogin(request, reply, userId, created, "local"),
+          // The second step just completed, so this login stamps its second-factor fact.
+          completeLogin: (request, reply, userId, created) => completeLogin(request, reply, userId, created, "local", undefined, "local", true),
           devices,
           reauthFailures,
           notify,
@@ -577,7 +582,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         await db.update(vaultUnlockMethod).set({ counter: newCounter, lastUsedAt: new Date() }).where(eq(vaultUnlockMethod.id, passkey.id));
       } else mfa!.store.passkeyUsed(passkey.id, newCounter);
       perDevice.clear(found.deviceId);
-      await completeLogin(request, reply, userId, false, "local", undefined, "passkey");
+      await completeLogin(request, reply, userId, false, "local", undefined, "passkey", true);
 
       const unlocked = passkey.kind === "vault" ? await tryUnlockVaultPasskey(request, userId, passkey.wrappedDek, prfOutput) : false;
       return { status: "logged_in", unlocked };
@@ -646,7 +651,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         await db.update(vaultUnlockMethod).set({ counter: newCounter, lastUsedAt: new Date() }).where(eq(vaultUnlockMethod.id, owner.id));
       } else mfa!.store.passkeyUsed(owner.id, newCounter);
       discoverableFailures.clear(ipBucket(request.ip));
-      await completeLogin(request, reply, owner.userId, false, "local", undefined, "passkey-discoverable");
+      await completeLogin(request, reply, owner.userId, false, "local", undefined, "passkey-discoverable", true);
 
       const unlocked = owner.kind === "vault" ? await tryUnlockVaultPasskey(request, owner.userId, owner.wrappedDek, prfOutput) : false;
       return { status: "logged_in", unlocked };
@@ -1166,7 +1171,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         return refuseOidc(request, reply, 403, "disabled", "account disabled");
       }
       if (invite && invite.userId === authUserId && invites.accept(invite.id)) audit(request, "invite.accept", "ok", { userId: authUserId });
-      await completeLogin(request, reply, authUserId, resolution.action === "create", "oidc", claims.raw);
+      await completeLogin(request, reply, authUserId, resolution.action === "create", "oidc", claims.raw, "oidc", amrShowsMfa(claims.raw ?? {}));
       session.set("oidcState", "");
       session.set("oidcNonce", "");
       session.set("oidcCodeVerifier", "");

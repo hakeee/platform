@@ -22,6 +22,21 @@ import type { ActionKind, ResourceAttributeValue, ResourceCheck } from "../contr
  *   never open up an operation that doesn't check records, and a scoped
  *   deny never blocks a whole operation.
  */
+/**
+ * Caller-side requirements of a statement (step-up auth): the statement applies
+ * only when every given fact matches. A fact the caller doesn't carry (the app
+ * didn't stamp it) never matches — fail closed. `authWithinMinutes` compares the
+ * login's completion time with evaluation time.
+ */
+export interface PolicyWhen {
+  /** The login completed a second factor. */
+  readonly mfa?: boolean;
+  /** The account's email ownership was proved. */
+  readonly emailVerified?: boolean;
+  /** The login completed within this many minutes. */
+  readonly authWithinMinutes?: number;
+}
+
 export interface PolicyStatement {
   readonly effect: "allow" | "deny";
   readonly actions: string[];
@@ -32,6 +47,8 @@ export interface PolicyStatement {
   readonly resources?: string[];
   /** Attribute (`<module>:<attribute>`) → value(s) it must have, all of them. */
   readonly conditions?: Readonly<Record<string, string | string[]>>;
+  /** Caller facts that must hold for the statement to apply (step-up auth, on top of any record conditions). */
+  readonly when?: PolicyWhen;
 }
 
 export interface PolicyDocument {
@@ -54,6 +71,25 @@ export interface PolicyRequest {
   readonly userId?: number;
   /** The org the call acts in, for `${org.id}`. */
   readonly orgId?: number;
+  /** The caller's login facts, for statements' `when`. */
+  readonly auth?: { authenticatedAt?: number; mfa?: boolean; emailVerified?: boolean };
+  /** Evaluation time (ms epoch) for `when.authWithinMinutes`; defaults to now. */
+  readonly now?: number;
+}
+
+/** Whether a statement's `when` facts all hold for this caller. Missing facts never match. */
+export function whenMatches(when: PolicyWhen | undefined, request: PolicyRequest): boolean {
+  if (!when) return true;
+  const auth = request.auth;
+  if (when.mfa !== undefined && auth?.mfa !== when.mfa) return false;
+  if (when.emailVerified !== undefined && auth?.emailVerified !== when.emailVerified) return false;
+  if (when.authWithinMinutes !== undefined) {
+    const at = auth?.authenticatedAt;
+    if (at === undefined) return false;
+    const age = (request.now ?? Date.now()) - at;
+    if (age < 0 || age > when.authWithinMinutes * 60_000) return false;
+  }
+  return true;
 }
 
 /** The variables a policy may use. Anything else in `${...}` is rejected when a policy is saved. */
@@ -117,6 +153,7 @@ const metaOf = (infoOf: ActionInfoOf, action: string): ActionMeta => {
 };
 
 function applies(statement: PolicyStatement, action: string, meta: ActionMeta, request: PolicyRequest): boolean {
+  if (!whenMatches(statement.when, request)) return false;
   if (statement.kind && meta.kind !== statement.kind) return false;
   if (statement.notActions?.some((pattern) => actionMatches(pattern, action))) return false;
   if (!statement.actions.some((pattern) => actionMatches(pattern, action))) return false;
@@ -159,6 +196,12 @@ export function statementProblems(statement: PolicyStatement): string[] {
   }
   for (const key of Object.keys(statement.conditions ?? {})) {
     if (!/^[^:]+:[^:]+$/.test(key)) problems.push(`condition key "${key}" should look like module:attribute`);
+  }
+  const minutes = statement.when?.authWithinMinutes;
+  if (minutes !== undefined && !(Number.isFinite(minutes) && minutes > 0)) problems.push(`when.authWithinMinutes should be a positive number of minutes`);
+  for (const key of Object.keys(statement.when ?? {})) {
+    if (!(key in { mfa: 1, emailVerified: 1, authWithinMinutes: 1 }))
+      problems.push(`unknown when condition "${key}" (known: mfa, emailVerified, authWithinMinutes)`);
   }
   return problems;
 }

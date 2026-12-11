@@ -483,7 +483,8 @@ describe("mode: single - caller without the vault", () => {
     });
     cookie = unlockRes.cookies.find((c: { name: string }) => c.name === "session") ?? cookie;
     const secretRes = await app.inject({ method: "GET", url: "/secret", cookies: { [cookie.name]: cookie.value } });
-    expect(secretRes.json()).toEqual(who);
+    // /secret answers the vault gate's ids; /whoami additionally carries the login's auth facts.
+    expect(secretRes.json()).toEqual({ userId: who.userId, sessionId: who.sessionId });
   });
 
   it("starts a new session id on login, so an unlocked vault doesn't carry over", async () => {
@@ -1845,6 +1846,9 @@ describe("mode: single - one-tap passkey login of a remembered browser", () => {
     vi.mocked(verifyPasskeyAuthentication).mockResolvedValueOnce({ newCounter: 0 });
     expect((await b("POST", "/auth/passkey/discoverable", { response: { id: "cred-jana" } })).json()).toEqual({ status: "logged_in", unlocked: false });
     expect((await b("GET", "/whoami")).statusCode).toBe(200);
+    // The passkey login stamped its second-factor fact for policy step-up checks.
+    expect((await b("GET", "/whoami")).json()).toMatchObject({ auth: { mfa: true, emailVerified: false } });
+    expect(typeof (await b("GET", "/whoami")).json().auth.authenticatedAt).toBe("number");
     // Logged in, vault still locked (no PRF salts were known beforehand).
     expect((await b("GET", "/secret")).statusCode).toBe(423);
     // And this browser is now a known device for the account.
@@ -1976,6 +1980,8 @@ describe("db-backed sessions: list, revoke one, revoke others", () => {
     expect((await a("DELETE", `/auth/sessions/${otherSessions[0].id}`)).statusCode).toBe(404);
     expect((await other("GET", "/whoami")).statusCode).toBe(200);
 
+    // A plain password login carries no second-factor fact.
+    expect((await a("GET", "/whoami")).json()).toMatchObject({ auth: { mfa: false, emailVerified: false } });
     const mine = (await a("GET", "/auth/sessions")).json().sessions;
     expect(mine).toHaveLength(2);
     expect(mine.filter((s: { current: boolean }) => s.current)).toHaveLength(1);

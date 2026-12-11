@@ -38,7 +38,7 @@ export function IamAccess({ children }: { children: ReactNode }) {
       // Self-service actions aren't in any contract; the server says which are denied.
       const selfService = data.selfService.find((s) => s.action === action);
       // Operation level: whether the action may run at all (record checks happen on the server).
-      return selfService ? selfService.allowed : evaluate(data.statements, action, (a) => info.get(a), { userId: data.userId });
+      return selfService ? selfService.allowed : evaluate(data.statements, action, (a) => info.get(a), { userId: data.userId, auth: data.auth });
     },
     [data, info],
   );

@@ -98,6 +98,23 @@ describe("record-level rules", () => {
     expect(evaluate([{ effect: "allow", actions: ["*"], kind: "query" }], "notes:list", kindOf)).toBe(true);
   });
 
+  it("step-up: a statement's `when` facts must all hold, and missing facts never match", () => {
+    const freshMfa: PolicyStatement = { effect: "allow", actions: ["notes:create"], when: { mfa: true, authWithinMinutes: 15 } };
+    const now = 10_000_000;
+    expect(evaluate([freshMfa], "notes:create", kindOf, { userId: 2, now, auth: { authenticatedAt: now - 5 * 60_000, mfa: true } })).toBe(true);
+    expect(evaluate([freshMfa], "notes:create", kindOf, { userId: 2, now, auth: { authenticatedAt: now - 5 * 60_000, mfa: false } })).toBe(false);
+    expect(evaluate([freshMfa], "notes:create", kindOf, { userId: 2, now, auth: { authenticatedAt: now - 16 * 60_000, mfa: true } })).toBe(false);
+    expect(evaluate([freshMfa], "notes:create", kindOf, { userId: 2, now })).toBe(false); // unstamped caller
+    expect(evaluate([freshMfa], "notes:create", kindOf, { userId: 2, now, auth: { mfa: true } })).toBe(false); // no login time
+    // A `when` on a deny only bites while its facts hold (deny the stale, not the fresh).
+    const denyStale: PolicyStatement = { effect: "deny", actions: ["notes:create"], when: { authWithinMinutes: 15 } };
+    const allow: PolicyStatement = { effect: "allow", actions: ["notes:create"] };
+    expect(evaluate([allow, denyStale], "notes:create", kindOf, { userId: 2, now, auth: { authenticatedAt: now - 5 * 60_000 } })).toBe(false);
+    expect(evaluate([allow, denyStale], "notes:create", kindOf, { userId: 2, now, auth: { authenticatedAt: now - 60 * 60_000 } })).toBe(true);
+    expect(statementProblems({ effect: "allow", actions: ["*"], when: { authWithinMinutes: 0 } })[0]).toMatch(/authWithinMinutes/);
+    expect(statementProblems({ effect: "allow", actions: ["*"], when: { mfa: true } })).toEqual([]);
+  });
+
   it("finds statements that could never match, for saving", () => {
     expect(statementProblems(mine)).toEqual([]);
     expect(statementProblems({ effect: "allow", actions: ["*"], resources: ["clients:client/${user.name}"] })[0]).toMatch(/unknown variable \$\{user.name\}/);

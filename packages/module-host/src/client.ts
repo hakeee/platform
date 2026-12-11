@@ -8,6 +8,20 @@ import type { Input, Output } from "./standardSchema.js";
  * server code into a browser bundle's type-check.
  */
 
+/**
+ * What the login behind a call proved, for IAM step-up conditions (`when` on a
+ * policy statement). Stamped by the app's auth wiring (e.g. vault-service's
+ * `requireCaller`/`requireVault`); absent facts never match a condition.
+ */
+export interface CallerAuthFacts {
+  /** When the login completed, ms epoch (the session's `auth_at`). */
+  readonly authenticatedAt?: number;
+  /** The login completed a second factor (MFA verify, a passkey login, or an OIDC `amr` with `mfa`). */
+  readonly mfa?: boolean;
+  /** The account's email ownership was proved. */
+  readonly emailVerified?: boolean;
+}
+
 /** Who a call is on behalf of. Enough to re-derive any module's own vault scope. */
 export interface Caller {
   readonly userId: number;
@@ -17,13 +31,18 @@ export interface Caller {
    * the request; it's never taken from an operation's input). Absent in apps without orgs.
    */
   readonly orgId?: number;
+  /** Login facts for policy `when` conditions (step-up auth). Absent where the app doesn't stamp them. */
+  readonly auth?: CallerAuthFacts;
 }
 
 /** Just the caller's identity, without anything else an object carrying it may hold (a vault, a request). */
 export function callerOf(caller: Caller): Caller {
-  return caller.orgId === undefined
-    ? { userId: caller.userId, sessionId: caller.sessionId }
-    : { userId: caller.userId, sessionId: caller.sessionId, orgId: caller.orgId };
+  return {
+    userId: caller.userId,
+    sessionId: caller.sessionId,
+    ...(caller.orgId === undefined ? {} : { orgId: caller.orgId }),
+    ...(caller.auth === undefined ? {} : { auth: caller.auth }),
+  };
 }
 
 type ClientOps<Ops> = {

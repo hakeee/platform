@@ -16,6 +16,9 @@ CREATE TABLE IF NOT EXISTS ${JOBS_TABLE} (
   user_id INTEGER NOT NULL,
   session_id TEXT NOT NULL,
   org_id INTEGER,
+  auth_at INTEGER,
+  auth_mfa INTEGER,
+  email_verified INTEGER,
   payload BLOB NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'done', 'failed')),
   attempts INTEGER NOT NULL DEFAULT 0,
@@ -35,6 +38,10 @@ export interface JobRow {
   user_id: number;
   session_id: string;
   org_id: number | null;
+  /** Login facts captured at enqueue, for policy `when` at run time; null on rows made before. */
+  auth_at: number | null;
+  auth_mfa: number | null;
+  email_verified: number | null;
   payload: Buffer;
   status: "queued" | "running" | "done" | "failed";
   attempts: number;
@@ -58,9 +65,12 @@ export function createJobStore(sqlite: RawSqlite) {
   return {
     ensureTable(): void {
       sqlite.exec(JOBS_DDL);
-      // Tables made before jobs carried the caller's org.
+      // Tables made before jobs carried the caller's org (and then its login facts).
       const columns = sqlite.prepare(`PRAGMA table_info(${JOBS_TABLE})`).all() as { name: string }[];
       if (!columns.some((c) => c.name === "org_id")) sqlite.exec(`ALTER TABLE ${JOBS_TABLE} ADD COLUMN org_id INTEGER`);
+      for (const column of ["auth_at", "auth_mfa", "email_verified"]) {
+        if (!columns.some((c) => c.name === column)) sqlite.exec(`ALTER TABLE ${JOBS_TABLE} ADD COLUMN ${column} INTEGER`);
+      }
     },
 
     insert(row: {
@@ -69,6 +79,7 @@ export function createJobStore(sqlite: RawSqlite) {
       userId: number;
       sessionId: string;
       orgId: number | null;
+      auth?: { authenticatedAt?: number; mfa?: boolean; emailVerified?: boolean };
       payload: Buffer;
       maxAttempts: number;
       runAt: number;
@@ -76,10 +87,24 @@ export function createJobStore(sqlite: RawSqlite) {
       const now = Date.now();
       const result = sqlite
         .prepare(
-          `INSERT INTO ${JOBS_TABLE} (module, name, user_id, session_id, org_id, payload, status, attempts, max_attempts, run_at, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?)`,
+          `INSERT INTO ${JOBS_TABLE} (module, name, user_id, session_id, org_id, auth_at, auth_mfa, email_verified, payload, status, attempts, max_attempts, run_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?)`,
         )
-        .run(row.module, row.name, row.userId, row.sessionId, row.orgId, row.payload, row.maxAttempts, row.runAt, now, now);
+        .run(
+          row.module,
+          row.name,
+          row.userId,
+          row.sessionId,
+          row.orgId,
+          row.auth?.authenticatedAt ?? null,
+          row.auth?.mfa === undefined ? null : row.auth.mfa ? 1 : 0,
+          row.auth?.emailVerified === undefined ? null : row.auth.emailVerified ? 1 : 0,
+          row.payload,
+          row.maxAttempts,
+          row.runAt,
+          now,
+          now,
+        );
       return Number(result.lastInsertRowid);
     },
 

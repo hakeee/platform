@@ -19,7 +19,7 @@ import {
   type OperationRef,
 } from "../contract.js";
 import { ModuleCompositionError, resolveModules, visibleContracts } from "../resolve.js";
-import { callerOf, type Caller, type Client } from "../client.js";
+import { callerOf, type Caller, type CallerAuthFacts, type Client } from "../client.js";
 import { ContractInputError, ContractValidationError, validate, type Input, type Output, type Schema } from "../standardSchema.js";
 import { createRemoteInvoker, registerInternalRoutes, relayLive, type RemoteDef } from "./internal.js";
 import { JOBS_TABLE, createJobStore, retryDelayMs, type JobRow, type JobStore, type RawSqlite } from "./jobs.js";
@@ -29,7 +29,7 @@ import { ipBucket } from "./ipBucket.js";
 
 export { checkTables, tablesOf } from "./tables.js";
 export { callerOf } from "../client.js";
-export type { Caller, Client } from "../client.js";
+export type { Caller, CallerAuthFacts, Client } from "../client.js";
 export { JOBS_TABLE, retryDelayMs } from "./jobs.js";
 export { LIVE_CLOSE_VAULT_LOCKED, type LiveMessage, type VaultChange } from "./live.js";
 export { ModuleRemoteError, type RemoteDef } from "./internal.js";
@@ -317,6 +317,8 @@ export interface UnlockedRequest {
   sessionId: string;
   userId: number;
   vault: VaultHandle;
+  /** Login facts for policy `when` conditions, when the app's vault gate stamps them. */
+  auth?: CallerAuthFacts;
 }
 
 export interface ServerHostOptions {
@@ -702,6 +704,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
       userId: caller.userId,
       sessionId: caller.sessionId,
       orgId: caller.orgId ?? null,
+      auth: caller.auth,
       payload: call.vault.encryptString(`job:${name}`, JSON.stringify(valid)),
       maxAttempts: enqueueOptions.maxAttempts ?? 3,
       runAt: at + (enqueueOptions.delayMs ?? 0),
@@ -883,7 +886,20 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
   const runJob = async (row: JobRow, now: number) => {
     const runtime = runtimes.get(row.module)!;
     const event = { id: row.id, module: row.module, name: row.name, sessionId: row.session_id };
-    const caller = callerOf({ userId: row.user_id, sessionId: row.session_id, orgId: row.org_id ?? undefined });
+    const caller = callerOf({
+      userId: row.user_id,
+      sessionId: row.session_id,
+      orgId: row.org_id ?? undefined,
+      ...(row.auth_at === null && row.auth_mfa === null && row.email_verified === null
+        ? {}
+        : {
+            auth: {
+              ...(row.auth_at === null ? {} : { authenticatedAt: row.auth_at }),
+              ...(row.auth_mfa === null ? {} : { mfa: row.auth_mfa === 1 }),
+              ...(row.email_verified === null ? {} : { emailVerified: row.email_verified === 1 }),
+            },
+          }),
+    });
     let call: CallContext;
     try {
       await options.prepareVault?.(row.session_id);
