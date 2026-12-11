@@ -22,6 +22,7 @@ import { typedSession, unsetSessionKeys, type TypedSession } from "../session.js
 import { randomBytes, randomUUID } from "node:crypto";
 import type { SessionCache } from "../sessionCache.js";
 import { endOtherSessions, revokeSession, sessionStatus, type SelfServiceAuthorizer } from "../accountStatus.js";
+import { crossSiteGuard } from "../requireAuth.js";
 import { routeErrorHandler } from "./errors.js";
 import { createMfaRoutes, MFA_SESSION_KEYS, type MfaConfig } from "./mfa.js";
 
@@ -202,6 +203,14 @@ export interface AuthRoutesConfig {
    * passwords still log in; the policy applies when one is set.
    */
   passwordPolicy?: PasswordPolicy;
+  /**
+   * The web app's origins: state-changing requests from any other origin are
+   * refused (403) before anything runs — the login-CSRF guard (see
+   * `crossSiteGuard`). Without it, mount the guard (or module-host's
+   * `hardenApp`) app-wide; `productionProblems` in the kit already requires
+   * knowing the origins in production.
+   */
+  webOrigins?: readonly string[];
 }
 
 /** The default `oidcRequireMfa` check: the IdP says the login used more than one factor. */
@@ -473,6 +482,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
 
   return async function authRoutes(app: FastifyInstance) {
     app.setErrorHandler(routeErrorHandler);
+    if (config.webOrigins) app.addHook("onRequest", crossSiteGuard(config.webOrigins));
     logError = (error) => app.log.error({ err: error }, "vault-service: onSecurityEvent failed");
 
     if (mfa) await app.register(mfa.routes, { prefix: "/mfa" });

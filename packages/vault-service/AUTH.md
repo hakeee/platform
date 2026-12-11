@@ -153,11 +153,12 @@ Very — one-way and app-wired, in both directions of travel:
    next successful login when made weaker (`needsRehash`, PHC params compared).
    Per-org minimums aren't a thing (policy is app-level config, like the rest of
    auth); an orgs-aware app can still supply a `breached` checker that varies.
-6. **CSRF protection independent of opt-in wiring.** The `SameSite=Lax` session cookie
-   (needed for the OIDC return) is only Origin-checked for non-GET requests if the
-   app remembers `hardenApp()` (`packages/module-host/src/kit`). Bake the Origin check
-   into `createRequireAuth`/the auth routes, or require `hardenApp` in
-   `productionProblems()`.
+6. **CSRF protection independent of opt-in wiring.** — *done.* `crossSiteGuard`
+   (`src/requireAuth.ts`, same semantics as the kit's `hardenApp` check) is built
+   into `createRequireAuth({ origins })` and the auth/vault routes' `webOrigins`
+   option: non-safe requests with a foreign `Origin` are refused before anything
+   runs, so the login endpoints are covered even when the app forgets the kit.
+   (`productionProblems` already forces `WEB_ORIGIN` knowledge in production.)
 
 ## P1 — breadth
 

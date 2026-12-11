@@ -12,8 +12,33 @@ import { typedSession } from "./session.js";
  * every other protected route group in your app, not just this
  * package's own routes, so the gate is consistent app-wide.
  */
-export function createRequireAuth(mode: AuthMode, options: { db?: BetterSQLite3Database<any> } = {}) {
+/**
+ * Cross-site guard for cookie-authenticated routes: anything but
+ * GET/HEAD/OPTIONS whose `Origin` is present and not one of the web app's
+ * origins is refused (403). Browsers always send `Origin` on such requests;
+ * non-browser clients don't, and pass. This is the CSRF defence that lets the
+ * session cookie be `SameSite=Lax` (which the OIDC return needs) — mount it on
+ * the auth/vault routes (their `webOrigins` option does) or app-wide
+ * (module-host's kit `hardenApp` does the same check among its headers).
+ */
+export function crossSiteGuard(origins: readonly string[]) {
+  const allowed = new Set(origins);
+  return async function guard(request: FastifyRequest, reply: FastifyReply) {
+    if (request.method === "GET" || request.method === "HEAD" || request.method === "OPTIONS") return;
+    const origin = request.headers.origin;
+    if (origin !== undefined && !allowed.has(origin)) {
+      reply.code(403).send({ error: "cross-site request refused" });
+    }
+  };
+}
+
+export function createRequireAuth(mode: AuthMode, options: { db?: BetterSQLite3Database<any>; origins?: readonly string[] } = {}) {
+  const guard = options.origins ? crossSiteGuard(options.origins) : undefined;
   return async function requireAuth(request: FastifyRequest, reply: FastifyReply) {
+    if (guard) {
+      await guard(request, reply);
+      if (reply.sent) return;
+    }
     const session = typedSession(request);
     const authUserId = session.get("authUserId");
 

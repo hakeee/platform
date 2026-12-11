@@ -72,6 +72,7 @@ function buildTestApp(
   mode: AuthMode,
   authExtra: Partial<Parameters<typeof createAuthRoutes>[0]> = {},
   vaultExtra: Partial<Parameters<typeof createVaultRoutes>[0]> = {},
+  requireAuthExtra: Partial<Parameters<typeof createRequireAuth>[1]> = {},
 ) {
   const db = createTestDb();
   const sessionCache = createSessionCache(30 * 60 * 1000);
@@ -79,7 +80,7 @@ function buildTestApp(
   const app = Fastify();
   app.register(secureSession, { key: randomBytes(32), cookie: { path: "/" } });
 
-  const requireAuth = createRequireAuth(mode, { db });
+  const requireAuth = createRequireAuth(mode, { db, ...requireAuthExtra });
 
   app.register(
     createAuthRoutes({
@@ -2082,5 +2083,62 @@ describe("password policy on the routes", () => {
     const [identity] = await db.select().from(schema.userIdentity).where(eq(schema.userIdentity.userId, created!.id));
     expect(identity!.passwordHash).toContain("m=65536");
     expect(identity!.passwordHash).not.toBe(weak);
+  });
+});
+
+describe("cross-site guard (webOrigins)", () => {
+  const origins = ["https://app.example"];
+
+  it("refuses a forged Origin on login and on protected routes, allows ours and header-less clients", async () => {
+    const { app } = buildTestApp("single", { webOrigins: origins }, { webOrigins: origins }, { origins });
+    await app.ready();
+    const login = (origin?: string, email = "me@example.com") =>
+      app.inject({
+        method: "POST",
+        url: "/auth/login",
+        ...(origin ? { headers: { origin } } : {}),
+        payload: { email, password: "correct-password" },
+      });
+
+    // Forged: refused before the login handler runs (no account created by it).
+    expect((await login("https://evil.example")).statusCode).toBe(403);
+    expect((await login("null")).statusCode).toBe(403);
+    // Ours, and no-Origin (non-browser) clients, pass.
+    const ok = await login("https://app.example");
+    expect(ok.statusCode).toBe(200);
+    expect((await login(undefined, "two@example.com")).statusCode).toBe(200);
+    // Safe methods are untouched whatever the Origin.
+    expect((await app.inject({ method: "GET", url: "/auth/status", headers: { origin: "https://evil.example" } })).statusCode).toBe(200);
+
+    // Protected routes: requireAuth's guard (and the vault routes' own) refuse equally.
+    const cookie = ok.cookies.find((c) => c.name === "session")!;
+    const forged = await app.inject({
+      method: "POST",
+      url: "/vault/unlock",
+      cookies: { [cookie.name]: cookie.value },
+      headers: { origin: "https://evil.example" },
+      payload: { password: "correct-passphrase" },
+    });
+    expect(forged.statusCode).toBe(403);
+    const allowed = await app.inject({
+      method: "POST",
+      url: "/vault/unlock",
+      cookies: { [cookie.name]: cookie.value },
+      headers: { origin: "https://app.example" },
+      payload: { password: "correct-passphrase" },
+    });
+    expect(allowed.statusCode).toBe(200);
+  });
+
+  it("is off when origins aren't configured (the old behaviour)", async () => {
+    const { app } = buildTestApp("single");
+    await app.ready();
+    const res = await app.inject({
+      method: "POST",
+      url: "/auth/login",
+      headers: { origin: "https://evil.example" },
+      payload: { email: "me@example.com", password: "correct-password" },
+    });
+    expect(res.statusCode).toBe(200);
   });
 });

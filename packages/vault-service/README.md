@@ -167,6 +167,14 @@ login and the rest after unlock:
   to one derived from the MFA key (random per process without MFA, so
   devices are forgotten on restart); `secure` defaults to the request
   being HTTPS. Needs `@fastify/cookie`, which secure-session registers.
+- Cross-site guard (`webOrigins` on `createAuthRoutes`/`createVaultRoutes`, or
+  `origins` on `createRequireAuth`): state-changing requests whose `Origin` is
+  present and not yours are refused 403 before anything runs — the reason the
+  session cookie can be `SameSite=Lax`. Requests without an `Origin`
+  (non-browser clients) pass. Configure it, or mount module-host's kit
+  `hardenApp` app-wide (same check, plus response headers); in production
+  `productionProblems` already requires knowing `WEB_ORIGIN`, so there's no
+  excuse to leave the auth routes unguarded.
 - Passkey login (`passkeyLogin: { webauthn }`, `single` mode): a browser
   with a valid `known_device` cookie (a password or passkey login renews
   it) is greeted by name on the login page, and one passkey tap logs in.

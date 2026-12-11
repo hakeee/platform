@@ -30,6 +30,7 @@ import { sessionCacheInternals, type SessionCache } from "../sessionCache.js";
 import type { SelfServiceAction, SelfServiceAuthorizer } from "../accountStatus.js";
 import { auditor, type AuditHandler, type AuthAuditEvent } from "../securityEvents.js";
 import { routeErrorHandler } from "./errors.js";
+import { crossSiteGuard } from "../requireAuth.js";
 
 const unlockBodySchema = z.object({ password: z.string().min(1) });
 const registerPasskeyBodySchema = z.object({
@@ -60,6 +61,8 @@ export interface VaultRoutesConfig {
   authorize?: SelfServiceAuthorizer;
   /** The passphrase policy when one is set (first unlock, change): minimum length and breached check, as for login passwords. */
   passwordPolicy?: PasswordPolicy;
+  /** The web app's origins: cross-site state-changing requests are refused (see `crossSiteGuard`); as on the auth routes. */
+  webOrigins?: readonly string[];
   /** Unlocks (and failed ones), passphrase changes, unlock methods added or removed: for an audit trail. */
   onAudit?: AuditHandler;
 }
@@ -237,6 +240,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
 
   return async function vaultRoutes(app: FastifyInstance) {
     app.setErrorHandler(routeErrorHandler);
+    if (config.webOrigins) app.addHook("onRequest", crossSiteGuard(config.webOrigins));
     logError = (error) => app.log.error({ err: error }, "vault-service: onAudit failed");
 
     app.get("/status", async (request) => {
