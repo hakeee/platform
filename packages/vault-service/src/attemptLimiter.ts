@@ -122,15 +122,18 @@ export function createDbAttemptLimiter(
     },
     fail(key) {
       const at = now();
-      // Opportunistic prune: long-dead buckets (and their strike memory) go.
-      db.delete(authAttemptBucket)
-        .where(
-          and(
-            lt(authAttemptBucket.resetAt, new Date(at - STRIKE_MEMORY_MS)),
-            or(isNull(authAttemptBucket.strikeUntil), lt(authAttemptBucket.strikeUntil, new Date(at))),
-          ),
-        )
-        .run();
+      // Opportunistic prune, sampled: long-dead buckets (and their strike memory) go.
+      // Doing it on every failure turned the prune DELETE into a per-request cost an
+      // attacker could inflate by minting bucket rows (each reset request fails once).
+      if (Math.random() < 1 / 128)
+        db.delete(authAttemptBucket)
+          .where(
+            and(
+              lt(authAttemptBucket.resetAt, new Date(at - STRIKE_MEMORY_MS)),
+              or(isNull(authAttemptBucket.strikeUntil), lt(authAttemptBucket.strikeUntil, new Date(at))),
+            ),
+          )
+          .run();
       let row = rowFor(key);
       if (!row || row.resetAt.getTime() <= at) {
         row = {

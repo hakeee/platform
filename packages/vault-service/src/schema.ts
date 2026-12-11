@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { primaryKey, sqliteTable, integer, text, blob, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, primaryKey, sqliteTable, integer, text, blob, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 /**
  * The one canonical form of an account email: trimmed and lowercased. Every
@@ -46,34 +46,45 @@ export const user = sqliteTable(
   (t) => [uniqueIndex("user_email_lower_unique").on(sql`lower(${t.email})`)],
 );
 
-export const userIdentity = sqliteTable("user_identity", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  userId: integer("user_id")
-    .notNull()
-    .references(() => user.id),
-  provider: text("provider", { enum: ["local", "oidc"] }).notNull(),
-  issuer: text("issuer"),
-  subject: text("subject"),
-  passwordHash: text("password_hash"),
-});
+export const userIdentity = sqliteTable(
+  "user_identity",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => user.id),
+    provider: text("provider", { enum: ["local", "oidc"] }).notNull(),
+    issuer: text("issuer"),
+    subject: text("subject"),
+    passwordHash: text("password_hash"),
+  },
+  (t) => [
+    index("user_identity_user_provider_idx").on(t.userId, t.provider),
+    index("user_identity_provider_issuer_subject_idx").on(t.provider, t.issuer, t.subject),
+  ],
+);
 
-export const vaultUnlockMethod = sqliteTable("vault_unlock_method", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  userId: integer("user_id")
-    .notNull()
-    .references(() => user.id),
-  method: text("method", { enum: ["password", "passkey", "recovery"] }).notNull(),
-  label: blob("label", { mode: "buffer" }), // encrypted
-  wrappedDek: blob("wrapped_dek", { mode: "buffer" }).notNull(),
-  kdfSalt: blob("kdf_salt", { mode: "buffer" }), // password only
-  kdfParams: text("kdf_params"), // password only, JSON string
-  credentialId: text("credential_id"), // passkey only
-  publicKey: blob("public_key", { mode: "buffer" }), // passkey only - needed to verify a later assertion
-  counter: integer("counter"), // passkey only - signature counter, clone detection
-  prfSalt: blob("prf_salt", { mode: "buffer" }), // passkey only
-  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-  lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" }),
-});
+export const vaultUnlockMethod = sqliteTable(
+  "vault_unlock_method",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => user.id),
+    method: text("method", { enum: ["password", "passkey", "recovery"] }).notNull(),
+    label: blob("label", { mode: "buffer" }), // encrypted
+    wrappedDek: blob("wrapped_dek", { mode: "buffer" }).notNull(),
+    kdfSalt: blob("kdf_salt", { mode: "buffer" }), // password only
+    kdfParams: text("kdf_params"), // password only, JSON string
+    credentialId: text("credential_id"), // passkey only
+    publicKey: blob("public_key", { mode: "buffer" }), // passkey only - needed to verify a later assertion
+    counter: integer("counter"), // passkey only - signature counter, clone detection
+    prfSalt: blob("prf_salt", { mode: "buffer" }), // passkey only
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("vault_unlock_method_user_method_idx").on(t.userId, t.method), index("vault_unlock_method_credential_idx").on(t.credentialId)],
+);
 
 /**
  * Second login factors (MFA) for email + password logins, separate from
@@ -81,22 +92,26 @@ export const vaultUnlockMethod = sqliteTable("vault_unlock_method", {
  * here is wrapped with the vault. `secret` (TOTP) is encrypted with the
  * server's MFA key; recovery codes are stored as hashes only.
  */
-export const userMfaFactor = sqliteTable("user_mfa_factor", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  userId: integer("user_id")
-    .notNull()
-    .references(() => user.id),
-  kind: text("kind", { enum: ["totp", "passkey", "recovery"] }).notNull(),
-  label: text("label"),
-  secret: blob("secret", { mode: "buffer" }), // totp only, encrypted
-  lastStep: integer("last_step"), // totp only - the last accepted time step, against replays
-  credentialId: text("credential_id"), // passkey only
-  publicKey: blob("public_key", { mode: "buffer" }), // passkey only
-  counter: integer("counter"), // passkey only
-  codes: text("codes"), // recovery only - JSON array of hashes of the unused codes ("h1:" + HMAC under the MFA key; older rows plain sha256)
-  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-  lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" }),
-});
+export const userMfaFactor = sqliteTable(
+  "user_mfa_factor",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => user.id),
+    kind: text("kind", { enum: ["totp", "passkey", "recovery"] }).notNull(),
+    label: text("label"),
+    secret: blob("secret", { mode: "buffer" }), // totp only, encrypted
+    lastStep: integer("last_step"), // totp only - the last accepted time step, against replays
+    credentialId: text("credential_id"), // passkey only
+    publicKey: blob("public_key", { mode: "buffer" }), // passkey only
+    counter: integer("counter"), // passkey only
+    codes: text("codes"), // recovery only - JSON array of hashes of the unused codes ("h1:" + HMAC under the MFA key; older rows plain sha256)
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("user_mfa_factor_user_idx").on(t.userId), index("user_mfa_factor_credential_idx").on(t.credentialId)],
+);
 
 /**
  * Invites: an account an admin made, waiting for its person. The link's
@@ -104,17 +119,21 @@ export const userMfaFactor = sqliteTable("user_mfa_factor", {
  * login password. OIDC: the link ties the person's IdP login to the
  * account, so no email matching is needed.
  */
-export const userInvite = sqliteTable("user_invite", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  userId: integer("user_id")
-    .notNull()
-    .references(() => user.id),
-  tokenHash: text("token_hash").notNull().unique(),
-  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
-  acceptedAt: integer("accepted_at", { mode: "timestamp_ms" }),
-  revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
-});
+export const userInvite = sqliteTable(
+  "user_invite",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => user.id),
+    tokenHash: text("token_hash").notNull().unique(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    acceptedAt: integer("accepted_at", { mode: "timestamp_ms" }),
+    revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("user_invite_user_idx").on(t.userId)],
+);
 
 /**
  * Sessions ended by logging out. Session cookies are stateless, so without
@@ -129,19 +148,23 @@ export const userInvite = sqliteTable("user_invite", {
  * address it was sent to — nothing about the vault: resetting the login password
  * never touches the vault passphrase or its unlock methods.
  */
-export const userEmailToken = sqliteTable("user_email_token", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  userId: integer("user_id")
-    .notNull()
-    .references(() => user.id),
-  kind: text("kind", { enum: ["reset", "verify", "change-email", "login"] }).notNull(),
-  tokenHash: text("token_hash").notNull().unique(),
-  newEmail: text("new_email"),
-  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
-  usedAt: integer("used_at", { mode: "timestamp_ms" }),
-  revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
-});
+export const userEmailToken = sqliteTable(
+  "user_email_token",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => user.id),
+    kind: text("kind", { enum: ["reset", "verify", "change-email", "login"] }).notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    newEmail: text("new_email"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    usedAt: integer("used_at", { mode: "timestamp_ms" }),
+    revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("user_email_token_user_kind_idx").on(t.userId, t.kind)],
+);
 
 /**
  * Server-side login sessions: one row per completed login. The encrypted session
@@ -149,22 +172,26 @@ export const userEmailToken = sqliteTable("user_email_token", {
  * exists, and is what device lists and per-session revocation read. `session_id`
  * is the id the vault cache keys on (also in the cookie); lookups go by its hash.
  */
-export const userSession = sqliteTable("user_session", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  sessionId: text("session_id").notNull(),
-  sessionIdHash: text("session_id_hash").notNull().unique(),
-  userId: integer("user_id")
-    .notNull()
-    .references(() => user.id),
-  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-  /** When the login completed; the maximum login age runs from here. */
-  authAt: integer("auth_at", { mode: "timestamp_ms" }).notNull(),
-  lastSeenAt: integer("last_seen_at", { mode: "timestamp_ms" }).notNull(),
-  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
-  ip: text("ip"),
-  userAgent: text("user_agent"),
-  revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
-});
+export const userSession = sqliteTable(
+  "user_session",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    sessionId: text("session_id").notNull(),
+    sessionIdHash: text("session_id_hash").notNull().unique(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => user.id),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    /** When the login completed; the maximum login age runs from here. */
+    authAt: integer("auth_at", { mode: "timestamp_ms" }).notNull(),
+    lastSeenAt: integer("last_seen_at", { mode: "timestamp_ms" }).notNull(),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    ip: text("ip"),
+    userAgent: text("user_agent"),
+    revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("user_session_user_idx").on(t.userId, t.revokedAt, t.lastSeenAt), index("user_session_expires_idx").on(t.expiresAt)],
+);
 
 /**
  * API tokens (personal access tokens for people, the only login for service
@@ -172,18 +199,22 @@ export const userSession = sqliteTable("user_session", {
  * at creation. A token authenticates as its user — IAM roles decide what it may
  * do — and carries no vault: token callers reach `vault: false` operations only.
  */
-export const userApiToken = sqliteTable("user_api_token", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  userId: integer("user_id")
-    .notNull()
-    .references(() => user.id),
-  name: text("name").notNull(),
-  tokenHash: text("token_hash").notNull().unique(),
-  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-  lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" }),
-  expiresAt: integer("expires_at", { mode: "timestamp_ms" }),
-  revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
-});
+export const userApiToken = sqliteTable(
+  "user_api_token",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => user.id),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" }),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }),
+    revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("user_api_token_user_idx").on(t.userId)],
+);
 
 /**
  * Failed-attempt counters (`createDbAttemptLimiter`): one row per bucketed key,
@@ -201,10 +232,18 @@ export const authAttemptBucket = sqliteTable(
     strikes: integer("strikes").notNull().default(0),
     strikeUntil: integer("strike_until", { mode: "timestamp_ms" }),
   },
-  (t) => [primaryKey({ columns: [t.bucket, t.key] })],
+  (t) => [
+    primaryKey({ columns: [t.bucket, t.key] }),
+    index("auth_attempt_bucket_reset_idx").on(t.resetAt),
+    index("auth_attempt_bucket_strike_idx").on(t.strikeUntil),
+  ],
 );
 
-export const revokedSession = sqliteTable("revoked_session", {
-  sessionId: text("session_id").primaryKey(),
-  revokedAt: integer("revoked_at", { mode: "timestamp_ms" }).notNull(),
-});
+export const revokedSession = sqliteTable(
+  "revoked_session",
+  {
+    sessionId: text("session_id").primaryKey(),
+    revokedAt: integer("revoked_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("revoked_session_revoked_idx").on(t.revokedAt)],
+);
