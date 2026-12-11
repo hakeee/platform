@@ -884,8 +884,10 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         .update(userIdentity)
         .set({ passwordHash: await hashPassword(newPassword) })
         .where(eq(userIdentity.id, identity.id));
-      // Whoever else is logged in with the old password is out; this session carries on.
+      // Whoever else is logged in with the old password is out; this session carries on. Tokens minted
+      // under the old password die with it — a token is a login, and this login just rotated.
       endOtherSessions(db, session, userId);
+      apiTokens.revokeAll(userId);
       sessionCache?.dropUser(userId, sessionId);
       notify({ userId, kind: "password-changed" });
       audit(request, "password.change", "ok", { userId });
@@ -959,6 +961,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       db.update(user).set({ sessionsValidAfter: new Date() }).where(eq(user.id, found.userId)).run();
       sessionCache?.dropUser(found.userId);
       emailTokens.revokeAll(found.userId);
+      apiTokens.revokeAll(found.userId);
       notify({ userId: found.userId, kind: "password-changed" });
       audit(request, "password.reset", "ok", { userId: found.userId });
       return { status: "changed" };
@@ -1427,9 +1430,32 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       if (config.authorize && !(await config.authorize({ userId, sessionId: typedSession(request).get("id") ?? "" }, "auth:createApiToken"))) {
         return reply.code(403).send({ error: "not allowed: auth:createApiToken" });
       }
-      const { name, expiresDays } = z
-        .object({ name: z.string().trim().min(1).max(80), expiresDays: z.number().int().positive().max(3650).optional() })
+      const { name, expiresDays, password } = z
+        .object({
+          name: z.string().trim().min(1).max(80),
+          expiresDays: z.number().int().positive().max(3650).optional(),
+          // Re-authentication: a bare (possibly stolen) cookie must not mint a lasting credential.
+          // Required whenever the account has a login password; OIDC-only accounts have none to give.
+          password: z.string().max(1024).optional(),
+        })
         .parse(request.body);
+      const [identity] = await db
+        .select()
+        .from(userIdentity)
+        .where(and(eq(userIdentity.userId, userId), eq(userIdentity.provider, "local")));
+      if (identity?.passwordHash) {
+        const wait = reauthFailures.blockedFor(String(userId));
+        if (wait > 0) {
+          audit(request, "api-token.create", "blocked", { userId });
+          return reply.code(429).header("retry-after", wait).send({ error: "too many failed attempts; try again later" });
+        }
+        if (!password || !(await verifyPasswordHash(identity.passwordHash, password))) {
+          reauthFailures.fail(String(userId));
+          audit(request, "api-token.create", "failed", { userId, detail: "wrong password" });
+          return reply.code(401).send({ error: "wrong password" });
+        }
+        reauthFailures.clear(String(userId));
+      }
       const created = apiTokens.create(userId, { name, expiresDays });
       audit(request, "api-token.create", "ok", { userId, detail: name });
       return { id: created.id, token: created.token, expiresAt: created.expiresAt?.toISOString() ?? null };

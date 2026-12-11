@@ -493,6 +493,7 @@ export function ApiTokensCard() {
   const create = useCreateApiToken();
   const revoke = useRevokeApiToken();
   const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
   const [created, setCreated] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<ApiTokenInfo | null>(null);
   if (!status || status.mode === "none" || !status.authenticated || tokens.isError) return null;
@@ -501,7 +502,15 @@ export function ApiTokensCard() {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!name.trim()) return;
-    create.mutate({ name: name.trim() }, { onSuccess: (result) => setCreated(result.token) });
+    create.mutate(
+      { name: name.trim(), ...(password ? { password } : {}) },
+      {
+        onSuccess: (result) => {
+          setCreated(result.token);
+          setPassword("");
+        },
+      },
+    );
   }
 
   return (
@@ -509,7 +518,8 @@ export function ApiTokensCard() {
       <CardHeader>
         <CardTitle>API tokens</CardTitle>
         <CardDescription>
-          For scripts and integrations: a token acts with your permissions, without a vault. Keep it secret — revoke it here if it leaks.
+          For scripts and integrations: a token acts with your permissions, without a vault. Keep it secret — revoke it here if it leaks. Creating one asks for
+          your login password, and changing that password revokes every token.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -534,6 +544,14 @@ export function ApiTokensCard() {
           <PolicyGate action="auth:createApiToken">
             <form onSubmit={submit} className="flex gap-2">
               <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Token name (e.g. laptop script)" aria-label="Token name" />
+              <Input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Login password"
+                aria-label="Login password"
+                autoComplete="current-password"
+              />
               <Button type="submit" disabled={create.isPending || !name.trim()}>
                 {create.isPending ? "Creating…" : "Create token"}
               </Button>

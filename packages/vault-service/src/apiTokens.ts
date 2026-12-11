@@ -24,6 +24,9 @@ const TOKEN_PREFIX = "hake_";
 export function createApiTokenStore(db: BetterSQLite3Database<any>) {
   return {
     create(userId: number, input: { name: string; expiresDays?: number }): { id: number; token: string; expiresAt: Date | null } {
+      if (input.expiresDays !== undefined && (!Number.isInteger(input.expiresDays) || input.expiresDays <= 0)) {
+        throw new Error("expiresDays must be a positive whole number of days");
+      }
       const token = TOKEN_PREFIX + randomBytes(32).toString("base64url");
       const now = new Date();
       const expiresAt = input.expiresDays ? new Date(now.getTime() + input.expiresDays * 86_400_000) : null;
@@ -42,7 +45,7 @@ export function createApiTokenStore(db: BetterSQLite3Database<any>) {
         .where(eq(userApiToken.userId, userId))
         .orderBy(desc(userApiToken.id))
         .all()
-        .filter((row) => !row.revokedAt)
+        .filter((row) => !row.revokedAt && !(row.expiresAt && row.expiresAt.getTime() <= Date.now()))
         .map((row) => ({
           id: row.id,
           name: row.name,

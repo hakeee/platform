@@ -220,8 +220,16 @@ export function useApiTokens(options: { enabled?: boolean } = {}): UseQueryResul
   return useQuery({ queryKey: ["vaultService", "apiTokens"], queryFn: () => client.request("/auth/api-tokens"), enabled: options.enabled ?? true });
 }
 
-/** Creates a token for this account. The secret comes back once — store it now. */
-export function useCreateApiToken(): UseMutationResult<{ id: number; token: string; expiresAt: string | null }, Error, { name: string; expiresDays?: number }> {
+/**
+ * Creates a token for this account. The secret comes back once — store it now.
+ * Accounts with a login password must re-enter it (`password`): a bare cookie
+ * alone can't mint a lasting credential.
+ */
+export function useCreateApiToken(): UseMutationResult<
+  { id: number; token: string; expiresAt: string | null },
+  Error,
+  { name: string; expiresDays?: number; password?: string }
+> {
   const client = useVaultServiceClient();
   const queryClient = useQueryClient();
   return useMutation({

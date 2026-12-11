@@ -31,6 +31,7 @@ export interface AccountStoreOptions {
 export function createAccountStore(db: BetterSQLite3Database<any>, options: AccountStoreOptions = {}) {
   const invites = createInviteStore(db, { days: options.inviteDays });
   const emailTokens = createEmailTokenStore(db);
+  const apiTokens = createApiTokenStore(db);
   const provisioner = options.provisioner;
   /** The person's subject at the provisioning IdP, if they have one there. */
   const idpSubject = (userId: number) =>
@@ -49,6 +50,9 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
       .where(eq(user.id, userId))
       .run();
     createSessionStore(db).revokeAllForUser(userId);
+    // Tokens are logins too: every forced sign-out (disable, password/MFA reset,
+    // revoke everywhere) ends them, so re-enabling can't resurrect a minted token.
+    apiTokens.revokeAll(userId);
     options.sessionCache?.dropUser(userId);
   };
 
@@ -330,7 +334,7 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
     },
 
     /** Creates (or revokes) API tokens server-side, for apps/admin tools managing them. */
-    apiTokens: createApiTokenStore(db),
+    apiTokens,
   };
 }
 

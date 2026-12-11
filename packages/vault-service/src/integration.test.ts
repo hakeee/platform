@@ -2281,7 +2281,10 @@ describe("api tokens", () => {
     await app.ready();
     const b = browser(app);
     await b("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
-    const created = (await b("POST", "/auth/api-tokens", { name: "ci" })).json();
+    // A bare cookie can't mint a lasting credential: the login password is re-asked.
+    expect((await b("POST", "/auth/api-tokens", { name: "ci" })).statusCode).toBe(401);
+    expect((await b("POST", "/auth/api-tokens", { name: "ci", password: "not-the-password" })).statusCode).toBe(401);
+    const created = (await b("POST", "/auth/api-tokens", { name: "ci", password: "correct-password" })).json();
     expect(created.token).toMatch(/^hake_/);
     expect(created.expiresAt).toBeNull();
 
@@ -2299,6 +2302,19 @@ describe("api tokens", () => {
     expect((await b("GET", "/auth/api-tokens")).json().tokens).toHaveLength(0);
     // Not idempotent-looking on purpose: revoking again (or someone else's) is a 404.
     expect((await b("DELETE", `/auth/api-tokens/${created.id}`)).statusCode).toBe(404);
+  });
+
+  it("changing the login password revokes every token minted under the old one", async () => {
+    const { app } = buildTestApp("single");
+    await app.ready();
+    const b = browser(app);
+    await b("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
+    const { token } = (await b("POST", "/auth/api-tokens", { name: "ci", password: "correct-password" })).json();
+    expect((await b("GET", "/token-whoami", undefined, bearer(token))).statusCode).toBe(200);
+
+    expect((await b("POST", "/auth/password", { currentPassword: "correct-password", newPassword: "newpassword1" })).statusCode).toBe(200);
+    expect((await b("GET", "/token-whoami", undefined, bearer(token))).statusCode).toBe(401);
+    expect((await b("GET", "/auth/api-tokens")).json().tokens).toHaveLength(0);
   });
 
   it("service accounts have no password login and act only by token; expired tokens die", async () => {
