@@ -134,7 +134,7 @@ export function PassphraseCard() {
               <Alert variant="destructive">
                 <AlertDescription>
                   {change.error instanceof ApiError && change.error.status === 400
-                    ? "Choose a passphrase of at least 8 characters."
+                    ? `${change.error.message[0]?.toUpperCase() ?? ""}${change.error.message.slice(1)}.`
                     : "Couldn't change it - try again."}
                 </AlertDescription>
               </Alert>
@@ -516,7 +516,11 @@ export function LoginPasswordCard() {
             {change.isError && (
               <Alert variant="destructive">
                 <AlertDescription>
-                  {change.error instanceof ApiError && change.error.status === 401 ? "That's not your current password." : "Couldn't change it - try again."}
+                  {change.error instanceof ApiError && change.error.status === 401
+                    ? "That's not your current password."
+                    : change.error instanceof ApiError && change.error.status === 400
+                      ? `${change.error.message[0]?.toUpperCase() ?? ""}${change.error.message.slice(1)}.`
+                      : "Couldn't change it - try again."}
                 </AlertDescription>
               </Alert>
             )}

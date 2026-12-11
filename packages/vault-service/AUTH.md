@@ -143,11 +143,16 @@ Very — one-way and app-wired, in both directions of travel:
    `myAccess` returns the facts so browser `useCan` agrees with the server. Root
    stays exempt. IP/device conditions remain out — device identity beyond the
    known-device cookie isn't a server-side fact yet.
-5. **Stronger password policy.** Minimum is 8 characters (`src/attemptLimiter.ts`),
-   with no breached-password check, no org-level minimum, and login-hash Argon2
-   params fixed at library defaults with no upgrade-on-login — unlike vault KDF
-   params, which are stored per row. Add a breach list (offline, or HIBP
-   k-anonymity), a configurable minimum, and rehash-on-login.
+5. **Stronger password policy.** — *done (pluggable checker + built-in list, as
+   decided).* `passwordPolicy: { minLength?, breached? }` on the auth routes, vault
+   routes and account store (`src/auth/passwordPolicy.ts`): configurable minimum
+   (default 8), a built-in common-password list, and an app checker (e.g. HIBP
+   k-anonymity) run in addition. Applies wherever a secret is set; refused attempts
+   don't burn invite/reset links. Login hashes now use explicit Argon2id parameters
+   (`PASSWORD_HASH_PARAMS`, matching the vault KDF defaults) and are upgraded at the
+   next successful login when made weaker (`needsRehash`, PHC params compared).
+   Per-org minimums aren't a thing (policy is app-level config, like the rest of
+   auth); an orgs-aware app can still supply a `breached` checker that varies.
 6. **CSRF protection independent of opt-in wiring.** The `SameSite=Lax` session cookie
    (needed for the OIDC return) is only Origin-checked for non-GET requests if the
    app remembers `hardenApp()` (`packages/module-host/src/kit`). Bake the Origin check

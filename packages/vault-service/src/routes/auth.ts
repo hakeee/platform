@@ -9,7 +9,8 @@ import { createAttemptLimiter, ipBucket, MIN_SECRET_LENGTH, type AttemptLimit } 
 import { createDeviceCookies, deriveDeviceKey } from "../auth/device.js";
 import { auditor, securityNotifier, type AuditHandler, type AuthAuditEvent, type SecurityEventHandler } from "../securityEvents.js";
 import { buildAuthorizationRequest, createOidcClient, handleOidcCallback, type OidcConfig } from "../auth/oidc.js";
-import { hashPassword, verifyPasswordHash } from "../auth/password.js";
+import { hashPassword, needsRehash, verifyPasswordHash } from "../auth/password.js";
+import { passwordPolicyProblem, type PasswordPolicy } from "../auth/passwordPolicy.js";
 import { resolveOidcAccount, type OidcLoginError } from "../auth/accountResolution.js";
 import type { AuthMode } from "../auth/mode.js";
 import { user, userIdentity, vaultUnlockMethod } from "../schema.js";
@@ -37,7 +38,8 @@ const claimedName = (claims: Record<string, unknown> | undefined) => {
 };
 
 const loginBodySchema = z.object({ email: z.email(), password: z.string().min(1) });
-const acceptInviteBodySchema = z.object({ password: z.string().min(MIN_SECRET_LENGTH, `choose a password of at least ${MIN_SECRET_LENGTH} characters`) });
+// Length/breach are checked against the app's password policy in the handlers (400 with its message), not here.
+const acceptInviteBodySchema = z.object({ password: z.string().min(1) });
 const passkeyLoginBodySchema = z.object({
   response: z.custom<AuthenticationResponseJSON>((v) => typeof v === "object" && v !== null && typeof (v as { id?: unknown }).id === "string"),
   /** Base64url; only from a vault passkey, and then it unlocks the vault too. */
@@ -51,13 +53,13 @@ const PASSKEY_DISCOVER_KEYS = ["passkeyDiscoverChallenge", "passkeyDiscoverAt"];
 
 const changePasswordBodySchema = z.object({
   currentPassword: z.string().min(1),
-  newPassword: z.string().min(MIN_SECRET_LENGTH, `at least ${MIN_SECRET_LENGTH} characters`),
+  newPassword: z.string().min(1),
 });
 const resetRequestBodySchema = z.object({ email: z.email() });
 const tokenBodySchema = z.object({ token: z.string().min(1) });
 const resetConfirmBodySchema = z.object({
   token: z.string().min(1),
-  password: z.string().min(MIN_SECRET_LENGTH, `choose a password of at least ${MIN_SECRET_LENGTH} characters`),
+  password: z.string().min(1),
 });
 const emailChangeRequestBodySchema = z.object({
   newEmail: z.email(),
@@ -193,6 +195,13 @@ export interface AuthRoutesConfig {
     verifyMinutes?: number;
     changeMinutes?: number;
   };
+  /**
+   * The password policy for passwords set through these routes (signup, invite
+   * accept, change, reset): minimum length (default 8) and a breached-password
+   * checker on top of the built-in common-password list. Existing shorter
+   * passwords still log in; the policy applies when one is set.
+   */
+  passwordPolicy?: PasswordPolicy;
 }
 
 /** The default `oidcRequireMfa` check: the IdP says the login used more than one factor. */
@@ -702,8 +711,9 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
           await burnPasswordCheck(password);
           return failed("no such account");
         }
-        if (password.length < MIN_SECRET_LENGTH) {
-          reply.code(400).send({ error: `choose a password of at least ${MIN_SECRET_LENGTH} characters` });
+        const problem = await passwordPolicyProblem(password, config.passwordPolicy, "password");
+        if (problem) {
+          reply.code(400).send({ error: problem });
           return;
         }
         const passwordHash = await hashPassword(password);
@@ -731,6 +741,13 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         return failed("no password login");
       }
       if (!(await verifyPasswordHash(identity.passwordHash, password))) return failed("wrong password");
+      // A hash made below today's parameters is upgraded now that the password proved itself.
+      if (needsRehash(identity.passwordHash)) {
+        await db
+          .update(userIdentity)
+          .set({ passwordHash: await hashPassword(password) })
+          .where(eq(userIdentity.id, identity.id));
+      }
       // Only this address's (or browser's) count: guessing from elsewhere keeps counting against the account.
       if (device) perDevice.clear(device);
       else perAccountIp.clear(pairKey);
@@ -778,6 +795,11 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         reauthFailures.fail(String(userId));
         audit(request, "password.change", "failed", { userId, detail: "wrong current password" });
         reply.code(401).send({ error: "wrong password" });
+        return;
+      }
+      const problem = await passwordPolicyProblem(newPassword, config.passwordPolicy, "password");
+      if (problem) {
+        reply.code(400).send({ error: problem });
         return;
       }
       await db
@@ -841,6 +863,12 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       const [owner] = await db.select({ disabledAt: user.disabledAt }).from(user).where(eq(user.id, found.userId));
       if (!identity?.passwordHash || !owner || owner.disabledAt) {
         reply.code(404).send({ error: "this link has expired or was already used - ask for a new one" });
+        return;
+      }
+      // Checked before consuming: a refused password leaves the link usable for a better one.
+      const problem = await passwordPolicyProblem(password, config.passwordPolicy, "password");
+      if (problem) {
+        reply.code(400).send({ error: problem });
         return;
       }
       // Used up first, atomically: two requests racing with the same link can't both set a password.
@@ -1009,6 +1037,9 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       const invite = openInvite(request, reply, request.params.token);
       if (!invite) return;
       if (await isDisabled(invite.userId)) return reply.code(403).send({ error: "account disabled" });
+      // Before consuming the invite: a refused password leaves the link usable for a better one.
+      const problem = await passwordPolicyProblem(password, config.passwordPolicy, "password");
+      if (problem) return reply.code(400).send({ error: problem });
       const passwordHash = await hashPassword(password);
       // Used up first, atomically: two requests racing with the same link can't both set a password.
       if (!invites.accept(invite.id)) return reply.code(404).send({ error: "this invite link has expired or was already used - ask for a new one" });

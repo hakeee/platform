@@ -110,7 +110,7 @@ function PasswordAccept({ token, email, onDone }: { token: string; email: string
       : accept.error instanceof ApiError && accept.error.status === 404
         ? "This invite link has expired or was already used. Ask for a new one."
         : accept.error instanceof ApiError && accept.error.status === 400
-          ? "Choose a password of at least 8 characters."
+          ? `${accept.error.message[0]?.toUpperCase() ?? ""}${accept.error.message.slice(1)}.`
           : accept.isError
             ? "Couldn't accept the invite - try again."
             : null;

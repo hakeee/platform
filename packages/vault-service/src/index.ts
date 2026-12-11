@@ -11,6 +11,7 @@ export * from "./crypto/scope.js";
 
 export * from "./auth/mode.js";
 export * from "./auth/password.js";
+export * from "./auth/passwordPolicy.js";
 export * from "./auth/accountResolution.js";
 export * from "./auth/oidc.js";
 export * from "./auth/totp.js";

@@ -1,8 +1,10 @@
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
+import { eq } from "drizzle-orm";
 import secureSession from "@fastify/secure-session";
 import Fastify from "fastify";
 import { randomBytes } from "node:crypto";
+import { hash as argonHash } from "@node-rs/argon2";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mock only the WebAuthn-ceremony half of the crypto module, and the
@@ -273,7 +275,7 @@ describe("mode: single - logout", () => {
   it("drops the vault, so a copy of the old cookie can't use it", async () => {
     const { app } = buildTestApp("single");
     await app.ready();
-    const loginRes = await app.inject({ method: "POST", url: "/auth/login", payload: { email: "me@example.com", password: "password1" } });
+    const loginRes = await app.inject({ method: "POST", url: "/auth/login", payload: { email: "me@example.com", password: "correct-password" } });
     const cookie = loginRes.cookies.find((c: { name: string }) => c.name === "session")!;
     const unlockRes = await app.inject({
       method: "POST",
@@ -290,7 +292,7 @@ describe("mode: single - logout", () => {
     expect(statusRes.statusCode).toBe(401);
     expect((await app.inject({ method: "GET", url: "/whoami", cookies: { [oldCookie.name]: oldCookie.value } })).statusCode).toBe(401);
     // Logging in again works as usual.
-    const again = (await app.inject({ method: "POST", url: "/auth/login", payload: { email: "me@example.com", password: "password1" } })).cookies.find(
+    const again = (await app.inject({ method: "POST", url: "/auth/login", payload: { email: "me@example.com", password: "correct-password" } })).cookies.find(
       (c: { name: string }) => c.name === "session",
     )!;
     expect((await app.inject({ method: "GET", url: "/whoami", cookies: { [again.name]: again.value } })).statusCode).toBe(200);
@@ -305,7 +307,7 @@ describe("mode: single - guessing and weak secrets", () => {
     const { app } = buildTestApp("single");
     await app.ready();
     expect((await login(app, "me@example.com", "pw")).statusCode).toBe(400);
-    const cookie = (await login(app, "me@example.com", "password1")).cookies.find((c: { name: string }) => c.name === "session")!;
+    const cookie = (await login(app, "me@example.com", "correct-password")).cookies.find((c: { name: string }) => c.name === "session")!;
     const unlock = (password: string) => app.inject({ method: "POST", url: "/vault/unlock", cookies: { [cookie.name]: cookie.value }, payload: { password } });
     expect((await unlock("pass")).statusCode).toBe(400);
     expect((await unlock("passphrase")).statusCode).toBe(200);
@@ -314,9 +316,9 @@ describe("mode: single - guessing and weak secrets", () => {
   it("blocks an account after too many wrong passwords, and the right one stays blocked until it clears", async () => {
     const { app } = buildTestApp("single");
     await app.ready();
-    await login(app, "me@example.com", "password1");
+    await login(app, "me@example.com", "correct-password");
     for (let i = 0; i < 10; i++) expect((await login(app, "me@example.com", "wrong-guess")).statusCode).toBe(401);
-    const blocked = await login(app, "me@example.com", "password1");
+    const blocked = await login(app, "me@example.com", "correct-password");
     expect(blocked.statusCode).toBe(429);
     expect(Number(blocked.headers["retry-after"])).toBeGreaterThan(0);
   });
@@ -324,7 +326,7 @@ describe("mode: single - guessing and weak secrets", () => {
   it("blocks vault unlocks after too many wrong passphrases", async () => {
     const { app } = buildTestApp("single");
     await app.ready();
-    const cookie = (await login(app, "me@example.com", "password1")).cookies.find((c: { name: string }) => c.name === "session")!;
+    const cookie = (await login(app, "me@example.com", "correct-password")).cookies.find((c: { name: string }) => c.name === "session")!;
     const unlock = (password: string) => app.inject({ method: "POST", url: "/vault/unlock", cookies: { [cookie.name]: cookie.value }, payload: { password } });
     expect((await unlock("passphrase")).statusCode).toBe(200);
     for (let i = 0; i < 10; i++) expect((await unlock("wrong-guess")).statusCode).toBe(401);
@@ -334,7 +336,7 @@ describe("mode: single - guessing and weak secrets", () => {
   it("answers bad input with a 400, not a 500", async () => {
     const { app } = buildTestApp("single");
     await app.ready();
-    const res = await app.inject({ method: "POST", url: "/auth/login", payload: { email: "not-an-email", password: "password1" } });
+    const res = await app.inject({ method: "POST", url: "/auth/login", payload: { email: "not-an-email", password: "correct-password" } });
     expect(res.statusCode).toBe(400);
   });
 
@@ -343,10 +345,10 @@ describe("mode: single - guessing and weak secrets", () => {
     await app.ready();
     const from = (remoteAddress: string, password: string) =>
       app.inject({ method: "POST", url: "/auth/login", remoteAddress, payload: { email: "me@example.com", password } });
-    expect((await from("10.0.0.1", "password1")).statusCode).toBe(200);
+    expect((await from("10.0.0.1", "correct-password")).statusCode).toBe(200);
     for (let i = 0; i < 10; i++) expect((await from("10.0.0.66", "wrong-guess")).statusCode).toBe(401);
-    expect((await from("10.0.0.66", "password1")).statusCode).toBe(429);
-    expect((await from("10.0.0.1", "password1")).statusCode).toBe(200);
+    expect((await from("10.0.0.66", "correct-password")).statusCode).toBe(429);
+    expect((await from("10.0.0.1", "correct-password")).statusCode).toBe(200);
   });
 
   it("blocks an account guessed at from many addresses, everywhere, and a success elsewhere doesn't reset it", async () => {
@@ -354,18 +356,18 @@ describe("mode: single - guessing and weak secrets", () => {
     await app.ready();
     const from = (remoteAddress: string, password: string) =>
       app.inject({ method: "POST", url: "/auth/login", remoteAddress, payload: { email: "me@example.com", password } });
-    expect((await from("10.0.0.1", "password1")).statusCode).toBe(200);
+    expect((await from("10.0.0.1", "correct-password")).statusCode).toBe(200);
     for (let i = 0; i < 4; i++) expect((await from(`10.0.1.${i}`, "wrong-guess")).statusCode).toBe(401);
-    expect((await from("10.0.0.1", "password1")).statusCode).toBe(200);
+    expect((await from("10.0.0.1", "correct-password")).statusCode).toBe(200);
     expect((await from("10.0.2.1", "wrong-guess")).statusCode).toBe(401);
-    expect((await from("10.0.0.1", "password1")).statusCode).toBe(429);
+    expect((await from("10.0.0.1", "correct-password")).statusCode).toBe(429);
   });
 
   it("checks a password even for unknown accounts, so timing doesn't tell them apart", async () => {
     const { app } = buildTestApp("single", { signup: "closed" });
     await app.ready();
     const login = (email: string) => app.inject({ method: "POST", url: "/auth/login", payload: { email, password: "wrong-guess" } });
-    await app.inject({ method: "POST", url: "/auth/login", payload: { email: "me@example.com", password: "password1" } });
+    await app.inject({ method: "POST", url: "/auth/login", payload: { email: "me@example.com", password: "correct-password" } });
     await login("nobody@example.com"); // warms the dummy hash
     const time = async (email: string) => {
       const start = performance.now();
@@ -385,7 +387,7 @@ describe("mode: single - guessing and weak secrets", () => {
       },
     });
     await app.ready();
-    const res = await app.inject({ method: "POST", url: "/auth/login", payload: { email: "me@example.com", password: "password1" } });
+    const res = await app.inject({ method: "POST", url: "/auth/login", payload: { email: "me@example.com", password: "correct-password" } });
     expect(res.statusCode).toBe(500);
     expect(res.json()).toEqual({ error: "internal error" });
   });
@@ -395,7 +397,7 @@ describe("bootstrapEmail - only the owner creates the first account", () => {
   it("single mode: other emails can't create it, the owner's can (any case)", async () => {
     const { app } = buildTestApp("single", { signup: "closed", bootstrapEmail: "Owner@Example.com" });
     await app.ready();
-    const login = (email: string) => app.inject({ method: "POST", url: "/auth/login", payload: { email, password: "password1" } });
+    const login = (email: string) => app.inject({ method: "POST", url: "/auth/login", payload: { email, password: "correct-password" } });
     expect((await login("stranger@example.com")).statusCode).toBe(401);
     expect((await login("owner@example.com")).statusCode).toBe(200);
     expect((await login("stranger@example.com")).statusCode).toBe(401);
@@ -467,7 +469,7 @@ describe("mode: single - caller without the vault", () => {
     await app.ready();
     expect((await app.inject({ method: "GET", url: "/whoami" })).statusCode).toBe(401);
 
-    const loginRes = await app.inject({ method: "POST", url: "/auth/login", payload: { email: "me@example.com", password: "password1" } });
+    const loginRes = await app.inject({ method: "POST", url: "/auth/login", payload: { email: "me@example.com", password: "correct-password" } });
     let cookie = loginRes.cookies.find((c: { name: string }) => c.name === "session")!;
     const whoRes = await app.inject({ method: "GET", url: "/whoami", cookies: { [cookie.name]: cookie.value } });
     expect(whoRes.statusCode).toBe(200);
@@ -490,7 +492,7 @@ describe("mode: single - caller without the vault", () => {
   it("starts a new session id on login, so an unlocked vault doesn't carry over", async () => {
     const { app } = buildTestApp("single");
     await app.ready();
-    const loginRes = await app.inject({ method: "POST", url: "/auth/login", payload: { email: "a@example.com", password: "password1" } });
+    const loginRes = await app.inject({ method: "POST", url: "/auth/login", payload: { email: "a@example.com", password: "correct-password" } });
     let cookie = loginRes.cookies.find((c: { name: string }) => c.name === "session")!;
     const unlockRes = await app.inject({
       method: "POST",
@@ -505,7 +507,7 @@ describe("mode: single - caller without the vault", () => {
       method: "POST",
       url: "/auth/login",
       cookies: { [cookie.name]: cookie.value },
-      payload: { email: "b@example.com", password: "password1" },
+      payload: { email: "b@example.com", password: "correct-password" },
     });
     cookie = secondRes.cookies.find((c: { name: string }) => c.name === "session") ?? cookie;
     expect((await app.inject({ method: "GET", url: "/secret", cookies: { [cookie.name]: cookie.value } })).statusCode).toBe(423);
@@ -513,7 +515,7 @@ describe("mode: single - caller without the vault", () => {
 });
 
 describe("mode: single - closed signup, onLogin, accounts", () => {
-  const login = (app: ReturnType<typeof Fastify>, email: string, password = "password1", cookie?: { name: string; value: string }) =>
+  const login = (app: ReturnType<typeof Fastify>, email: string, password = "correct-password", cookie?: { name: string; value: string }) =>
     app.inject({ method: "POST", url: "/auth/login", payload: { email, password }, cookies: cookie ? { [cookie.name]: cookie.value } : {} });
 
   it("lets only the first account sign up, then only accounts the app created", async () => {
@@ -558,7 +560,7 @@ describe("mode: single - closed signup, onLogin, accounts", () => {
 describe("mode: single - account status and self-service rules", () => {
   const cookieOf = (res: { cookies: { name: string; value: string }[] }, prev?: { name: string; value: string }) =>
     res.cookies.find((c: { name: string }) => c.name === "session") ?? prev!;
-  async function loggedIn(app: ReturnType<typeof Fastify>, email: string, password = "password1") {
+  async function loggedIn(app: ReturnType<typeof Fastify>, email: string, password = "correct-password") {
     let cookie = cookieOf(await app.inject({ method: "POST", url: "/auth/login", payload: { email, password } }));
     cookie = cookieOf(
       await app.inject({ method: "POST", url: "/vault/unlock", cookies: { [cookie.name]: cookie.value }, payload: { password: "passphrase" } }),
@@ -584,14 +586,16 @@ describe("mode: single - account status and self-service rules", () => {
     expect(ended.statusCode).toBe(401);
     expect(ended.json()).toEqual({ error: "session ended" });
     expect((await get(app, "/auth/status", cookie)).json()).toMatchObject({ authenticated: false });
-    const refused = await app.inject({ method: "POST", url: "/auth/login", payload: { email: "member@example.com", password: "password1" } });
+    const refused = await app.inject({ method: "POST", url: "/auth/login", payload: { email: "member@example.com", password: "correct-password" } });
     expect(refused.statusCode).toBe(403);
     expect(refused.json()).toEqual({ error: "account disabled" });
     // A wrong password still gets the generic answer, so disabled accounts don't stand out.
     expect((await app.inject({ method: "POST", url: "/auth/login", payload: { email: "member@example.com", password: "x" } })).statusCode).toBe(401);
 
     await accounts.enable(memberId);
-    expect((await app.inject({ method: "POST", url: "/auth/login", payload: { email: "member@example.com", password: "password1" } })).statusCode).toBe(200);
+    expect((await app.inject({ method: "POST", url: "/auth/login", payload: { email: "member@example.com", password: "correct-password" } })).statusCode).toBe(
+      200,
+    );
   });
 
   it("logs someone out everywhere, and resets their login password", async () => {
@@ -610,7 +614,7 @@ describe("mode: single - account status and self-service rules", () => {
     expect(await accounts.resetPassword(1, "temporary-pass")).toEqual({ ok: true });
     // A reset password ends the sessions from before it.
     expect((await get(app, "/vault/status", fresh)).statusCode).toBe(401);
-    expect((await app.inject({ method: "POST", url: "/auth/login", payload: { email: "me@example.com", password: "password1" } })).statusCode).toBe(401);
+    expect((await app.inject({ method: "POST", url: "/auth/login", payload: { email: "me@example.com", password: "correct-password" } })).statusCode).toBe(401);
     expect((await app.inject({ method: "POST", url: "/auth/login", payload: { email: "me@example.com", password: "temporary-pass" } })).statusCode).toBe(200);
     expect(await accounts.resetPassword(999, "x")).toEqual({ error: "no-local-login" });
   });
@@ -626,7 +630,7 @@ describe("mode: single - account status and self-service rules", () => {
     const recovery = await send("POST", "/vault/methods/recovery", { recoveryKey: "Ab3x-K9fZ-Qp7w-Tz1m-Lk5j-Nc8h-Rv2d-Xg4y" });
     expect(recovery.statusCode).toBe(403);
     expect(recovery.json()).toEqual({ error: "not allowed: vault:setRecoveryKey" });
-    expect((await send("POST", "/auth/password", { currentPassword: "password1", newPassword: "longenough" })).statusCode).toBe(403);
+    expect((await send("POST", "/auth/password", { currentPassword: "correct-password", newPassword: "longenough" })).statusCode).toBe(403);
     expect((await send("PUT", "/vault/methods/password", { newPassword: "another-pass" })).statusCode).toBe(200);
     expect(seen).toEqual(["vault:setRecoveryKey", "auth:changePassword", "vault:changePassphrase"]);
   });
@@ -642,7 +646,7 @@ describe("mode: single - passkey ownership", () => {
 
   /** Logs in, unlocks, registers one passkey; returns the logged-in cookie. */
   async function userWithPasskey(email: string, credentialId: string) {
-    const loginRes = await app.inject({ method: "POST", url: "/auth/login", payload: { email, password: "password1" } });
+    const loginRes = await app.inject({ method: "POST", url: "/auth/login", payload: { email, password: "correct-password" } });
     let cookie = loginRes.cookies.find((c: { name: string }) => c.name === "session")!;
     const unlockRes = await app.inject({
       method: "POST",
@@ -973,7 +977,7 @@ describe("mode: single - two-step login (MFA)", () => {
     await app.ready();
     const b = browser(app);
 
-    expect((await b("POST", "/auth/login", { email: "me@example.com", password: "password1" })).json()).toEqual({ status: "mfa_setup_required" });
+    expect((await b("POST", "/auth/login", { email: "me@example.com", password: "correct-password" })).json()).toEqual({ status: "mfa_setup_required" });
     expect((await b("GET", "/auth/status")).json()).toEqual({ mode: "single", authenticated: false, mfa: "setup" });
     // Half logged in is nobody to the rest of the app.
     expect((await b("GET", "/whoami")).statusCode).toBe(401);
@@ -990,7 +994,7 @@ describe("mode: single - two-step login (MFA)", () => {
     expect(events.map((e) => e.created)).toEqual([true]);
 
     const next = browser(app);
-    expect((await next("POST", "/auth/login", { email: "me@example.com", password: "password1" })).json()).toEqual({
+    expect((await next("POST", "/auth/login", { email: "me@example.com", password: "correct-password" })).json()).toEqual({
       status: "mfa_required",
       factors: ["totp"],
     });
@@ -1009,13 +1013,13 @@ describe("mode: single - two-step login (MFA)", () => {
     );
     await app.ready();
     const b = browser(app);
-    await b("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await b("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     const { secret } = (await b("POST", "/auth/mfa/totp/setup")).json();
     const { recoveryCodes } = (await b("POST", "/auth/mfa/totp/confirm", { code: codeFor(secret) })).json();
 
     const login = async (code: string) => {
       const c = browser(app);
-      await c("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+      await c("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
       return c("POST", "/auth/mfa/verify/recovery", { code });
     };
     const first = await login(recoveryCodes[0].toUpperCase().replace("-", " "));
@@ -1030,17 +1034,17 @@ describe("mode: single - two-step login (MFA)", () => {
     );
     await app.ready();
     const b = browser(app);
-    await b("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await b("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     const { secret } = (await b("POST", "/auth/mfa/totp/setup")).json();
     await b("POST", "/auth/mfa/totp/confirm", { code: codeFor(secret) });
 
     const c = browser(app);
-    await c("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await c("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     for (let i = 0; i < 10; i++) expect((await c("POST", "/auth/mfa/verify/totp", { code: "000000" })).statusCode).toBe(401);
     expect((await c("POST", "/auth/mfa/verify/totp", { code: codeFor(secret, 1) })).statusCode).toBe(429);
 
     const d = browser(app);
-    await d("POST", "/auth/login", { email: "me@example.com", password: "password1" }, "10.0.0.9");
+    await d("POST", "/auth/login", { email: "me@example.com", password: "correct-password" }, "10.0.0.9");
     const now = Date.now();
     vi.spyOn(Date, "now").mockReturnValue(now + 11 * 60_000);
     try {
@@ -1058,7 +1062,7 @@ describe("mode: single - two-step login (MFA)", () => {
     );
     await app.ready();
     const b = browser(app);
-    await b("POST", "/auth/login", { email: "first@example.com", password: "password1" });
+    await b("POST", "/auth/login", { email: "first@example.com", password: "correct-password" });
     await createAccountStore(db).create({ email: "second@example.com", password: "password2", displayName: "Second" });
     expect((await b("GET", "/whoami")).json().userId).toBe(1);
     expect((await b("POST", "/auth/login", { email: "second@example.com", password: "password2" })).json().status).toBe("mfa_setup_required");
@@ -1072,12 +1076,12 @@ describe("mode: single - two-step login (MFA)", () => {
     );
     await app.ready();
     const b = browser(app);
-    expect((await b("POST", "/auth/login", { email: "me@example.com", password: "password1" })).json()).toEqual({ status: "logged_in" });
+    expect((await b("POST", "/auth/login", { email: "me@example.com", password: "correct-password" })).json()).toEqual({ status: "logged_in" });
 
     const { secret } = (await b("POST", "/auth/mfa/totp/setup")).json();
     expect((await b("POST", "/auth/mfa/totp/confirm", { code: codeFor(secret) })).statusCode).toBe(401); // no password
     expect((await b("POST", "/auth/mfa/totp/confirm", { code: codeFor(secret), password: "wrong-pass" })).statusCode).toBe(401);
-    const added = await b("POST", "/auth/mfa/totp/confirm", { code: codeFor(secret), password: "password1" });
+    const added = await b("POST", "/auth/mfa/totp/confirm", { code: codeFor(secret), password: "correct-password" });
     expect(added.json().status).toBe("added");
     expect(added.json().recoveryCodes).toHaveLength(10);
     expect((await createAccountStore(db).list())[0]!.mfa).toBe(true);
@@ -1085,10 +1089,10 @@ describe("mode: single - two-step login (MFA)", () => {
     const status = (await b("GET", "/auth/mfa")).json();
     expect(status.stage).toBe("full");
     const totp = status.factors.find((f: { kind: string }) => f.kind === "totp");
-    expect((await b("POST", "/auth/mfa/remove", { id: totp.id, password: "password1" })).json()).toEqual({ status: "removed" });
+    expect((await b("POST", "/auth/mfa/remove", { id: totp.id, password: "correct-password" })).json()).toEqual({ status: "removed" });
     // The recovery codes went with the last authenticator.
     expect((await b("GET", "/auth/mfa")).json().factors).toEqual([]);
-    expect((await browser(app)("POST", "/auth/login", { email: "me@example.com", password: "password1" })).json()).toEqual({ status: "logged_in" });
+    expect((await browser(app)("POST", "/auth/login", { email: "me@example.com", password: "correct-password" })).json()).toEqual({ status: "logged_in" });
   });
 
   it("required: the last factor can't be removed; an admin reset clears them and ends sessions", async () => {
@@ -1098,15 +1102,17 @@ describe("mode: single - two-step login (MFA)", () => {
     );
     await app.ready();
     const b = browser(app);
-    await b("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await b("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     const { secret } = (await b("POST", "/auth/mfa/totp/setup")).json();
     await b("POST", "/auth/mfa/totp/confirm", { code: codeFor(secret) });
     const totp = (await b("GET", "/auth/mfa")).json().factors.find((f: { kind: string }) => f.kind === "totp");
-    expect((await b("POST", "/auth/mfa/remove", { id: totp.id, password: "password1" })).statusCode).toBe(409);
+    expect((await b("POST", "/auth/mfa/remove", { id: totp.id, password: "correct-password" })).statusCode).toBe(409);
 
     await createAccountStore(db).resetMfa(1);
     expect((await b("GET", "/whoami")).statusCode).toBe(401);
-    expect((await browser(app)("POST", "/auth/login", { email: "me@example.com", password: "password1" })).json()).toEqual({ status: "mfa_setup_required" });
+    expect((await browser(app)("POST", "/auth/login", { email: "me@example.com", password: "correct-password" })).json()).toEqual({
+      status: "mfa_setup_required",
+    });
   });
 
   it("sets up a login passkey mid-login and logs in with it", async () => {
@@ -1116,14 +1122,14 @@ describe("mode: single - two-step login (MFA)", () => {
     );
     await app.ready();
     const b = browser(app);
-    await b("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await b("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     expect((await b("POST", "/auth/mfa/passkey/options")).json().options.challenge).toBeTruthy();
     vi.mocked(verifyPasskeyRegistration).mockResolvedValueOnce({ credentialId: "cred-1", publicKey: Buffer.from("pk"), counter: 0 });
     const registered = await b("POST", "/auth/mfa/passkey", { response: { id: "cred-1" }, label: "YubiKey" });
     expect(registered.json().status).toBe("logged_in");
 
     const c = browser(app);
-    expect((await c("POST", "/auth/login", { email: "me@example.com", password: "password1" })).json()).toEqual({
+    expect((await c("POST", "/auth/login", { email: "me@example.com", password: "correct-password" })).json()).toEqual({
       status: "mfa_required",
       factors: ["passkey"],
     });
@@ -1140,12 +1146,12 @@ describe("mode: single - two-step login (MFA)", () => {
     );
     await app.ready();
     const b = browser(app);
-    await b("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await b("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     const { secret } = (await b("POST", "/auth/mfa/totp/setup")).json();
     await b("POST", "/auth/mfa/totp/confirm", { code: codeFor(secret) });
 
     const c = browser(app);
-    await c("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await c("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     const accounts = createAccountStore(db);
     await accounts.disable(1);
     expect((await c("POST", "/auth/mfa/verify/totp", { code: codeFor(secret, 1) })).statusCode).toBe(401);
@@ -1187,12 +1193,12 @@ describe("invites and OIDC hardening", () => {
   it("single mode: the link shows who it's for, sets the password once, then works like a normal login", async () => {
     const { app, db } = buildTestApp("single", { signup: "closed" });
     await app.ready();
-    await browser(app)("POST", "/auth/login", { email: "owner@example.com", password: "password1" });
+    await browser(app)("POST", "/auth/login", { email: "owner@example.com", password: "correct-password" });
     const accounts = createAccountStore(db);
     const invited = await accounts.invite({ email: "jana@example.com", displayName: "Jana" });
     if (!("token" in invited)) throw new Error("no invite");
     // Invited but no password yet: logging in does nothing.
-    expect((await browser(app)("POST", "/auth/login", { email: "jana@example.com", password: "password1" })).statusCode).toBe(401);
+    expect((await browser(app)("POST", "/auth/login", { email: "jana@example.com", password: "correct-password" })).statusCode).toBe(401);
 
     const b = browser(app);
     expect((await b("GET", `/auth/invites/${invited.token}`)).json()).toMatchObject({ mode: "single", email: "jana@example.com", displayName: "Jana" });
@@ -1328,8 +1334,8 @@ describe("invites and OIDC hardening", () => {
   it("oidc: linking by email can be switched off, kept from some accounts, and never doubles up an IdP login", async () => {
     const { app, db } = buildTestApp("oidc", { linkByEmail: (userId) => userId !== 1 });
     await app.ready();
-    await createAccountStore(db).create({ email: "root@example.com", password: "password1", displayName: "Root" });
-    await createAccountStore(db).create({ email: "jana@example.com", password: "password1", displayName: "Jana" });
+    await createAccountStore(db).create({ email: "root@example.com", password: "correct-password", displayName: "Root" });
+    await createAccountStore(db).create({ email: "jana@example.com", password: "correct-password", displayName: "Jana" });
     const login = async (subject: string, email: string) => {
       const b = browser(app);
       await b("GET", "/auth/oidc/login");
@@ -1413,12 +1419,12 @@ describe("hardening from the 2026-11 audit", () => {
     const { app } = buildTestApp("single");
     await app.ready();
     const mine = browser(app);
-    await mine("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await mine("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     const thief = browser(app);
     thief.jar.set("session", mine.jar.get("session")!);
     for (let i = 0; i < 10; i++)
       expect((await thief("POST", "/auth/password", { currentPassword: `guess-${i}`, newPassword: "newpassword1" })).statusCode).toBe(401);
-    expect((await thief("POST", "/auth/password", { currentPassword: "password1", newPassword: "newpassword1" })).statusCode).toBe(429);
+    expect((await thief("POST", "/auth/password", { currentPassword: "correct-password", newPassword: "newpassword1" })).statusCode).toBe(429);
   });
 
   it("changing the password ends the other logins and their vaults, keeps this one, and tells the app", async () => {
@@ -1426,15 +1432,15 @@ describe("hardening from the 2026-11 audit", () => {
     const { app, sessionCache } = buildTestApp("single", { onSecurityEvent: (e) => void events.push(e) });
     await app.ready();
     const mine = browser(app);
-    await mine("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await mine("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     await mine("POST", "/vault/unlock", { password: "passphrase" });
     const copy = mine.jar.get("session")!;
     const other = browser(app);
-    await other("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await other("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     await other("POST", "/vault/unlock", { password: "passphrase" });
     await new Promise((r) => setTimeout(r, 5));
 
-    expect((await mine("POST", "/auth/password", { currentPassword: "password1", newPassword: "newpassword1" })).statusCode).toBe(200);
+    expect((await mine("POST", "/auth/password", { currentPassword: "correct-password", newPassword: "newpassword1" })).statusCode).toBe(200);
     expect((await mine("GET", "/secret")).statusCode).toBe(200);
     expect((await other("GET", "/whoami")).statusCode).toBe(401);
     expect(sessionCache.unlockedSessions()).toHaveLength(1);
@@ -1448,14 +1454,14 @@ describe("hardening from the 2026-11 audit", () => {
     const { app, db, sessionCache } = buildTestApp("single");
     await app.ready();
     const b = browser(app);
-    await b("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await b("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     const copy = b.jar.get("session")!;
     await createAccountStore(db, { sessionCache }).disable(1);
     const res = await app.inject({
       method: "POST",
       url: "/auth/password",
       cookies: { session: copy },
-      payload: { currentPassword: "password1", newPassword: "newpassword1" },
+      payload: { currentPassword: "correct-password", newPassword: "newpassword1" },
     });
     expect(res.statusCode).toBe(401);
   });
@@ -1464,7 +1470,7 @@ describe("hardening from the 2026-11 audit", () => {
     const { app } = buildTestApp("single", { loginLimits: { perAccount: 5 } });
     await app.ready();
     const owner = browser(app, "10.0.0.1");
-    expect((await owner("POST", "/auth/login", { email: "me@example.com", password: "password1" })).statusCode).toBe(200);
+    expect((await owner("POST", "/auth/login", { email: "me@example.com", password: "correct-password" })).statusCode).toBe(200);
     expect(owner.jar.has("known_device")).toBe(true);
     await owner("POST", "/auth/logout");
 
@@ -1472,12 +1478,12 @@ describe("hardening from the 2026-11 audit", () => {
       await app.inject({ method: "POST", url: "/auth/login", remoteAddress: `10.0.1.${i}`, payload: { email: "me@example.com", password: "wrong-guess" } });
     // Strangers (and a new browser of the owner's) are locked out...
     const stranger = browser(app, "10.0.0.1");
-    expect((await stranger("POST", "/auth/login", { email: "me@example.com", password: "password1" })).statusCode).toBe(429);
+    expect((await stranger("POST", "/auth/login", { email: "me@example.com", password: "correct-password" })).statusCode).toBe(429);
     // ...the owner's known browser isn't.
-    expect((await owner("POST", "/auth/login", { email: "me@example.com", password: "password1" })).statusCode).toBe(200);
+    expect((await owner("POST", "/auth/login", { email: "me@example.com", password: "correct-password" })).statusCode).toBe(200);
 
     // The cookie only counts for its own account, and only as signed.
-    await app.inject({ method: "POST", url: "/auth/login", payload: { email: "other@example.com", password: "password1" } });
+    await app.inject({ method: "POST", url: "/auth/login", payload: { email: "other@example.com", password: "correct-password" } });
     const device = owner.jar.get("known_device")!;
     const forged = device.replace(/^1\./, "2.");
     for (const value of [device, forged]) {
@@ -1486,7 +1492,7 @@ describe("hardening from the 2026-11 audit", () => {
         url: "/auth/login",
         remoteAddress: "10.0.9.9",
         cookies: { known_device: value },
-        payload: { email: "other@example.com", password: "password1" },
+        payload: { email: "other@example.com", password: "correct-password" },
       });
       expect(res.statusCode).toBe(200);
     }
@@ -1495,24 +1501,24 @@ describe("hardening from the 2026-11 audit", () => {
       url: "/auth/login",
       remoteAddress: "10.0.0.1",
       cookies: { known_device: `${device.slice(0, -2)}xx` },
-      payload: { email: "me@example.com", password: "password1" },
+      payload: { email: "me@example.com", password: "correct-password" },
     });
     expect(tampered.statusCode).toBe(429);
 
     // A known browser has its own small budget for wrong passwords.
     for (let i = 0; i < 10; i++) expect((await owner("POST", "/auth/login", { email: "me@example.com", password: "typo" })).statusCode).toBe(401);
-    expect((await owner("POST", "/auth/login", { email: "me@example.com", password: "password1" })).statusCode).toBe(429);
+    expect((await owner("POST", "/auth/login", { email: "me@example.com", password: "correct-password" })).statusCode).toBe(429);
   });
 
   it("counts IPv6 addresses by their /64", async () => {
     const { app } = buildTestApp("single");
     await app.ready();
-    await app.inject({ method: "POST", url: "/auth/login", payload: { email: "me@example.com", password: "password1" } });
+    await app.inject({ method: "POST", url: "/auth/login", payload: { email: "me@example.com", password: "correct-password" } });
     const from = (remoteAddress: string, password: string) =>
       app.inject({ method: "POST", url: "/auth/login", remoteAddress, payload: { email: "me@example.com", password } });
     for (let i = 0; i < 10; i++) expect((await from(`2001:db8:1:2::${i + 1}`, "wrong-guess")).statusCode).toBe(401);
-    expect((await from("2001:db8:1:2:ffff::1", "password1")).statusCode).toBe(429);
-    expect((await from("2001:db8:1:3::1", "password1")).statusCode).toBe(200);
+    expect((await from("2001:db8:1:2:ffff::1", "correct-password")).statusCode).toBe(429);
+    expect((await from("2001:db8:1:3::1", "correct-password")).statusCode).toBe(200);
   });
 
   it("second-factor codes: blocks escalate, per browser, and the app hears about blocks and new factors", async () => {
@@ -1523,7 +1529,7 @@ describe("hardening from the 2026-11 audit", () => {
     });
     await app.ready();
     const owner = browser(app);
-    await owner("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await owner("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     const { secret } = (await owner("POST", "/auth/mfa/totp/setup")).json();
     await owner("POST", "/auth/mfa/totp/confirm", { code: codeFor(secret) });
     expect(owner.jar.has("known_device")).toBe(true);
@@ -1535,7 +1541,7 @@ describe("hardening from the 2026-11 audit", () => {
     vi.spyOn(Date, "now").mockImplementation(() => t);
     try {
       const blockFor = async () => {
-        await attacker("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+        await attacker("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
         for (let i = 0; i < 10; i++) await attacker("POST", "/auth/mfa/verify/totp", { code: "000000" });
         return Number((await attacker("POST", "/auth/mfa/verify/totp", { code: "000000" })).headers["retry-after"]);
       };
@@ -1544,7 +1550,7 @@ describe("hardening from the 2026-11 audit", () => {
       expect(await blockFor()).toBe(30 * 60);
 
       // The owner's known browser isn't blocked by the attacker's tries.
-      await owner("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+      await owner("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
       expect((await owner("POST", "/auth/mfa/verify/totp", { code: codeFor(secret, 1) })).json()).toEqual({ status: "logged_in" });
     } finally {
       vi.restoreAllMocks();
@@ -1557,7 +1563,7 @@ describe("hardening from the 2026-11 audit", () => {
     const { app, db } = buildTestApp("single", { mfa: { key: randomBytes(32), issuer: "Test App", webauthn, required: () => true } });
     await app.ready();
     const b = browser(app);
-    await b("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await b("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     const { secret } = (await b("POST", "/auth/mfa/totp/setup")).json();
     const { recoveryCodes } = (await b("POST", "/auth/mfa/totp/confirm", { code: codeFor(secret) })).json();
     const row = db
@@ -1576,7 +1582,7 @@ describe("hardening from the 2026-11 audit", () => {
       .run();
     const use = async (code: string) => {
       const c = browser(app);
-      await c("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+      await c("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
       return (await c("POST", "/auth/mfa/verify/recovery", { code })).statusCode;
     };
     expect(await use(legacy)).toBe(200);
@@ -1594,7 +1600,7 @@ describe("hardening from the 2026-11 audit", () => {
     );
     await app.ready();
     const b = browser(app, "10.1.1.1");
-    await b("POST", "/auth/login", { email: "Me@example.com", password: "password1" });
+    await b("POST", "/auth/login", { email: "Me@example.com", password: "correct-password" });
     const { secret } = (await b("POST", "/auth/mfa/totp/setup")).json();
     await b("POST", "/auth/mfa/totp/confirm", { code: codeFor(secret) });
     await b("POST", "/vault/unlock", { password: "passphrase" });
@@ -1605,7 +1611,7 @@ describe("hardening from the 2026-11 audit", () => {
     await stranger("POST", "/auth/login", { email: "me@example.com", password: "x1" });
     await stranger("POST", "/auth/login", { email: "nobody@example.com", password: "x2" });
     await stranger("POST", "/auth/login", { email: "me@example.com", password: "x3" });
-    await stranger("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await stranger("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     await stranger("POST", "/auth/mfa/verify/totp", { code: "000000" });
 
     expect(events.map((e) => [e.action, e.outcome, e.userId ?? null, e.detail ?? null])).toEqual([
@@ -1629,7 +1635,7 @@ describe("hardening from the 2026-11 audit", () => {
   it("names a new account after the email's local part, never the address; accounts can be renamed", async () => {
     const { app, db } = buildTestApp("single");
     await app.ready();
-    await app.inject({ method: "POST", url: "/auth/login", payload: { email: "jan.novak@example.com", password: "password1" } });
+    await app.inject({ method: "POST", url: "/auth/login", payload: { email: "jan.novak@example.com", password: "correct-password" } });
     const accounts = createAccountStore(db);
     expect((await accounts.list())[0]!.displayName).toBe("jan.novak");
     expect(await accounts.setDisplayName(1, "  Jan Novák ")).toEqual({ ok: true });
@@ -1640,7 +1646,7 @@ describe("hardening from the 2026-11 audit", () => {
   it("an invite link sets a password once even when two requests race, and ends earlier logins", async () => {
     const { app, db, sessionCache } = buildTestApp("single", { signup: "closed" });
     await app.ready();
-    await app.inject({ method: "POST", url: "/auth/login", payload: { email: "owner@example.com", password: "password1" } });
+    await app.inject({ method: "POST", url: "/auth/login", payload: { email: "owner@example.com", password: "correct-password" } });
     const accounts = createAccountStore(db, { sessionCache });
     const created = await accounts.create({ email: "member@example.com", password: "temporary1", displayName: "M" });
     const member = browser(app);
@@ -1676,7 +1682,7 @@ describe("mode: single - one-tap passkey login of a remembered browser", () => {
   /** Logs in with the password, unlocks and adds a vault passkey; returns that browser. */
   async function remembered(app: ReturnType<typeof buildTestApp>["app"], email: string, credentialId: string) {
     const b = browser(app);
-    expect((await b("POST", "/auth/login", { email, password: "password1" })).json()).toEqual({ status: "logged_in" });
+    expect((await b("POST", "/auth/login", { email, password: "correct-password" })).json()).toEqual({ status: "logged_in" });
     expect(b.jar.known_device).toBeTruthy();
     await b("POST", "/vault/unlock", { password: "passphrase" });
     vi.mocked(createPasskeyRegistrationChallenge).mockResolvedValueOnce({ options: { challenge: "reg" } as never, challenge: "reg", prfSalt: "c2FsdA" });
@@ -1789,10 +1795,10 @@ describe("mode: single - one-tap passkey login of a remembered browser", () => {
     const { app } = buildTestApp("single", { passkeyLogin: { webauthn }, mfa: { key: randomBytes(32), issuer: "Test App", webauthn } });
     await app.ready();
     const first = browser(app);
-    await first("POST", "/auth/login", { email: "jana@example.com", password: "password1" });
+    await first("POST", "/auth/login", { email: "jana@example.com", password: "correct-password" });
     await first("POST", "/auth/mfa/passkey/options");
     vi.mocked(verifyPasskeyRegistration).mockResolvedValueOnce({ credentialId: "cred-key", publicKey: Buffer.from("pk"), counter: 3 });
-    expect((await first("POST", "/auth/mfa/passkey", { response: { id: "cred-key" }, password: "password1" })).statusCode).toBe(200);
+    expect((await first("POST", "/auth/mfa/passkey", { response: { id: "cred-key" }, password: "correct-password" })).statusCode).toBe(200);
 
     const b = returning(app, first);
     expect((await b("GET", "/auth/remembered")).json()).toEqual({ remembered: true, name: "jana", passkey: true });
@@ -1877,7 +1883,7 @@ describe("email links: password reset, verification, email change", () => {
     const { app, mails } = mailApp();
     await app.ready();
     const mine = browser(app);
-    await mine("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await mine("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     await mine("POST", "/vault/unlock", { password: "vault-passphrase" });
     const copy = browser(app);
     copy.jar.set("session", mine.jar.get("session")!);
@@ -1899,7 +1905,7 @@ describe("email links: password reset, verification, email change", () => {
     // The copied cookie's login ended everywhere.
     expect((await copy("GET", "/whoami")).statusCode).toBe(401);
     // Old login password out, new one in — and the vault passphrase is untouched.
-    expect((await fresh("POST", "/auth/login", { email: "me@example.com", password: "password1" })).statusCode).toBe(401);
+    expect((await fresh("POST", "/auth/login", { email: "me@example.com", password: "correct-password" })).statusCode).toBe(401);
     expect((await fresh("POST", "/auth/login", { email: "me@example.com", password: "password2" })).statusCode).toBe(200);
     expect((await fresh("POST", "/vault/unlock", { password: "vault-passphrase" })).statusCode).toBe(200);
   });
@@ -1908,7 +1914,7 @@ describe("email links: password reset, verification, email change", () => {
     const { app, mails } = mailApp();
     await app.ready();
     const mine = browser(app);
-    await mine("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await mine("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     expect((await mine("GET", "/auth/status")).json()).toMatchObject({ email: "me@example.com", emailVerified: false });
     const verify = mails.find((m) => m.kind === "verify")!;
     expect(verify.email).toBe("me@example.com");
@@ -1924,12 +1930,14 @@ describe("email links: password reset, verification, email change", () => {
     const { app } = buildTestApp("single", { signup: "closed", emailTokens: { deliver: (mail) => void mails.push(mail) } });
     await app.ready();
     const mine = browser(app);
-    await mine("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await mine("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     const copy = browser(app);
     copy.jar.set("session", mine.jar.get("session")!);
 
     expect((await mine("POST", "/auth/email/change/request", { newEmail: "new@example.com", currentPassword: "wrong" })).statusCode).toBe(401);
-    expect((await mine("POST", "/auth/email/change/request", { newEmail: "new@example.com", currentPassword: "password1" })).json()).toEqual({ status: "ok" });
+    expect((await mine("POST", "/auth/email/change/request", { newEmail: "new@example.com", currentPassword: "correct-password" })).json()).toEqual({
+      status: "ok",
+    });
     const change = mails.find((m) => m.kind === "change-email")!;
     expect(change.email).toBe("new@example.com");
     expect(change.newEmail).toBe("new@example.com");
@@ -1937,8 +1945,8 @@ describe("email links: password reset, verification, email change", () => {
     const fresh = browser(app);
     expect((await fresh("POST", "/auth/email/change/confirm", { token: change.token })).json()).toEqual({ status: "changed" });
     expect((await copy("GET", "/whoami")).statusCode).toBe(401);
-    expect((await fresh("POST", "/auth/login", { email: "me@example.com", password: "password1" })).statusCode).toBe(401);
-    expect((await fresh("POST", "/auth/login", { email: "new@example.com", password: "password1" })).statusCode).toBe(200);
+    expect((await fresh("POST", "/auth/login", { email: "me@example.com", password: "correct-password" })).statusCode).toBe(401);
+    expect((await fresh("POST", "/auth/login", { email: "new@example.com", password: "correct-password" })).statusCode).toBe(200);
     expect((await fresh("GET", "/auth/status")).json()).toMatchObject({ email: "new@example.com", emailVerified: true });
   });
 
@@ -1946,10 +1954,10 @@ describe("email links: password reset, verification, email change", () => {
     const { app } = buildTestApp("single");
     await app.ready();
     const b = browser(app);
-    expect((await b("POST", "/auth/login", { email: "me@example.com", password: "password1" })).statusCode).toBe(200);
+    expect((await b("POST", "/auth/login", { email: "me@example.com", password: "correct-password" })).statusCode).toBe(200);
     expect((await b("POST", "/auth/password-reset/request", { email: "me@example.com" })).statusCode).toBe(404);
     expect((await b("POST", "/auth/email/verification/request")).statusCode).toBe(404);
-    expect((await b("POST", "/auth/email/change/request", { newEmail: "x@example.com", currentPassword: "password1" })).statusCode).toBe(404);
+    expect((await b("POST", "/auth/email/change/request", { newEmail: "x@example.com", currentPassword: "correct-password" })).statusCode).toBe(404);
   });
 });
 
@@ -1968,11 +1976,11 @@ describe("db-backed sessions: list, revoke one, revoke others", () => {
     const { app } = buildTestApp("single");
     await app.ready();
     const a = browser(app);
-    await a("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await a("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     const b = browser(app);
-    await b("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await b("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     const other = browser(app);
-    await other("POST", "/auth/login", { email: "other@example.com", password: "password1" });
+    await other("POST", "/auth/login", { email: "other@example.com", password: "correct-password" });
     const otherSessions = (await other("GET", "/auth/sessions")).json().sessions;
     expect(otherSessions).toHaveLength(1);
 
@@ -1998,9 +2006,9 @@ describe("db-backed sessions: list, revoke one, revoke others", () => {
     const { app } = buildTestApp("single");
     await app.ready();
     const a = browser(app);
-    await a("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await a("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     const b = browser(app);
-    await b("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await b("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     expect((await a("POST", "/auth/sessions/revoke-others")).json()).toEqual({ status: "revoked_others" });
     expect((await b("GET", "/whoami")).statusCode).toBe(401);
     expect((await a("GET", "/whoami")).statusCode).toBe(200);
@@ -2011,13 +2019,68 @@ describe("db-backed sessions: list, revoke one, revoke others", () => {
     const { app } = buildTestApp("single");
     await app.ready();
     const a = browser(app);
-    await a("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await a("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     const copy = browser(app);
     copy.jar.set("session", a.jar.get("session")!);
     await a("POST", "/auth/logout");
     expect((await copy("GET", "/whoami")).statusCode).toBe(401);
     const again = browser(app);
-    await again("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    await again("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
     expect((await again("GET", "/auth/sessions")).json().sessions).toHaveLength(1);
+  });
+});
+
+describe("password policy on the routes", () => {
+  function browser(app: ReturnType<typeof buildTestApp>["app"]) {
+    const jar = new Map<string, string>();
+    const call = async (method: "GET" | "POST", url: string, payload?: unknown) => {
+      const res = await app.inject({ method, url, cookies: Object.fromEntries(jar), ...(payload === undefined ? {} : { payload: payload as object }) });
+      for (const c of res.cookies) c.value ? jar.set(c.name, c.value) : jar.delete(c.name);
+      return res;
+    };
+    return Object.assign(call, { jar });
+  }
+
+  it("refuses a common password at signup without creating the account", async () => {
+    const { app } = buildTestApp("single");
+    await app.ready();
+    const b = browser(app);
+    const refused = await b("POST", "/auth/login", { email: "me@example.com", password: "password123" });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json().error).toMatch(/too commonly used/);
+    // Not created: the same email can still sign up properly.
+    expect((await b("POST", "/auth/login", { email: "me@example.com", password: "correct-password" })).statusCode).toBe(200);
+  });
+
+  it("honours an app minimum length and breached checker", async () => {
+    const { app } = buildTestApp("single", {
+      passwordPolicy: { minLength: 12, breached: (pw: string) => pw === "breached-but-long" },
+    });
+    await app.ready();
+    const b = browser(app);
+    expect((await b("POST", "/auth/login", { email: "a@example.com", password: "correct-pw" })).json()).toMatchObject({
+      error: "choose a password of at least 12 characters",
+    });
+    expect((await b("POST", "/auth/login", { email: "a@example.com", password: "breached-but-long" })).json()).toMatchObject({
+      error: expect.stringMatching(/data breaches/),
+    });
+    expect((await b("POST", "/auth/login", { email: "a@example.com", password: "correct-password" })).statusCode).toBe(200);
+    // Changing to a breached one is refused too (after the current password checks out).
+    const change = await b("POST", "/auth/password", { currentPassword: "correct-password", newPassword: "breached-but-long" });
+    expect(change.statusCode).toBe(400);
+    expect(change.json().error).toMatch(/data breaches/);
+  });
+
+  it("upgrades a weak-parameter hash at login", async () => {
+    const { app, db } = buildTestApp("single");
+    await app.ready();
+    const weak = await argonHash("correct-password", { memoryCost: 1024, timeCost: 1, parallelism: 1 });
+    const [created] = await db.insert(schema.user).values({ displayName: "Old", email: "old@example.com", createdAt: new Date() }).returning();
+    await db.insert(schema.userIdentity).values({ userId: created!.id, provider: "local", passwordHash: weak });
+    const b = browser(app);
+    expect((await b("POST", "/auth/login", { email: "old@example.com", password: "correct-password" })).statusCode).toBe(200);
+    const [identity] = await db.select().from(schema.userIdentity).where(eq(schema.userIdentity.userId, created!.id));
+    expect(identity!.passwordHash).toContain("m=65536");
+    expect(identity!.passwordHash).not.toBe(weak);
   });
 });

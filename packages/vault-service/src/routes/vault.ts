@@ -3,7 +3,8 @@ import { and, eq } from "drizzle-orm";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { createAttemptLimiter, MIN_SECRET_LENGTH } from "../attemptLimiter.js";
+import { createAttemptLimiter } from "../attemptLimiter.js";
+import { passwordPolicyProblem, type PasswordPolicy } from "../auth/passwordPolicy.js";
 import {
   createPasskeyAuthenticationChallenge,
   createPasskeyRegistrationChallenge,
@@ -41,9 +42,7 @@ const authVerifyPasskeyBodySchema = z.object({
   prfOutput: z.string().min(1), // base64url
 });
 const recoveryKeyBodySchema = z.object({ recoveryKey: z.string().min(1) });
-const changePasswordBodySchema = z.object({
-  newPassword: z.string().min(MIN_SECRET_LENGTH, `choose a passphrase of at least ${MIN_SECRET_LENGTH} characters`),
-});
+const changePasswordBodySchema = z.object({ newPassword: z.string().min(1) });
 
 /** The frontend displays the key chunked with dashes for readability - cosmetic only, stripped before decoding. */
 function decodeRecoveryKey(value: string): Buffer {
@@ -59,6 +58,8 @@ export interface VaultRoutesConfig {
   sessionCache: SessionCache;
   /** May refuse self-service actions (passkeys, recovery key, passphrase change) with a 403. Default: allowed. */
   authorize?: SelfServiceAuthorizer;
+  /** The passphrase policy when one is set (first unlock, change): minimum length and breached check, as for login passwords. */
+  passwordPolicy?: PasswordPolicy;
   /** Unlocks (and failed ones), passphrase changes, unlock methods added or removed: for an audit trail. */
   onAudit?: AuditHandler;
 }
@@ -195,8 +196,9 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
       .where(and(eq(vaultUnlockMethod.userId, userId), eq(vaultUnlockMethod.method, "password")));
 
     if (!methodRow) {
-      if (password.length < MIN_SECRET_LENGTH) {
-        reply.code(400).send({ error: `choose a passphrase of at least ${MIN_SECRET_LENGTH} characters` });
+      const problem = await passwordPolicyProblem(password, config.passwordPolicy, "passphrase");
+      if (problem) {
+        reply.code(400).send({ error: problem });
         return undefined;
       }
       return bootstrapFirstVaultForUser(userId, password);
@@ -501,6 +503,11 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
       if (!(await allowed(session, request, reply, "vault:changePassphrase"))) return;
 
       const { newPassword } = changePasswordBodySchema.parse(request.body);
+      const problem = await passwordPolicyProblem(newPassword, config.passwordPolicy, "passphrase");
+      if (problem) {
+        reply.code(400).send({ error: problem });
+        return;
+      }
       const method = await wrapDekForPassword(session.dek, newPassword);
       const updated = await db
         .update(vaultUnlockMethod)

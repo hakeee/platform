@@ -36,11 +36,15 @@ type InviteResult = { token: string; expiresAt: Date } | { error: "not-found" | 
  */
 export interface IamAccounts {
   list(): IamAccount[] | Promise<IamAccount[]>;
-  create?(input: { email: string; password: string; displayName: string }): Promise<{ id: number } | { error: "email-taken" }>;
+  create?(input: {
+    email: string;
+    password: string;
+    displayName: string;
+  }): Promise<{ id: number } | { error: "email-taken" } | { error: "weak-password"; reason: string }>;
   disable?(userId: number): Promise<void>;
   enable?(userId: number): Promise<void>;
   revokeSessions?(userId: number): Promise<void>;
-  resetPassword?(userId: number, password: string): Promise<{ ok: true } | { error: "no-local-login" }>;
+  resetPassword?(userId: number, password: string): Promise<{ ok: true } | { error: "no-local-login" } | { error: "weak-password"; reason: string }>;
   /** An account with no login yet, plus a one-time invite token (vault-service's `accounts.invite`). */
   invite?(input: {
     email: string;
@@ -494,6 +498,7 @@ export function createIam(options: IamOptions) {
             }
             if (!options.accounts.create) throw new OperationError(400, "accounts with a password can't be created here");
             const result = await options.accounts.create({ email: input.email, password: input.password, displayName });
+            if ("error" in result && result.error === "weak-password") throw new OperationError(400, result.reason);
             if ("error" in result) throw new OperationError(409, "an account with that email already exists");
             replaceRoles(result.id, "manual", input.roles);
             return { id: result.id };
@@ -538,6 +543,7 @@ export function createIam(options: IamOptions) {
           resetPassword: async (call, { userId, password }) => {
             assertTarget(call.userId, userId, "reset by someone else");
             const result = await need("resetPassword")(userId, password);
+            if ("error" in result && result.error === "weak-password") throw new OperationError(400, result.reason);
             if ("error" in result) throw new OperationError(400, "this account has no password login (it signs in through the identity provider)");
             return {};
           },

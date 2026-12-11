@@ -211,6 +211,15 @@ login and the rest after unlock:
   OIDC logins. `{ action, outcome, userId?, email?, ip, detail? }`
   (`AuthAuditEvent`); storing them is the app's job. A throwing handler is
   logged and changes nothing.
+- Password policy (`passwordPolicy: { minLength?, breached? }` on
+  `createAuthRoutes`, `createVaultRoutes` and `createAccountStore`): a configurable
+  minimum (default 8) plus a breached-password check — a built-in top list of common
+  passwords, and an app-supplied checker (e.g. HaveIBeenPwned k-anonymity) run in
+  addition to it. It applies whenever a password or passphrase is set (signup,
+  invite accept, changes, resets, first vault unlock); existing shorter ones keep
+  logging in. Login hashes are made with explicit Argon2id parameters
+  (`PASSWORD_HASH_PARAMS`) and upgraded to them at the next successful login when
+  they were made weaker (`needsRehash`).
 - Logins match the email in any case. Accounts made without a name are
   named after the email's local part (`nameFromEmail`), OIDC ones after the
   IdP's `name` claim; `accounts.setDisplayName(userId, name)` renames.

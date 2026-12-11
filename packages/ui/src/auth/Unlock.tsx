@@ -105,7 +105,7 @@ function UnlockForm({ vault, onRecovered }: { vault: VaultInfo; onRecovered?: ()
       : unlock.error instanceof ApiError && unlock.error.status === 429
         ? "Too many failed attempts. Wait a few minutes and try again."
         : unlock.error instanceof ApiError && unlock.error.status === 400
-          ? "Choose a passphrase of at least 8 characters."
+          ? `${unlock.error.message[0]?.toUpperCase() ?? ""}${unlock.error.message.slice(1)}.`
           : unlock.isError
             ? "Couldn't reach the server - try again."
             : passkeyError(passkey.error);

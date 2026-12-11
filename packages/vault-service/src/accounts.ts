@@ -7,6 +7,7 @@ import { createInviteStore, type InviteState } from "./invites.js";
 import { createEmailTokenStore, type EmailTokenKind } from "./emailTokens.js";
 import { userEmailToken, userSession } from "./schema.js";
 import { createSessionStore } from "./sessions.js";
+import { passwordPolicyProblem, type PasswordPolicy } from "./auth/passwordPolicy.js";
 import type { IdentityProvisioner } from "./provisioning/index.js";
 
 /**
@@ -22,6 +23,8 @@ export interface AccountStoreOptions {
   provisioner?: IdentityProvisioner;
   /** How long invite links work. Default 7 days. */
   inviteDays?: number;
+  /** The password policy for `create`/`resetPassword` (minimum length + breached check, as on the auth routes). */
+  passwordPolicy?: PasswordPolicy;
 }
 
 export function createAccountStore(db: BetterSQLite3Database<any>, options: AccountStoreOptions = {}) {
@@ -134,7 +137,15 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
      * person's own recovery key. Accounts without a local login (OIDC) can't.
      * Their sessions end: whoever was logged in with the old password is out.
      */
-    async resetPassword(userId: number, password: string): Promise<{ ok: true } | { error: "no-local-login" }> {
+    async resetPassword(userId: number, password: string): Promise<{ ok: true } | { error: "no-local-login" } | { error: "weak-password"; reason: string }> {
+      // No local login wins over a weak one: there's nothing to set a password on.
+      const [identity] = await db
+        .select({ id: userIdentity.id })
+        .from(userIdentity)
+        .where(and(eq(userIdentity.userId, userId), eq(userIdentity.provider, "local")));
+      if (!identity) return { error: "no-local-login" };
+      const problem = await passwordPolicyProblem(password, options.passwordPolicy, "password");
+      if (problem) return { error: "weak-password", reason: problem };
       const passwordHash = await hashPassword(password);
       const updated = db
         .update(userIdentity)
@@ -273,9 +284,15 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
       return emailTokens.issue(userId, kind, options);
     },
 
-    async create(input: { email: string; password: string; displayName: string }): Promise<{ id: number } | { error: "email-taken" }> {
+    async create(input: {
+      email: string;
+      password: string;
+      displayName: string;
+    }): Promise<{ id: number } | { error: "email-taken" } | { error: "weak-password"; reason: string }> {
       const [existing] = await db.select({ id: user.id }).from(user).where(eq(user.email, input.email));
       if (existing) return { error: "email-taken" };
+      const problem = await passwordPolicyProblem(input.password, options.passwordPolicy, "password");
+      if (problem) return { error: "weak-password", reason: problem };
       const passwordHash = await hashPassword(input.password);
       const [created] = await db.insert(user).values({ email: input.email, displayName: input.displayName, createdAt: new Date() }).returning();
       if (!created) throw new Error("user insert returned no row");

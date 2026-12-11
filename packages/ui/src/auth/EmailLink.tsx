@@ -19,7 +19,7 @@ function linkError(error: Error | null, what: string): string | null {
   if (!error) return null;
   if (error instanceof ApiError && error.status === 404) return "This link has expired or was already used. Ask for a new one.";
   if (error instanceof ApiError && error.status === 429) return "Too many tries. Wait a few minutes.";
-  if (error instanceof ApiError && error.status === 400) return "Choose a password of at least 8 characters.";
+  if (error instanceof ApiError && error.status === 400) return `${error.message[0]?.toUpperCase() ?? ""}${error.message.slice(1)}.`;
   if (error instanceof ApiError && error.status === 409) return "An account with that email already exists.";
   return `Couldn't ${what} - try again.`;
 }
