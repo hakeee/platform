@@ -1812,6 +1812,43 @@ describe("mode: single - one-tap passkey login of a remembered browser", () => {
     const b = returning(app, await remembered(app, "jana@example.com", "cred-jana"));
     expect((await b("GET", "/auth/remembered")).json()).toEqual({ remembered: false });
     expect((await b("POST", "/auth/passkey/options")).statusCode).toBe(404);
+    expect((await b("POST", "/auth/passkey/discoverable/options")).statusCode).toBe(404);
+  });
+
+  it("usernameless: a fresh browser logs in with a discoverable passkey, no account picked beforehand", async () => {
+    const { app } = buildTestApp("single", { passkeyLogin: { webauthn } });
+    await app.ready();
+    await remembered(app, "jana@example.com", "cred-jana");
+
+    const b = browser(app); // no cookies at all: a new device
+    vi.mocked(createPasskeyAuthenticationChallenge).mockResolvedValueOnce({
+      options: { challenge: "disc" } as never,
+      challenge: "disc",
+      prfSaltByCredentialId: {},
+    });
+    expect((await b("POST", "/auth/passkey/discoverable/options")).statusCode).toBe(200);
+    const [, credentials, options] = vi.mocked(createPasskeyAuthenticationChallenge).mock.lastCall!;
+    expect(credentials).toEqual([]);
+    expect(options).toEqual({ userVerification: "required" });
+
+    // One try per challenge: an unknown credential burns it.
+    vi.mocked(verifyPasskeyAuthentication).mockResolvedValueOnce({ newCounter: 0 });
+    expect((await b("POST", "/auth/passkey/discoverable", { response: { id: "cred-other" } })).statusCode).toBe(401);
+    expect((await b("POST", "/auth/passkey/discoverable", { response: { id: "cred-jana" } })).statusCode).toBe(400);
+
+    vi.mocked(createPasskeyAuthenticationChallenge).mockResolvedValueOnce({
+      options: { challenge: "disc" } as never,
+      challenge: "disc",
+      prfSaltByCredentialId: {},
+    });
+    await b("POST", "/auth/passkey/discoverable/options");
+    vi.mocked(verifyPasskeyAuthentication).mockResolvedValueOnce({ newCounter: 0 });
+    expect((await b("POST", "/auth/passkey/discoverable", { response: { id: "cred-jana" } })).json()).toEqual({ status: "logged_in", unlocked: false });
+    expect((await b("GET", "/whoami")).statusCode).toBe(200);
+    // Logged in, vault still locked (no PRF salts were known beforehand).
+    expect((await b("GET", "/secret")).statusCode).toBe(423);
+    // And this browser is now a known device for the account.
+    expect(b.jar.known_device).toBeTruthy();
   });
 });
 

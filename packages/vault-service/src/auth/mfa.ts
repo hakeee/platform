@@ -109,6 +109,17 @@ export function createMfaStore(db: BetterSQLite3Database<any>, key: Buffer) {
       );
     },
 
+    /** One login passkey by credential id, across accounts (discoverable login, where the account isn't known yet). */
+    passkeyByCredentialId(credentialId: string): { userId: number; id: number; credentialId: string; publicKey: Buffer; counter: number } | undefined {
+      const row = db
+        .select()
+        .from(userMfaFactor)
+        .where(and(eq(userMfaFactor.kind, "passkey"), eq(userMfaFactor.credentialId, credentialId)))
+        .get();
+      if (!row?.publicKey || !row.credentialId) return undefined;
+      return { userId: row.userId, id: row.id, credentialId: row.credentialId, publicKey: row.publicKey, counter: row.counter ?? 0 };
+    },
+
     passkeyUsed(id: number, counter: number): void {
       db.update(userMfaFactor).set({ counter, lastUsedAt: now() }).where(eq(userMfaFactor.id, id)).run();
     },

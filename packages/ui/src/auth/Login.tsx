@@ -1,6 +1,7 @@
 import {
   ApiError,
   PasskeyUnsupportedError,
+  useDiscoverablePasskeyLogin,
   useForgetAccount,
   useLogin,
   useOidcLoginUrl,
@@ -189,6 +190,7 @@ function PasswordLogin() {
   const [password, setPassword] = useState("");
   const [forgot, setForgot] = useState(false);
   const login = useLogin();
+  const discoverable = useDiscoverablePasskeyLogin();
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -197,7 +199,7 @@ function PasswordLogin() {
 
   if (forgot) return <ForgotPassword initialEmail={email} onBack={() => setForgot(false)} />;
 
-  const error =
+  const loginError =
     login.error instanceof ApiError && login.error.status === 401
       ? "Wrong email or password."
       : login.error instanceof ApiError && login.error.status === 429
@@ -207,6 +209,7 @@ function PasswordLogin() {
           : login.isError
             ? "Couldn't reach the server - try again."
             : null;
+  const error = loginError ?? passkeyLoginError(discoverable.error);
 
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center p-6">
@@ -221,6 +224,10 @@ function PasswordLogin() {
         )}
         <Button type="submit" disabled={login.isPending || !email || !password}>
           {login.isPending ? "Logging in…" : "Log in"}
+        </Button>
+        <Button type="button" variant="secondary" onClick={() => discoverable.mutate()} disabled={discoverable.isPending}>
+          <KeyRound aria-hidden />
+          {discoverable.isPending ? "Waiting for the passkey…" : "Log in with a passkey instead"}
         </Button>
         <Button type="button" variant="link" className="px-0" onClick={() => setForgot(true)}>
           Forgot your password?

@@ -46,6 +46,8 @@ const passkeyLoginBodySchema = z.object({
 /** A passkey login's challenge stays usable this long. */
 const PASSKEY_LOGIN_MS = 5 * 60_000;
 const PASSKEY_LOGIN_KEYS = ["passkeyLoginChallenge", "passkeyLoginUser", "passkeyLoginAt"];
+/** Discoverable (usernameless) passkey login: the account is known only from the assertion. */
+const PASSKEY_DISCOVER_KEYS = ["passkeyDiscoverChallenge", "passkeyDiscoverAt"];
 
 const changePasswordBodySchema = z.object({
   currentPassword: z.string().min(1),
@@ -221,6 +223,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
   const perAccount = createAttemptLimiter({ max: config.loginLimits?.perAccount ?? 100, windowMs });
   const perIp = createAttemptLimiter({ max: config.loginLimits?.perIp ?? 50, windowMs });
   const perDevice = createAttemptLimiter({ max: config.loginLimits?.perAccountIp ?? 10, windowMs });
+  const discoverableFailures = createAttemptLimiter({ max: 10, windowMs: 15 * 60_000 });
   const devices = createDeviceCookies({
     key: config.deviceCookie?.key ?? (config.mfa ? deriveDeviceKey(config.mfa.key) : randomBytes(32)),
     secure: config.deviceCookie?.secure,
@@ -346,7 +349,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     how: string = provider,
   ) {
     const session = typedSession(request);
-    unsetSessionKeys(session, [...MFA_SESSION_KEYS, ...PASSKEY_LOGIN_KEYS]);
+    unsetSessionKeys(session, [...MFA_SESSION_KEYS, ...PASSKEY_LOGIN_KEYS, ...PASSKEY_DISCOVER_KEYS]);
     startLogin(session, userId);
     const sessionId = session.get("id");
     if (sessionId) sessions.create({ sessionId, userId, ip: request.ip, userAgent: request.headers["user-agent"] ?? null });
@@ -415,6 +418,45 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     return [...vault, ...login];
   }
 
+  /** The owner of a credential, whoever it belongs to (discoverable login). Vault passkeys first, then login passkeys. */
+  async function passkeyOwner(credentialId: string) {
+    const [vaultMethod] = await db
+      .select()
+      .from(vaultUnlockMethod)
+      .where(and(eq(vaultUnlockMethod.credentialId, credentialId), eq(vaultUnlockMethod.method, "passkey")));
+    if (vaultMethod?.credentialId && vaultMethod.publicKey) {
+      return {
+        kind: "vault" as const,
+        userId: vaultMethod.userId,
+        id: vaultMethod.id,
+        credentialId: vaultMethod.credentialId,
+        publicKey: vaultMethod.publicKey,
+        counter: vaultMethod.counter ?? 0,
+        wrappedDek: vaultMethod.wrappedDek,
+      };
+    }
+    const loginPasskey = mfa?.store.passkeyByCredentialId(credentialId);
+    return loginPasskey ? { kind: "login" as const, ...loginPasskey, wrappedDek: null } : undefined;
+  }
+
+  /**
+   * After a passkey login, the same tap unlocks the vault when the passkey can:
+   * a vault passkey whose PRF output unwraps its DEK. A wrong output only leaves
+   * the vault locked — the login stands.
+   */
+  async function tryUnlockVaultPasskey(request: FastifyRequest, userId: number, wrappedDek: Buffer | null, prfOutput: string | undefined): Promise<boolean> {
+    if (!wrappedDek || !prfOutput || !sessionCache) return false;
+    try {
+      const dek = unlockWithPasskey(Buffer.from(prfOutput, "base64url"), wrappedDek);
+      sessionCacheInternals(sessionCache).cacheSession(typedSession(request).get("id")!, userId, dek);
+      audit(request, "vault.unlock", "ok", { userId, detail: "passkey" });
+      return true;
+    } catch {
+      audit(request, "vault.unlock", "failed", { userId, detail: "passkey" });
+      return false;
+    }
+  }
+
   return async function authRoutes(app: FastifyInstance) {
     app.setErrorHandler(routeErrorHandler);
     logError = (error) => app.log.error({ err: error }, "vault-service: onSecurityEvent failed");
@@ -461,7 +503,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     /** "Not you?": this browser stops being remembered (and stops counting as a known device). */
     app.post("/forget", async (request, reply) => {
       devices.clear(request, reply);
-      unsetSessionKeys(typedSession(request), PASSKEY_LOGIN_KEYS);
+      unsetSessionKeys(typedSession(request), [...PASSKEY_LOGIN_KEYS, ...PASSKEY_DISCOVER_KEYS]);
       return { status: "forgotten" };
     });
 
@@ -537,18 +579,76 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       perDevice.clear(found.deviceId);
       await completeLogin(request, reply, userId, false, "local", undefined, "passkey");
 
-      // The same tap unlocks the vault when the passkey can. A wrong PRF output only leaves it locked: the login stands.
-      let unlocked = false;
-      if (passkey.kind === "vault" && passkey.wrappedDek && prfOutput && sessionCache) {
-        try {
-          const dek = unlockWithPasskey(Buffer.from(prfOutput, "base64url"), passkey.wrappedDek);
-          sessionCacheInternals(sessionCache).cacheSession(session.get("id")!, userId, dek);
-          audit(request, "vault.unlock", "ok", { userId, detail: "passkey" });
-          unlocked = true;
-        } catch {
-          audit(request, "vault.unlock", "failed", { userId, detail: "passkey" });
-        }
+      const unlocked = passkey.kind === "vault" ? await tryUnlockVaultPasskey(request, userId, passkey.wrappedDek, prfOutput) : false;
+      return { status: "logged_in", unlocked };
+    });
+
+    /**
+     * Usernameless login: no account is picked beforehand — the authenticator offers
+     * its discoverable passkeys and the assertion's credential id names the account.
+     * No known-device cookie is needed (or consulted), so this works on a new device.
+     * Without knowing the credential beforehand the client can't evaluate PRF salts,
+     * so this logs in without unlocking; the vault passkey unlock follows as usual.
+     */
+    app.post("/passkey/discoverable/options", async (request, reply) => {
+      if (mode !== "single" || !config.passkeyLogin) return reply.code(404).send({ error: "passkey login is not enabled" });
+      const wait = discoverableFailures.blockedFor(ipBucket(request.ip));
+      if (wait > 0) {
+        audit(request, "login.passkey", "blocked", { detail: "discoverable" });
+        return reply.code(429).header("retry-after", wait).send({ error: "too many failed attempts; try again later" });
       }
+      const challenge = await createPasskeyAuthenticationChallenge(config.passkeyLogin.webauthn, [], { userVerification: "required" });
+      const session = typedSession(request);
+      session.set("passkeyDiscoverChallenge", challenge.challenge);
+      session.set("passkeyDiscoverAt", String(Date.now()));
+      return { options: challenge.options };
+    });
+
+    app.post("/passkey/discoverable", async (request, reply) => {
+      if (mode !== "single" || !config.passkeyLogin) return reply.code(404).send({ error: "passkey login is not enabled" });
+      const { response, prfOutput } = passkeyLoginBodySchema.parse(request.body);
+      const session = typedSession(request);
+      const challenge = session.get("passkeyDiscoverChallenge");
+      const fresh = Date.now() - Number(session.get("passkeyDiscoverAt") ?? 0) < PASSKEY_LOGIN_MS;
+      unsetSessionKeys(session, PASSKEY_DISCOVER_KEYS); // one try per challenge
+      if (!challenge || !fresh) return reply.code(400).send({ error: "start the passkey login again" });
+      const wait = discoverableFailures.blockedFor(ipBucket(request.ip));
+      if (wait > 0) {
+        audit(request, "login.passkey", "blocked", { detail: "discoverable" });
+        return reply.code(429).header("retry-after", wait).send({ error: "too many failed attempts; try again later" });
+      }
+      const failed = (why: string, userId?: number) => {
+        discoverableFailures.fail(ipBucket(request.ip));
+        audit(request, "login.passkey", "failed", { ...(userId !== undefined ? { userId } : {}), detail: why });
+        return reply.code(401).send({ error: "passkey login failed" });
+      };
+
+      const owner = await passkeyOwner(response.id);
+      if (!owner) return failed("unknown passkey (discoverable)");
+      let newCounter: number;
+      try {
+        ({ newCounter } = await verifyPasskeyAuthentication(config.passkeyLogin.webauthn, response, challenge, {
+          id: owner.credentialId,
+          publicKey: new Uint8Array(owner.publicKey),
+          counter: owner.counter,
+        }));
+      } catch {
+        return failed("verification failed (discoverable)", owner.userId);
+      }
+      // A counter that didn't go up means a cloned authenticator, except 0 -> 0 (synced passkeys don't count).
+      if (!(newCounter > owner.counter || (newCounter === 0 && owner.counter === 0))) return failed("counter did not increase (discoverable)", owner.userId);
+      if (await isDisabled(owner.userId)) {
+        audit(request, "login.passkey", "refused", { userId: owner.userId, detail: "account disabled" });
+        return reply.code(403).send({ error: "account disabled" });
+      }
+
+      if (owner.kind === "vault") {
+        await db.update(vaultUnlockMethod).set({ counter: newCounter, lastUsedAt: new Date() }).where(eq(vaultUnlockMethod.id, owner.id));
+      } else mfa!.store.passkeyUsed(owner.id, newCounter);
+      discoverableFailures.clear(ipBucket(request.ip));
+      await completeLogin(request, reply, owner.userId, false, "local", undefined, "passkey-discoverable");
+
+      const unlocked = owner.kind === "vault" ? await tryUnlockVaultPasskey(request, owner.userId, owner.wrappedDek, prfOutput) : false;
       return { status: "logged_in", unlocked };
     });
 

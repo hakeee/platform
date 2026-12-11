@@ -1,6 +1,11 @@
 import { useMutation, useQuery, useQueryClient, type UseMutationResult, type UseQueryResult } from "@tanstack/react-query";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/browser";
-import { loginWithPasskey, registerPasskey as browserRegisterPasskey, unlockWithPasskey as browserUnlockWithPasskey } from "./browser/passkey.js";
+import {
+  loginWithDiscoverablePasskey,
+  loginWithPasskey,
+  registerPasskey as browserRegisterPasskey,
+  unlockWithPasskey as browserUnlockWithPasskey,
+} from "./browser/passkey.js";
 import { registerLoginPasskey, verifyLoginPasskey } from "./browser/loginPasskey.js";
 import { useVaultServiceClient } from "./VaultServiceProvider.js";
 import type {
@@ -66,6 +71,16 @@ export function usePasskeyLogin(): UseMutationResult<PasskeyLoginResult, Error, 
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => loginWithPasskey(client),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: vaultServiceQueryKey }),
+  });
+}
+
+/** Usernameless passkey login: the authenticator picks the account (works on a new device, no password typed). Logs in without unlocking the vault. */
+export function useDiscoverablePasskeyLogin(): UseMutationResult<PasskeyLoginResult, Error, void> {
+  const client = useVaultServiceClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => loginWithDiscoverablePasskey(client),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: vaultServiceQueryKey }),
   });
 }

@@ -90,10 +90,15 @@ mail delivery for invites/security events, and the WebAuthn RP config.
    (`useSessions`/`useRevokeSession`/`useRevokeOtherSessions`) and a Sessions card
    on `@hakeee/ui`'s Security page. The known-device cookie still can't be revoked
    server-side — "Not you?" clears it per browser.
-3. **Usernameless passkey login.** Passkey login only works for the account the
-   known-device cookie names; on a new device a password comes first. Discoverable
-   credentials (empty `allowCredentials`) would give passkey-first login and
-   conditional (autofill) mediation.
+3. **Usernameless passkey login.** — *done.* `POST /auth/passkey/discoverable[/options]`
+   (`passkeyLogin` config): no account is picked and no known-device cookie is
+   consulted; the assertion's credential id is resolved across vault and login
+   passkeys (`passkeyOwner`), user verification is required, failures are limited
+   per IP, and completing the login issues a known-device cookie like any other.
+   Because the credential isn't known beforehand no PRF salts can be evaluated, so
+   this logs in without unlocking (the usual unlock step follows). Hook
+   `useDiscoverablePasskeyLogin` + the login page's "Log in with a passkey instead"
+   button. Conditional (autofill) mediation isn't triggered automatically.
 4. **Step-up / fresh auth expressible in policy.** Conditions can only test
    `${user.id}`/`${org.id}` equality — no "MFA enrolled", "authenticated <15 min
    ago", IP or device conditions, and no operators beyond equality. Sensitive

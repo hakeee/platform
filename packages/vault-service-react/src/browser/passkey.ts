@@ -176,3 +176,22 @@ export async function loginWithPasskey(client: VaultServiceClient): Promise<Pass
     body: JSON.stringify({ response, ...(prfResult ? { prfOutput: bufferToBase64URLString(prfResult) } : {}) }),
   });
 }
+
+/**
+ * Usernameless login: no account is picked beforehand and no known-device cookie
+ * is needed — the authenticator offers its discoverable passkeys and the server
+ * learns the account from the assertion. The credential isn't known in advance,
+ * so no PRF salts can be evaluated: this logs in without unlocking (a vault
+ * passkey's unlock follows with the usual unlock step). Needs `passkeyLogin`.
+ */
+export async function loginWithDiscoverablePasskey(client: VaultServiceClient): Promise<PasskeyLoginResult> {
+  assertSecureContext();
+
+  const { options } = await client.request<{ options: PasskeyAuthOptions["options"] }>("/auth/passkey/discoverable/options", { method: "POST" });
+  const response = await startAuthentication({ optionsJSON: options });
+
+  return client.request<PasskeyLoginResult>("/auth/passkey/discoverable", {
+    method: "POST",
+    body: JSON.stringify({ response }),
+  });
+}
