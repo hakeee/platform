@@ -613,6 +613,7 @@ export function createAiServer(options: AiOptions) {
               enabled: s.enabled,
               allowCloud: s.allowCloud,
               provider: s.enabled ? assistant.providerFor({ allowCloud: s.allowCloud }) : null,
+              cloudAvailable: options.providers.some((p) => p.kind === "cloud"),
               tasks: Object.entries(options.tasks).map(([key, t]) => ({ key, label: t.label, enabled: !s.disabledTasks.includes(key) })),
               knowledge: allowed(call, sources).length > 0,
               context: allowed(call, contextSources).length > 0,
@@ -785,6 +786,7 @@ export function createAiServer(options: AiOptions) {
             await manager(call);
             const orgId = orgOf(call);
             const before = settingsOf(orgId);
+            if (allowCloud && !options.providers.some((p) => p.kind === "cloud")) throw new OperationError(400, "there is no cloud model to allow");
             if (allowCloud && !before.allowCloud && !consentText?.trim())
               throw new OperationError(400, "allowing a cloud model needs the consent text that was agreed to");
             // Consent is recorded when it's given, and cleared when it's withdrawn.

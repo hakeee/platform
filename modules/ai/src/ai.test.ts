@@ -47,6 +47,9 @@ describe("ai module", () => {
   it("can be switched off per org", async () => {
     const { ai, as } = setup();
     await expect(ai.commands.saveSettings(as(2, 1), { enabled: false, allowCloud: false })).rejects.toThrow(/ai:manage/);
+    // Only local models here: there's no cloud to allow.
+    expect((await ai.queries.status(as(2, 1), {})).cloudAvailable).toBe(false);
+    await expect(ai.commands.saveSettings(as(1, 1), { enabled: true, allowCloud: true, consentText: "ok" })).rejects.toThrow(/no cloud model/);
     await ai.commands.saveSettings(as(1, 1), { enabled: false, allowCloud: false });
     await expect(ai.commands.draft(as(2, 1), { task: "lessonNote", language: "en" })).rejects.toThrow(/switched off/);
     expect((await ai.commands.draft(as(2, 2), { task: "lessonNote", language: "en" })).kind).toBe("local");

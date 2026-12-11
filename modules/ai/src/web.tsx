@@ -199,18 +199,21 @@ function Settings() {
         <Checkbox aria-label={t("enabled")} checked={current.enabled} onCheckedChange={(v) => setDraft({ ...current, enabled: v === true })} />
         {t("enabled")}
       </label>
-      <div className="space-y-1">
-        <label className="flex items-center gap-2 text-sm">
-          <Checkbox
-            aria-label={t("allowCloud")}
-            checked={current.allowCloud}
-            disabled={!current.enabled}
-            onCheckedChange={(v) => setDraft({ ...current, allowCloud: v === true })}
-          />
-          {t("allowCloud")}
-        </label>
-        <p className="pl-6 text-xs text-muted-foreground">{t("allowCloud.hint")}</p>
-      </div>
+      {/* Only models on the organization's own server: nothing to allow. */}
+      {(status.data?.cloudAvailable || settings.data.allowCloud) && (
+        <div className="space-y-1">
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox
+              aria-label={t("allowCloud")}
+              checked={current.allowCloud}
+              disabled={!current.enabled}
+              onCheckedChange={(v) => setDraft({ ...current, allowCloud: v === true })}
+            />
+            {t("allowCloud")}
+          </label>
+          <p className="pl-6 text-xs text-muted-foreground">{t("allowCloud.hint")}</p>
+        </div>
+      )}
       {asking && (
         <div className="space-y-2 rounded-lg border p-4 text-sm" role="group" aria-label={t("consentTitle")}>
           <p className="font-medium">{t("consentTitle")}</p>

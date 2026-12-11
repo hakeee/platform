@@ -621,6 +621,9 @@
               }
             ]
           },
+          "cloudAvailable": {
+            "type": "boolean"
+          },
           "tasks": {
             "type": "array",
             "items": {
@@ -695,6 +698,7 @@
           "enabled",
           "allowCloud",
           "provider",
+          "cloudAvailable",
           "tasks",
           "knowledge",
           "context",

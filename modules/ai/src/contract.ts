@@ -245,6 +245,8 @@ export const aiContract = defineContract({
         allowCloud: z.boolean(),
         /** The model a draft would use now, or null (AI off or no provider allowed). */
         provider: z.object({ id: z.string(), kind: z.enum(["local", "cloud"]), model: z.string() }).nullable(),
+        /** Whether the app has a cloud model at all (without one, there's nothing to allow). */
+        cloudAvailable: z.boolean(),
         tasks: z.array(z.object({ key: z.string(), label: z.string(), enabled: z.boolean() })),
         /** Whether there's a knowledge base to draw on (an enabled source). */
         knowledge: z.boolean(),
