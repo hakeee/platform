@@ -316,7 +316,12 @@ For `single` mode. Pass `mfa` to `createAuthRoutes`:
 - `key`: 32 bytes (`openssl rand -hex 32`), encrypts TOTP secrets and
   keys the recovery code hashes (HMAC, `h1:` prefix; codes stored as plain
   sha256 before this keep working until replaced). Losing it means
-  everyone sets up their authenticator again.
+  everyone sets up their authenticator again. Rotating it: set the new key
+  as `key` and the old one in `previousKeys` — TOTP secrets re-encrypt under
+  the new key at their next successful verification, recovery codes made
+  under the old key keep working until spent or replaced, then drop the old
+  key from the list. (The known-device cookie key derives from `key`, so
+  rotation also forgets remembered browsers.)
 - Factors (table `user_mfa_factor`, not the vault, because login comes
   before unlock): **authenticator apps** (TOTP, RFC 6238; each code works
   once), **login passkeys** (WebAuthn without PRF, so password managers

@@ -21,6 +21,13 @@ export interface MfaConfig {
    * Losing it means everyone sets up their authenticator again.
    */
   key: Buffer;
+  /**
+   * Key rotation: previous MFA keys, still accepted for decrypting TOTP
+   * secrets (re-encrypted under `key` at their next successful verification)
+   * and verifying recovery codes made under them. Drop a key from this list
+   * once its secrets/codes have all rotated or been replaced.
+   */
+  previousKeys?: readonly Buffer[];
   /** The name authenticator apps show next to the account. */
   issuer: string;
   /** For login passkeys (no PRF needed, unlike vault passkeys). Usually the same as the vault routes'. */
@@ -106,7 +113,7 @@ export interface MfaRoutesDeps {
  */
 export function createMfaRoutes(deps: MfaRoutesDeps) {
   const { db, config, devices, reauthFailures, notify, audit } = deps;
-  const store: MfaStore = createMfaStore(db, config.key);
+  const store: MfaStore = createMfaStore(db, config.key, config.previousKeys ?? []);
   // Escalating: 10 tries per 15 minutes would still add up to a fair chance at a 6-digit code over months.
   const failures = createDbAttemptLimiter(db, "mfa-codes", {
     max: config.maxFailures ?? 10,

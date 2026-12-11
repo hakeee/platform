@@ -226,10 +226,15 @@ Very — one-way and app-wired, in both directions of travel:
     created }` (device cookie + session history), so apps can demand a factor
     from unseen devices, exempt grace periods, or key off anything else they
     know about the user. It only adds requirements — enrollees are always asked.
-13. **Secret rotation stories.** TOTP secrets sit under one static MFA key (rotating
-    means re-enrolling everyone) — consider key versioning like the recovery-code
-    `h1:` prefix, and migrate the still-accepted plain-sha256 legacy recovery hashes
-    on next use (`src/auth/mfa.ts`).
+13. **Secret rotation stories.** — *done as key overlap with re-encryption on use.*
+    `createMfaStore(db, key, previousKeys)` / `mfa: { key, previousKeys }`: new
+    TOTP secrets encrypt under `key`; verification tries the current key then
+    each previous one, and a secret verified under an old key is re-encrypted
+    under the current one right there. Recovery codes (HMAC `h1:`) verify under
+    any listed key; codes are single-use, so rotation completes as they're spent
+    or replaced, after which the old key leaves `previousKeys`. Legacy plain
+    sha256 hashes keep working until spent/replaced — a spent code needs no
+    migration, and unused ones can't be rehashed without their plaintext.
 14. **Passwordless email-link login for users** (the portal pattern generalised; it
     still lands on a locked vault), **social login** (falls out of item 8), and the
     **app-as-IdP** option if third-party integrations ever matter.

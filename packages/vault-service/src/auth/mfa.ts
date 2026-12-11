@@ -43,10 +43,29 @@ const legacyRecoveryHash = (code: string) => createHash("sha256").update(normali
  * The second factors of email + password logins. `key` (32 bytes) encrypts
  * TOTP secrets and keys the recovery code hashes, so a copy of the database
  * alone doesn't give anyone working codes.
+ *
+ * Rotating that key: pass the new key as `key` and the old one(s) as
+ * `previousKeys`. Existing secrets still decrypt (and are re-encrypted under
+ * the new key at their next successful verification), and recovery codes made
+ * under an old key keep working until spent or replaced — then drop the old
+ * key from `previousKeys`. New writes always use `key`.
  */
-export function createMfaStore(db: BetterSQLite3Database<any>, key: Buffer) {
+export function createMfaStore(db: BetterSQLite3Database<any>, key: Buffer, previousKeys: readonly Buffer[] = []) {
   if (key.length !== 32) throw new Error("MFA key must be 32 bytes (openssl rand -hex 32)");
+  for (const k of previousKeys) if (k.length !== 32) throw new Error("previous MFA keys must be 32 bytes (openssl rand -hex 32)");
+  const allKeys = [key, ...previousKeys];
   const hashRecoveryCode = (code: string) => RECOVERY_HMAC + createHmac("sha256", key).update(normalizeRecoveryCode(code)).digest("hex");
+  /** Decrypts a TOTP secret under the current key, or a previous one (rotation): `rotated` says it used an old key. */
+  const decryptSecret = (blob: Buffer): { secret: string; rotated: boolean } | undefined => {
+    for (const [i, k] of allKeys.entries()) {
+      try {
+        return { secret: decryptField(k, blob).toString("utf8"), rotated: i > 0 };
+      } catch {
+        // not this key's ciphertext
+      }
+    }
+    return undefined;
+  };
   const sameHash = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
   const rows = (userId: number) => db.select().from(userMfaFactor).where(eq(userMfaFactor.userId, userId)).orderBy(asc(userMfaFactor.id)).all();
   const now = () => new Date();
@@ -86,10 +105,15 @@ export function createMfaStore(db: BetterSQLite3Database<any>, key: Buffer) {
     verifyTotp(userId: number, code: string): boolean {
       for (const r of rows(userId)) {
         if (r.kind !== "totp" || !r.secret) continue;
-        const secret = base32Decode(decryptField(key, r.secret).toString("utf8"));
-        const step = verifyTotp(secret, code, Date.now(), r.lastStep);
+        const decrypted = decryptSecret(r.secret);
+        if (!decrypted) continue;
+        const step = verifyTotp(base32Decode(decrypted.secret), code, Date.now(), r.lastStep);
         if (step === null) continue;
-        db.update(userMfaFactor).set({ lastStep: step, lastUsedAt: now() }).where(eq(userMfaFactor.id, r.id)).run();
+        // Successful verification under an old key re-encrypts the secret under the current one.
+        db.update(userMfaFactor)
+          .set({ lastStep: step, lastUsedAt: now(), ...(decrypted.rotated ? { secret: encryptField(key, Buffer.from(decrypted.secret, "utf8")) } : {}) })
+          .where(eq(userMfaFactor.id, r.id))
+          .run();
         return true;
       }
       return false;
@@ -138,14 +162,20 @@ export function createMfaStore(db: BetterSQLite3Database<any>, key: Buffer) {
       return codes;
     },
 
-    /** Uses up a recovery code: true if it was one of the unused ones. */
+    /**
+     * Uses up a recovery code: true if it was one of the unused ones. Codes made
+     * under the current key, a previous (rotating) key, or — legacy rows from
+     * before HMAC hashes — plain sha256 all work; a used code is spent either
+     * way, so no migration is owed for it. Unused legacy codes stay legacy
+     * until they're spent or the set is replaced.
+     */
     useRecoveryCode(userId: number, code: string): boolean {
-      const typed = hashRecoveryCode(code);
+      const typed = allKeys.map((k) => RECOVERY_HMAC + createHmac("sha256", k).update(normalizeRecoveryCode(code)).digest("hex"));
       const legacy = legacyRecoveryHash(code);
       for (const r of rows(userId)) {
         if (r.kind !== "recovery") continue;
         const hashes = JSON.parse(r.codes ?? "[]") as string[];
-        const index = hashes.findIndex((h) => sameHash(h, h.startsWith(RECOVERY_HMAC) ? typed : legacy));
+        const index = hashes.findIndex((h) => (h.startsWith(RECOVERY_HMAC) ? typed.some((t) => sameHash(h, t)) : sameHash(h, legacy)));
         if (index === -1) continue;
         hashes.splice(index, 1);
         db.update(userMfaFactor)
