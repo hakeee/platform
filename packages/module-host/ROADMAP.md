@@ -54,3 +54,6 @@ boundaries, entity links). First consumer: Ebba's people module.
   what package `exports` already block.
 - **Publish** under `@hakeee/*`. This drops the linked-repo caveats in
   DESIGN.md.
+- **Auth roadmap** (vault-service's `AUTH.md`): step-up/fresh-auth policy conditions,
+  time-bound role assignments, API tokens/service principals, and multi-IdP OIDC
+  lifecycle are IAM-side items planned there, in priority order.

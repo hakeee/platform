@@ -101,6 +101,16 @@ designing against a requirement that doesn't exist yet.
 - Publish to npm or GitHub Packages under `@hakeee/*` instead of
   consuming this via `link:` from a sibling checkout.
 
+## Auth: review and roadmap (not started)
+
+`AUTH.md` is the 2026-12-11 review of the whole auth model (identity here, IAM in
+module-host, orgs/portal modules) and the plan to address its gaps eventually, in
+priority order: password reset / email verification / email change, a session and
+device registry, usernameless passkey login, policy-expressible step-up auth,
+password policy, baked-in CSRF checks, then API tokens, multi-IdP/OIDC lifecycle,
+single-process stores, time-bound access and richer security notifications — plus
+the trade-offs deliberately kept (no SMS OTP, no admin path into a vault).
+
 ## Open questions carried over from Ebba
 
 - Argon2id parameters (`DEFAULT_PASSWORD_KDF_PARAMS` in `kek.ts`) are a

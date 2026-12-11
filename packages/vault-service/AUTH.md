@@ -1,0 +1,172 @@
+# Auth model: review and roadmap
+
+Reviewed 2026-12-11. The verdict: the core model is strong — login, second factor and
+vault unlock as three separate gates is the right shape, and the crypto (Argon2id,
+AES-256-GCM, HKDF scopes) is not where the gaps are. The gaps are lifecycle (password
+reset, email proof, session visibility), enterprise breadth (identities, tokens,
+step-up) and the single-process assumption in several in-memory stores.
+
+**Plan:** address everything below eventually, in the priority order given. The
+"P2" and "kept absent" sections record deliberate decisions and trade-offs, not
+oversights. When an item lands, move it to `ROADMAP.md`'s history and trim it here.
+
+## What the model is today
+
+Identity lives in `@hakeee/vault-service`; authorization in module-host's built-in IAM
+(`packages/module-host/src/iam`); orgs and the client portal are modules
+(`modules/orgs`, `modules/portal`). The app supplies the session-cookie plugin, the
+mail delivery for invites/security events, and the WebAuthn RP config.
+
+- **Modes:** `none` (implicit dev user), `single` (email + password), `oidc` (one
+  IdP) — `src/auth/mode.ts`.
+- **Local accounts:** Argon2id hashes, open vs. closed signup with a bootstrap-email
+  first-owner rule, a dummy-hash check so unknown emails cost the same time,
+  case-insensitive email login. Brute-force limits per account/IP (IPv6 per /64)/known
+  device, with escalating blocks shared between password-change and MFA routes. A
+  signed 180-day `known_device` cookie isolates lockouts per browser and enables
+  passkey login. Admin-created accounts get one-time invite links (sha256-stored, 7
+  days, atomic accept); disable/enable, session revocation, password reset and GDPR
+  erasure (which destroys wrapped keys) are on the account store (`src/accounts.ts`).
+- **OIDC:** authorization-code + PKCE + state/nonce. The app's `isAuthorizedClaims`
+  runs on *every* login, so revoking a role at the IdP locks the person out at next
+  login. Resolution order: known identity → invite → verified-email link
+  (`linkByEmail`) → create, refusing duplicates (`src/auth/accountResolution.ts`).
+  `oidcRequireMfa` checks `amr` for `"mfa"`. Zitadel provisioning (`createUser`,
+  `sendInvite`, `setRoles`, `removeUser`) sits behind the generic
+  `IdentityProvisioner` (`src/provisioning/`).
+- **MFA (single mode only; OIDC delegates to the IdP):** TOTP with per-step replay
+  protection, login passkeys without PRF (password managers work), 10 HMAC-hashed
+  recovery codes. A 10-minute half-logged-in session carries the second step;
+  `required(userId)` can force setup at login; changing factors requires re-typing the
+  password; an admin can reset MFA but not root's or their own.
+- **Vault unlock (separate from login):** a per-user DEK wrapped by passphrase
+  (Argon2id, params stored per row), passkey PRF, or recovery key. First unlock
+  creates the vault; locking keeps the login. One-tap passkey login on a remembered
+  browser counts user verification as the second factor, and a *vault* passkey
+  unlocks in the same tap. Per-module scoped keys (HKDF enc + blind-index) with
+  context-bound envelopes keep features apart; workers fetch named scopes with
+  per-scope secrets and never see the DEK or the legacy scope (`src/crypto/scope.ts`,
+  `src/routes/internal.ts`).
+- **Sessions:** a stateless encrypted cookie (the app registers
+  `@fastify/secure-session`), session-id rotation at login, a 7-day hard cap in
+  `src/accountStatus.ts`, a `revoked_session` list so a copied cookie dies at logout,
+  and `sessions_valid_after` for "log out everywhere", checked per request when a db
+  is passed.
+- **IAM (module-host):** AWS-flavoured policies — `{effect, actions, notActions, kind,
+  resources, conditions}`, wildcards, deny beats allow, record-level checks via
+  `ctx.can(...)`, only `${user.id}`/`${org.id}` variables. Managed policies plus
+  starter `admin`/`member` roles, a singleton root, per-org roles over global ones,
+  OIDC role mapping at login (and pushing roles back to the IdP). Enforced by the host
+  on every operation, job and internal call; IAM changes need an unlocked vault, so a
+  stolen cookie alone can't grant itself access; self-service actions are deny-only.
+- **Around it:** org memberships with divisions and active dates; a DB-backed
+  magic-link portal for non-user clients (15-minute one-time link, 7-day session,
+  revocable); audit hooks (`onAudit`, `onOperation`, the `audit` module); and
+  `productionProblems()` refusing prod starts with weak settings (mandatory MFA,
+  `linkByEmail` off, HTTPS origins) in `packages/module-host/src/kit`.
+
+## P0 — missing lifecycle basics
+
+1. **Self-service password reset, email verification and email change.** A local
+   signup proves nothing about the email (README warns to keep the server private
+   until the first account exists) and a forgotten login password means asking an
+   admin. Reuse the invite machinery: hashed, expiring, rate-limited,
+   enumeration-safe tokens, plus a reauth-gated email change. The reset must say
+   plainly that it does **not** restore the vault passphrase — login password and
+   vault passphrase stay separate.
+2. **Session/device management.** Sessions are stateless, so there is nothing to
+   list: no "your devices", no revoke-one-device, no IP/UA/last-seen.
+   "Log out everywhere" is one global timestamp, and the known-device cookie can't be
+   revoked server-side. Model a session registry on the portal's DB-backed sessions
+   (`modules/portal/src/server.ts`).
+3. **Usernameless passkey login.** Passkey login only works for the account the
+   known-device cookie names; on a new device a password comes first. Discoverable
+   credentials (empty `allowCredentials`) would give passkey-first login and
+   conditional (autofill) mediation.
+4. **Step-up / fresh auth expressible in policy.** Conditions can only test
+   `${user.id}`/`${org.id}` equality — no "MFA enrolled", "authenticated <15 min
+   ago", IP or device conditions, and no operators beyond equality. Sensitive
+   commands (disable user, export, `iam:putPolicy`) deserve a freshness concept
+   instead of today's ad-hoc proxies (unlocked vault, password re-entry).
+5. **Stronger password policy.** Minimum is 8 characters (`src/attemptLimiter.ts`),
+   with no breached-password check, no org-level minimum, and login-hash Argon2
+   params fixed at library defaults with no upgrade-on-login — unlike vault KDF
+   params, which are stored per row. Add a breach list (offline, or HIBP
+   k-anonymity), a configurable minimum, and rehash-on-login.
+6. **CSRF protection independent of opt-in wiring.** The `SameSite=Lax` session cookie
+   (needed for the OIDC return) is only Origin-checked for non-GET requests if the
+   app remembers `hardenApp()` (`packages/module-host/src/kit`). Bake the Origin check
+   into `createRequireAuth`/the auth routes, or require `hardenApp` in
+   `productionProblems()`.
+
+## P1 — breadth
+
+7. **API keys / service accounts / personal access tokens.** Machine access today is
+   a static shared worker secret with no rotation, identity or per-caller audit
+   (`src/routes/internal.ts`), and background jobs need a human's unlocked session.
+   Hashed, expiring, revocable tokens bound to IAM roles fit the existing policy
+   model, and the portal's token handling is the pattern to copy.
+8. **OIDC breadth and lifecycle.** One issuer for the whole install (no per-org IdP,
+   no SAML, no second provider, no social login), no RP-initiated or back-channel
+   logout — a user disabled at the IdP keeps an existing session until the 7-day cap
+   or next login — and only Zitadel has a provisioner. Add multi-IdP config,
+   SLO/back-channel logout, `acr_values`/`max_age` step-up, and provisioner adapters
+   (Keycloak/Entra) or incoming SCIM as enterprise demand appears. Group sync beyond
+   the Zitadel claim shape is already possible via a custom `rolesFromClaims`.
+9. **Single-process stores.** The DEK cache (`src/sessionCache.ts`), all attempt
+   limiters, IAM's statement cache and the known-device key (random per process
+   without an MFA key) are in-memory. A restart locks every vault (by design) but
+   also forgets brute-force counts and remembered devices; a second replica would
+   not work. Acceptable for the SQLite/self-hosted target — say so loudly — and a
+   DB-backed limiter/session registry (item 2) removes two of the four.
+10. **Time-bound access.** Role assignments have no `until` and policies no temporal
+    conditions; temporary elevation ("admin until Friday") is a natural IAM
+    extension.
+11. **Richer security notifications.** `onSecurityEvent` covers password/factor
+    changes and MFA blocks (`src/securityEvents.ts`) but not new-device sign-ins or
+    new unlock methods. Apps must wire `onAudit` themselves to get login alerts.
+
+## P2 — polish and trade-offs
+
+12. **Conditional/risk-based MFA** beyond `required(userId)`: new device, org role,
+    grace periods. Item 4 covers most of this at the policy layer.
+13. **Secret rotation stories.** TOTP secrets sit under one static MFA key (rotating
+    means re-enrolling everyone) — consider key versioning like the recovery-code
+    `h1:` prefix, and migrate the still-accepted plain-sha256 legacy recovery hashes
+    on next use (`src/auth/mfa.ts`).
+14. **Passwordless email-link login for users** (the portal pattern generalised; it
+    still lands on a locked vault), **social login** (falls out of item 8), and the
+    **app-as-IdP** option if third-party integrations ever matter.
+15. **Known limits to document, not necessarily fix:** `none` mode is dev-only
+    (`productionProblems` rejects it in prod); vault-unlock rate limiting is
+    per-account only; root is a singleton (multiple admins go through
+    `AdministratorAccess`, and root's MFA reset stays server-side only).
+
+## Deliberately kept absent
+
+- **SMS OTP** — phishable and SIM-swappable; email OTP only ever as a recovery path
+  once item 1 proves email ownership.
+- **Any admin/root path to a user's vault data.** Permissions decide what someone may
+  do; encrypted data stays readable only by its owner, root included. A login-password
+  reset likewise never unlocks or resets the vault passphrase.
+
+## Suggested first slice
+
+Items 1–3 as one coherent piece: a small lifecycle/session table set modelled on
+invites and portal sessions, plus discoverable passkeys. That closes the
+most-often-hit end-user gaps while reusing machinery (hashed tokens, rate limits,
+audit) that already exists.
+
+## Open design questions
+
+- Session registry: a side table recording stateless-cookie session ids (metadata +
+  per-session revocation), or a move to fully DB-backed sessions like the portal's?
+  The former keeps today's cookie; the latter is simpler to reason about and fits
+  item 9.
+- Step-up shape (item 4): new policy conditions (`auth_age`, `mfa_enrolled`) vs. a
+  separate "fresh auth" check on declared sensitive actions.
+- API tokens (item 7): a token as a principal with roles, IAM-checked like a user —
+  the Caller type would need a principal kind, or tokens map to a dedicated service
+  user row.
+- Multi-IdP (item 8): per-install list of providers first; per-org issuers only when
+  an app actually needs tenant IdPs.
