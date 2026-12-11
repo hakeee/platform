@@ -299,6 +299,91 @@ describe("ai module", () => {
     await expect(ai.commands.chat(t.as(2, 1), { language: "en", messages: [{ role: "assistant", content: "x" }] })).rejects.toThrow(/person's message/);
   });
 
+  it("lets the org switch tasks and sources off, and asks clients before their details go to AI", async () => {
+    const clientsContract = defineContract({ id: "clients", version: 1, queries: { context: contextQuery } });
+    const people = [
+      { id: 4, name: "Anna Malá", dog: "Rex", ai: true as boolean | null },
+      { id: 5, name: "Ben Novák", dog: "Max", ai: null as boolean | null },
+      { id: 6, name: "Cyril Malý", dog: "Bart", ai: false as boolean | null },
+    ];
+    const clients = defineServerModule({
+      contract: clientsContract,
+      implement: () => ({
+        queries: {
+          context: (_call, { refs, query }) =>
+            people
+              .filter((p) => (refs ? refs.includes(`client:${p.id}`) : p.name.toLowerCase().includes(query!.toLowerCase())))
+              .map((p) => ({ ref: `client:${p.id}`, title: `Client ${p.name}`, facts: { dog: p.dog }, text: "", link: null })),
+        },
+      }),
+    });
+    const prompts: string[] = [];
+    const provider = fakeProvider((r) => (prompts.push(r.messages.map((m) => m.content).join("\n")), "ok"));
+    const asked: number[] = [];
+    const t = createTestHost(
+      [
+        clients,
+        createAiServer({
+          providers: [provider],
+          tasks,
+          context: [clientsContract],
+          consent: {
+            types: ["client"],
+            of: (call, refs) => (asked.push(call.userId), Object.fromEntries(refs.map((r) => [r, people.find((p) => `client:${p.id}` === r)?.ai ?? null]))),
+          },
+        }),
+      ],
+      { authorize: authorize as never },
+    );
+    const ai = t.host.client(aiContract);
+    // Only with a yes (the default): Anna agreed, Ben wasn't asked, Cyril refused.
+    expect(await ai.queries.consent(t.as(2, 1), { refs: ["client:4", "client:5", "client:6", "doc:1"] })).toEqual([
+      { ref: "client:4", allowed: true, given: true },
+      { ref: "client:5", allowed: false, given: null },
+      { ref: "client:6", allowed: false, given: false },
+      { ref: "doc:1", allowed: true, given: null },
+    ]);
+    expect(asked).toEqual([2]);
+    // A draft about Anna gets her records; about Ben it's refused.
+    await ai.commands.draft(t.as(2, 1), { task: "lessonNote", language: "en", about: ["client:4"] });
+    expect(prompts.at(-1)).toContain("## Client Anna Malá\n- dog: Rex");
+    await expect(ai.commands.draft(t.as(2, 1), { task: "lessonNote", language: "en", about: ["client:5"] })).rejects.toThrow(/no consent to AI for client:5/);
+    // A conversation leaves Ben out and says so; search doesn't offer him.
+    const reply = await ai.commands.chat(t.as(2, 1), { language: "en", messages: [{ role: "user", content: "Hi" }], context: ["client:4", "client:5"] });
+    expect(reply.context.map((c) => c.ref)).toEqual(["client:4"]);
+    expect(reply.withheld).toEqual(["client:5"]);
+    expect(prompts.at(-1)).not.toContain("Ben");
+    expect((await ai.queries.findContext(t.as(2, 1), { query: "n", language: "en" })).map((c) => c.ref)).toEqual(["client:4"]);
+
+    // Unless they said no: Ben counts, Cyril still doesn't.
+    await ai.commands.saveSettings(t.as(1, 1), { enabled: true, allowCloud: false, subjects: "optOut" });
+    expect((await ai.queries.consent(t.as(2, 1), { refs: ["client:5", "client:6"] })).map((c) => c.allowed)).toEqual([true, false]);
+
+    // Switched off: the task, and the clients source (the model stops seeing them).
+    await expect(ai.commands.saveSettings(t.as(2, 1), { enabled: true, allowCloud: false, disabledTasks: ["lessonNote"] })).rejects.toThrow(/ai:manage/);
+    await ai.commands.saveSettings(t.as(1, 1), { enabled: true, allowCloud: false, disabledTasks: ["lessonNote"], disabledSources: ["clients"] });
+    const status = await ai.queries.status(t.as(2, 1), {});
+    expect(status).toMatchObject({
+      tasks: [{ key: "lessonNote", enabled: false }],
+      context: false,
+      sources: [{ id: "clients", kind: "context", enabled: false }],
+      consentTypes: ["client"],
+      subjects: "optOut",
+    });
+    await expect(ai.commands.draft(t.as(2, 1), { task: "lessonNote", language: "en" })).rejects.toThrow(/switched off/);
+    const blind = await ai.commands.chat(t.as(2, 1), { language: "en", messages: [{ role: "user", content: "Hi" }], context: ["client:4"] });
+    expect(blind.context).toEqual([]);
+    // Another org keeps its own settings.
+    expect((await ai.queries.status(t.as(2, 2), {})).tasks[0]!.enabled).toBe(true);
+
+    // A withdrawn yes: the kept conversations about them go.
+    await ai.commands.saveSettings(t.as(1, 1), { enabled: true, allowCloud: false, disabledTasks: [], disabledSources: [] });
+    await ai.commands.chat(t.as(2, 1), { language: "en", messages: [{ role: "user", content: "Hi" }], context: ["client:4"], save: true });
+    expect((await ai.queries.conversations(t.as(2, 1), {})).length).toBe(1);
+    expect(await ai.commands.forget(t.as(1, 1), { ref: "client:4" })).toEqual({ removed: 1 });
+    expect(await ai.queries.conversations(t.as(2, 1), {})).toEqual([]);
+  });
+
   it("refuses a context source without a context query", () => {
     const plain = defineContract({ id: "plain", version: 1 });
     expect(() => createAiServer({ providers: [], tasks, context: [plain] })).toThrow(/no context query/);

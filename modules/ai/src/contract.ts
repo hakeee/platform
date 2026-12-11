@@ -16,6 +16,11 @@ export const draftInput = z.object({
       refs: z.array(z.string().max(80)).max(50).optional(),
     })
     .optional(),
+  /**
+   * The records the draft is about (`client:4`): what the context sources say about them goes along, and a
+   * subject that hasn't agreed to AI (`createAiServer({ consent })`) stops the draft.
+   */
+  about: z.array(z.string().max(80)).max(20).optional(),
 });
 
 /** A record the AI drew on: shown as "based on", linked to its page when the source has one. */
@@ -118,6 +123,8 @@ export type ContextRef = z.infer<typeof contextRefDto>;
 export const chatDto = answerDto.extend({
   /** The records given to the model (a record can come with several items: the client, the notes about them). */
   context: z.array(contextRefDto),
+  /** Records attached but left out: their subject hasn't agreed to AI. */
+  withheld: z.array(z.string()).optional(),
   /** Where the turn was kept, when saved. */
   conversationId: z.number().nullable().optional(),
 });
@@ -134,10 +141,25 @@ export type ConversationSummary = z.infer<typeof conversationSummary>;
 export const conversationDto = conversationSummary.extend({ context: z.array(z.string()), messages: z.array(savedTurn) });
 export type Conversation = z.infer<typeof conversationDto>;
 
+/**
+ * How people's own say works (the app's `consent`, e.g. clients): `optIn`, their details go to AI only once they
+ * said yes; `optOut`, unless they said no.
+ */
+export const subjectsMode = z.enum(["optIn", "optOut"]);
+
+/** Whether AI may use a record's details, and what its subject said (null: not asked). */
+export const consentDto = z.object({ ref: z.string(), allowed: z.boolean(), given: z.boolean().nullable() });
+export type Consent = z.infer<typeof consentDto>;
+
 export const settingsDto = z.object({
   enabled: z.boolean(),
   /** The org agreed to send text to a cloud model. */
   allowCloud: z.boolean(),
+  /** The app's tasks switched off in this org (their buttons go). */
+  disabledTasks: z.array(z.string()),
+  /** Sources (contract ids) the AI may not read in this org. */
+  disabledSources: z.array(z.string()),
+  subjects: subjectsMode,
   consentBy: z.number().nullable(),
   consentAt: z.string().nullable(),
   consentText: z.string().nullable(),
@@ -164,6 +186,8 @@ export interface DraftButtonProps {
   onDraft: (text: string, sources: readonly Source[]) => void;
   /** The button's text; default "Draft with AI". */
   label?: string;
+  /** The records it's about (`["client:4"]`): their records go along; without their subject's yes, the button says why it can't. */
+  about?: readonly string[];
 }
 
 /** Props of the assistant panel: pick a prompt, attach records, ask and refine. */
@@ -221,17 +245,24 @@ export const aiContract = defineContract({
         allowCloud: z.boolean(),
         /** The model a draft would use now, or null (AI off or no provider allowed). */
         provider: z.object({ id: z.string(), kind: z.enum(["local", "cloud"]), model: z.string() }).nullable(),
-        tasks: z.array(z.object({ key: z.string(), label: z.string() })),
-        /** Whether there's a knowledge base to draw on. */
+        tasks: z.array(z.object({ key: z.string(), label: z.string(), enabled: z.boolean() })),
+        /** Whether there's a knowledge base to draw on (an enabled source). */
         knowledge: z.boolean(),
-        /** Whether conversations can be about the app's records (context sources). */
+        /** Whether conversations can be about the app's records (an enabled context source). */
         context: z.boolean(),
+        /** Every source the AI could read, and whether this org lets it. */
+        sources: z.array(z.object({ id: z.string(), kind: z.enum(["context", "knowledge"]), enabled: z.boolean() })),
+        /** The record types whose subjects decide about AI (`client`), and how. Empty: the app asks nobody. */
+        consentTypes: z.array(z.string()),
+        subjects: subjectsMode,
       }),
       vault: false,
     },
     settings: { input: z.object({}), output: settingsDto, vault: false },
     /** The prompts the caller can start with: the built-in assistant, the app's tasks, the org's and their own. */
     prompts: { input: z.object({ language: z.string().regex(/^[a-z]{2,3}$/) }), output: z.array(promptDto), vault: false },
+    /** Whether AI may use these records' details (their subjects' say, as the org counts it). */
+    consent: { input: z.object({ refs: z.array(z.string().max(80)).max(50) }), output: z.array(consentDto), vault: false },
     /** Records to attach to a conversation, found by name in the context sources, or named by `refs` (for their titles). */
     findContext: {
       input: z.object({
@@ -304,8 +335,17 @@ export const aiContract = defineContract({
     automate: automateCommand,
     savePrompt: { input: savePromptInput, output: promptDto, vault: false },
     removePrompt: { input: z.object({ id: z.number().int() }), output: z.object({ ok: z.literal(true) }), vault: false },
+    /** Drops the kept conversations about a record (its subject withdrew their yes); for the app, not people. */
+    forget: { input: z.object({ ref: z.string().max(80) }), output: z.object({ removed: z.number() }), vault: false, serverOnly: true },
     saveSettings: {
-      input: z.object({ enabled: z.boolean(), allowCloud: z.boolean(), consentText: z.string().max(2000).optional() }),
+      input: z.object({
+        enabled: z.boolean(),
+        allowCloud: z.boolean(),
+        consentText: z.string().max(2000).optional(),
+        disabledTasks: z.array(z.string().max(60)).max(100).optional(),
+        disabledSources: z.array(z.string().max(60)).max(100).optional(),
+        subjects: subjectsMode.optional(),
+      }),
       output: settingsDto,
       vault: false,
     },

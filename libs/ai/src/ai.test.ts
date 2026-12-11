@@ -44,6 +44,16 @@ describe("prompts", () => {
     expect(user!.content).toContain("[1] Recall — On a long line\nReward every return. Call [phone].");
     expect(user!.content).toContain("[2] Price list\nA lesson is 450 CZK.");
   });
+
+  it("gives a draft the records it's about, redacted, before the request", () => {
+    const [, user] = buildMessages(note, {
+      language: "en",
+      context: [{ title: "Client Anna", facts: { dog: "Rex", phone: "777 123 456" }, text: "Goal: recall in the park." }],
+      instruction: "Write it",
+    });
+    expect(user!.content).toContain("What this is about (from the app's records):\n\n## Client Anna\n- dog: Rex\n- phone: [phone]\nGoal: recall in the park.");
+    expect(user!.content.indexOf("Client Anna")).toBeLessThan(user!.content.indexOf("Request: Write it"));
+  });
 });
 
 describe("chat", () => {

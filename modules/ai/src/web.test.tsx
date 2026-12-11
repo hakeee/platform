@@ -141,6 +141,49 @@ describe("DraftButton", () => {
     expect(text()).not.toContain("Napsat koncept s AI");
   });
 
+  it("goes when the org switches its use off, and says when the client hasn't agreed", async () => {
+    // A page drafting about two clients: Anna agreed, Ben wasn't asked.
+    const aboutContract = defineContract({ id: "about", version: 1, pages: { page: { path: "/about", params: z.object({}) } } });
+    const aboutMod = webModule({ contract: aboutContract, requires: [aiContract] });
+    const aboutWeb = aboutMod.define({
+      pages: {
+        page: () => (
+          <>
+            <aboutMod.Component of={aiContract.components.DraftButton} task="lessonNote" about={["client:4"]} onDraft={() => undefined} label="Anna" />
+            <aboutMod.Component of={aiContract.components.DraftButton} task="lessonNote" about={["client:5"]} onDraft={() => undefined} label="Ben" />
+          </>
+        ),
+      },
+    });
+    const t = createTestHost(
+      [
+        createAiServer({
+          providers: [local()],
+          tasks,
+          consent: { types: ["client"], of: (_call, refs) => Object.fromEntries(refs.map((r) => [r, r === "client:4" ? true : null])) },
+        }),
+      ],
+      { authorize: (async (caller: { userId: number }, action: string) => access(caller, action)) as never },
+    );
+    const web = mountWeb(t, { serve: [aiContract], modules: [aboutWeb, aiWeb], path: "/about", language: "en", userId: 2, access });
+    const anna = await until(() => button("Anna"));
+    expect(anna.disabled).toBe(false);
+    const ben = await until(() => button("Ben · Not agreed to AI: their details can't be used"));
+    expect(ben.disabled).toBe(true);
+    // Switched off on the settings page: the use disappears.
+    web.actAs(1);
+    web.open("/ai");
+    web.remount();
+    await click(await until(() => byLabel("Poznámka z lekce")));
+    await click(button("Save"));
+    await until(() => expect(text()).toContain("Saved."));
+    web.actAs(2);
+    web.open("/about");
+    web.remount();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(text()).not.toContain("Anna");
+  });
+
   it("is translated completely", () => {
     const host = createWebHost({ modules: [aiWeb], baseUrl: "/m", history: memoryHistory("/") });
     expect(host.missingStrings(["en", "cs"])).toEqual({});

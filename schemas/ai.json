@@ -262,6 +262,12 @@
                             ],
                             "additionalProperties": false
                           }
+                        },
+                        "withheld": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -625,11 +631,15 @@
                 },
                 "label": {
                   "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
                 }
               },
               "required": [
                 "key",
-                "label"
+                "label",
+                "enabled"
               ],
               "additionalProperties": false
             }
@@ -639,6 +649,46 @@
           },
           "context": {
             "type": "boolean"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "context",
+                    "knowledge"
+                  ]
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "enabled"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "consentTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subjects": {
+            "type": "string",
+            "enum": [
+              "optIn",
+              "optOut"
+            ]
           }
         },
         "required": [
@@ -647,7 +697,10 @@
           "provider",
           "tasks",
           "knowledge",
-          "context"
+          "context",
+          "sources",
+          "consentTypes",
+          "subjects"
         ],
         "additionalProperties": false
       }
@@ -672,6 +725,25 @@
           "allowCloud": {
             "type": "boolean"
           },
+          "disabledTasks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "disabledSources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subjects": {
+            "type": "string",
+            "enum": [
+              "optIn",
+              "optOut"
+            ]
+          },
           "consentBy": {
             "type": [
               "number",
@@ -694,6 +766,9 @@
         "required": [
           "enabled",
           "allowCloud",
+          "disabledTasks",
+          "disabledSources",
+          "subjects",
           "consentBy",
           "consentAt",
           "consentText"
@@ -771,6 +846,56 @@
             "editable",
             "knowledge",
             "tags"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "consent": {
+      "kind": "query",
+      "path": "/ai/rpc/consent",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "refs": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            }
+          }
+        },
+        "required": [
+          "refs"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string"
+            },
+            "allowed": {
+              "type": "boolean"
+            },
+            "given": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "ref",
+            "allowed",
+            "given"
           ],
           "additionalProperties": false
         }
@@ -998,6 +1123,14 @@
                   "maxLength": 80
                 }
               }
+            }
+          },
+          "about": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
             }
           }
         },
@@ -1508,6 +1641,12 @@
               "additionalProperties": false
             }
           },
+          "withheld": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "conversationId": {
             "type": [
               "number",
@@ -1760,6 +1899,38 @@
         "additionalProperties": false
       }
     },
+    "forget": {
+      "kind": "command",
+      "path": "/ai/rpc/forget",
+      "locked": true,
+      "serverOnly": true,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "ref"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "removed"
+        ],
+        "additionalProperties": false
+      }
+    },
     "saveSettings": {
       "kind": "command",
       "path": "/ai/rpc/saveSettings",
@@ -1778,6 +1949,29 @@
           "consentText": {
             "type": "string",
             "maxLength": 2000
+          },
+          "disabledTasks": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 60
+            }
+          },
+          "disabledSources": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 60
+            }
+          },
+          "subjects": {
+            "type": "string",
+            "enum": [
+              "optIn",
+              "optOut"
+            ]
           }
         },
         "required": [
@@ -1794,6 +1988,25 @@
           },
           "allowCloud": {
             "type": "boolean"
+          },
+          "disabledTasks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "disabledSources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subjects": {
+            "type": "string",
+            "enum": [
+              "optIn",
+              "optOut"
+            ]
           },
           "consentBy": {
             "type": [
@@ -1817,6 +2030,9 @@
         "required": [
           "enabled",
           "allowCloud",
+          "disabledTasks",
+          "disabledSources",
+          "subjects",
           "consentBy",
           "consentAt",
           "consentText"

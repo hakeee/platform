@@ -152,12 +152,26 @@ function Settings() {
   const language = useLanguage();
   const ai = mod.useModule(aiContract);
   const settings = ai.queries.settings.useQuery({});
-  const [draft, setDraft] = useState<{ enabled: boolean; allowCloud: boolean } | null>(null);
+  const status = ai.queries.status.useQuery({});
+  const [draft, setDraft] = useState<{
+    enabled: boolean;
+    allowCloud: boolean;
+    disabledTasks: string[];
+    disabledSources: string[];
+    subjects: "optIn" | "optOut";
+  } | null>(null);
   const [agreed, setAgreed] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   if (!settings.data) return null;
-  const current = draft ?? { enabled: settings.data.enabled, allowCloud: settings.data.allowCloud };
+  const current = draft ?? {
+    enabled: settings.data.enabled,
+    allowCloud: settings.data.allowCloud,
+    disabledTasks: settings.data.disabledTasks,
+    disabledSources: settings.data.disabledSources,
+    subjects: settings.data.subjects,
+  };
+  const toggle = (list: readonly string[], id: string, on: boolean) => (on ? list.filter((x) => x !== id) : [...new Set([...list, id])]);
   // Consent is asked for when cloud models are being allowed now, not when they already are.
   const asking = current.allowCloud && !settings.data.allowCloud;
   const consentText = t("consentText");
@@ -209,6 +223,62 @@ function Settings() {
       )}
       {!asking && settings.data.allowCloud && current.allowCloud && settings.data.consentText && (
         <ConsentRecord by={settings.data.consentBy} at={settings.data.consentAt} text={settings.data.consentText} />
+      )}
+      {status.data && status.data.tasks.length > 0 && (
+        <fieldset className="space-y-1" disabled={!current.enabled}>
+          <legend className="text-sm font-medium">{t("where.title")}</legend>
+          <p className="text-xs text-muted-foreground">{t("where.hint")}</p>
+          {status.data.tasks.map((task) => (
+            <label key={task.key} className="flex items-center gap-2 text-sm">
+              <Checkbox
+                aria-label={task.label}
+                checked={!current.disabledTasks.includes(task.key)}
+                onCheckedChange={(v) => setDraft({ ...current, disabledTasks: toggle(current.disabledTasks, task.key, v === true) })}
+              />
+              {task.label}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {status.data && status.data.sources.length > 0 && (
+        <fieldset className="space-y-1" disabled={!current.enabled}>
+          <legend className="text-sm font-medium">{t("sources.title")}</legend>
+          <p className="text-xs text-muted-foreground">{t("sources.hint")}</p>
+          <div className="grid gap-1 sm:grid-cols-2">
+            {status.data.sources.map((source) => (
+              <label key={`${source.kind}:${source.id}`} className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  aria-label={source.id}
+                  checked={!current.disabledSources.includes(source.id)}
+                  onCheckedChange={(v) => setDraft({ ...current, disabledSources: toggle(current.disabledSources, source.id, v === true) })}
+                />
+                <span className="capitalize">{source.id}</span>
+                <span className="text-xs text-muted-foreground">{t(`source.${source.kind}`)}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {status.data && status.data.consentTypes.length > 0 && (
+        <fieldset className="space-y-2" disabled={!current.enabled}>
+          <legend className="text-sm font-medium">{t("subjects.title")}</legend>
+          <p className="text-xs text-muted-foreground">{t("subjects.hint")}</p>
+          {(["optIn", "optOut"] as const).map((mode) => (
+            <label key={mode} className="flex items-start gap-2 text-sm">
+              <input
+                type="radio"
+                name="ai-subjects"
+                className="mt-1"
+                checked={current.subjects === mode}
+                onChange={() => setDraft({ ...current, subjects: mode })}
+              />
+              <span>
+                {t(`subjects.${mode}`)}
+                <span className="block text-xs text-muted-foreground">{t(`subjects.${mode}.hint`)}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
       )}
       <Problem>{problem}</Problem>
       <div className="flex items-center gap-2">
@@ -290,7 +360,7 @@ function Usage() {
 // --- draft button ---------------------------------------------------------------------
 
 /** "Draft with AI" for an editor; nothing while AI is off, no model is available or the task isn't the app's. */
-export function DraftButton({ task, facts, material, instruction, knowledge, onDraft, label, language: writeIn }: DraftButtonProps) {
+export function DraftButton({ task, facts, material, instruction, knowledge, onDraft, label, language: writeIn, about }: DraftButtonProps) {
   const t = mod.useT();
   const pageLanguage = useLanguage();
   const language = writeIn ?? pageLanguage;
@@ -301,7 +371,15 @@ export function DraftButton({ task, facts, material, instruction, knowledge, onD
   const [model, setModel] = useState<string | null>(null);
   const [used, setUsed] = useState<readonly Source[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
-  if (!status.data?.enabled || !status.data.provider || !status.data.tasks.some((x) => x.key === task)) return null;
+  const consent = ai.queries.consent.useQuery({ refs: [...(about ?? [])] }, { enabled: !!about?.length });
+  if (!status.data?.enabled || !status.data.provider || !status.data.tasks.some((x) => x.key === task && x.enabled)) return null;
+  // Someone it's about hasn't agreed: the button says so instead of drafting.
+  if (consent.data?.some((c) => !c.allowed))
+    return (
+      <Button type="button" size="sm" variant="secondary" disabled title={t("noConsent")}>
+        {label ?? t("draft")} · {t("noConsent")}
+      </Button>
+    );
   const spec = knowledge && status.data.knowledge ? (knowledge === true ? {} : knowledge) : undefined;
 
   const draft = async () => {
@@ -316,6 +394,7 @@ export function DraftButton({ task, facts, material, instruction, knowledge, onD
         ...(facts ? { facts: { ...facts } } : {}),
         ...(material ? { material: [...material] } : {}),
         ...(instruction ? { instruction } : {}),
+        ...(about?.length ? { about: [...about] } : {}),
         ...(spec
           ? {
               knowledge: {
@@ -614,6 +693,11 @@ function Reply({
       {reply.general && (
         <p className="rounded-md bg-warning/15 px-2 py-1 text-xs font-medium" data-general>
           {t("ask.general")}
+        </p>
+      )}
+      {!!reply.withheld?.length && (
+        <p className="rounded-md bg-muted px-2 py-1 text-xs" data-withheld>
+          {t("withheld", { refs: reply.withheld.join(", ") })}
         </p>
       )}
       <Cited text={reply.text} sources={reply.sources} />

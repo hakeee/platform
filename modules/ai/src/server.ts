@@ -8,7 +8,7 @@ import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import type { ContextInput, ContextItem, KnowledgeInput, Passage } from "@hakeee/module-kit/knowledge";
 import type { LookupInput, LookupItem } from "@hakeee/module-kit/records";
-import { aiContract, chatInput, draftInput, type ChatReply, type ContextRef, type Prompt, type Source } from "./contract.js";
+import { aiContract, chatInput, draftInput, type ChatReply, type Consent, type ContextRef, type Prompt, type Source } from "./contract.js";
 import * as schema from "./schema.js";
 
 const { aiConversation, aiPrompt, aiSetting, aiUsage } = schema;
@@ -52,6 +52,15 @@ export interface AiOptions extends ModuleOptions {
   keepConversationsDays?: number;
   /** Privacy: which record type is the client subject; conversations about one go when it's erased. Default `client`. */
   clientTarget?: string;
+  /**
+   * People's say over AI using their details: refs of these `types` (`client`, `pet`) are asked about with `of`,
+   * as the caller, which answers each ref's subject's choice: true (agreed), false (refused) or null (not asked).
+   * The org's settings say how a null counts (`subjects`). Without it, nobody is asked.
+   */
+  consent?: {
+    types: readonly string[];
+    of: (call: Caller, refs: readonly string[]) => Readonly<Record<string, boolean | null>> | Promise<Readonly<Record<string, boolean | null>>>;
+  };
 }
 
 /**
@@ -149,6 +158,9 @@ export function createAiServer(options: AiOptions) {
         return {
           enabled: row?.enabled ?? true,
           allowCloud: row?.allowCloud ?? false,
+          disabledTasks: json<string[]>(row?.disabledTasks, []),
+          disabledSources: json<string[]>(row?.disabledSources, []),
+          subjects: row?.subjects ?? ("optIn" as const),
           consentBy: row?.consentBy ?? null,
           consentAt: isoOrNull(row?.consentAt),
           consentText: row?.consentText ?? null,
@@ -163,14 +175,21 @@ export function createAiServer(options: AiOptions) {
         const orgId = orgOf(call);
         const s = settingsOf(orgId);
         if (!s.enabled) throw new OperationError(409, "AI is switched off for this organization");
+        if (typeof task === "string" && s.disabledTasks.includes(task)) throw new OperationError(409, `this use of AI ("${task}") is switched off here`);
         return { t: typeof task === "string" ? taskOf(task) : task, orgId, allowCloud: s.allowCloud, context: { org: orgId, user: call.userId } };
       };
       /** The best passages from every source, as the caller; a failing source is left out. */
+      /** The sources this org lets the AI read. */
+      const allowed = <C extends AnyContract>(call: Caller, list: readonly C[]) => {
+        const off = new Set(settingsOf(orgOf(call)).disabledSources);
+        return list.filter((c) => !off.has(c.id));
+      };
       const gather = async (call: Caller, input: Omit<KnowledgeInput, "limit">, limit = 6): Promise<Passage[]> => {
-        if (!sources.length) return [];
+        const from = allowed(call, sources);
+        if (!from.length) return [];
         const use = ctx.use as unknown as (c: AnyContract) => { queries: { knowledge(call: Caller, input: KnowledgeInput): Promise<Passage[]> } };
         const lists = await Promise.all(
-          sources.map((c) =>
+          from.map((c) =>
             use(c)
               .queries.knowledge(call, { ...input, limit })
               .catch(() => [] as Passage[]),
@@ -191,7 +210,8 @@ export function createAiServer(options: AiOptions) {
         return gather(call, { query: text, language: input.language, ...(tags ? { tags } : {}), ...(refs ? { refs } : {}) });
       };
       /** What every context source says about `input`, as the caller; a failing source is left out. */
-      const contextOf = async (call: Caller, input: ContextInput, from: readonly AnyContract[] = contextSources): Promise<ContextItem[]> => {
+      const contextOf = async (call: Caller, input: ContextInput, all: readonly AnyContract[] = contextSources): Promise<ContextItem[]> => {
+        const from = allowed(call, all);
         if (!from.length) return [];
         const use = ctx.use as unknown as (c: AnyContract) => { queries: { context(call: Caller, input: ContextInput): Promise<ContextItem[]> } };
         const lists = await Promise.all(
@@ -218,6 +238,31 @@ export function createAiServer(options: AiOptions) {
             });
         }
         return [...byRef.values()];
+      };
+
+      /** Each ref's subject's say, and whether AI may use it under the org's rule; refs nobody is asked about are allowed. */
+      const consentOf = async (call: Caller, refs: readonly string[]): Promise<Consent[]> => {
+        const types = new Set(options.consent?.types ?? []);
+        const asked = [...new Set(refs)].filter((r) => types.has(r.slice(0, r.indexOf(":"))));
+        const given = asked.length && options.consent ? await options.consent.of(call, asked) : {};
+        const optOut = settingsOf(orgOf(call)).subjects === "optOut";
+        return [...new Set(refs)].map((ref) => {
+          if (!asked.includes(ref)) return { ref, allowed: true, given: null };
+          const g = given[ref] ?? null;
+          return { ref, allowed: g === true || (optOut && g === null), given: g };
+        });
+      };
+      /** Splits refs into those AI may use and those withheld (no yes from their subject). */
+      const screen = async (call: Caller, refs: readonly string[]) => {
+        const c = await consentOf(call, refs);
+        return { use: c.filter((x) => x.allowed).map((x) => x.ref), withheld: c.filter((x) => !x.allowed).map((x) => x.ref) };
+      };
+      /** A draft about records: refused while a subject hasn't agreed; else what the sources say about them. */
+      const aboutFor = async (call: Caller, input: typeof draftInput._output) => {
+        if (!input.about?.length) return [];
+        const { use, withheld } = await screen(call, input.about);
+        if (withheld.length) throw new OperationError(403, `no consent to AI for ${withheld.join(", ")}`);
+        return merged(await contextOf(call, { refs: use, language: input.language }));
       };
 
       type PromptRow = typeof aiPrompt.$inferSelect;
@@ -273,16 +318,22 @@ export function createAiServer(options: AiOptions) {
           .map((m) => m.content)
           .join("\n")
           .slice(-2000);
+        const { use: refsUsed, withheld } = refs?.length ? await screen(call, refs) : { use: [] as string[], withheld: [] as string[] };
         const [knowledge, context] = await Promise.all([
           useKnowledge ? gather(call, { query, language, ...(tags ? { tags } : {}), ...(wanted?.refs ? { refs: wanted.refs } : {}) }) : Promise.resolve([]),
-          refs?.length ? contextOf(call, { refs, language }).then(merged) : Promise.resolve([]),
+          refsUsed.length ? contextOf(call, { refs: refsUsed, language }).then(merged) : Promise.resolve([]),
         ]);
         const { t, allowCloud, context: usage } = prepare(call, task);
         return {
           t,
           input: { language, messages, context, knowledge },
           options: { allowCloud, context: usage },
-          about: { sources: knowledge.map(toSource), general: useKnowledge && !knowledge.length, context: context.map(toContextRef) },
+          about: {
+            sources: knowledge.map(toSource),
+            general: useKnowledge && !knowledge.length,
+            context: context.map(toContextRef),
+            ...(withheld.length ? { withheld } : {}),
+          },
         };
       }
 
@@ -477,8 +528,8 @@ export function createAiServer(options: AiOptions) {
           try {
             const { t, allowCloud, context } = prepare(call, parsed.data.task);
             if (!assistant.providerFor({ allowCloud })) throw new AiUnavailableError();
-            const knowledge = await knowledgeFor(call, parsed.data);
-            const stream = assistant.stream(t, { ...parsed.data, knowledge }, { allowCloud, context });
+            const [knowledge, about] = await Promise.all([knowledgeFor(call, parsed.data), aboutFor(call, parsed.data)]);
+            const stream = assistant.stream(t, { ...parsed.data, knowledge, context: about }, { allowCloud, context });
             return reply
               .type("text/plain; charset=utf-8")
               .header("cache-control", "no-store")
@@ -560,9 +611,15 @@ export function createAiServer(options: AiOptions) {
               enabled: s.enabled,
               allowCloud: s.allowCloud,
               provider: s.enabled ? assistant.providerFor({ allowCloud: s.allowCloud }) : null,
-              tasks: Object.entries(options.tasks).map(([key, t]) => ({ key, label: t.label })),
-              knowledge: sources.length > 0,
-              context: contextSources.length > 0,
+              tasks: Object.entries(options.tasks).map(([key, t]) => ({ key, label: t.label, enabled: !s.disabledTasks.includes(key) })),
+              knowledge: allowed(call, sources).length > 0,
+              context: allowed(call, contextSources).length > 0,
+              sources: [
+                ...contextSources.map((c) => ({ id: c.id, kind: "context" as const, enabled: !s.disabledSources.includes(c.id) })),
+                ...sources.map((c) => ({ id: c.id, kind: "knowledge" as const, enabled: !s.disabledSources.includes(c.id) })),
+              ],
+              consentTypes: [...(options.consent?.types ?? [])],
+              subjects: s.subjects,
             };
           },
           prompts: async (call, { language }) => {
@@ -596,25 +653,35 @@ export function createAiServer(options: AiOptions) {
             const own = rows.map((r) => promptOf(r, call.userId, manager));
             return [builtin, ...app, ...own.filter((p) => p.scope === "org"), ...own.filter((p) => p.scope === "mine")];
           },
+          consent: (call, { refs }) => consentOf(call, refs),
           findContext: async (call, { query, refs, language }) => {
             if (!refs?.length && !query) return [];
-            if (refs?.length)
-              return merged(await contextOf(call, { refs, language }))
-                .filter((item) => refs.includes(item.ref))
+            if (refs?.length) {
+              const { use } = await screen(call, refs);
+              return merged(await contextOf(call, { refs: use, language }))
+                .filter((item) => use.includes(item.ref))
                 .map(toContextRef);
+            }
             // By name: the record lookups (light, the same search as every picker), and context sources without one.
             const use = ctx.use as unknown as (c: AnyContract) => { queries: { lookup(call: Caller, input: LookupInput): Promise<LookupItem[]> } };
             const looked = await Promise.all(
-              lookupSources.map((c) =>
+              allowed(call, lookupSources).map((c) =>
                 use(c)
                   .queries.lookup(call, { query, language, limit: 10 })
                   .catch(() => [] as LookupItem[]),
               ),
             );
-            const rest = contextSources.filter((c) => !hasLookup(c));
+            const rest = allowed(call, contextSources).filter((c) => !hasLookup(c));
             const searched = rest.length ? merged(await contextOf(call, { query, language, limit: 10 }, rest)) : [];
             const found = [...looked.flat().map((i) => ({ ref: i.ref, title: `${i.typeLabel} ${i.label}`, link: null })), ...searched.map(toContextRef)];
-            return [...new Map(found.map((f) => [f.ref, f])).values()].slice(0, 10);
+            // Records whose subject said no (or hasn't said yes) can't be attached, so they aren't offered.
+            const ok = (
+              await screen(
+                call,
+                found.map((f) => f.ref),
+              )
+            ).use;
+            return [...new Map(found.filter((f) => ok.includes(f.ref)).map((f) => [f.ref, f])).values()].slice(0, 10);
           },
           settings: (call) => settingsOf(orgOf(call)),
           usage: async (call, { days = 30 }) => {
@@ -641,9 +708,9 @@ export function createAiServer(options: AiOptions) {
         commands: {
           draft: async (call, input) => {
             const { t, allowCloud, context } = prepare(call, input.task);
-            const knowledge = await knowledgeFor(call, input);
+            const [knowledge, about] = await Promise.all([knowledgeFor(call, input), aboutFor(call, input)]);
             try {
-              const d = await assistant.draft(t, { ...input, knowledge }, { allowCloud, context });
+              const d = await assistant.draft(t, { ...input, knowledge, context: about }, { allowCloud, context });
               return { text: d.text, provider: d.provider, model: d.model, kind: d.kind, ms: d.ms, sources: knowledge.map(toSource) };
             } catch (error) {
               throw asOperationError(error);
@@ -706,7 +773,13 @@ export function createAiServer(options: AiOptions) {
             db.delete(aiPrompt).where(eq(aiPrompt.id, id)).run();
             return { ok: true as const };
           },
-          saveSettings: async (call, { enabled, allowCloud, consentText }) => {
+          forget: (_call, { ref }) => ({
+            removed: db
+              .delete(aiConversation)
+              .where(like(aiConversation.context, `%${JSON.stringify(ref)}%`))
+              .run().changes,
+          }),
+          saveSettings: async (call, { enabled, allowCloud, consentText, disabledTasks, disabledSources, subjects }) => {
             await manager(call);
             const orgId = orgOf(call);
             const before = settingsOf(orgId);
@@ -718,9 +791,14 @@ export function createAiServer(options: AiOptions) {
                 ? {}
                 : { consentBy: call.userId, consentAt: now(), consentText: consentText!.trim() }
               : { consentBy: null, consentAt: null, consentText: null };
+            const how = {
+              disabledTasks: JSON.stringify(disabledTasks ?? before.disabledTasks),
+              disabledSources: JSON.stringify(disabledSources ?? before.disabledSources),
+              subjects: subjects ?? before.subjects,
+            };
             db.insert(aiSetting)
-              .values({ orgId, enabled, allowCloud, ...consent })
-              .onConflictDoUpdate({ target: aiSetting.orgId, set: { enabled, allowCloud, ...consent } })
+              .values({ orgId, enabled, allowCloud, ...consent, ...how })
+              .onConflictDoUpdate({ target: aiSetting.orgId, set: { enabled, allowCloud, ...consent, ...how } })
               .run();
             return settingsOf(orgId);
           },

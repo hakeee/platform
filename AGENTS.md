@@ -93,7 +93,10 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   and prompts pages, DraftButton, AskKnowledge, Assistant: system prompts built in, from the app's tasks or written per org
   or person, records attached as context, answers refined in turns, streamed as they are written (`/ai/stream`, `/ai/chat/stream`), conversations kept per person
   (`keepConversationsDays`, gone with the person or a client they were about); `knowledge: [contracts]` and `context: [contracts]`
-  read as the caller)
+  read as the caller, so AI sees only what the person asking may; per org, admins switch tasks and sources off (`/ai`);
+  people's own say over their details: the app's `consent: { types, of }` answers yes/no/not asked per record, the org
+  counts "not asked" as no (`optIn`, the default) or yes (`optOut`); drafts `about` a record without it are refused,
+  conversations leave it out (`withheld`), search doesn't offer it; `forget` drops the conversations about a record)
 apps/demo   every ui component and module web part against a real server with seeded data (`pnpm demo`, http://localhost:5190);
             documentation and inspiration for real pages. Add new components and module parts to it (private)
 tools/testing   createTestHost: in-memory SQLite, migrations, users with unlockable vaults; ./web (mountWeb; `refresh()` stands in for

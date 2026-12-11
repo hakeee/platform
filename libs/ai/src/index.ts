@@ -352,6 +352,8 @@ export interface DraftInput {
   instruction?: string;
   /** Passages from the team's knowledge base (its own pages, picked by search), numbered [1], [2]… in the prompt. */
   knowledge?: readonly { title: string; heading?: string | null; text: string }[];
+  /** The records the draft is about (a client, their dog, past lessons), as background. */
+  context?: readonly ContextItem[];
 }
 
 const LANGUAGE_NAMES: Readonly<Record<string, string>> = { cs: "Czech", en: "English", sk: "Slovak", sv: "Swedish", de: "German", pl: "Polish" };
@@ -360,8 +362,10 @@ export function buildMessages(task: Task, input: DraftInput): ChatMessage[] {
   const system = typeof task.system === "string" ? task.system : (task.system[input.language] ?? task.system.en ?? Object.values(task.system)[0] ?? "");
   const allowed = task.facts ? new Set(task.facts) : null;
   const facts = Object.entries(input.facts ?? {}).filter(([k, v]) => v !== null && v !== undefined && String(v).trim() && (!allowed || allowed.has(k)));
+  const context = contextText(input.context);
   const parts = [
     facts.length ? `Facts:\n${facts.map(([k, v]) => `- ${k}: ${redactContacts(String(v))}`).join("\n")}` : "",
+    context.length ? `What this is about (from the app's records):\n\n${context.join("\n\n")}` : "",
     input.material?.length ? `Material from the user:\n${input.material.map((m) => `- ${redactContacts(m)}`).join("\n")}` : "",
     input.knowledge?.length
       ? `From the team's knowledge base (use what fits; don't invent beyond it):\n${input.knowledge
@@ -400,14 +404,19 @@ export interface ChatInput {
  * records and knowledge passages as background in the system message, then
  * the turns. Contact details are redacted everywhere but the model's own turns.
  */
-export function buildChatMessages(task: Task, input: ChatInput): ChatMessage[] {
-  const system = typeof task.system === "string" ? task.system : (task.system[input.language] ?? task.system.en ?? Object.values(task.system)[0] ?? "");
-  const context = (input.context ?? []).map((c) => {
+/** Records as background: a heading, their facts, their text; contact details redacted. */
+function contextText(items: readonly ContextItem[] | undefined): string[] {
+  return (items ?? []).map((c) => {
     const facts = Object.entries(c.facts ?? {}).filter(([, v]) => v !== null && v !== undefined && String(v).trim());
     return [`## ${redactContacts(c.title)}`, ...facts.map(([k, v]) => `- ${k}: ${redactContacts(String(v))}`), c.text ? redactContacts(c.text) : ""]
       .filter(Boolean)
       .join("\n");
   });
+}
+
+export function buildChatMessages(task: Task, input: ChatInput): ChatMessage[] {
+  const system = typeof task.system === "string" ? task.system : (task.system[input.language] ?? task.system.en ?? Object.values(task.system)[0] ?? "");
+  const context = contextText(input.context);
   const parts = [
     system,
     context.length ? `What this is about (from the app's records):\n\n${context.join("\n\n")}` : "",

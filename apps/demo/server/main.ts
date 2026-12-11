@@ -670,6 +670,9 @@ const host = createServerHost({
         snippetsContract,
         orgsContract,
       ],
+      // Clients' own say: Anna agreed to AI, the others weren't asked, so (with the org's default, "only with
+      // their yes") their details stay out until they agree or the org counts "unless they said no" (/ai).
+      consent: { types: ["client"], of: (_call, refs) => Object.fromEntries(refs.map((r) => [r, r === "client:1" ? true : null])) },
     }),
   ],
   db: db as never,

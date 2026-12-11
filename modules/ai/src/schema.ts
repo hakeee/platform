@@ -7,6 +7,14 @@ export const aiSetting = sqliteTable("ai_setting", {
   consentBy: integer("consent_by"),
   consentAt: integer("consent_at"),
   consentText: text("consent_text"),
+  /** JSON string[]: the app's tasks switched off here. */
+  disabledTasks: text("disabled_tasks").notNull().default("[]"),
+  /** JSON string[]: sources (contract ids) the AI may not read here. */
+  disabledSources: text("disabled_sources").notNull().default("[]"),
+  /** People's say over their details (the app's `consent`): only with a yes, or unless a no. */
+  subjects: text("subjects", { enum: ["optIn", "optOut"] })
+    .notNull()
+    .default("optIn"),
 });
 
 /** One row per call: sizes and timings, never text. */
