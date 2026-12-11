@@ -42,10 +42,18 @@ describe("migrateVaultService", () => {
       expect(columnsOf(sqlite, config.name), config.name).toEqual(expected);
 
       const uniqueColumns = config.columns.filter((c) => c.isUnique).map((c) => c.name);
-      const uniqueIndexes = (sqlite.pragma(`index_list(${config.name})`) as { name: string; unique: number }[])
+      const indexList = sqlite.pragma(`index_list(${config.name})`) as { name: string; unique: number }[];
+      const uniqueIndexes = indexList
         .filter((i) => i.unique === 1 && !i.name.startsWith("sqlite_autoindex"))
-        .flatMap((i) => (sqlite.pragma(`index_info(${i.name})`) as { name: string }[]).map((c) => c.name));
+        // Expression indexes (e.g. lower(email)) have no plain column entries (cid -2, name null).
+        .flatMap((i) => (sqlite.pragma(`index_info(${i.name})`) as { name: string | null }[]).map((c) => c.name).filter((n) => n !== null));
       expect(uniqueIndexes.sort(), `${config.name} unique columns`).toEqual(uniqueColumns.sort());
+      for (const index of config.indexes) {
+        expect(
+          indexList.map((i) => i.name),
+          `${config.name} index ${index.config.name}`,
+        ).toContain(index.config.name);
+      }
     }
   });
 

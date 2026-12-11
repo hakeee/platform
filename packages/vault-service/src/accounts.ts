@@ -1,7 +1,7 @@
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import { and, asc, eq, ne } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { hashPassword } from "./auth/password.js";
-import { user, userIdentity, userInvite, userMfaFactor, vaultUnlockMethod } from "./schema.js";
+import { normalizeEmail, user, userIdentity, userInvite, userMfaFactor, vaultUnlockMethod } from "./schema.js";
 import type { SessionCache } from "./sessionCache.js";
 import { createInviteStore, type InviteState } from "./invites.js";
 import { createEmailTokenStore, type EmailTokenKind } from "./emailTokens.js";
@@ -222,18 +222,22 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
       displayName: string;
       idpInvite?: boolean;
     }): Promise<{ id: number; token: string; expiresAt: Date } | { error: "email-taken" } | { error: "idp"; message: string }> {
-      const [existing] = await db.select({ id: user.id }).from(user).where(eq(user.email, input.email));
+      const email = normalizeEmail(input.email);
+      const [existing] = await db
+        .select({ id: user.id })
+        .from(user)
+        .where(sql`lower(${user.email}) = ${email}`);
       if (existing) return { error: "email-taken" };
       let subject: string | undefined;
       if (provisioner) {
         try {
-          ({ subject } = await provisioner.createUser({ email: input.email, displayName: input.displayName }));
+          ({ subject } = await provisioner.createUser({ email, displayName: input.displayName }));
         } catch (error) {
           return { error: "idp", message: error instanceof Error ? error.message : String(error) };
         }
       }
       const created = db.transaction((tx) => {
-        const row = tx.insert(user).values({ email: input.email, displayName: input.displayName, createdAt: new Date() }).returning().get();
+        const row = tx.insert(user).values({ email, displayName: input.displayName, createdAt: new Date() }).returning().get();
         if (subject && provisioner) tx.insert(userIdentity).values({ userId: row.id, provider: "oidc", issuer: provisioner.issuer, subject }).run();
         return row;
       });
@@ -304,13 +308,14 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
       /** A machine account: token login only, no password identity, no vault. */
       service?: boolean;
     }): Promise<{ id: number } | { error: "email-taken" } | { error: "weak-password"; reason: string }> {
-      const [existing] = await db.select({ id: user.id }).from(user).where(eq(user.email, input.email));
+      const email = normalizeEmail(input.email);
+      const [existing] = await db
+        .select({ id: user.id })
+        .from(user)
+        .where(sql`lower(${user.email}) = ${email}`);
       if (existing) return { error: "email-taken" };
       if (input.service) {
-        const [created] = await db
-          .insert(user)
-          .values({ email: input.email, displayName: input.displayName, createdAt: new Date(), isServiceAccount: true })
-          .returning();
+        const [created] = await db.insert(user).values({ email, displayName: input.displayName, createdAt: new Date(), isServiceAccount: true }).returning();
         if (!created) throw new Error("user insert returned no row");
         return { id: created.id };
       }
@@ -318,7 +323,7 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
       const problem = await passwordPolicyProblem(input.password, options.passwordPolicy, "password");
       if (problem) return { error: "weak-password", reason: problem };
       const passwordHash = await hashPassword(input.password);
-      const [created] = await db.insert(user).values({ email: input.email, displayName: input.displayName, createdAt: new Date() }).returning();
+      const [created] = await db.insert(user).values({ email, displayName: input.displayName, createdAt: new Date() }).returning();
       if (!created) throw new Error("user insert returned no row");
       await db.insert(userIdentity).values({ userId: created.id, provider: "local", passwordHash });
       return { id: created.id };

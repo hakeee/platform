@@ -15,7 +15,7 @@ import { hashPassword, needsRehash, verifyPasswordHash } from "../auth/password.
 import { passwordPolicyProblem, type PasswordPolicy } from "../auth/passwordPolicy.js";
 import { resolveOidcAccount, type OidcLoginError } from "../auth/accountResolution.js";
 import type { AuthMode } from "../auth/mode.js";
-import { user, userIdentity, vaultUnlockMethod } from "../schema.js";
+import { normalizeEmail, user, userIdentity, vaultUnlockMethod } from "../schema.js";
 import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { createPasskeyAuthenticationChallenge, verifyPasskeyAuthentication, type WebauthnConfig } from "../crypto/webauthn.js";
 import { unlockWithPasskey } from "../crypto/vault.js";
@@ -795,14 +795,14 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         const passwordHash = await hashPassword(password);
         const [createdUser] = await db
           .insert(user)
-          .values({ displayName: nameFromEmail(email), email, createdAt: new Date() })
+          .values({ displayName: nameFromEmail(email), email: normalizeEmail(email), createdAt: new Date() })
           .returning();
         if (!createdUser) throw new Error("user insert returned no row");
 
         await db.insert(userIdentity).values({ userId: createdUser.id, provider: "local", passwordHash });
 
         // The address is only what the person typed; offer to prove it owns it.
-        await issueAndDeliver(request, "verify", createdUser.id, email);
+        await issueAndDeliver(request, "verify", createdUser.id, normalizeEmail(email));
 
         return passwordAccepted(request, reply, createdUser.id, true);
       }
@@ -1079,7 +1079,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         .where(sql`lower(${user.email}) = ${newKey}`)
         .limit(1);
       if (taken && taken.id !== userId) return reply.code(409).send({ error: "an account with that email already exists" });
-      await issueAndDeliver(request, "change-email", userId, newEmail, newEmail);
+      await issueAndDeliver(request, "change-email", userId, normalizeEmail(newEmail), normalizeEmail(newEmail));
       audit(request, "email.change", "ok", { userId, detail: "requested" });
       return { status: "ok" };
     });
@@ -1100,7 +1100,10 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         .where(sql`lower(${user.email}) = ${newKey}`)
         .limit(1);
       if (taken && taken.id !== found.userId) return reply.code(409).send({ error: "an account with that email already exists" });
-      db.update(user).set({ email: found.newEmail, emailVerifiedAt: new Date() }).where(eq(user.id, found.userId)).run();
+      db.update(user)
+        .set({ email: normalizeEmail(found.newEmail), emailVerifiedAt: new Date() })
+        .where(eq(user.id, found.userId))
+        .run();
       const session = typedSession(request);
       const ownSession = session.get("authUserId") === String(found.userId);
       endOtherSessions(db, session, found.userId);
@@ -1284,7 +1287,10 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       let localUserIdByEmail: number | undefined;
       let emailLinkAllowed = false;
       if (claims.email && !existingIdentity && !invite) {
-        const [matchedUser] = await db.select().from(user).where(eq(user.email, claims.email));
+        const [matchedUser] = await db
+          .select()
+          .from(user)
+          .where(sql`lower(${user.email}) = ${normalizeEmail(claims.email)}`);
         localUserIdByEmail = matchedUser?.id;
         if (localUserIdByEmail !== undefined) {
           // Never onto an account that already has a login at this IdP: that's someone else's.
@@ -1330,7 +1336,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         if (!(await signupOpen(claims.email, claims.emailVerified))) {
           return refuseOidc(request, reply, 403, "signup-closed", "signup is closed - ask for an account");
         }
-        const email = claims.email ?? `${claims.subject}@${claims.issuer}`;
+        const email = normalizeEmail(claims.email ?? `${claims.subject}@${claims.issuer}`);
         const [createdUser] = await db
           .insert(user)
           .values({

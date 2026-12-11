@@ -1,4 +1,13 @@
-import { primaryKey, sqliteTable, integer, text, blob } from "drizzle-orm/sqlite-core";
+import { sql } from "drizzle-orm";
+import { primaryKey, sqliteTable, integer, text, blob, uniqueIndex } from "drizzle-orm/sqlite-core";
+
+/**
+ * The one canonical form of an account email: trimmed and lowercased. Every
+ * write goes through this, so the binary-unique column and the
+ * `lower(email)` unique index agree, and logins/resets/OIDC matches can't
+ * split one mailbox into case-variant duplicate accounts.
+ */
+export const normalizeEmail = (email: string): string => email.trim().toLowerCase();
 
 /**
  * These three tables are the whole of what this library owns in the
@@ -14,24 +23,28 @@ import { primaryKey, sqliteTable, integer, text, blob } from "drizzle-orm/sqlite
  * plaintext secrets - see ../crypto/aes.ts.
  */
 
-export const user = sqliteTable("user", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  displayName: text("display_name").notNull(),
-  email: text("email").notNull().unique(),
-  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-  /** Set when an admin disables the account: no logins, existing sessions end. */
-  disabledAt: integer("disabled_at", { mode: "timestamp_ms" }),
-  /** Sessions that logged in before this are no longer valid ("log out everywhere"). */
-  sessionsValidAfter: integer("sessions_valid_after", { mode: "timestamp_ms" }),
-  /** Set when the person proved they own `email` (verification link, or a verified OIDC claim). */
-  emailVerifiedAt: integer("email_verified_at", { mode: "timestamp_ms" }),
-  /**
-   * A service account (machine principal), not a person: no login password, no
-   * vault, no passkeys — it authenticates with API tokens (`user_api_token`) and
-   * acts through IAM roles like any other user. Humans may also hold tokens.
-   */
-  isServiceAccount: integer("is_service_account", { mode: "boolean" }).notNull().default(false),
-});
+export const user = sqliteTable(
+  "user",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    displayName: text("display_name").notNull(),
+    email: text("email").notNull().unique(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    /** Set when an admin disables the account: no logins, existing sessions end. */
+    disabledAt: integer("disabled_at", { mode: "timestamp_ms" }),
+    /** Sessions that logged in before this are no longer valid ("log out everywhere"). */
+    sessionsValidAfter: integer("sessions_valid_after", { mode: "timestamp_ms" }),
+    /** Set when the person proved they own `email` (verification link, or a verified OIDC claim). */
+    emailVerifiedAt: integer("email_verified_at", { mode: "timestamp_ms" }),
+    /**
+     * A service account (machine principal), not a person: no login password, no
+     * vault, no passkeys — it authenticates with API tokens (`user_api_token`) and
+     * acts through IAM roles like any other user. Humans may also hold tokens.
+     */
+    isServiceAccount: integer("is_service_account", { mode: "boolean" }).notNull().default(false),
+  },
+  (t) => [uniqueIndex("user_email_lower_unique").on(sql`lower(${t.email})`)],
+);
 
 export const userIdentity = sqliteTable("user_identity", {
   id: integer("id").primaryKey({ autoIncrement: true }),

@@ -64,6 +64,13 @@
       "when": 1797029502712,
       "tag": "0008_attempt_buckets",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797031579116,
+      "tag": "0009_email_lower_unique",
+      "breakpoints": true
     }
   ]
 }
