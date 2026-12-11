@@ -134,6 +134,13 @@ export interface IamOptions {
    * roles: e.g. from the orgs module, where membership lives. User id -> org ids.
    */
   people?: { orgsOf(userIds: readonly number[]): ReadonlyMap<number, readonly number[]> | Promise<ReadonlyMap<number, readonly number[]>> };
+  /**
+   * How long a user's resolved policy statements are cached, in ms. Local
+   * changes (this process's commands) always clear the cache immediately, so
+   * this only bounds how long another process's role/policy edits take to
+   * land here. Default 30_000; 0 disables the cache (every check re-reads).
+   */
+  statementsCacheMs?: number;
 }
 
 interface Raw {
@@ -185,7 +192,8 @@ export function createIam(options: IamOptions) {
   let listActions: () => readonly { action: string; kind: ActionKind; resource?: string }[] = () => [];
   let seeded = false;
   let rootId: number | undefined;
-  const statementsByUser = new Map<string, PolicyStatement[]>();
+  const statementsCacheMs = options.statementsCacheMs ?? 30_000;
+  const statementsByUser = new Map<string, { statements: PolicyStatement[]; expiresAt: number }>();
 
   const db = () => {
     if (!raw) throw new Error("IAM: the module isn't installed in a server host");
@@ -236,21 +244,21 @@ export function createIam(options: IamOptions) {
   /** The user's roles everywhere, plus their roles in `orgId` when the call acts in one. */
   const statementsFor = (userId: number, orgId?: number): PolicyStatement[] => {
     const key = `${userId}:${orgId ?? ""}`;
-    let statements = statementsByUser.get(key);
-    if (!statements) {
-      const rows = db()
-        .prepare(
-          `SELECT DISTINCT p.name, p.document FROM (
+    const cached = statementsByUser.get(key);
+    if (cached && cached.expiresAt > Date.now()) return cached.statements;
+    if (cached) statementsByUser.delete(key);
+    const rows = db()
+      .prepare(
+        `SELECT DISTINCT p.name, p.document FROM (
              SELECT role FROM iam_user_role WHERE user_id = ?
              UNION SELECT role FROM iam_org_role WHERE user_id = ? AND org_id = ?
            ) r
            JOIN iam_role_policy rp ON rp.role = r.role
            JOIN iam_policy p ON p.name = rp.policy`,
-        )
-        .all(userId, userId, orgId ?? null) as { document: string }[];
-      statements = rows.flatMap((r) => (JSON.parse(r.document) as PolicyDocument).statements);
-      statementsByUser.set(key, statements);
-    }
+      )
+      .all(userId, userId, orgId ?? null) as { document: string }[];
+    const statements = rows.flatMap((r) => (JSON.parse(r.document) as PolicyDocument).statements);
+    if (statementsCacheMs > 0) statementsByUser.set(key, { statements, expiresAt: Date.now() + statementsCacheMs });
     return statements;
   };
 

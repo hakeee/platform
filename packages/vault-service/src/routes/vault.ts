@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { createAttemptLimiter } from "../attemptLimiter.js";
+import { createDbAttemptLimiter } from "../attemptLimiter.js";
 import { passwordPolicyProblem, type PasswordPolicy } from "../auth/passwordPolicy.js";
 import {
   createPasskeyAuthenticationChallenge,
@@ -228,7 +228,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
   }
 
   // Wrong passphrases and recovery keys per account: 10 in 15 minutes, then a 429.
-  const unlockFailures = createAttemptLimiter({ max: 10, windowMs: 15 * 60_000 });
+  const unlockFailures = createDbAttemptLimiter(db, "vault-unlock", { max: 10, windowMs: 15 * 60_000 });
   const tooManyUnlocks = (request: FastifyRequest, userId: number, reply: FastifyReply) => {
     const wait = unlockFailures.blockedFor(String(userId));
     if (wait > 0) {

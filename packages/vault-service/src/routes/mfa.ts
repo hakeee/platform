@@ -4,7 +4,7 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simp
 import { generateAuthenticationOptions, generateRegistrationOptions } from "@simplewebauthn/server";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { createAttemptLimiter, type AttemptLimiter } from "../attemptLimiter.js";
+import { createDbAttemptLimiter, type AttemptLimiter } from "../attemptLimiter.js";
 import { sessionStatus } from "../accountStatus.js";
 import type { DeviceCookies } from "../auth/device.js";
 import { createMfaStore, type MfaStore } from "../auth/mfa.js";
@@ -81,7 +81,11 @@ export function createMfaRoutes(deps: MfaRoutesDeps) {
   const { db, config, devices, reauthFailures, notify, audit } = deps;
   const store: MfaStore = createMfaStore(db, config.key);
   // Escalating: 10 tries per 15 minutes would still add up to a fair chance at a 6-digit code over months.
-  const failures = createAttemptLimiter({ max: config.maxFailures ?? 10, windowMs: 15 * 60_000, escalate: { maxBlockMs: 24 * 60 * 60_000 } });
+  const failures = createDbAttemptLimiter(db, "mfa-codes", {
+    max: config.maxFailures ?? 10,
+    windowMs: 15 * 60_000,
+    escalate: { maxBlockMs: 24 * 60 * 60_000 },
+  });
 
   /** Puts the session in the second-factor step: any earlier login on it ends here. */
   function begin(session: TypedSession, userId: number, stage: MfaStage, created: boolean, dropSession: (id: string) => void): void {

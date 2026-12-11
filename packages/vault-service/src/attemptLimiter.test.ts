@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createAttemptLimiter, ipBucket } from "./attemptLimiter.js";
+import { createAttemptLimiter, createDbAttemptLimiter, ipBucket } from "./attemptLimiter.js";
 
 describe("attempt limiter", () => {
   it("blocks a key after too many failures, until the window passes", () => {
@@ -60,5 +60,44 @@ describe("ipBucket", () => {
     expect(ipBucket("::1")).toBe("0:0:0:0::/64");
     expect(ipBucket("fe80::1%eth0")).toBe("fe80:0:0:0::/64");
     expect(ipBucket("not an ip")).toBe("not an ip");
+  });
+});
+
+describe("createDbAttemptLimiter", () => {
+  it("counts, blocks, escalates and clears like the in-memory one — across instances (a restart)", async () => {
+    const Database = (await import("better-sqlite3")).default;
+    const { drizzle } = await import("drizzle-orm/better-sqlite3");
+    const { migrateVaultService } = await import("./migrate.js");
+    const db = drizzle(new Database(":memory:"));
+    migrateVaultService(db);
+
+    let t = 1_000_000;
+    const now = () => t;
+    const limit = { max: 3, windowMs: 60_000, escalate: { maxBlockMs: 3_600_000 } };
+    const first = createDbAttemptLimiter(db, "test", limit, now);
+    expect(first.fail("a")).toBe(false);
+    expect(first.fail("a")).toBe(false);
+    expect(first.fail("a")).toBe(true);
+    expect(first.blockedFor("a")).toBe(60);
+
+    // A new instance over the same db (the process restarted) still sees the block.
+    const restarted = createDbAttemptLimiter(db, "test", limit, now);
+    expect(restarted.blockedFor("a")).toBe(60);
+    // Another bucket name does not share keys.
+    expect(createDbAttemptLimiter(db, "other", limit, now).blockedFor("a")).toBe(0);
+
+    // Escalation survives too: next block after the window is twice as long.
+    t += 61_000;
+    restarted.fail("a");
+    restarted.fail("a");
+    expect(restarted.fail("a")).toBe(true);
+    expect(restarted.blockedFor("a")).toBe(120);
+
+    restarted.clear("a");
+    expect(restarted.blockedFor("a")).toBe(0);
+    restarted.fail("a");
+    restarted.fail("a");
+    expect(restarted.fail("a")).toBe(true);
+    expect(restarted.blockedFor("a")).toBe(60); // cleared strikes: back to the base window
   });
 });

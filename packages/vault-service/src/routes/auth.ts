@@ -6,7 +6,7 @@ import { createEmailTokenStore, type EmailTokenKind } from "../emailTokens.js";
 import { createSessionStore } from "../sessions.js";
 import { createApiTokenStore } from "../apiTokens.js";
 import { z } from "zod";
-import { createAttemptLimiter, ipBucket, MIN_SECRET_LENGTH, type AttemptLimit } from "../attemptLimiter.js";
+import { createDbAttemptLimiter, ipBucket, type AttemptLimit } from "../attemptLimiter.js";
 import { createDeviceCookies, deriveDeviceKey } from "../auth/device.js";
 import { auditor, securityNotifier, type AuditHandler, type AuthAuditEvent, type SecurityEventHandler } from "../securityEvents.js";
 import { buildAuthorizationRequest, buildLogoutUrl, createOidcClient, handleOidcCallback, oidcProviderId, type OidcConfig } from "../auth/oidc.js";
@@ -241,25 +241,25 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
   const sessions = createSessionStore(db);
   const apiTokens = createApiTokenStore(db);
   // Invite tokens are unguessable; this only keeps someone from hammering the lookup.
-  const inviteMisses = createAttemptLimiter({ max: 20, windowMs: 15 * 60_000 });
-  const emailTokenMisses = createAttemptLimiter({ max: 20, windowMs: 15 * 60_000 });
-  const resetRequests = createAttemptLimiter({ max: 5, windowMs: 15 * 60_000 });
+  const inviteMisses = createDbAttemptLimiter(db, "invite-misses", { max: 20, windowMs: 15 * 60_000 });
+  const emailTokenMisses = createDbAttemptLimiter(db, "email-token-misses", { max: 20, windowMs: 15 * 60_000 });
+  const resetRequests = createDbAttemptLimiter(db, "reset-requests", { max: 5, windowMs: 15 * 60_000 });
   const mayLinkByEmail = async (userId: number) => (typeof config.linkByEmail === "function" ? await config.linkByEmail(userId) : config.linkByEmail !== false);
   const oidcMfaOk = (claims: Record<string, unknown>) =>
     !config.oidcRequireMfa || (typeof config.oidcRequireMfa === "function" ? config.oidcRequireMfa(claims) : amrShowsMfa(claims));
   const windowMs = config.loginLimits?.windowMs ?? 15 * 60_000;
-  const perAccountIp = createAttemptLimiter({ max: config.loginLimits?.perAccountIp ?? 10, windowMs } satisfies AttemptLimit);
-  const perAccount = createAttemptLimiter({ max: config.loginLimits?.perAccount ?? 100, windowMs });
-  const perIp = createAttemptLimiter({ max: config.loginLimits?.perIp ?? 50, windowMs });
-  const perDevice = createAttemptLimiter({ max: config.loginLimits?.perAccountIp ?? 10, windowMs });
-  const discoverableFailures = createAttemptLimiter({ max: 10, windowMs: 15 * 60_000 });
+  const perAccountIp = createDbAttemptLimiter(db, "login-account-ip", { max: config.loginLimits?.perAccountIp ?? 10, windowMs } satisfies AttemptLimit);
+  const perAccount = createDbAttemptLimiter(db, "login-account", { max: config.loginLimits?.perAccount ?? 100, windowMs });
+  const perIp = createDbAttemptLimiter(db, "login-ip", { max: config.loginLimits?.perIp ?? 50, windowMs });
+  const perDevice = createDbAttemptLimiter(db, "login-device", { max: config.loginLimits?.perAccountIp ?? 10, windowMs });
+  const discoverableFailures = createDbAttemptLimiter(db, "passkey-discoverable", { max: 10, windowMs: 15 * 60_000 });
   const devices = createDeviceCookies({
     key: config.deviceCookie?.key ?? (config.mfa ? deriveDeviceKey(config.mfa.key) : randomBytes(32)),
     secure: config.deviceCookie?.secure,
   });
   // Wrong passwords on a logged-in session (changing the password or factors), per account: a stolen
   // cookie mustn't be a way to guess the password. Escalating, like second-factor codes.
-  const reauthFailures = createAttemptLimiter({ max: 10, windowMs: 15 * 60_000, escalate: { maxBlockMs: 24 * 60 * 60_000 } });
+  const reauthFailures = createDbAttemptLimiter(db, "reauth", { max: 10, windowMs: 15 * 60_000, escalate: { maxBlockMs: 24 * 60 * 60_000 } });
   let logError: (error: unknown) => void = (error) => console.error("vault-service: onSecurityEvent failed", error);
   const notify = securityNotifier(config.onSecurityEvent, (error) => logError(error));
   const record = auditor(config.onAudit, (error) => logError(error));

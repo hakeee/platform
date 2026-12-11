@@ -1,11 +1,15 @@
 import { isIPv6 } from "node:net";
+import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import { and, eq, lt, or, isNull } from "drizzle-orm";
+import { authAttemptBucket } from "./schema.js";
 
 /**
- * Counts failed attempts (logins, unlocks) per key in memory and blocks a
- * key that fails too often within a window, so passwords can't be guessed
- * at full speed. Only failures count; a success clears the key. In-memory
- * on purpose: a restart forgets the counts, which is fine for slowing
- * guessing down, and it needs no table.
+ * Counts failed attempts (logins, unlocks) per key and blocks a key that
+ * fails too often within a window, so passwords can't be guessed at full
+ * speed. Only failures count; a success clears the key. Two stores with the
+ * same counting: `createAttemptLimiter` in memory (fine for tests/tools) and
+ * `createDbAttemptLimiter` in the database — the routes use the latter, so
+ * counts survive a restart.
  */
 export interface AttemptLimiter {
   /** Seconds until `key` may try again, or 0 if it may try now. */
@@ -90,6 +94,74 @@ export function ipBucket(ip: string): string {
     .slice(0, 4)
     .map((g) => (parseInt(g, 16) || 0).toString(16))
     .join(":")}::/64`;
+}
+
+/**
+ * The DB-backed limiter the routes use: same counting, escalation and clearing
+ * as the in-memory one, but rows in `auth_attempt_bucket` — counts survive a
+ * restart (in-memory forgets them, and with them recent blocks), and several
+ * processes sharing the database throttle together. `name` namespaces buckets
+ * so independently configured limiters never share a key.
+ */
+export function createDbAttemptLimiter(
+  db: BetterSQLite3Database<any>,
+  name: string,
+  { max, windowMs, escalate }: AttemptLimit,
+  now: () => number = () => Date.now(),
+): AttemptLimiter {
+  const rowFor = (key: string) =>
+    db
+      .select()
+      .from(authAttemptBucket)
+      .where(and(eq(authAttemptBucket.bucket, name), eq(authAttemptBucket.key, key)))
+      .get();
+  return {
+    blockedFor(key) {
+      const row = rowFor(key);
+      return row && row.resetAt.getTime() > now() && row.count >= max ? Math.ceil((row.resetAt.getTime() - now()) / 1000) : 0;
+    },
+    fail(key) {
+      const at = now();
+      // Opportunistic prune: long-dead buckets (and their strike memory) go.
+      db.delete(authAttemptBucket)
+        .where(
+          and(
+            lt(authAttemptBucket.resetAt, new Date(at - STRIKE_MEMORY_MS)),
+            or(isNull(authAttemptBucket.strikeUntil), lt(authAttemptBucket.strikeUntil, new Date(at))),
+          ),
+        )
+        .run();
+      let row = rowFor(key);
+      if (!row || row.resetAt.getTime() <= at) {
+        row = {
+          bucket: name,
+          key,
+          count: 0,
+          resetAt: new Date(at + windowMs),
+          strikes: row && row.strikeUntil && row.strikeUntil.getTime() > at ? row.strikes : 0,
+          strikeUntil: row?.strikeUntil ?? null,
+        };
+      }
+      const count = row.count + 1;
+      const blocked = count === max;
+      let { resetAt, strikes, strikeUntil } = row;
+      if (blocked && escalate) {
+        strikes = strikeUntil && strikeUntil.getTime() > at ? strikes + 1 : 1;
+        resetAt = new Date(at + Math.min(windowMs * 2 ** (strikes - 1), escalate.maxBlockMs));
+        strikeUntil = new Date(resetAt.getTime() + STRIKE_MEMORY_MS);
+      }
+      db.insert(authAttemptBucket)
+        .values({ bucket: name, key, count, resetAt, strikes, strikeUntil })
+        .onConflictDoUpdate({ target: [authAttemptBucket.bucket, authAttemptBucket.key], set: { count, resetAt, strikes, strikeUntil } })
+        .run();
+      return blocked;
+    },
+    clear(key) {
+      db.delete(authAttemptBucket)
+        .where(and(eq(authAttemptBucket.bucket, name), eq(authAttemptBucket.key, key)))
+        .run();
+    },
+  };
 }
 
 /** The shortest password or passphrase accepted when one is set (existing shorter ones keep working). */

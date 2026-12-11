@@ -366,6 +366,23 @@ describe("IAM", () => {
     expect(env.iam.authorize(asUser, "notes:list")).toBe(false); // the cache follows changes
   });
 
+  it("expires the statements cache, so another process's role edits land within statementsCacheMs", async () => {
+    const short = setup({ statementsCacheMs: 25 });
+    const root = short.addUser("root@example.com");
+    const user = short.addUser("u@example.com");
+    const iam = short.host.client(iamContract);
+    await iam.commands.setUserRoles(unlock(root), { userId: user, roles: ["member"] });
+    const asUser = unlock(user);
+    expect(short.iam.authorize(asUser, "notes:create")).toBe(false); // cached now
+
+    // Another process edits the tables directly (no changed() here).
+    short.sqlite.prepare("INSERT INTO iam_user_role (user_id, role, source) VALUES (?, 'admin', 'manual')").run(user);
+    expect(short.iam.authorize(asUser, "notes:create")).toBe(false); // still the cached statements
+
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(short.iam.authorize(asUser, "notes:create")).toBe(true); // expired: re-read
+  });
+
   it("creates accounts with roles, and refuses duplicate emails", async () => {
     const asRoot = unlock(env.addUser("root@example.com"));
     const iam = env.host.client(iamContract);

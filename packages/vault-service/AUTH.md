@@ -188,12 +188,17 @@ Very — one-way and app-wired, in both directions of travel:
    step-up at the IdP (policy `when` covers the local side), and provisioner
    adapters beyond Zitadel / incoming SCIM. Group sync beyond the Zitadel claim
    shape remains custom `rolesFromClaims`.
-9. **Single-process stores.** The DEK cache (`src/sessionCache.ts`), all attempt
-   limiters, IAM's statement cache and the known-device key (random per process
-   without an MFA key) are in-memory. A restart locks every vault (by design) but
-   also forgets brute-force counts and remembered devices; a second replica would
-   not work. Acceptable for the SQLite/self-hosted target — say so loudly — and a
-   DB-backed limiter/session registry (item 2) removes two of the four.
+9. **Single-process stores.** — *done for the counters and the IAM cache; the
+   vault itself stays single-process by design.* Attempt limiters are DB-backed
+   (`auth_attempt_bucket`, `createDbAttemptLimiter`): brute-force counts and
+   escalating blocks survive a restart, and several processes sharing the
+   database throttle together. IAM's resolved-statements cache now expires
+   (`statementsCacheMs`, default 30s; local commands still clear it instantly),
+   so another process's role edits land without a restart. What remains
+   in-memory, deliberately: the DEK cache (a restart locks every vault — that's
+   the vault's nature; item 2's DB session registry already makes *logins*
+   replica-safe) and the known-device key (random per process without an MFA
+   key; remembered devices are a convenience, not a security boundary).
 10. **Time-bound access.** Role assignments have no `until` and policies no temporal
     conditions; temporary elevation ("admin until Friday") is a natural IAM
     extension.

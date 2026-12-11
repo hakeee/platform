@@ -1,4 +1,4 @@
-import { sqliteTable, integer, text, blob } from "drizzle-orm/sqlite-core";
+import { primaryKey, sqliteTable, integer, text, blob } from "drizzle-orm/sqlite-core";
 
 /**
  * These three tables are the whole of what this library owns in the
@@ -171,6 +171,25 @@ export const userApiToken = sqliteTable("user_api_token", {
   expiresAt: integer("expires_at", { mode: "timestamp_ms" }),
   revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
 });
+
+/**
+ * Failed-attempt counters (`createDbAttemptLimiter`): one row per bucketed key,
+ * so throttling survives restarts (and is shared if the API ever replicates —
+ * the vault DEK cache remains per-process by design). `strikes`/`strike_until`
+ * carry the escalating-block memory; expired rows are pruned opportunistically.
+ */
+export const authAttemptBucket = sqliteTable(
+  "auth_attempt_bucket",
+  {
+    bucket: text("bucket").notNull(),
+    key: text("key").notNull(),
+    count: integer("count").notNull(),
+    resetAt: integer("reset_at", { mode: "timestamp_ms" }).notNull(),
+    strikes: integer("strikes").notNull().default(0),
+    strikeUntil: integer("strike_until", { mode: "timestamp_ms" }),
+  },
+  (t) => [primaryKey({ columns: [t.bucket, t.key] })],
+);
 
 export const revokedSession = sqliteTable("revoked_session", {
   sessionId: text("session_id").primaryKey(),
