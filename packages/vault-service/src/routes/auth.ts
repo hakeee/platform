@@ -202,6 +202,8 @@ export interface AuthRoutesConfig {
     resetMinutes?: number;
     verifyMinutes?: number;
     changeMinutes?: number;
+    /** Passwordless sign-in links (`POST /email-login/request|confirm`): a login, so short-lived. Default 15 minutes. */
+    loginMinutes?: number;
   };
   /**
    * The password policy for passwords set through these routes (signup, invite
@@ -244,6 +246,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
   const inviteMisses = createDbAttemptLimiter(db, "invite-misses", { max: 20, windowMs: 15 * 60_000 });
   const emailTokenMisses = createDbAttemptLimiter(db, "email-token-misses", { max: 20, windowMs: 15 * 60_000 });
   const resetRequests = createDbAttemptLimiter(db, "reset-requests", { max: 5, windowMs: 15 * 60_000 });
+  const loginLinkRequests = createDbAttemptLimiter(db, "login-link-requests", { max: 5, windowMs: 15 * 60_000 });
   const mayLinkByEmail = async (userId: number) => (typeof config.linkByEmail === "function" ? await config.linkByEmail(userId) : config.linkByEmail !== false);
   const oidcMfaOk = (claims: Record<string, unknown>) =>
     !config.oidcRequireMfa || (typeof config.oidcRequireMfa === "function" ? config.oidcRequireMfa(claims) : amrShowsMfa(claims));
@@ -275,7 +278,13 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
   async function issueAndDeliver(request: FastifyRequest, kind: EmailTokenKind, userId: number, email: string, newEmail?: string): Promise<boolean> {
     if (!config.emailTokens) return false;
     const configured =
-      kind === "reset" ? config.emailTokens.resetMinutes : kind === "verify" ? config.emailTokens.verifyMinutes : config.emailTokens.changeMinutes;
+      kind === "reset"
+        ? config.emailTokens.resetMinutes
+        : kind === "verify"
+          ? config.emailTokens.verifyMinutes
+          : kind === "login"
+            ? config.emailTokens.loginMinutes
+            : config.emailTokens.changeMinutes;
     const { token, expiresAt } = emailTokens.issue(userId, kind, { newEmail, minutes: configured });
     try {
       await config.emailTokens.deliver({ kind, userId, email, ...(newEmail ? { newEmail } : {}), token, expiresAt: expiresAt.toISOString() });
@@ -291,7 +300,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     reply: FastifyReply,
     token: string,
     kind: EmailTokenKind,
-    auditAction: "password.reset" | "email.verify" | "email.change",
+    auditAction: "password.reset" | "email.verify" | "email.change" | "email.login",
   ) {
     const wait = emailTokenMisses.blockedFor(ipBucket(request.ip));
     if (wait > 0) {
@@ -447,8 +456,12 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         })
       : undefined;
 
-  /** After a correct password: logged in, or on to the second step when the person has (or must have) one. */
-  async function passwordAccepted(request: FastifyRequest, reply: FastifyReply, userId: number, created: boolean) {
+  /**
+   * The first step proved itself (password, or a sign-in link): logged in, or on
+   * to the second step when the person has (or must have) one. `how` names the
+   * first step in the login audit ("local", or "email-link" from a magic link).
+   */
+  async function passwordAccepted(request: FastifyRequest, reply: FastifyReply, userId: number, created: boolean, how = "local") {
     const session = typedSession(request);
     if (mfa) {
       const kinds = mfa.store.primaryKinds(userId);
@@ -461,7 +474,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         return kinds.length > 0 ? { status: "mfa_required", factors: kinds } : { status: "mfa_setup_required" };
       }
     }
-    await completeLogin(request, reply, userId, created, "local");
+    await completeLogin(request, reply, userId, created, "local", undefined, how);
     return { status: "logged_in" };
   }
 
@@ -947,6 +960,65 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       notify({ userId: found.userId, kind: "password-changed" });
       audit(request, "password.reset", "ok", { userId: found.userId });
       return { status: "changed" };
+    });
+
+    /**
+     * Passwordless sign-in link (the portal pattern, generalised): the link
+     * proves the mailbox, which stands in for the password — never for a
+     * second factor: accounts with (or required to have) one still go through
+     * the second step, and the login lands on a locked vault as any login does.
+     * The request answers the same either way, so it reveals nothing about
+     * which emails have accounts.
+     */
+    app.post("/email-login/request", async (request, reply) => {
+      if (mode !== "single" || !config.emailTokens) return reply.code(404).send({ error: "email login is not enabled" });
+      const { email } = resetRequestBodySchema.parse(request.body);
+      const accountKey = email.toLowerCase();
+      const key = `${accountKey} ${ipBucket(request.ip)}`;
+      const wait = loginLinkRequests.blockedFor(key);
+      if (wait > 0) {
+        audit(request, "email.login", "blocked", { email: accountKey });
+        return reply.code(429).header("retry-after", wait).send({ error: "too many failed attempts; try again later" });
+      }
+      loginLinkRequests.fail(key);
+      const [existingUser] = await db
+        .select()
+        .from(user)
+        .where(sql`lower(${user.email}) = ${accountKey}`)
+        .limit(1);
+      let userId: number | undefined;
+      if (existingUser && !existingUser.disabledAt) {
+        const [identity] = await db
+          .select()
+          .from(userIdentity)
+          .where(and(eq(userIdentity.userId, existingUser.id), eq(userIdentity.provider, "local")));
+        if (identity?.passwordHash) {
+          userId = existingUser.id;
+          await issueAndDeliver(request, "login", existingUser.id, existingUser.email);
+        }
+      }
+      audit(request, "email.login", "ok", { email: accountKey, ...(userId !== undefined ? { userId } : {}), detail: "requested" });
+      return { status: "ok" };
+    });
+
+    app.post("/email-login/confirm", async (request, reply) => {
+      if (mode !== "single" || !config.emailTokens) return reply.code(404).send({ error: "email login is not enabled" });
+      const { token } = z.object({ token: z.string().min(1) }).parse(request.body);
+      const found = openEmailToken(request, reply, token, "login", "email.login");
+      if (!found) return;
+      const [identity] = await db
+        .select()
+        .from(userIdentity)
+        .where(and(eq(userIdentity.userId, found.userId), eq(userIdentity.provider, "local")));
+      const [owner] = await db.select({ disabledAt: user.disabledAt }).from(user).where(eq(user.id, found.userId));
+      if (!identity?.passwordHash || !owner || owner.disabledAt) {
+        reply.code(404).send({ error: "this link has expired or was already used - ask for a new one" });
+        return;
+      }
+      // Used up first, atomically: two requests racing with the same link can't both log in.
+      if (!emailTokens.consume(found.id)) return reply.code(404).send({ error: "this link has expired or was already used - ask for a new one" });
+      audit(request, "email.login", "ok", { userId: found.userId });
+      return passwordAccepted(request, reply, found.userId, false, "email-link");
     });
 
     /** Sends a verification link to the logged-in person's own address. */

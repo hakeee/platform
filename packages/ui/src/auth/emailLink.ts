@@ -17,3 +17,7 @@ export function emailVerificationTokenFrom(pathname: string): string | null {
 export function emailChangeTokenFrom(pathname: string): string | null {
   return tokenFrom(pathname, "change-email");
 }
+
+export function emailLoginTokenFrom(pathname: string): string | null {
+  return tokenFrom(pathname, "email-login");
+}

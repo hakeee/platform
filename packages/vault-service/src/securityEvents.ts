@@ -77,6 +77,7 @@ export interface AuthAuditEvent {
     | "vault.method-added"
     | "vault.method-removed"
     | "password.reset" // detail: requested / ok
+    | "email.login" // passwordless sign-in link: requested / ok (a used link then goes through any second step)
     | "email.verify"
     | "email.change"
     | "api-token.create"

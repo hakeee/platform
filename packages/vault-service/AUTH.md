@@ -237,7 +237,14 @@ Very — one-way and app-wired, in both directions of travel:
     migration, and unused ones can't be rehashed without their plaintext.
 14. **Passwordless email-link login for users** (the portal pattern generalised; it
     still lands on a locked vault), **social login** (falls out of item 8), and the
-    **app-as-IdP** option if third-party integrations ever matter.
+    **app-as-IdP** option if third-party integrations ever matter. — *Email-link
+    login done; the rest stays out.* `POST /auth/email-login/request|confirm`
+    (kind `login`, 15 min default, same anti-enumeration answer and throttling as
+    reset): the link replaces the first step via the same `passwordAccepted`
+    path as a password, so MFA enrolment/verification still applies and the
+    vault stays locked. Social login needs nothing new — item 8's provider list
+    takes any OIDC issuer. App-as-IdP (issuing tokens for third parties) remains
+    deferred until an integration actually asks for it.
 15. **Known limits to document, not necessarily fix:** `none` mode is dev-only
     (`productionProblems` rejects it in prod); vault-unlock rate limiting is
     per-account only; root is a singleton (multiple admins go through

@@ -9,9 +9,11 @@ export { AddPasskey } from "./AddPasskey.js";
 export { InviteScreen, inviteTokenFrom } from "./Invite.js";
 export {
   EmailChangeScreen,
+  EmailLoginScreen,
   ResetPasswordScreen,
   VerifyEmailScreen,
   emailChangeTokenFrom,
+  emailLoginTokenFrom,
   emailVerificationTokenFrom,
   passwordResetTokenFrom,
 } from "./EmailLink.js";

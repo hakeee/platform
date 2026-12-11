@@ -1958,6 +1958,56 @@ describe("email links: password reset, verification, email change", () => {
     expect((await fresh("POST", "/vault/unlock", { password: "vault-passphrase" })).statusCode).toBe(200);
   });
 
+  it("an email sign-in link logs in (vault locked), once — and unknown emails get the same answer, no mail", async () => {
+    const { app, mails } = mailApp();
+    await app.ready();
+    const mine = browser(app);
+    await mine("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
+
+    const before = mails.length;
+    expect((await mine("POST", "/auth/email-login/request", { email: "nobody@example.com" })).json()).toEqual({ status: "ok" });
+    expect(mails.length).toBe(before);
+    expect((await mine("POST", "/auth/email-login/request", { email: "me@example.com" })).json()).toEqual({ status: "ok" });
+    const link = mails.find((m) => m.kind === "login")!;
+    expect(link.email).toBe("me@example.com");
+
+    const fresh = browser(app);
+    expect((await fresh("POST", "/auth/email-login/confirm", { token: "bogus" })).statusCode).toBe(404);
+    expect((await fresh("POST", "/auth/email-login/confirm", { token: link.token })).json()).toEqual({ status: "logged_in" });
+    // Logged in, vault locked — the link stands in for the password, never for the passphrase.
+    expect((await fresh("GET", "/whoami")).statusCode).toBe(200);
+    expect((await fresh("GET", "/secret")).statusCode).toBe(423);
+    // One-time: the same link can't log in twice.
+    const again = browser(app);
+    expect((await again("POST", "/auth/email-login/confirm", { token: link.token })).statusCode).toBe(404);
+    expect((await again("GET", "/whoami")).statusCode).toBe(401);
+  });
+
+  it("an email sign-in link never stands in for a second factor", async () => {
+    const mails: { kind: string; token: string }[] = [];
+    const webauthn = { rpID: "localhost", rpName: "Test App", origin: "http://localhost:5173" };
+    const { app } = buildTestApp("single", {
+      mfa: { key: randomBytes(32), issuer: "Test App", webauthn, required: () => true },
+      emailTokens: { deliver: (mail) => void mails.push(mail) },
+    });
+    await app.ready();
+    const b = browser(app);
+    // Enrol a TOTP factor (forced setup, as in the MFA tests).
+    await b("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
+    const { secret } = (await b("POST", "/auth/mfa/totp/setup")).json();
+    const codeFor = (s: string, offset = 0) => totpCode(base32Decode(s), totpStep(Date.now()) + offset);
+    expect((await b("POST", "/auth/mfa/totp/confirm", { code: codeFor(secret) })).json().status).toBe("logged_in");
+    await b("POST", "/auth/logout");
+
+    await b("POST", "/auth/email-login/request", { email: "me@example.com" });
+    const link = mails.find((m) => m.kind === "login")!;
+    const fresh = browser(app);
+    expect((await fresh("POST", "/auth/email-login/confirm", { token: link.token })).json()).toEqual({ status: "mfa_required", factors: ["totp"] });
+    expect((await fresh("GET", "/whoami")).statusCode).toBe(401); // half logged in, like after a password
+    expect((await fresh("POST", "/auth/mfa/verify/totp", { code: codeFor(secret, 1) })).json()).toEqual({ status: "logged_in" });
+    expect((await fresh("GET", "/whoami")).statusCode).toBe(200);
+  });
+
   it("verification: signup is offered a link to its own address, confirming proves it", async () => {
     const { app, mails } = mailApp();
     await app.ready();

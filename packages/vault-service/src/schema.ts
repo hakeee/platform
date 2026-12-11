@@ -121,7 +121,7 @@ export const userEmailToken = sqliteTable("user_email_token", {
   userId: integer("user_id")
     .notNull()
     .references(() => user.id),
-  kind: text("kind", { enum: ["reset", "verify", "change-email"] }).notNull(),
+  kind: text("kind", { enum: ["reset", "verify", "change-email", "login"] }).notNull(),
   tokenHash: text("token_hash").notNull().unique(),
   newEmail: text("new_email"),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),

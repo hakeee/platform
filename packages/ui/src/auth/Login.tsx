@@ -7,6 +7,7 @@ import {
   useOidcLoginUrl,
   usePasskeyLogin,
   useRememberedAccount,
+  useRequestEmailLogin,
   useRequestPasswordReset,
   type AuthMode,
   type OidcLoginError,
@@ -141,28 +142,36 @@ function OidcLogin({ provider }: { provider: string }) {
 function ForgotPassword({ initialEmail, onBack }: { initialEmail: string; onBack: () => void }) {
   const [email, setEmail] = useState(initialEmail);
   const reset = useRequestPasswordReset();
+  const signInLink = useRequestEmailLogin();
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (email) reset.mutate({ email });
   }
 
+  const failed = reset.error ?? signInLink.error;
   const error =
-    reset.error instanceof ApiError && reset.error.status === 404
-      ? "Password reset isn't available on this server. Ask an admin to reset it."
-      : reset.error instanceof ApiError && reset.error.status === 429
+    failed instanceof ApiError && failed.status === 404
+      ? "That isn't available on this server. Ask an admin to reset it."
+      : failed instanceof ApiError && failed.status === 429
         ? "Too many tries. Wait a few minutes and try again."
-        : reset.isError
+        : failed
           ? "Couldn't reach the server - try again."
           : null;
+  const sent = reset.isSuccess ? "reset" : signInLink.isSuccess ? "login" : null;
 
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center p-6">
       <form onSubmit={submit} className="flex w-full max-w-sm flex-col gap-3">
         <h1 className="text-2xl font-semibold">Reset your password</h1>
-        {reset.isSuccess ? (
+        {sent === "reset" ? (
           <p className="text-sm text-muted-foreground">
             If an account exists for {email}, we sent it a reset link. The link changes your login password only — your vault passphrase stays as it was.
+          </p>
+        ) : sent === "login" ? (
+          <p className="text-sm text-muted-foreground">
+            If an account exists for {email}, we sent it a sign-in link. It works for a few minutes, lands on your locked vault — unlock with your passphrase as
+            usual. A second factor, if you have one, is still asked for.
           </p>
         ) : (
           <>
@@ -174,6 +183,9 @@ function ForgotPassword({ initialEmail, onBack }: { initialEmail: string; onBack
             )}
             <Button type="submit" disabled={reset.isPending || !email}>
               {reset.isPending ? "Sending…" : "Send reset link"}
+            </Button>
+            <Button type="button" variant="secondary" disabled={signInLink.isPending || !email} onClick={() => email && signInLink.mutate({ email })}>
+              {signInLink.isPending ? "Sending…" : "Email me a sign-in link instead"}
             </Button>
           </>
         )}

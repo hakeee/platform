@@ -131,6 +131,27 @@ export function useConfirmPasswordReset(): UseMutationResult<{ status: string },
   });
 }
 
+/**
+ * Asks for a passwordless sign-in link (email login). Always "ok" when enabled, so it doesn't reveal which emails
+ * have an account. The link stands in for the password — never for a second factor — and lands on a locked vault.
+ */
+export function useRequestEmailLogin(): UseMutationResult<{ status: string }, Error, { email: string }> {
+  const client = useVaultServiceClient();
+  return useMutation({
+    mutationFn: (body) => client.request("/auth/email-login/request", { method: "POST", body: JSON.stringify(body) }),
+  });
+}
+
+/** Signs in from an email-login link's token. Doubled as the login itself: on success the session is logged in (or on to the second step, when one applies). */
+export function useConfirmEmailLogin(): UseMutationResult<{ status: string }, Error, { token: string }> {
+  const client = useVaultServiceClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body) => client.request("/auth/email-login/confirm", { method: "POST", body: JSON.stringify(body) }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["vaultService"] }),
+  });
+}
+
 /** Sends a verification link to the logged-in person's own address. */
 export function useRequestEmailVerification(): UseMutationResult<{ status: string }, Error, void> {
   const client = useVaultServiceClient();

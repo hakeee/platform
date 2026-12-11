@@ -1,8 +1,8 @@
-import { ApiError, useConfirmEmailChange, useConfirmEmailVerification, useConfirmPasswordReset } from "@hakeee/vault-service-react";
+import { ApiError, useConfirmEmailChange, useConfirmEmailLogin, useConfirmEmailVerification, useConfirmPasswordReset } from "@hakeee/vault-service-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Alert, AlertDescription, Button, Input } from "../index.js";
 
-export { emailChangeTokenFrom, emailVerificationTokenFrom, passwordResetTokenFrom } from "./emailLink.js";
+export { emailChangeTokenFrom, emailLoginTokenFrom, emailVerificationTokenFrom, passwordResetTokenFrom } from "./emailLink.js";
 
 function Frame({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -99,6 +99,39 @@ export function VerifyEmailScreen({ token, onDone }: { token: string; onDone: ()
           )}
           <Button type="button" autoFocus onClick={() => confirm.mutate({ token })} disabled={confirm.isPending}>
             {confirm.isPending ? "Verifying…" : "Verify email"}
+          </Button>
+        </>
+      )}
+    </Frame>
+  );
+}
+
+/**
+ * Where a passwordless sign-in link lands: one tap logs in (vault locked, as
+ * always) — or brings up the second step when the account has (or must have) one.
+ */
+export function EmailLoginScreen({ token, onDone }: { token: string; onDone: () => void }) {
+  const confirm = useConfirmEmailLogin();
+  const error = linkError(confirm.error, "sign you in");
+  return (
+    <Frame title="Sign in">
+      {confirm.isSuccess ? (
+        <>
+          <p className="text-sm text-muted-foreground">You're signed in. Unlock your vault as usual — your passphrase, passkey or recovery key.</p>
+          <Button type="button" onClick={onDone}>
+            Continue
+          </Button>
+        </>
+      ) : (
+        <>
+          <p className="text-sm text-muted-foreground">Tap below to sign in from this link. It works once.</p>
+          {error && (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+          <Button type="button" autoFocus onClick={() => confirm.mutate({ token })} disabled={confirm.isPending}>
+            {confirm.isPending ? "Signing in…" : "Sign me in"}
           </Button>
         </>
       )}

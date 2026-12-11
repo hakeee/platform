@@ -3,10 +3,10 @@ import { and, eq, isNull } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 import { userEmailToken } from "./schema.js";
 
-export type EmailTokenKind = "reset" | "verify" | "change-email";
+export type EmailTokenKind = "reset" | "verify" | "change-email" | "login";
 
-/** Default lifetimes: a reset or email-change link works for an hour, a verification link for a day. */
-export const EMAIL_TOKEN_MINUTES: Record<EmailTokenKind, number> = { reset: 60, verify: 24 * 60, "change-email": 60 };
+/** Default lifetimes: a login link works 15 minutes (it *is* a login), reset/change an hour, verification a day. */
+export const EMAIL_TOKEN_MINUTES: Record<EmailTokenKind, number> = { reset: 60, verify: 24 * 60, "change-email": 60, login: 15 };
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 

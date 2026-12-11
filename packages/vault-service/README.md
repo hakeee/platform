@@ -218,6 +218,14 @@ login and the rest after unlock:
   A session that's ended (disabled, logged out) can't use it. Afterwards
   every other login of the account ends, including copies of this
   session's cookie from before, and their vaults lock.
+- Email links (`emailTokens: { deliver, …Minutes }`, single mode): one-time,
+  hashed, expiring tokens delivered by the app — password reset
+  (`/auth/password-reset/*`), email verification and change (`/auth/email/*`),
+  and passwordless sign-in (`/auth/email-login/*`, 15 minutes by default; the
+  portal pattern generalised). A sign-in link stands in for the password only:
+  it lands on a locked vault, and a second factor is still asked for when the
+  account has (or must have) one. Requests always answer the same, so they
+  reveal nothing about which emails have accounts.
 - `onAudit(event)` (on `createAuthRoutes` and `createVaultRoutes`) hears
   about everything at the door, for an audit trail: finished logins,
   password-step failures (with the typed email, also for unknown
