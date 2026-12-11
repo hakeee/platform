@@ -290,9 +290,10 @@ function Usage() {
 // --- draft button ---------------------------------------------------------------------
 
 /** "Draft with AI" for an editor; nothing while AI is off, no model is available or the task isn't the app's. */
-export function DraftButton({ task, facts, material, instruction, knowledge, onDraft, label }: DraftButtonProps) {
+export function DraftButton({ task, facts, material, instruction, knowledge, onDraft, label, language: writeIn }: DraftButtonProps) {
   const t = mod.useT();
-  const language = useLanguage();
+  const pageLanguage = useLanguage();
+  const language = writeIn ?? pageLanguage;
   const ai = mod.useModule(aiContract);
   const host = useWebHost();
   const status = ai.queries.status.useQuery({});

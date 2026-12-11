@@ -101,6 +101,14 @@ describe("ai module", () => {
     const picked = await ai.commands.draft(t.as(2, 1), { task: "lessonNote", language: "en", knowledge: { refs: ["doc:2"] } });
     expect(picked.sources.map((s) => s.ref)).toEqual(["doc:2"]);
     expect(prompts.at(-1)).toContain("A lesson is 450 CZK.");
+    // Picked pages come whole even when the facts would search for something else.
+    const both = await ai.commands.draft(t.as(2, 1), {
+      task: "lessonNote",
+      language: "en",
+      facts: { lesson: "recall" },
+      knowledge: { refs: ["doc:1", "doc:2"] },
+    });
+    expect(both.sources.map((s) => s.ref)).toEqual(["doc:1", "doc:2"]);
     // Without `knowledge` a draft doesn't search.
     expect((await ai.commands.draft(t.as(2, 1), { task: "lessonNote", language: "en", facts: { lesson: "recall" } })).sources).toEqual([]);
   });

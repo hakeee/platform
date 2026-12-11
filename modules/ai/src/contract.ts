@@ -158,6 +158,8 @@ export interface DraftButtonProps {
    * The pages used are shown under the button.
    */
   knowledge?: boolean | { query?: string; tags?: readonly string[]; refs?: readonly string[] };
+  /** The language to write in (a note for a client in theirs); default the page's. */
+  language?: string;
   /** Called with the draft, for the person to edit before saving. */
   onDraft: (text: string, sources: readonly Source[]) => void;
   /** The button's text; default "Draft with AI". */

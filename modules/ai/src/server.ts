@@ -181,11 +181,13 @@ export function createAiServer(options: AiOptions) {
           .sort((a, b) => b.score - a.score)
           .slice(0, limit);
       };
-      /** A draft's knowledge: searched for its query, else its instruction and facts. */
+      /** A draft's knowledge: searched for its query, else its instruction and facts; pages picked by hand (`refs`) come whole. */
       const knowledgeFor = (call: Caller, input: typeof draftInput._output) => {
         if (!input.knowledge) return Promise.resolve([]);
         const { query, tags, refs } = input.knowledge;
-        const text = query?.trim() || [input.instruction, ...Object.values(input.facts ?? {})].filter((v) => v !== null && v !== undefined).join(" ");
+        const text =
+          query?.trim() ||
+          (refs?.length ? "" : [input.instruction, ...Object.values(input.facts ?? {})].filter((v) => v !== null && v !== undefined).join(" "));
         return gather(call, { query: text, language: input.language, ...(tags ? { tags } : {}), ...(refs ? { refs } : {}) });
       };
       /** What every context source says about `input`, as the caller; a failing source is left out. */

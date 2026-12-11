@@ -24,6 +24,8 @@ function NoteEditor() {
       <textarea aria-label="Poznámka" value={text} onChange={(e) => setText(e.target.value)} />
       <lessons.Component of={aiContract.components.DraftButton} task="lessonNote" facts={{ dog: "Rex" }} onDraft={setText} />
       <lessons.Component of={aiContract.components.DraftButton} task="notTheAppsTask" onDraft={setText} label="Jiná úloha" />
+      {/* A note for an English-speaking client, written from a Czech page. */}
+      <lessons.Component of={aiContract.components.DraftButton} task="lessonNote" language="en" onDraft={setText} label="Pro klienta" />
     </>
   );
 }
@@ -111,6 +113,12 @@ describe("DraftButton", () => {
     expect(text()).toContain("před uložením ho zkontrolujte");
     // A task the app doesn't have gets no button.
     expect(text()).not.toContain("Jiná úloha");
+  });
+
+  it("writes in the language it's given rather than the page's", async () => {
+    setup("/lessons/note", 2, [fakeProvider((r) => r.messages[1]!.content.split("\n").find((l) => l.startsWith("Write in")) ?? "")]);
+    await click(await until(() => button("Pro klienta")));
+    await until(() => expect(byLabel<HTMLTextAreaElement>("Poznámka").value).toBe("Write in English."));
   });
 
   it("streams the draft from the module's route", async () => {
