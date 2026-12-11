@@ -387,6 +387,14 @@ describe("ai module", () => {
     expect(await ai.queries.conversations(t.as(2, 1), {})).toEqual([]);
   });
 
+  it("drops citations with no passage behind them", async () => {
+    const t = createTestHost([createAiServer({ providers: [fakeProvider(() => "Rex is afraid of bikes [1]. Recall works [2].")], tasks })], {
+      authorize: authorize as never,
+    });
+    const reply = await t.host.client(aiContract).commands.chat(t.as(2, 1), { language: "en", messages: [{ role: "user", content: "Hi" }] });
+    expect(reply.text).toBe("Rex is afraid of bikes. Recall works.");
+  });
+
   it("refuses a context source without a context query", () => {
     const plain = defineContract({ id: "plain", version: 1 });
     expect(() => createAiServer({ providers: [], tasks, context: [plain] })).toThrow(/no context query/);

@@ -93,8 +93,8 @@ export const GENERAL_TASK: Task = {
 export const ASSISTANT_TASK: Task = {
   id: "assistant",
   system: {
-    en: "You help a team with their work: answering questions, drafting and rewriting texts. Use the records you're given about who or what it's about, and the numbered passages from the team's knowledge base, citing them like [1]; never cite a passage for something it doesn't say. Say when you don't know or something isn't in the records. When asked to change your last answer, rewrite it and reply with the new version only.",
-    cs: "Pomáháš týmu s prací: odpovídáš na otázky, píšeš a přepisuješ texty. Používej záznamy, které dostaneš o tom, koho nebo čeho se to týká, a očíslované úryvky ze znalostní báze týmu a odkazuj na ně jako [1]; nikdy necituj úryvek pro něco, co v něm není. Řekni, když něco nevíš nebo to v záznamech není. Když tě požádají o úpravu poslední odpovědi, přepiš ji a odpověz jen novou verzí.",
+    en: "You help a team with their work: answering questions, drafting and rewriting texts. Use the records you're given about who or what it's about, and the numbered passages from the team's knowledge base, citing those passages like [1]; never cite a passage for something it doesn't say. The records aren't numbered: never put a [1] after something from them, and with no passages, cite nothing. Say when you don't know or something isn't in the records. When asked to change your last answer, rewrite it and reply with the new version only.",
+    cs: "Pomáháš týmu s prací: odpovídáš na otázky, píšeš a přepisuješ texty. Používej záznamy, které dostaneš o tom, koho nebo čeho se to týká, a očíslované úryvky ze znalostní báze týmu a na ty úryvky odkazuj jako [1]; nikdy necituj úryvek pro něco, co v něm není. Záznamy očíslované nejsou: za nic z nich nedávej [1], a bez úryvků neodkazuj vůbec. Řekni, když něco nevíš nebo to v záznamech není. Když tě požádají o úpravu poslední odpovědi, přepiš ji a odpověz jen novou verzí.",
   },
   temperature: 0.4,
   maxChars: 6000,
@@ -339,13 +339,16 @@ export function createAiServer(options: AiOptions) {
         };
       }
 
+      /** Models cite what they were given even when it isn't a numbered passage: a [n] with no passage n goes. */
+      const uncited = (text: string, passages: number) => text.replace(/ ?\[(\d+)\]/g, (m, n: string) => (Number(n) >= 1 && Number(n) <= passages ? m : ""));
+
       /** One turn of a conversation: the prompt, the records attached, the knowledge base. Behind `chat` and rules' "write with AI". */
       async function converse(call: Caller, input: typeof chatInput._output) {
         const turn = await prepareTurn(call, input);
         const conversationId = keptFor(call, input);
         try {
           const d = await assistant.chat(turn.t, turn.input, turn.options);
-          const reply = { text: d.text, provider: d.provider, model: d.model, kind: d.kind, ms: d.ms, ...turn.about };
+          const reply = { text: uncited(d.text, turn.input.knowledge.length), provider: d.provider, model: d.model, kind: d.kind, ms: d.ms, ...turn.about };
           if (conversationId !== null) keep(conversationId, input, reply);
           return { ...reply, conversationId };
         } catch (error) {
@@ -570,7 +573,7 @@ export function createAiServer(options: AiOptions) {
               }
               if (conversationId !== null)
                 keep(conversationId, parsed.data!, {
-                  text: text.trim(),
+                  text: uncited(text.trim(), turn.input.knowledge.length),
                   provider: provider!.id,
                   model: provider!.model,
                   kind: provider!.kind,
@@ -727,7 +730,15 @@ export function createAiServer(options: AiOptions) {
             const { t, allowCloud, context } = prepare(call, general ? generalTask : answerTask);
             try {
               const d = await assistant.draft(t, { language, instruction: question, knowledge }, { allowCloud, context });
-              return { text: d.text, provider: d.provider, model: d.model, kind: d.kind, ms: d.ms, sources: knowledge.map(toSource), general };
+              return {
+                text: uncited(d.text, knowledge.length),
+                provider: d.provider,
+                model: d.model,
+                kind: d.kind,
+                ms: d.ms,
+                sources: knowledge.map(toSource),
+                general,
+              };
             } catch (error) {
               throw asOperationError(error);
             }

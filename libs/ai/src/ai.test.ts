@@ -32,6 +32,10 @@ describe("prompts", () => {
     expect(user!.content).toContain("pays from [account]");
     expect(user!.content.endsWith("Write in Czech.")).toBe(true);
     expect(redactContacts("2026-11-30 at 18:00")).toBe("2026-11-30 at 18:00");
+    // A date and a time, or dates in a row, aren't a phone number.
+    expect(redactContacts("2026-09-29 18:00 Meadow, 2026-12-01 2026-12-08")).toBe("2026-09-29 18:00 Meadow, 2026-12-01 2026-12-08");
+    expect(redactContacts("1. 12. 2026 18:00")).toBe("1. 12. 2026 18:00");
+    expect(redactContacts("call 777 123 456 or +420 602 333 444")).toBe("call [phone] or [phone]");
   });
 
   it("numbers the knowledge base's passages so answers can cite them", () => {

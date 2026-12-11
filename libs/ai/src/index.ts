@@ -395,6 +395,8 @@ export function fakeEmbedder(options: { dimensions?: number; synonyms?: readonly
 
 const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/g;
 const PHONE = /(?<!\w)\+?\d[\d\s().-]{7,}\d(?!\w)/g;
+/** 2026-09-29, 29.9.2026, 29. 9. 2026: digits a phone number never has. */
+const DATE = /\d{4}-\d{2}-\d{2}|\d{1,2}\.\s?\d{1,2}\.\s?\d{4}/;
 const IBAN = /\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,4})?\b/g;
 
 /** Removes email addresses, phone numbers and IBANs: a model never needs them to write a note. */
@@ -402,8 +404,8 @@ export const redactContacts = (text: string) =>
   text
     .replace(EMAIL, "[email]")
     .replace(IBAN, "[account]")
-    // A phone number has at least 9 digits; dates (8) and times stay.
-    .replace(PHONE, (m) => (m.replace(/\D/g, "").length >= 9 ? "[phone]" : m));
+    // A phone number has at least 9 digits; dates (8), and dates followed by a time or another date, stay.
+    .replace(PHONE, (m) => (m.replace(/\D/g, "").length >= 9 && !DATE.test(m) ? "[phone]" : m));
 
 export interface Task {
   readonly id: string;

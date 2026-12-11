@@ -498,6 +498,8 @@ function Cited({ text, sources }: { text: string; sources: readonly Source[] }) 
         const source = n ? sources[Number(n) - 1] : undefined;
         const href = source && hrefOf(source);
         // Models write a little markdown (**bold**, *italic*, `code`): shown as such, never as HTML.
+        // A [n] with no passage n behind it (models cite records too) means nothing: left out.
+        if (n && !source) return null;
         if (!source) return <span key={i}>{renderInline(part, INLINE)}</span>;
         return (
           <sup key={i} className="mx-0.5">
