@@ -510,6 +510,11 @@ Every operation is an **action**: `module:operation` (`notes:list`,
     (vault-service's `requireCaller`/`requireVault`); unstamped facts never match,
     so a `when` allow is fail-closed and a `when` deny bites only while stale.
     Jobs carry the facts captured at enqueue. Root is exempt, as with everything.
+  - **Time-bound assignments:** `iam_user_role`/`iam_org_role` carry an optional
+    `until`; expired grants stop contributing statements (manual roles only —
+    the IdP can't expire them, so they aren't pushed there). Resolved statements
+    are cached per user for `statementsCacheMs` (default 30s; local changes
+    clear instantly), so an expiry may lag by up to that TTL.
   - **Records.** `resources` (`clients:client/42`, `clients:client/*`) and
     `conditions` (`{ "clients:trainers": "${user.id}" }`) scope a statement
     to some records. A contract declares its record types

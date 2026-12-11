@@ -35,7 +35,7 @@ type User = {
   login: boolean;
   mfa: boolean | null;
   invite: { state: "pending" | "expired" | "accepted" | "revoked"; expiresAt: string } | null;
-  roles: { name: string; source: "manual" | "oidc" }[];
+  roles: { name: string; source: "manual" | "oidc"; until: string | null }[];
 };
 type Settings = {
   canCreateUsers: boolean;
@@ -128,6 +128,7 @@ export function UsersPage() {
                     >
                       {r.name}
                       {r.source === "oidc" && " (IdP)"}
+                      {r.until && ` · until ${formatDate(r.until)}`}
                     </Badge>
                   ))}
                   {!u.root && u.roles.length === 0 && <span className="text-xs text-muted-foreground">No roles: can't do anything</span>}
@@ -178,6 +179,8 @@ function ManageUserDialog({
     const idp = user.roles.filter((r) => r.source === "oidc").map((r) => r.name);
     return editsIdpRoles && idp.length > 0 ? idp : user.roles.filter((r) => r.source === "manual").map((r) => r.name);
   });
+  // One expiry for the roles saved together; starts from the current assignments' expiry, if any.
+  const [until, setUntil] = useState(() => user.roles.find((r) => r.source === "manual" && r.until !== null)?.until?.slice(0, 16) ?? "");
   const [newPassword, setNewPassword] = useState<string | null>(null);
   const saveRoles = iam.commands.setUserRoles.useMutation({ onSuccess: refresh });
   const disable = iam.commands.disableUser.useMutation({ onSuccess: refresh });
@@ -227,8 +230,20 @@ function ManageUserDialog({
               fromIdp.length > 0 && <p className="text-xs text-muted-foreground">From the identity provider (changed there): {fromIdp.join(", ")}.</p>
             )}
             <Checklist options={roleOptions} value={roles} onChange={setRoles} />
+            <div className="flex flex-col gap-1">
+              <Label htmlFor={`roles-until-${user.id}`}>Roles until (optional)</Label>
+              <Input id={`roles-until-${user.id}`} type="datetime-local" value={until} onChange={(e) => setUntil(e.target.value)} className="max-w-xs" />
+              <p className="text-xs text-muted-foreground">
+                Empty: no expiry. With a date, these roles lapse then — and stay manual (not granted at the identity provider).
+              </p>
+            </div>
             <div>
-              <Button type="button" size="sm" disabled={saveRoles.isPending} onClick={() => saveRoles.mutate({ userId: user.id, roles })}>
+              <Button
+                type="button"
+                size="sm"
+                disabled={saveRoles.isPending}
+                onClick={() => saveRoles.mutate({ userId: user.id, roles, ...(until ? { until: new Date(until).toISOString() } : {}) })}
+              >
                 {saveRoles.isSuccess ? "Saved" : "Save roles"}
               </Button>
             </div>

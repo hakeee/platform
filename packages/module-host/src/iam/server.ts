@@ -247,16 +247,17 @@ export function createIam(options: IamOptions) {
     const cached = statementsByUser.get(key);
     if (cached && cached.expiresAt > Date.now()) return cached.statements;
     if (cached) statementsByUser.delete(key);
+    const now = Date.now();
     const rows = db()
       .prepare(
         `SELECT DISTINCT p.name, p.document FROM (
-             SELECT role FROM iam_user_role WHERE user_id = ?
-             UNION SELECT role FROM iam_org_role WHERE user_id = ? AND org_id = ?
+             SELECT role FROM iam_user_role WHERE user_id = ? AND (until IS NULL OR until > ?)
+             UNION SELECT role FROM iam_org_role WHERE user_id = ? AND org_id = ? AND (until IS NULL OR until > ?)
            ) r
            JOIN iam_role_policy rp ON rp.role = r.role
            JOIN iam_policy p ON p.name = rp.policy`,
       )
-      .all(userId, userId, orgId ?? null) as { document: string }[];
+      .all(userId, now, userId, orgId ?? null, now) as { document: string }[];
     const statements = rows.flatMap((r) => (JSON.parse(r.document) as PolicyDocument).statements);
     if (statementsCacheMs > 0) statementsByUser.set(key, { statements, expiresAt: Date.now() + statementsCacheMs });
     return statements;
@@ -339,11 +340,21 @@ export function createIam(options: IamOptions) {
     const unknown = roles.filter((r) => !known.has(r));
     if (unknown.length > 0) throw new OperationError(400, `unknown role: ${unknown.join(", ")}`);
   };
-  const replaceRoles = (userId: number, source: "manual" | "oidc", roles: readonly string[]) => {
+  /** Parses a contract `until` (ISO). Undefined = no expiry; a past moment is a caller error, not a silent no-op grant. */
+  const parseUntil = (until: string | undefined): number | null => {
+    if (until === undefined) return null;
+    const at = Date.parse(until);
+    if (!Number.isFinite(at)) throw new OperationError(400, "until isn't a valid timestamp");
+    if (at <= Date.now()) throw new OperationError(400, "until must be in the future");
+    return at;
+  };
+
+  const replaceRoles = (userId: number, source: "manual" | "oidc", roles: readonly string[], until: number | null = null) => {
     const sql = db();
     sql.transaction(() => {
       sql.prepare("DELETE FROM iam_user_role WHERE user_id = ? AND source = ?").run(userId, source);
-      for (const role of new Set(roles)) sql.prepare("INSERT INTO iam_user_role (user_id, role, source) VALUES (?, ?, ?)").run(userId, role, source);
+      for (const role of new Set(roles))
+        sql.prepare("INSERT INTO iam_user_role (user_id, role, source, until) VALUES (?, ?, ?, ?)").run(userId, role, source, until);
     })();
     changed();
   };
@@ -363,11 +374,20 @@ export function createIam(options: IamOptions) {
       ctx.privacy.handle("user", {
         export: (_call, userId) => ({
           root: userId === root(),
-          roles: db().prepare("SELECT role, source FROM iam_user_role WHERE user_id = ? ORDER BY role").all(userId) as { role: string; source: string }[],
-          orgRoles: db().prepare("SELECT org_id AS orgId, role FROM iam_org_role WHERE user_id = ? ORDER BY org_id, role").all(userId) as {
-            orgId: number;
-            role: string;
-          }[],
+          roles: (
+            db().prepare("SELECT role, source, until FROM iam_user_role WHERE user_id = ? ORDER BY role").all(userId) as {
+              role: string;
+              source: string;
+              until: number | null;
+            }[]
+          ).map((r) => ({ role: r.role, source: r.source, until: r.until === null ? null : new Date(r.until).toISOString() })),
+          orgRoles: (
+            db().prepare("SELECT org_id AS orgId, role, until FROM iam_org_role WHERE user_id = ? ORDER BY org_id, role").all(userId) as {
+              orgId: number;
+              role: string;
+              until: number | null;
+            }[]
+          ).map((r) => ({ orgId: r.orgId, role: r.role, until: r.until === null ? null : new Date(r.until).toISOString() })),
         }),
         erase: (_call, userId) => {
           if (userId === root()) throw new OperationError(400, "root can't be erased");
@@ -408,8 +428,8 @@ export function createIam(options: IamOptions) {
               for (const orgId of extra) orgs.set(userId, (orgs.get(userId) ?? new Set()).add(orgId));
             }
             for (const r of db()
-              .prepare(`SELECT user_id AS userId, role FROM iam_user_role WHERE user_id IN (${marks})`)
-              .all(...userIds) as { userId: number; role: string }[]) {
+              .prepare(`SELECT user_id AS userId, role FROM iam_user_role WHERE user_id IN (${marks}) AND (until IS NULL OR until > ?)`)
+              .all(...userIds, Date.now()) as { userId: number; role: string }[]) {
               roles.set(r.userId, [...(roles.get(r.userId) ?? []), r.role]);
             }
             const visible = wanted.filter(
@@ -428,10 +448,11 @@ export function createIam(options: IamOptions) {
           users: async () => {
             seed();
             const rootUser = root();
-            const rows = db().prepare("SELECT user_id AS userId, role, source FROM iam_user_role ORDER BY role").all() as {
+            const rows = db().prepare("SELECT user_id AS userId, role, source, until FROM iam_user_role ORDER BY role").all() as {
               userId: number;
               role: string;
               source: "manual" | "oidc";
+              until: number | null;
             }[];
             const accounts = await options.accounts.list();
             return accounts.map((a) => ({
@@ -444,16 +465,20 @@ export function createIam(options: IamOptions) {
               mfa: a.mfa ?? null,
               invite: a.invite ?? null,
               root: a.id === rootUser,
-              roles: rows.filter((r) => r.userId === a.id).map((r) => ({ name: r.role, source: r.source })),
+              roles: rows
+                .filter((r) => r.userId === a.id)
+                .map((r) => ({ name: r.role, source: r.source, until: r.until === null ? null : new Date(r.until).toISOString() })),
             }));
           },
           orgRoles: (_call, { orgId }) => {
-            const rows = db().prepare("SELECT user_id AS userId, role FROM iam_org_role WHERE org_id = ? ORDER BY user_id, role").all(orgId) as {
+            const rows = db().prepare("SELECT user_id AS userId, role, until FROM iam_org_role WHERE org_id = ? ORDER BY user_id, role").all(orgId) as {
               userId: number;
               role: string;
+              until: number | null;
             }[];
-            const byUser = new Map<number, string[]>();
-            for (const r of rows) byUser.set(r.userId, [...(byUser.get(r.userId) ?? []), r.role]);
+            const byUser = new Map<number, { name: string; until: string | null }[]>();
+            for (const r of rows)
+              byUser.set(r.userId, [...(byUser.get(r.userId) ?? []), { name: r.role, until: r.until === null ? null : new Date(r.until).toISOString() }]);
             return [...byUser].map(([userId, roles]) => ({ userId, roles }));
           },
           roles: () => {
@@ -493,6 +518,7 @@ export function createIam(options: IamOptions) {
           createUser: async (call, input) => {
             seed();
             assertRolesExist(input.roles);
+            const until = parseUntil(input.until);
             // Never the email itself: names show on schedules, feeds and public booking pages.
             const displayName = input.displayName?.trim() || nameFromEmail(input.email);
             if (input.password === undefined) {
@@ -504,7 +530,8 @@ export function createIam(options: IamOptions) {
                 throw new OperationError(409, "an account with that email already exists");
               }
               let granted = false;
-              if (rolesAtIdp()) {
+              // Time-bound roles stay manual: the IdP can't expire them.
+              if (until === null && rolesAtIdp()) {
                 try {
                   granted = await pushRoles(result.id, input.roles);
                 } catch (error) {
@@ -512,7 +539,7 @@ export function createIam(options: IamOptions) {
                   throw new OperationError(502, `the account was made, but ${why}. Set their roles under Manage, then send a new invite link.`);
                 }
               }
-              if (!granted) replaceRoles(result.id, "manual", input.roles);
+              if (!granted) replaceRoles(result.id, "manual", input.roles, until);
               return {
                 id: result.id,
                 invite: await deliver(call, { userId: result.id, email: input.email, displayName }, result.token, result.expiresAt, false),
@@ -522,18 +549,19 @@ export function createIam(options: IamOptions) {
             const result = await options.accounts.create({ email: input.email, password: input.password, displayName });
             if ("error" in result && result.error === "weak-password") throw new OperationError(400, result.reason);
             if ("error" in result) throw new OperationError(409, "an account with that email already exists");
-            replaceRoles(result.id, "manual", input.roles);
+            replaceRoles(result.id, "manual", input.roles, until);
             return { id: result.id };
           },
           createServiceUser: async (_call, input) => {
             seed();
             if (!options.accounts.createService || !options.accounts.apiTokens) throw new OperationError(400, "service accounts aren't set up here");
             assertRolesExist(input.roles);
+            const until = parseUntil(input.until);
             const displayName = input.displayName?.trim() || nameFromEmail(input.email);
             const created = await options.accounts.createService({ email: input.email, displayName });
             if ("error" in created) throw new OperationError(409, "an account with that email already exists");
             // Roles at the IdP don't apply (no IdP identity): service accounts carry manual roles.
-            replaceRoles(created.id, "manual", input.roles);
+            replaceRoles(created.id, "manual", input.roles, until);
             const token = await options.accounts.apiTokens.create(created.id, { name: input.name?.trim() || "api", expiresDays: input.expiresDays });
             return { id: created.id, token: token.token, expiresAt: token.expiresAt?.toISOString() ?? null };
           },
@@ -587,22 +615,26 @@ export function createIam(options: IamOptions) {
             if ("error" in result) throw new OperationError(400, "this account has no password login (it signs in through the identity provider)");
             return {};
           },
-          setOrgRoles: (_call, { userId, orgId, roles }) => {
+          setOrgRoles: (_call, { userId, orgId, roles, until }) => {
             seed();
             assertRolesExist(roles);
+            const untilMs = parseUntil(until);
             const sql = db();
             sql.transaction(() => {
               sql.prepare("DELETE FROM iam_org_role WHERE user_id = ? AND org_id = ?").run(userId, orgId);
-              for (const role of new Set(roles)) sql.prepare("INSERT INTO iam_org_role (user_id, org_id, role) VALUES (?, ?, ?)").run(userId, orgId, role);
+              for (const role of new Set(roles))
+                sql.prepare("INSERT INTO iam_org_role (user_id, org_id, role, until) VALUES (?, ?, ?, ?)").run(userId, orgId, role, untilMs);
             })();
             changed();
             return {};
           },
-          setUserRoles: async (_call, { userId, roles }) => {
+          setUserRoles: async (_call, { userId, roles, until }) => {
             seed();
             assertRolesExist(roles);
-            if (rolesAtIdp() && (await pushRoles(userId, roles))) return {};
-            replaceRoles(userId, "manual", roles);
+            const untilMs = parseUntil(until);
+            // Time-bound roles stay manual: the IdP can't expire them.
+            if (untilMs === null && rolesAtIdp() && (await pushRoles(userId, roles))) return {};
+            replaceRoles(userId, "manual", roles, untilMs);
             return {};
           },
           putRole: (_call, { name, description, policies }) => {

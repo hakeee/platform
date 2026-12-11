@@ -199,9 +199,16 @@ Very — one-way and app-wired, in both directions of travel:
    the vault's nature; item 2's DB session registry already makes *logins*
    replica-safe) and the known-device key (random per process without an MFA
    key; remembered devices are a convenience, not a security boundary).
-10. **Time-bound access.** Role assignments have no `until` and policies no temporal
-    conditions; temporary elevation ("admin until Friday") is a natural IAM
-    extension.
+10. **Time-bound access.** — *done as assignment expiry.* `iam_user_role` and
+    `iam_org_role` carry `until` (module-host migration `0002_role_until`):
+    `setUserRoles`/`setOrgRoles`/`createUser`/`createServiceUser` accept an
+    optional ISO `until`, and expired assignments simply stop contributing
+    statements (the query filters them; the statements cache may lag expiry by
+    up to its TTL). A past `until` is refused. Time-bound roles are manual
+    only — the IdP can't expire them, so they aren't pushed there. The Users
+    page shows expiries on role badges and offers a "Roles until" picker when
+    managing a user. Policy-level temporal conditions remain out — item 4's
+    `when` covers the caller's side; assignment expiry covers the grant's.
 11. **Richer security notifications.** `onSecurityEvent` covers password/factor
     changes and MFA blocks (`src/securityEvents.ts`) but not new-device sign-ins or
     new unlock methods. Apps must wire `onAudit` themselves to get login alerts.

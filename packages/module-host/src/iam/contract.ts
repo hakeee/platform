@@ -97,7 +97,7 @@ export const iamContract = defineContract({
           mfa: z.boolean().nullable(),
           /** Their latest invite, if they were invited. */
           invite: z.object({ state: z.enum(["pending", "expired", "accepted", "revoked"]), expiresAt: z.string() }).nullable(),
-          roles: z.array(z.object({ name: z.string(), source: z.enum(["manual", "oidc"]) })),
+          roles: z.array(z.object({ name: z.string(), source: z.enum(["manual", "oidc"]), until: z.string().nullable() })),
         }),
       ),
       vault: false,
@@ -105,7 +105,7 @@ export const iamContract = defineContract({
     /** Who has which roles in one organization (on top of the roles they have everywhere). */
     orgRoles: {
       input: z.object({ orgId: z.number() }),
-      output: z.array(z.object({ userId: z.number(), roles: z.array(z.string()) })),
+      output: z.array(z.object({ userId: z.number(), roles: z.array(z.object({ name: z.string(), until: z.string().nullable() })) })),
       vault: false,
     },
     roles: {
@@ -163,6 +163,8 @@ export const iamContract = defineContract({
         password: z.string().min(8, "at least 8 characters").optional(),
         displayName: z.string().optional(),
         roles: z.array(z.string()),
+        /** Time-bound access: the roles stop applying after this moment (ISO timestamp). Manual roles only — an IdP can't expire them. */
+        until: z.iso.datetime().optional(),
       }),
       output: z.object({ id: z.number(), invite: inviteSchema.optional() }),
     },
@@ -176,6 +178,8 @@ export const iamContract = defineContract({
         email: z.email(),
         displayName: z.string().optional(),
         roles: z.array(z.string()),
+        /** Time-bound access: the roles stop applying after this moment (ISO timestamp). */
+        until: z.iso.datetime().optional(),
         name: z.string().optional(),
         expiresDays: z.number().int().positive().max(3650).optional(),
       }),
@@ -195,10 +199,15 @@ export const iamContract = defineContract({
     revokeSessions: { input: z.object({ userId: z.number() }), output: none },
     /** A new (temporary) login password. Their vault passphrase can't be reset - only their recovery key restores that. */
     resetPassword: { input: z.object({ userId: z.number(), password: z.string().min(8, "at least 8 characters") }), output: none },
-    /** Replaces the user's manually given roles; roles from OIDC are managed at login. */
-    setUserRoles: { input: z.object({ userId: z.number(), roles: z.array(z.string()) }), output: none },
-    /** Replaces the user's roles in one organization; their roles everywhere (`setUserRoles`) stay. */
-    setOrgRoles: { input: z.object({ userId: z.number(), orgId: z.number(), roles: z.array(z.string()) }), output: none },
+    /**
+     * Replaces the user's manually given roles; roles from OIDC are managed at login.
+     * `until` (ISO timestamp) makes every role in this call temporary — they stop
+     * applying then, and revert to whatever other roles remain. Time-bound roles
+     * are manual only: they aren't granted at the identity provider, which can't expire them.
+     */
+    setUserRoles: { input: z.object({ userId: z.number(), roles: z.array(z.string()), until: z.iso.datetime().optional() }), output: none },
+    /** Replaces the user's roles in one organization; their roles everywhere (`setUserRoles`) stay. `until` as in `setUserRoles`. */
+    setOrgRoles: { input: z.object({ userId: z.number(), orgId: z.number(), roles: z.array(z.string()), until: z.iso.datetime().optional() }), output: none },
     putRole: { input: z.object({ name, description: z.string().default(""), policies: z.array(z.string()) }), output: none },
     deleteRole: { input: z.object({ name: z.string() }), output: none },
     putPolicy: { input: z.object({ name, description: z.string().default(""), document: policyDocumentSchema }), output: none },

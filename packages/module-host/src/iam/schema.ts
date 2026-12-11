@@ -41,6 +41,8 @@ export const iamUserRole = sqliteTable(
       .references(() => iamRole.name),
     /** "manual" (given in the admin UI) or "oidc" (mapped from the IdP at each login). */
     source: text("source", { enum: ["manual", "oidc"] }).notNull(),
+    /** Time-bound access: the assignment stops applying after this moment (null = no expiry). */
+    until: integer("until", { mode: "timestamp_ms" }),
   },
   (t) => [primaryKey({ columns: [t.userId, t.role, t.source] })],
 );
@@ -59,6 +61,8 @@ export const iamOrgRole = sqliteTable(
     role: text("role")
       .notNull()
       .references(() => iamRole.name),
+    /** Time-bound access: stops applying after this moment (null = no expiry). */
+    until: integer("until", { mode: "timestamp_ms" }),
   },
   (t) => [primaryKey({ columns: [t.userId, t.orgId, t.role] })],
 );

@@ -15,6 +15,13 @@
       "when": 1796244034541,
       "tag": "0001_org_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797029879774,
+      "tag": "0002_role_until",
+      "breakpoints": true
     }
   ]
 }

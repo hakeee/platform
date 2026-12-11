@@ -154,7 +154,7 @@ describe("IAM", () => {
     const asRoot = unlock(root);
     await iam.commands.setUserRoles(asRoot, { userId: anna, roles: [] });
     await iam.commands.setOrgRoles(asRoot, { userId: anna, orgId: 2, roles: ["admin"] });
-    expect(await iam.queries.orgRoles(asRoot, { orgId: 2 })).toEqual([{ userId: anna, roles: ["admin"] }]);
+    expect(await iam.queries.orgRoles(asRoot, { orgId: 2 })).toEqual([{ userId: anna, roles: [{ name: "admin", until: null }] }]);
     expect(await iam.queries.orgRoles(asRoot, { orgId: 3 })).toEqual([]);
 
     const a = unlock(anna);
@@ -383,6 +383,45 @@ describe("IAM", () => {
     expect(short.iam.authorize(asUser, "notes:create")).toBe(true); // expired: re-read
   });
 
+  it("time-bound roles lapse at their `until` (admin until Friday), and laying one in the past is refused", async () => {
+    // No statements cache here, so backdating the row reads back immediately.
+    const env2 = setup({ statementsCacheMs: 0 });
+    const root = env2.addUser("root@example.com");
+    const user = env2.addUser("u@example.com");
+    const iam = env2.host.client(iamContract);
+    const asRoot = unlock(root);
+    const until = new Date(Date.now() + 3_600_000).toISOString();
+    await iam.commands.setUserRoles(asRoot, { userId: user, roles: ["admin"], until });
+    const asUser = unlock(user);
+    expect(env2.iam.authorize(asUser, "notes:create")).toBe(true);
+    const listed = (await iam.queries.users(asRoot, {})).find((u) => u.id === user);
+    expect(listed?.roles).toEqual([{ name: "admin", source: "manual", until }]);
+
+    // The moment passes (another process would just wait): the assignment stops applying.
+    env2.sqlite.prepare("UPDATE iam_user_role SET until = ?").run(Date.now() - 1000);
+    expect(env2.iam.authorize(asUser, "notes:create")).toBe(false);
+
+    await expect(iam.commands.setUserRoles(asRoot, { userId: user, roles: ["admin"], until: new Date(Date.now() - 1000).toISOString() })).rejects.toMatchObject(
+      {
+        status: 400,
+      },
+    );
+  });
+
+  it("org roles carry an `until` too, reported per role by orgRoles", async () => {
+    const env2 = setup({ statementsCacheMs: 0 });
+    const root = env2.addUser("root@example.com");
+    const user = env2.addUser("u@example.com");
+    const iam = env2.host.client(iamContract);
+    const until = new Date(Date.now() + 3_600_000).toISOString();
+    await iam.commands.setOrgRoles(unlock(root), { userId: user, orgId: 7, roles: ["admin"], until });
+    expect(await iam.queries.orgRoles(unlock(root), { orgId: 7 })).toEqual([{ userId: user, roles: [{ name: "admin", until }] }]);
+    const asUser = { ...unlock(user), orgId: 7 };
+    expect(env2.iam.authorize(asUser, "notes:create")).toBe(true);
+    env2.sqlite.prepare("UPDATE iam_org_role SET until = ?").run(Date.now() - 1000);
+    expect(env2.iam.authorize(asUser, "notes:create")).toBe(false);
+  });
+
   it("creates accounts with roles, and refuses duplicate emails", async () => {
     const asRoot = unlock(env.addUser("root@example.com"));
     const iam = env.host.client(iamContract);
@@ -490,18 +529,18 @@ describe("IAM", () => {
     const { id } = await iam.commands.createUser(asRoot, { email: "n@example.com", roles: ["member"] });
     expect(pushed).toEqual([`${id}: app-member`]);
     const rolesOf = async (userId: number) => (await iam.queries.users(asRoot, {})).find((u) => u.id === userId)!.roles;
-    expect(await rolesOf(id)).toEqual([{ name: "member", source: "oidc" }]);
+    expect(await rolesOf(id)).toEqual([{ name: "member", source: "oidc", until: null }]);
 
     await iam.commands.setUserRoles(asRoot, { userId: id, roles: ["admin", "member"] });
     expect(pushed.at(-1)).toBe(`${id}: app-admin,app-member`);
     expect(await rolesOf(id)).toEqual([
-      { name: "admin", source: "oidc" },
-      { name: "member", source: "oidc" },
+      { name: "admin", source: "oidc", until: null },
+      { name: "member", source: "oidc", until: null },
     ]);
 
     // The next login's claims stay in charge: the IdP took admin away.
     env.iam.onLogin({ userId: id, created: false, provider: "oidc", claims: { "urn:zitadel:iam:org:project:1:roles": { "app-member": {} } } });
-    expect(await rolesOf(id)).toEqual([{ name: "member", source: "oidc" }]);
+    expect(await rolesOf(id)).toEqual([{ name: "member", source: "oidc", until: null }]);
 
     // A role the IdP can't grant is refused before anyone is created.
     await iam.commands.putRole(asRoot, { name: "local", description: "", policies: ["ReadOnlyAccess"] });
@@ -510,7 +549,7 @@ describe("IAM", () => {
 
     refuse = true;
     await expect(iam.commands.setUserRoles(asRoot, { userId: id, roles: ["admin"] })).rejects.toMatchObject({ status: 502 });
-    expect(await rolesOf(id)).toEqual([{ name: "member", source: "oidc" }]); // unchanged
+    expect(await rolesOf(id)).toEqual([{ name: "member", source: "oidc", until: null }]); // unchanged
   });
 
   it("maps OIDC roles at each login, and gives signups the default roles", async () => {
@@ -527,12 +566,12 @@ describe("IAM", () => {
         .queries.users(asRoot, {})
         .then((u) => u.find((x) => x.id === user)!.roles);
     expect(await roles()).toEqual([
-      { name: "admin", source: "oidc" },
-      { name: "member", source: "manual" },
+      { name: "admin", source: "oidc", until: null },
+      { name: "member", source: "manual", until: null },
     ]);
 
     env.iam.onLogin({ userId: user, created: false, provider: "oidc", claims: claims([]) });
-    expect(await roles()).toEqual([{ name: "member", source: "manual" }]); // the IdP took admin away
+    expect(await roles()).toEqual([{ name: "member", source: "manual", until: null }]); // the IdP took admin away
   });
 
   it("re-checks jobs at run time, as the user who queued them", async () => {
