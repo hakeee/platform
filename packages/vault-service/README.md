@@ -395,6 +395,29 @@ For `single` mode. Pass `mfa` to `createAuthRoutes`:
   `auth:changePassword`). Returning false gives a 403. Lock and logout are
   never checked.
 
+## Known limits (documented, deliberate)
+
+- **`none` mode is development-only.** One implicit user, no login at all —
+  fine on a laptop, a hole on the internet. module-host's kit
+  `productionProblems` refuses `AUTH_MODE=none` in production; don't expose a
+  `none`-mode server beyond your own machine.
+- **Vault-unlock throttling is per account, not per IP** (10 failures per
+  15 minutes, shared by passphrase, passkey and recovery-key attempts).
+  Unlocking first needs a live login, and logins are already throttled per
+  account and per IP (`loginLimits`); a per-IP unlock budget would mostly
+  punish shared NAT addresses (offices, carriers) for one person's typos.
+- **One process per database.** Logins, attempt counters and IAM caches work
+  from the database, but unlocked vaults (DEKs) live in one process's memory:
+  a restart locks every vault (by design — that's the vault's promise), and a
+  second replica sharing the SQLite file would not see each other's unlocks.
+  The target is a single self-hosted server; say so loudly rather than
+  discovering it.
+- **Root is a singleton** (module-host IAM): exactly one account is always
+  allowed everything, can't be disabled, erased or re-roled through the API,
+  and its second factor can only be reset on the server. Further admins get
+  the `AdministratorAccess` role — plenty of power, still deny-able, still
+  not root. See module-host's DESIGN.md.
+
 ## Database
 
 This package owns the `user`, `user_identity` and `vault_unlock_method`

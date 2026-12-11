@@ -542,6 +542,12 @@ Every operation is an **action**: `module:operation` (`notes:list`,
   - Root is the first account (or `rootEmail`) and is always allowed
     everything. `iam:myAccess` is always allowed, and so is running
     `iam:people` (its records are checked one by one).
+  - **Root is a singleton, deliberately.** One `iam_root` row; root can't be
+    disabled, erased, re-roled or have its second factor reset through the
+    API (that reset is a server-side CLI action, so a stolen admin session
+    can't strip root's second factor). More admins get `AdministratorAccess`
+    — which a deny can still constrain, unlike root. Recovery from a lost
+    root is a database edit on the server, like a CLI reset.
   - IAM's tables are plain data (checked while locked, edited by admins for
     others). Its reads are `vault: false`; its changes need an unlocked vault,
     so a stolen cookie can't grant itself access.

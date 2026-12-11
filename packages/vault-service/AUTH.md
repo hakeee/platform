@@ -249,6 +249,12 @@ Very — one-way and app-wired, in both directions of travel:
     (`productionProblems` rejects it in prod); vault-unlock rate limiting is
     per-account only; root is a singleton (multiple admins go through
     `AdministratorAccess`, and root's MFA reset stays server-side only).
+    — *documented* in vault-service README's "Known limits" (none mode
+    dev-only, per-account unlock throttling rationale, one-process-per-database
+    for unlocked vaults, root singleton) and module-host DESIGN.md's IAM
+    section (singleton root, server-side MFA reset, `AdministratorAccess` for
+    further admins). No behaviour change; `productionProblems` already had a
+    test refusing `AUTH_MODE=none`.
 
 ## Deliberately kept absent
 
