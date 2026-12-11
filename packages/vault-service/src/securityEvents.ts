@@ -92,16 +92,19 @@ export interface AuthAuditEvent {
   detail?: string;
 }
 
-export type AuditHandler = (event: AuthAuditEvent) => void;
+export type AuditHandler = (event: AuthAuditEvent) => void | Promise<void>;
 
-/** Calls the app's audit handler; a throwing one is logged, never breaks the request. */
+/**
+ * Calls the app's audit handler; a throwing (or async-rejecting) one is
+ * logged, never breaks the request — an async handler's rejection would
+ * otherwise surface as an unhandled rejection and crash the process on
+ * attacker-triggerable events like failed logins.
+ */
 export function auditor(handler: AuditHandler | undefined, log: (error: unknown) => void) {
   return (event: AuthAuditEvent): void => {
     if (!handler) return;
-    try {
-      handler(event);
-    } catch (error) {
-      log(error);
-    }
+    void Promise.resolve()
+      .then(() => handler(event))
+      .catch(log);
   };
 }

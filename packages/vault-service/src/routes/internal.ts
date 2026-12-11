@@ -4,6 +4,7 @@ import { z } from "zod";
 import { decryptField, encryptField } from "../crypto/aes.js";
 import { assertScopeName } from "../crypto/scope.js";
 import { scopeKeysOf, sessionCacheInternals, type SessionCache } from "../sessionCache.js";
+import { routeErrorHandler } from "./errors.js";
 
 const WORKER_SECRET_HEADER = "x-worker-secret";
 
@@ -64,6 +65,8 @@ export function createInternalRoutes(config: InternalRoutesConfig) {
   const isWorker = (provided: unknown) => sameSecret(provided, workerSecret);
 
   return async function internalRoutes(app: FastifyInstance) {
+    // Same bare-500 contract as the auth/vault routes: no Zod issues or decrypt messages leak.
+    app.setErrorHandler(routeErrorHandler);
     app.addHook("onRequest", async (request, reply) => {
       const provided = request.headers[WORKER_SECRET_HEADER];
       // /scope-keys checks per-scope secrets itself; everything else is worker-secret only.
