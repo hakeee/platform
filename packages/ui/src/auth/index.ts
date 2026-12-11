@@ -4,7 +4,7 @@
 export { PlatformApp, type PlatformAppProps } from "./PlatformApp.js";
 export { LoginScreen, RememberedLogin } from "./Login.js";
 export { LockedNotice, UnlockProvider, useUnlock, type VaultInfo } from "./Unlock.js";
-export { EmailCard, LoginPasswordCard, PassphraseCard, PasskeysCard, RecoveryKeyCard, SecurityPage } from "./Security.js";
+export { EmailCard, LoginPasswordCard, PassphraseCard, PasskeysCard, RecoveryKeyCard, SecurityPage, SessionsCard } from "./Security.js";
 export { AddPasskey } from "./AddPasskey.js";
 export { InviteScreen, inviteTokenFrom } from "./Invite.js";
 export {

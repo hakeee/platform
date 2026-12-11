@@ -6,9 +6,13 @@ import {
   useChangePassword,
   useRequestEmailChange,
   useRequestEmailVerification,
+  useRevokeOtherSessions,
+  useRevokeSession,
+  useSessions,
   useRegisterRecoveryKey,
   useRevokeVaultMethod,
   useVaultMethods,
+  type SessionInfo,
   type VaultMethod,
 } from "@hakeee/vault-service-react";
 import {
@@ -47,6 +51,7 @@ export function SecurityPage() {
     <main className="flex flex-col items-center gap-4 p-6">
       <h1 className="w-full max-w-xl text-2xl font-semibold">Security</h1>
       <EmailCard />
+      <SessionsCard />
       <TwoStepLoginCard />
       <WhenUnlocked fallback={<LockedNotice what="your passkeys, recovery key and passphrase settings" />}>
         <UnlockedSecurityCards />
@@ -379,6 +384,95 @@ export function EmailCard() {
           </>
         )}
       </CardContent>
+    </Card>
+  );
+}
+
+/** Device label for a session row: the browser's own string, trimmed to its first part. */
+function deviceLabel(session: SessionInfo): string {
+  if (session.current) return "This device";
+  const ua = session.userAgent?.trim();
+  if (!ua) return "Another device";
+  const first = ua.split("(")[0]?.trim().replace(/\s+/g, " ");
+  return first ? first.slice(0, 60) : "Another device";
+}
+
+/** Live logins (devices): sign one out, or everywhere else at once. Works locked - it's about logging in. */
+export function SessionsCard() {
+  const status = useAuthStatus().data;
+  const sessions = useSessions({ enabled: status?.mode !== "none" && status?.authenticated === true });
+  const revoke = useRevokeSession();
+  const revokeOthers = useRevokeOtherSessions();
+  const [confirming, setConfirming] = useState<{ kind: "one"; session: SessionInfo } | { kind: "others" } | null>(null);
+  if (!status || status.mode === "none" || !status.authenticated || sessions.isError) return null;
+  const list = sessions.data?.sessions ?? [];
+  const busy = revoke.isPending || revokeOthers.isPending;
+
+  function confirm() {
+    if (!confirming) return;
+    if (confirming.kind === "others") revokeOthers.mutate(undefined, { onSuccess: () => setConfirming(null) });
+    else revoke.mutate(confirming.session.id, { onSuccess: () => setConfirming(null) });
+  }
+
+  return (
+    <Card className="w-full max-w-xl">
+      <CardHeader>
+        <CardTitle>Sessions</CardTitle>
+        <CardDescription>Devices signed in to your account. Signing one out ends that login (and locks its vault).</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {sessions.isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
+        {!sessions.isPending && list.length === 0 && <p className="text-sm text-muted-foreground">No active sessions found.</p>}
+        {list.map((session) => (
+          <div key={session.id} className="flex items-center justify-between gap-3 border-b border-border pb-3 last:border-0 last:pb-0">
+            <div className="min-w-0">
+              <span className="text-sm font-medium">{deviceLabel(session)}</span>
+              <span className="block truncate text-xs text-muted-foreground">
+                Signed in {formatDate(session.authAt)} · last seen {formatDate(session.lastSeenAt)}
+                {session.ip ? ` · ${session.ip}` : ""}
+                {session.current ? " · this device" : ""}
+              </span>
+            </div>
+            {!session.current && (
+              <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => setConfirming({ kind: "one", session })}>
+                Sign out
+              </Button>
+            )}
+          </div>
+        ))}
+        {list.length > 1 && (
+          <div>
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => setConfirming({ kind: "others" })}>
+              Sign out everywhere else
+            </Button>
+          </div>
+        )}
+      </CardContent>
+      <Dialog open={confirming !== null} onOpenChange={(open) => !open && setConfirming(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{confirming?.kind === "others" ? "Sign out everywhere else?" : "Sign out this device?"}</DialogTitle>
+            <DialogDescription>
+              {confirming?.kind === "others"
+                ? "Every other login ends right away. This device stays signed in."
+                : "That login ends right away, and its vault locks. Anything unsaved there is lost."}
+            </DialogDescription>
+          </DialogHeader>
+          {revoke.isError || revokeOthers.isError ? (
+            <Alert variant="destructive">
+              <AlertDescription>Couldn't sign out — try again.</AlertDescription>
+            </Alert>
+          ) : null}
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={() => setConfirming(null)}>
+              Cancel
+            </Button>
+            <Button type="button" variant="destructive" disabled={busy} onClick={confirm}>
+              {busy ? "Signing out…" : "Sign out"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }

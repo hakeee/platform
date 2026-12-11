@@ -3,7 +3,18 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simp
 import { loginWithPasskey, registerPasskey as browserRegisterPasskey, unlockWithPasskey as browserUnlockWithPasskey } from "./browser/passkey.js";
 import { registerLoginPasskey, verifyLoginPasskey } from "./browser/loginPasskey.js";
 import { useVaultServiceClient } from "./VaultServiceProvider.js";
-import type { AuthStatus, InviteInfo, LoginResult, MfaEnrolled, MfaStatus, PasskeyLoginResult, RememberedAccount, VaultMethod, VaultStatus } from "./types.js";
+import type {
+  AuthStatus,
+  InviteInfo,
+  LoginResult,
+  MfaEnrolled,
+  MfaStatus,
+  PasskeyLoginResult,
+  RememberedAccount,
+  SessionInfo,
+  VaultMethod,
+  VaultStatus,
+} from "./types.js";
 
 /** The query key prefix of every hook here - invalidate it to re-check login and vault state from outside React. */
 export const vaultServiceQueryKey = ["vaultService"] as const;
@@ -136,6 +147,32 @@ export function useConfirmEmailChange(): UseMutationResult<{ status: string }, E
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body) => client.request("/auth/email/change/confirm", { method: "POST", body: JSON.stringify(body) }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: vaultServiceQueryKey }),
+  });
+}
+
+/** The person's live logins (devices), this browser's marked `current`. Re-checks after a revoke. */
+export function useSessions(options: { enabled?: boolean } = {}): UseQueryResult<{ sessions: SessionInfo[] }> {
+  const client = useVaultServiceClient();
+  return useQuery({ queryKey: ["vaultService", "sessions"], queryFn: () => client.request("/auth/sessions"), enabled: options.enabled ?? true });
+}
+
+/** Ends one login by its row id (from `useSessions`). Revoking this browser's own ends it here too. */
+export function useRevokeSession(): UseMutationResult<{ status: string; current: boolean }, Error, number> {
+  const client = useVaultServiceClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => client.request(`/auth/sessions/${id}`, { method: "DELETE" }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: vaultServiceQueryKey }),
+  });
+}
+
+/** "Sign out everywhere else": every other login ends; this one stays. */
+export function useRevokeOtherSessions(): UseMutationResult<{ status: string }, Error, void> {
+  const client = useVaultServiceClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => client.request("/auth/sessions/revoke-others", { method: "POST" }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: vaultServiceQueryKey }),
   });
 }

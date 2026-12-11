@@ -2,40 +2,52 @@ import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { eq, lt } from "drizzle-orm";
 import { revokedSession, user } from "./schema.js";
 import type { TypedSession } from "./session.js";
+import { createSessionStore, MAX_SESSION_AGE_MS } from "./sessions.js";
+
+export { MAX_SESSION_AGE_MS };
 
 /**
- * The longest a login lasts, whatever the cookie says. The session cookie
- * expires sooner (secure-session: a day after it was made); this bound is
- * what lets `revoked_session` rows be pruned safely.
- */
-export const MAX_SESSION_AGE_MS = 7 * 24 * 60 * 60_000;
-
-/**
- * Whether a logged-in session still counts. Session cookies are stateless,
- * so disabling an account or "log out everywhere" works by comparing the
- * session's login time with the user's `sessions_valid_after` (and
- * `disabled_at`), and logging out by listing the session id in
- * `revoked_session`. Two indexed reads per request.
+ * Whether a logged-in session still counts. The DB row is the source of truth
+ * when there is one (created at login): revoked or expired rows end the session,
+ * and its `auth_at` replaces the cookie's login time. Cookies from before rows
+ * existed fall back to the stateless checks — comparing the cookie's login time
+ * with `sessions_valid_after` (and `disabled_at`), plus the `revoked_session`
+ * list logout writes. A couple of indexed reads per request either way.
  */
 export function sessionStatus(db: BetterSQLite3Database<any>, session: TypedSession): "ok" | "ended" | "anonymous" {
   const authUserId = session.get("authUserId");
   if (authUserId === undefined) return "anonymous";
-  const row = db
+  const userRow = db
     .select({ disabledAt: user.disabledAt, validAfter: user.sessionsValidAfter })
     .from(user)
     .where(eq(user.id, Number(authUserId)))
     .get();
-  if (!row || row.disabledAt) return "ended";
-  const loginAt = Number(session.get("loginAt") ?? 0);
-  if (row.validAfter && loginAt < row.validAfter.getTime()) return "ended";
-  if (!(Date.now() - loginAt < MAX_SESSION_AGE_MS)) return "ended";
+  if (!userRow || userRow.disabledAt) return "ended";
   const id = session.get("id");
+  if (id) {
+    const store = createSessionStore(db);
+    const login = store.findBySessionId(id);
+    if (login) {
+      if (login.revokedAt || login.expiresAt.getTime() <= Date.now() || login.userId !== Number(authUserId)) return "ended";
+      // The cookie's login time still decides "log out everywhere": a copy of the
+      // kept session's cookie from before a password change carries the old time
+      // and ends, while the live cookie was re-stamped by `endOtherSessions`.
+      const loginAt = Number(session.get("loginAt") ?? 0);
+      if (userRow.validAfter && loginAt < userRow.validAfter.getTime()) return "ended";
+      store.touch(login.id);
+      return "ok";
+    }
+  }
+  const loginAt = Number(session.get("loginAt") ?? 0);
+  if (userRow.validAfter && loginAt < userRow.validAfter.getTime()) return "ended";
+  if (!(Date.now() - loginAt < MAX_SESSION_AGE_MS)) return "ended";
   if (id && db.select({ id: revokedSession.sessionId }).from(revokedSession).where(eq(revokedSession.sessionId, id)).get()) return "ended";
   return "ok";
 }
 
 /** Ends one session for good (logout), so a copy of its cookie stops working too. */
 export function revokeSession(db: BetterSQLite3Database<any>, sessionId: string): void {
+  createSessionStore(db).revokeBySessionId(sessionId);
   const now = Date.now();
   db.insert(revokedSession)
     .values({ sessionId, revokedAt: new Date(now) })
@@ -58,7 +70,9 @@ export function endOtherSessions(db: BetterSQLite3Database<any>, session: TypedS
     .set({ sessionsValidAfter: new Date(now) })
     .where(eq(user.id, userId))
     .run();
-  if (session.get("authUserId") === String(userId)) session.set("loginAt", String(now));
+  const own = session.get("authUserId") === String(userId);
+  createSessionStore(db).revokeAllForUser(userId, own ? session.get("id") : undefined);
+  if (own) session.set("loginAt", String(now));
 }
 
 /** Self-service actions an app's authorizer may deny (e.g. module-host IAM, as deny-only rules). Lock and logout are never checked. */

@@ -124,6 +124,29 @@ export const userEmailToken = sqliteTable("user_email_token", {
   revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
 });
 
+/**
+ * Server-side login sessions: one row per completed login. The encrypted session
+ * cookie carries the login's data, but this table decides whether the login still
+ * exists, and is what device lists and per-session revocation read. `session_id`
+ * is the id the vault cache keys on (also in the cookie); lookups go by its hash.
+ */
+export const userSession = sqliteTable("user_session", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  sessionId: text("session_id").notNull(),
+  sessionIdHash: text("session_id_hash").notNull().unique(),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => user.id),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  /** When the login completed; the maximum login age runs from here. */
+  authAt: integer("auth_at", { mode: "timestamp_ms" }).notNull(),
+  lastSeenAt: integer("last_seen_at", { mode: "timestamp_ms" }).notNull(),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  ip: text("ip"),
+  userAgent: text("user_agent"),
+  revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
+});
+
 export const revokedSession = sqliteTable("revoked_session", {
   sessionId: text("session_id").primaryKey(),
   revokedAt: integer("revoked_at", { mode: "timestamp_ms" }).notNull(),

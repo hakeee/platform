@@ -5,7 +5,8 @@ import { user, userIdentity, userInvite, userMfaFactor, vaultUnlockMethod } from
 import type { SessionCache } from "./sessionCache.js";
 import { createInviteStore, type InviteState } from "./invites.js";
 import { createEmailTokenStore, type EmailTokenKind } from "./emailTokens.js";
-import { userEmailToken } from "./schema.js";
+import { userEmailToken, userSession } from "./schema.js";
+import { createSessionStore } from "./sessions.js";
 import type { IdentityProvisioner } from "./provisioning/index.js";
 
 /**
@@ -43,6 +44,7 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
       .set({ sessionsValidAfter: new Date(), ...extra })
       .where(eq(user.id, userId))
       .run();
+    createSessionStore(db).revokeAllForUser(userId);
     options.sessionCache?.dropUser(userId);
   };
 
@@ -175,6 +177,7 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
         tx.delete(userMfaFactor).where(eq(userMfaFactor.userId, userId)).run();
         tx.delete(userInvite).where(eq(userInvite.userId, userId)).run();
         tx.delete(userEmailToken).where(eq(userEmailToken.userId, userId)).run();
+        tx.delete(userSession).where(eq(userSession.userId, userId)).run();
         tx.update(user)
           .set({ displayName: options.displayName ?? `Erased user #${userId}`, email: `erased-${userId}@erased.invalid`, sessionsValidAfter: new Date() })
           .where(eq(user.id, userId))

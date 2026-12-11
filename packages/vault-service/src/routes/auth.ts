@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { createInviteStore } from "../invites.js";
 import { createEmailTokenStore, type EmailTokenKind } from "../emailTokens.js";
+import { createSessionStore } from "../sessions.js";
 import { z } from "zod";
 import { createAttemptLimiter, ipBucket, MIN_SECRET_LENGTH, type AttemptLimit } from "../attemptLimiter.js";
 import { createDeviceCookies, deriveDeviceKey } from "../auth/device.js";
@@ -207,6 +208,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
   const { db, mode, oidc, postLoginRedirectUrl, sessionCache, onLogin } = config;
   const invites = createInviteStore(db);
   const emailTokens = createEmailTokenStore(db);
+  const sessions = createSessionStore(db);
   // Invite tokens are unguessable; this only keeps someone from hammering the lookup.
   const inviteMisses = createAttemptLimiter({ max: 20, windowMs: 15 * 60_000 });
   const emailTokenMisses = createAttemptLimiter({ max: 20, windowMs: 15 * 60_000 });
@@ -323,7 +325,10 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
    */
   function startLogin(session: TypedSession, userId: number): void {
     const oldId = session.get("id");
-    if (oldId) sessionCache?.dropSession(oldId);
+    if (oldId) {
+      sessionCache?.dropSession(oldId);
+      sessions.revokeBySessionId(oldId);
+    }
     session.set("id", randomUUID());
     session.set("authUserId", String(userId));
     // Compared with the user's sessions_valid_after ("log out everywhere").
@@ -343,6 +348,8 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     const session = typedSession(request);
     unsetSessionKeys(session, [...MFA_SESSION_KEYS, ...PASSKEY_LOGIN_KEYS]);
     startLogin(session, userId);
+    const sessionId = session.get("id");
+    if (sessionId) sessions.create({ sessionId, userId, ip: request.ip, userAgent: request.headers["user-agent"] ?? null });
     if (provider === "local") devices.issue(request, reply, userId);
     audit(request, "login", "ok", { userId, detail: how });
     await onLogin?.({ userId, created, provider, ...(claims ? { claims } : {}) });
@@ -367,7 +374,10 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     if (mfa) {
       const kinds = mfa.store.primaryKinds(userId);
       if (kinds.length > 0 || (await config.mfa!.required?.(userId))) {
-        mfa.begin(session, userId, kinds.length > 0 ? "verify" : "setup", created, (id) => sessionCache?.dropSession(id));
+        mfa.begin(session, userId, kinds.length > 0 ? "verify" : "setup", created, (id) => {
+          sessionCache?.dropSession(id);
+          sessions.revokeBySessionId(id);
+        });
         audit(request, "login.password", "ok", { userId, detail: kinds.length > 0 ? "second step" : "second step setup" });
         return kinds.length > 0 ? { status: "mfa_required", factors: kinds } : { status: "mfa_setup_required" };
       }
@@ -1062,6 +1072,40 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       session.set("oidcCodeVerifier", "");
 
       reply.redirect(postLoginRedirectUrl);
+    });
+
+    // --- sessions: list devices, revoke one, sign out everywhere else -------------------
+
+    app.get("/sessions", async (request, reply) => {
+      const userId = requireLoggedIn(request, reply);
+      if (userId === undefined) return;
+      return { sessions: sessions.listForUser(userId, typedSession(request).get("id")) };
+    });
+
+    app.delete("/sessions/:id", async (request, reply) => {
+      const userId = requireLoggedIn(request, reply);
+      if (userId === undefined) return;
+      const { id } = z.object({ id: z.coerce.number().int() }).parse(request.params);
+      const row = sessions.findById(id);
+      if (!row || row.userId !== userId) return reply.code(404).send({ error: "not found" });
+      sessions.revokeById(id);
+      sessionCache?.dropSession(row.sessionId);
+      const own = row.sessionId === typedSession(request).get("id");
+      if (own) typedSession(request).delete();
+      audit(request, "logout", "ok", { userId, detail: "session revoked" });
+      return { status: "revoked", current: own };
+    });
+
+    /** "Sign out everywhere else": this login stays, every other one ends (rows and vaults). */
+    app.post("/sessions/revoke-others", async (request, reply) => {
+      const userId = requireLoggedIn(request, reply);
+      if (userId === undefined) return;
+      const session = typedSession(request);
+      const sessionId = session.get("id") ?? "";
+      endOtherSessions(db, session, userId);
+      sessionCache?.dropUser(userId, sessionId);
+      audit(request, "logout", "ok", { userId, detail: "other sessions revoked" });
+      return { status: "revoked_others" };
     });
 
     // Available in every mode - a no-op convenience in `none` mode (no

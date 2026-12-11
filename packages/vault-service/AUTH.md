@@ -78,11 +78,18 @@ mail delivery for invites/security events, and the WebAuthn RP config.
    so — vault passphrase recovery stays the recovery key's job. Headless hooks in
    vault-service-react; screens in `@hakeee/ui/auth` (`PlatformApp` routes
    `…/reset-password|verify-email|change-email/<token>`).
-2. **Session/device management.** Sessions are stateless, so there is nothing to
-   list: no "your devices", no revoke-one-device, no IP/UA/last-seen.
-   "Log out everywhere" is one global timestamp, and the known-device cookie can't be
-   revoked server-side. Model a session registry on the portal's DB-backed sessions
-   (`modules/portal/src/server.ts`).
+2. **Session/device management.** — *done (DB-backed, as decided).* The
+   `user_session` table (`src/sessions.ts`) is the source of truth for a login's
+   existence, age and revocation: rows are created at every completed login
+   (the cookie's session id + IP/UA), checked in `sessionStatus` (revoked/expired
+   ends the session; pre-row cookies keep the legacy stateless checks, and the
+   cookie's login time still decides "log out everywhere" so a copied cookie dies
+   at a password change), and revoked by logout, rotation, disable, reset and
+   `endOtherSessions`. `GET /auth/sessions`, `DELETE /auth/sessions/:id` and
+   `POST /auth/sessions/revoke-others` expose them; hooks in vault-service-react
+   (`useSessions`/`useRevokeSession`/`useRevokeOtherSessions`) and a Sessions card
+   on `@hakeee/ui`'s Security page. The known-device cookie still can't be revoked
+   server-side — "Not you?" clears it per browser.
 3. **Usernameless passkey login.** Passkey login only works for the account the
    known-device cookie names; on a new device a password comes first. Discoverable
    credentials (empty `allowCredentials`) would give passkey-first login and

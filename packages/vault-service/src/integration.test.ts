@@ -1911,3 +1911,70 @@ describe("email links: password reset, verification, email change", () => {
     expect((await b("POST", "/auth/email/change/request", { newEmail: "x@example.com", currentPassword: "password1" })).statusCode).toBe(404);
   });
 });
+
+describe("db-backed sessions: list, revoke one, revoke others", () => {
+  function browser(app: ReturnType<typeof buildTestApp>["app"]) {
+    const jar = new Map<string, string>();
+    const call = async (method: "GET" | "POST" | "DELETE", url: string, payload?: unknown) => {
+      const res = await app.inject({ method, url, cookies: Object.fromEntries(jar), ...(payload === undefined ? {} : { payload: payload as object }) });
+      for (const c of res.cookies) c.value ? jar.set(c.name, c.value) : jar.delete(c.name);
+      return res;
+    };
+    return Object.assign(call, { jar });
+  }
+
+  it("lists both logins, revokes the other device, and can't touch another account's session", async () => {
+    const { app } = buildTestApp("single");
+    await app.ready();
+    const a = browser(app);
+    await a("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    const b = browser(app);
+    await b("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    const other = browser(app);
+    await other("POST", "/auth/login", { email: "other@example.com", password: "password1" });
+    const otherSessions = (await other("GET", "/auth/sessions")).json().sessions;
+    expect(otherSessions).toHaveLength(1);
+
+    // Another account's row id is not theirs to revoke.
+    expect((await a("DELETE", `/auth/sessions/${otherSessions[0].id}`)).statusCode).toBe(404);
+    expect((await other("GET", "/whoami")).statusCode).toBe(200);
+
+    const mine = (await a("GET", "/auth/sessions")).json().sessions;
+    expect(mine).toHaveLength(2);
+    expect(mine.filter((s: { current: boolean }) => s.current)).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ authAt: expect.any(String), lastSeenAt: expect.any(String) });
+    const bRow = mine.find((s: { current: boolean }) => !s.current);
+    expect((await a("DELETE", `/auth/sessions/${bRow.id}`)).json()).toMatchObject({ status: "revoked", current: false });
+    // The revoked device's copied cookie no longer counts; this one still does.
+    expect((await b("GET", "/whoami")).statusCode).toBe(401);
+    expect((await a("GET", "/whoami")).statusCode).toBe(200);
+    expect((await a("GET", "/auth/sessions")).json().sessions).toHaveLength(1);
+  });
+
+  it("revoke-others ends every other login and keeps this one", async () => {
+    const { app } = buildTestApp("single");
+    await app.ready();
+    const a = browser(app);
+    await a("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    const b = browser(app);
+    await b("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    expect((await a("POST", "/auth/sessions/revoke-others")).json()).toEqual({ status: "revoked_others" });
+    expect((await b("GET", "/whoami")).statusCode).toBe(401);
+    expect((await a("GET", "/whoami")).statusCode).toBe(200);
+    expect((await a("GET", "/auth/sessions")).json().sessions).toHaveLength(1);
+  });
+
+  it("logout ends the recorded session too", async () => {
+    const { app } = buildTestApp("single");
+    await app.ready();
+    const a = browser(app);
+    await a("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    const copy = browser(app);
+    copy.jar.set("session", a.jar.get("session")!);
+    await a("POST", "/auth/logout");
+    expect((await copy("GET", "/whoami")).statusCode).toBe(401);
+    const again = browser(app);
+    await again("POST", "/auth/login", { email: "me@example.com", password: "password1" });
+    expect((await again("GET", "/auth/sessions")).json().sessions).toHaveLength(1);
+  });
+});

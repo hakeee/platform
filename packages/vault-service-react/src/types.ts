@@ -82,6 +82,18 @@ export interface PasskeyAuthOptions {
   prfSaltByCredentialId: Record<string, string>;
 }
 
+/** One live login (`GET /auth/sessions`): metadata only, never keys. */
+export interface SessionInfo {
+  id: number;
+  current: boolean;
+  createdAt: string;
+  authAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+  ip: string | null;
+  userAgent: string | null;
+}
+
 export interface VaultMethod {
   id: number;
   method: "password" | "passkey" | "recovery";
