@@ -1,5 +1,5 @@
 import secureSession from "@fastify/secure-session";
-import Fastify from "fastify";
+import Fastify, { type FastifyRequest } from "fastify";
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateDek } from "./crypto/dek.js";
@@ -98,6 +98,58 @@ describe("requireVault", () => {
     const cookie = unlock.headers["set-cookie"] as string;
     const res = await app.inject({ method: "GET", url: "/secret", headers: { cookie } });
     expect(res.json()).toEqual({ userId: 3, sessionId: "sid", ok: "hi" });
+  });
+
+  it("with a db, refuses a disabled account's session and a vault cached for another user", async () => {
+    const Database = (await import("better-sqlite3")).default;
+    const { drizzle } = await import("drizzle-orm/better-sqlite3");
+    const { migrateVaultService } = await import("./migrate.js");
+    const { user } = await import("./schema.js");
+    const db = drizzle(new Database(":memory:"));
+    migrateVaultService(db);
+    const [me] = db.insert(user).values({ displayName: "Me", email: "me@example.com", createdAt: new Date() }).returning().all();
+
+    const cache = createSessionCache(60_000);
+    const app = Fastify();
+    app.register(secureSession, { key: randomBytes(32), cookie: { path: "/" } });
+    const requireVault = createRequireVault(cache, { db });
+    const setSession = (request: FastifyRequest) => {
+      const s = request.session as unknown as { set(k: string, v: string): void };
+      s.set("id", "sid");
+      s.set("authUserId", String(me!.id));
+      s.set("loginAt", String(Date.now()));
+    };
+    app.post("/unlock-mine", async (request) => {
+      setSession(request);
+      sessionCacheInternals(cache).cacheSession("sid", me!.id, generateDek());
+      return {};
+    });
+    app.post("/unlock-other", async (request) => {
+      setSession(request);
+      sessionCacheInternals(cache).cacheSession("sid", me!.id + 100, generateDek());
+      return {};
+    });
+    app.get("/secret", async (request, reply) => {
+      const unlocked = requireVault(request, reply);
+      if (!unlocked) return;
+      return { userId: unlocked.userId };
+    });
+    await app.ready();
+    const cookieOf = (res: Awaited<ReturnType<typeof app.inject>>) => res.headers["set-cookie"] as string;
+
+    // Another user's vault cached under this session id: not served.
+    const other = await app.inject({ method: "POST", url: "/unlock-other" });
+    expect((await app.inject({ method: "GET", url: "/secret", headers: { cookie: cookieOf(other) } })).statusCode).toBe(423);
+
+    // Own vault: served while the login is live...
+    const mine = await app.inject({ method: "POST", url: "/unlock-mine" });
+    const cookie = cookieOf(mine);
+    expect((await app.inject({ method: "GET", url: "/secret", headers: { cookie } })).json()).toEqual({ userId: me!.id });
+
+    // ...and refused (cache dropped) once the account is disabled.
+    db.update(user).set({ disabledAt: new Date() }).run();
+    expect((await app.inject({ method: "GET", url: "/secret", headers: { cookie } })).statusCode).toBe(423);
+    expect(cache.getVault("sid")).toBeUndefined();
   });
 
   it("uses a custom locked status", async () => {
