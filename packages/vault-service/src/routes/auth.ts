@@ -167,9 +167,11 @@ export interface AuthRoutesConfig {
   mfa?: MfaConfig;
   /**
    * OIDC: whether a verified email at the IdP may link to an existing
-   * account that has no identity there yet. Default true. Give a function
-   * to keep some accounts out (the app's root), or false when people only
-   * join by invite (the production setting).
+   * account that has no identity there yet — and only onto an account that
+   * already proved it owns that email address (pre-hijacking guard: a merely
+   * typed, unverified account is never linked into). Default true. Give a
+   * function to keep some accounts out (the app's root), or false when people
+   * only join by invite (the production setting).
    */
   linkByEmail?: boolean | ((userId: number) => boolean | Promise<boolean>);
   /**
@@ -1299,7 +1301,10 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
             .from(userIdentity)
             .where(and(eq(userIdentity.userId, localUserIdByEmail), eq(userIdentity.provider, "oidc"), eq(userIdentity.issuer, claims.issuer)))
             .get();
-          emailLinkAllowed = !sameIssuer && (await mayLinkByEmail(localUserIdByEmail));
+          // Only onto an account that already proved it owns the address: linking a
+          // verified IdP login into a merely-typed (pre-created) account would hand
+          // that account to whoever squats the email first (pre-hijacking).
+          emailLinkAllowed = !sameIssuer && matchedUser?.emailVerifiedAt != null && (await mayLinkByEmail(localUserIdByEmail));
         }
       }
 

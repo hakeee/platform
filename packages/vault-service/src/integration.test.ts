@@ -1384,6 +1384,8 @@ describe("invites and OIDC hardening", () => {
     await app.ready();
     await createAccountStore(db).create({ email: "root@example.com", password: "correct-password", displayName: "Root" });
     await createAccountStore(db).create({ email: "jana@example.com", password: "correct-password", displayName: "Jana" });
+    // Both proved their email: linking is allowed to them in principle (the function below keeps Root out).
+    await db.update(schema.user).set({ emailVerifiedAt: new Date() }).run();
     const login = async (subject: string, email: string) => {
       const b = browser(app);
       await b("GET", "/auth/oidc/login");
@@ -1394,6 +1396,22 @@ describe("invites and OIDC hardening", () => {
     expect(await login("jana-1", "jana@example.com")).toBe(302);
     // Same email, another login at the same IdP: someone else, not a second way into Jana's account.
     expect(await login("jana-2", "jana@example.com")).toBe(403);
+  });
+
+  it("oidc: a verified IdP login never links into an account that only typed the address (pre-hijacking)", async () => {
+    const { app, db } = buildTestApp("oidc");
+    await app.ready();
+    // Someone squatted the address with a plain password account; the email was never proved.
+    const squatted = await createAccountStore(db).create({ email: "victim@example.com", password: "correct-password", displayName: "Squatter" });
+    if (!("id" in squatted)) throw new Error("create failed");
+    const b = browser(app);
+    await b("GET", "/auth/oidc/login");
+    idpLogin("victim-sub", "victim@example.com"); // the IdP verified the claim
+    // Refused (use-invite): not linked into the squatted account, and no shadow account either.
+    expect((await b("GET", callback)).statusCode).toBe(403);
+    expect((await b("GET", "/whoami")).statusCode).toBe(401);
+    const identities = await db.select().from(schema.userIdentity).where(eq(schema.userIdentity.userId, squatted.id));
+    expect(identities).toHaveLength(1); // still only the squatter's local login
   });
 
   it("provisioning: an invited person exists at the IdP and their first login matches them directly; erasure removes them there", async () => {
