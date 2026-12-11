@@ -1,5 +1,5 @@
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 import { userEmailToken } from "./schema.js";
 
@@ -44,12 +44,17 @@ export function createEmailTokenStore(db: BetterSQLite3Database<any>) {
       return { id: row.id, userId: row.userId, kind: row.kind as EmailTokenKind, newEmail: row.newEmail, expiresAt: row.expiresAt };
     },
 
-    /** Uses the token up. False when already used/revoked (e.g. by a racing request). Consume first, then apply. */
+    /**
+     * Uses the token up. False when already used/revoked/expired (expiry rechecked
+     * here, not just at find: handlers do async work — policy checks, hashing —
+     * between the two, and a slow checker must not carry a link past its expiry).
+     * Consume first, then apply.
+     */
     consume(id: number): boolean {
       const done = db
         .update(userEmailToken)
         .set({ usedAt: new Date() })
-        .where(and(eq(userEmailToken.id, id), isNull(userEmailToken.usedAt), isNull(userEmailToken.revokedAt)))
+        .where(and(eq(userEmailToken.id, id), isNull(userEmailToken.usedAt), isNull(userEmailToken.revokedAt), gt(userEmailToken.expiresAt, new Date())))
         .returning({ id: userEmailToken.id })
         .all();
       return done.length > 0;

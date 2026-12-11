@@ -1,5 +1,5 @@
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 import { userInvite } from "./schema.js";
 
@@ -39,12 +39,12 @@ export function createInviteStore(db: BetterSQLite3Database<any>, options: { day
       return { id: row.id, userId: row.userId, expiresAt: row.expiresAt };
     },
 
-    /** Uses the invite up. False when it was already used or revoked (e.g. by a request racing this one). */
+    /** Uses the invite up. False when already used, revoked, or expired (rechecked here — hashing happens between find and accept). */
     accept(id: number): boolean {
       const done = db
         .update(userInvite)
         .set({ acceptedAt: new Date() })
-        .where(and(eq(userInvite.id, id), isNull(userInvite.acceptedAt), isNull(userInvite.revokedAt)))
+        .where(and(eq(userInvite.id, id), isNull(userInvite.acceptedAt), isNull(userInvite.revokedAt), gt(userInvite.expiresAt, new Date())))
         .returning({ id: userInvite.id })
         .all();
       return done.length > 0;

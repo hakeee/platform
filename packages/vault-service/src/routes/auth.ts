@@ -40,9 +40,12 @@ const claimedName = (claims: Record<string, unknown> | undefined) => {
   return name ? name.slice(0, 80) : undefined;
 };
 
-const loginBodySchema = z.object({ email: z.email(), password: z.string().min(1) });
+// Secret inputs are capped: every login attempt pays full Argon2 over the
+// input, and the MFA reauth paths already cap at 1024 — a longer password
+// set here could never be re-entered there.
+const loginBodySchema = z.object({ email: z.email(), password: z.string().min(1).max(1024) });
 // Length/breach are checked against the app's password policy in the handlers (400 with its message), not here.
-const acceptInviteBodySchema = z.object({ password: z.string().min(1) });
+const acceptInviteBodySchema = z.object({ password: z.string().min(1).max(1024) });
 const passkeyLoginBodySchema = z.object({
   response: z.custom<AuthenticationResponseJSON>((v) => typeof v === "object" && v !== null && typeof (v as { id?: unknown }).id === "string"),
   /** Base64url; only from a vault passkey, and then it unlocks the vault too. */
@@ -55,18 +58,18 @@ const PASSKEY_LOGIN_KEYS = ["passkeyLoginChallenge", "passkeyLoginUser", "passke
 const PASSKEY_DISCOVER_KEYS = ["passkeyDiscoverChallenge", "passkeyDiscoverAt"];
 
 const changePasswordBodySchema = z.object({
-  currentPassword: z.string().min(1),
-  newPassword: z.string().min(1),
+  currentPassword: z.string().min(1).max(1024),
+  newPassword: z.string().min(1).max(1024),
 });
 const resetRequestBodySchema = z.object({ email: z.email() });
 const tokenBodySchema = z.object({ token: z.string().min(1) });
 const resetConfirmBodySchema = z.object({
   token: z.string().min(1),
-  password: z.string().min(1),
+  password: z.string().min(1).max(1024),
 });
 const emailChangeRequestBodySchema = z.object({
   newEmail: z.email(),
-  currentPassword: z.string().min(1),
+  currentPassword: z.string().min(1).max(1024),
 });
 
 /** What `emailTokens.deliver` gets: everything for the email, including the one-time link token. */

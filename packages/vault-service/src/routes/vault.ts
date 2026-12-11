@@ -32,18 +32,18 @@ import { auditor, securityNotifier, type AuditHandler, type AuthAuditEvent, type
 import { routeErrorHandler } from "./errors.js";
 import { crossSiteGuard } from "../requireAuth.js";
 
-const unlockBodySchema = z.object({ password: z.string().min(1) });
+const unlockBodySchema = z.object({ password: z.string().min(1).max(1024) });
 const registerPasskeyBodySchema = z.object({
   response: z.custom<RegistrationResponseJSON>(),
-  prfOutput: z.string().min(1), // base64url
+  prfOutput: z.string().min(1).max(64), // base64url, 32 bytes
   label: z.string().min(1),
 });
 const authVerifyPasskeyBodySchema = z.object({
   response: z.custom<AuthenticationResponseJSON>(),
-  prfOutput: z.string().min(1), // base64url
+  prfOutput: z.string().min(1).max(64), // base64url, 32 bytes
 });
-const recoveryKeyBodySchema = z.object({ recoveryKey: z.string().min(1) });
-const changePasswordBodySchema = z.object({ newPassword: z.string().min(1) });
+const recoveryKeyBodySchema = z.object({ recoveryKey: z.string().min(1).max(128) });
+const changePasswordBodySchema = z.object({ newPassword: z.string().min(1).max(1024) });
 
 /** The frontend displays the key chunked with dashes for readability - cosmetic only, stripped before decoding. */
 /**
