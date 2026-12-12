@@ -75,7 +75,7 @@ export type MfaStage = "verify" | "setup";
 /** A password-checked login waiting for its second factor stays usable this long. */
 const PENDING_MS = 10 * 60_000;
 /** Every session key of the second step; a finished login clears them. */
-export const MFA_SESSION_KEYS = ["mfaUserId", "mfaStage", "mfaAt", "mfaCreated", "mfaTotpSecret", "mfaChallenge"];
+export const MFA_SESSION_KEYS = ["mfaUserId", "mfaStage", "mfaAt", "mfaCreated", "mfaTotpSecret", "mfaChallenge", "mfaChallengeAt"];
 
 const codeBody = z.object({ code: z.string().min(1).max(64) });
 const passkeyVerifyBody = z.object({ response: z.custom<AuthenticationResponseJSON>() });
@@ -159,6 +159,23 @@ export function createMfaRoutes(deps: MfaRoutesDeps) {
     return { userId: Number(userId), stage, created: session.get("mfaCreated") === "1" };
   }
 
+  /**
+   * MFA passkey challenges follow the same discipline as login/vault ones:
+   * stamped at issue, five-minute life, consumed by the first attempt
+   * (success or failure) so an assertion can't be replayed across retries.
+   */
+  const MFA_CHALLENGE_MS = 5 * 60_000;
+  const stampMfaChallenge = (session: TypedSession, challenge: string) => {
+    session.set("mfaChallenge", challenge);
+    session.set("mfaChallengeAt", String(Date.now()));
+  };
+  const takeMfaChallenge = (session: TypedSession): string | undefined => {
+    const challenge = session.get("mfaChallenge");
+    const issuedAt = Number(session.get("mfaChallengeAt") ?? 0);
+    unsetSessionKeys(session, ["mfaChallenge", "mfaChallengeAt"]);
+    return challenge && Date.now() - issuedAt <= MFA_CHALLENGE_MS ? challenge : undefined;
+  };
+
   function caller(request: FastifyRequest, reply: FastifyReply, allowed: Caller["stage"][]): Caller | undefined {
     const session = typedSession(request);
     const authUserId = session.get("authUserId");
@@ -235,7 +252,7 @@ export function createMfaRoutes(deps: MfaRoutesDeps) {
     const firstFactor = !store.list(who.userId).some((f) => f.kind === "recovery");
     const recoveryCodes = firstFactor ? store.newRecoveryCodes(who.userId) : undefined;
     const session = typedSession(request);
-    unsetSessionKeys(session, ["mfaTotpSecret", "mfaChallenge"]);
+    unsetSessionKeys(session, ["mfaTotpSecret", "mfaChallenge", "mfaChallengeAt"]);
     if (who.stage === "setup") await deps.completeLogin(request, reply, who.userId, who.created);
     notify({ userId: who.userId, kind: "factor-added", factor });
     audit(request, "mfa.factor-added", "ok", { userId: who.userId, detail: factor });
@@ -286,9 +303,9 @@ export function createMfaRoutes(deps: MfaRoutesDeps) {
       const options = await generateAuthenticationOptions({
         rpID: config.webauthn.rpID,
         allowCredentials: passkeys.map((p) => ({ id: p.credentialId })),
-        userVerification: "preferred",
+        userVerification: "required",
       });
-      typedSession(request).set("mfaChallenge", options.challenge);
+      stampMfaChallenge(typedSession(request), options.challenge);
       return { options };
     });
 
@@ -297,7 +314,7 @@ export function createMfaRoutes(deps: MfaRoutesDeps) {
       if (!who || codeBlocked(request, who, reply)) return;
       const { response } = passkeyVerifyBody.parse(request.body);
       const session = typedSession(request);
-      const challenge = session.get("mfaChallenge");
+      const challenge = takeMfaChallenge(session);
       const passkey = store.passkeys(who.userId).find((p) => p.credentialId === response?.id);
       if (!challenge || !passkey) return codeFailed(request, who, reply, "passkey verification failed");
       let newCounter: number;
@@ -352,9 +369,9 @@ export function createMfaRoutes(deps: MfaRoutesDeps) {
         userName: email,
         userID: Buffer.from(String(who.userId), "utf8"),
         excludeCredentials: store.passkeys(who.userId).map((p) => ({ id: p.credentialId })),
-        authenticatorSelection: { residentKey: "preferred", userVerification: "preferred" },
+        authenticatorSelection: { residentKey: "preferred", userVerification: "required" },
       });
-      typedSession(request).set("mfaChallenge", options.challenge);
+      stampMfaChallenge(typedSession(request), options.challenge);
       return { options };
     });
 
@@ -363,7 +380,7 @@ export function createMfaRoutes(deps: MfaRoutesDeps) {
       if (!who) return;
       const body = passkeyRegisterBody.parse(request.body);
       if (!(await passwordOk(request, who, body.password, reply))) return;
-      const challenge = typedSession(request).get("mfaChallenge");
+      const challenge = takeMfaChallenge(typedSession(request));
       if (!challenge) return reply.code(409).send({ error: "start the setup first" });
       let credential: Awaited<ReturnType<typeof verifyPasskeyRegistration>>;
       try {

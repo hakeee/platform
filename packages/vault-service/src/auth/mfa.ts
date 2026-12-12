@@ -1,5 +1,5 @@
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { decryptField, encryptField } from "../crypto/aes.js";
 import { userMfaFactor } from "../schema.js";
@@ -109,11 +109,16 @@ export function createMfaStore(db: BetterSQLite3Database<any>, key: Buffer, prev
         if (!decrypted) continue;
         const step = verifyTotp(base32Decode(decrypted.secret), code, Date.now(), r.lastStep);
         if (step === null) continue;
-        // Successful verification under an old key re-encrypts the secret under the current one.
-        db.update(userMfaFactor)
+        // Claim atomically on the expected lastStep (null-safe IS): two concurrent
+        // submissions of one code (copied half-login cookie) must not both succeed.
+        // Successful verification under an old key also re-encrypts the secret.
+        const claimed = db
+          .update(userMfaFactor)
           .set({ lastStep: step, lastUsedAt: now(), ...(decrypted.rotated ? { secret: encryptField(key, Buffer.from(decrypted.secret, "utf8")) } : {}) })
-          .where(eq(userMfaFactor.id, r.id))
-          .run();
+          .where(and(eq(userMfaFactor.id, r.id), sql`${userMfaFactor.lastStep} IS ${r.lastStep}`))
+          .returning({ id: userMfaFactor.id })
+          .all();
+        if (claimed.length === 0) continue;
         return true;
       }
       return false;
@@ -191,11 +196,17 @@ export function createMfaStore(db: BetterSQLite3Database<any>, key: Buffer, prev
         const hashes = JSON.parse(r.codes ?? "[]") as string[];
         const index = hashes.findIndex((h) => (h.startsWith(RECOVERY_HMAC) ? typed.some((t) => sameHash(h, t)) : sameHash(h, legacy)));
         if (index === -1) continue;
+        const before = JSON.stringify(hashes);
         hashes.splice(index, 1);
-        db.update(userMfaFactor)
+        // Single-use, atomically: the update only lands if the stored set is still
+        // the one we matched (a racing duplicate use finds it changed and loses).
+        const claimed = db
+          .update(userMfaFactor)
           .set({ codes: JSON.stringify(hashes), lastUsedAt: now() })
-          .where(eq(userMfaFactor.id, r.id))
-          .run();
+          .where(and(eq(userMfaFactor.id, r.id), eq(userMfaFactor.codes, before)))
+          .returning({ id: userMfaFactor.id })
+          .all();
+        if (claimed.length === 0) continue;
         return true;
       }
       return false;

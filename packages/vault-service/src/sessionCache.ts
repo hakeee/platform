@@ -65,11 +65,11 @@ function toHandle(session: CachedVaultSession): VaultHandle {
   return {
     userId: session.userId,
     scope<Context extends string = string>(name: string) {
-      return createVaultScope<Context>(name, scopeKeysOf(session, name));
+      return createVaultScope<Context>(name, scopeKeysOf(session, name), () => session.revoked);
     },
     get legacy() {
       if (session.revoked) throw new Error("vault session has been locked");
-      session.legacy ??= createLegacyScope(session.dek);
+      session.legacy ??= createLegacyScope(session.dek, undefined, () => session.revoked);
       return session.legacy;
     },
   };

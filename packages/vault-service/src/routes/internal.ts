@@ -93,7 +93,7 @@ export function createInternalRoutes(config: InternalRoutesConfig) {
           reply.code(400).send({ error: (error as Error).message });
           return;
         }
-        const scopeSecret = scopeSecrets[scope];
+        const scopeSecret = Object.hasOwn(scopeSecrets, scope) ? scopeSecrets[scope] : undefined;
         if (!isWorker(provided) && !(scopeSecret && sameSecret(provided, scopeSecret))) {
           reply.code(403).send({ error: `not allowed scope "${scope}"` });
           return;

@@ -16,6 +16,10 @@ export function assertScopeName(name: string): void {
   if (!SCOPE_NAME.test(name)) {
     throw new InvalidScopeError(`invalid vault scope name "${name}" - expected e.g. "notes" or "notes.attachments"`);
   }
+  // Inherited-property names must never reach plain-object lookups (scopeSecrets["constructor"]).
+  if (name.split(".").some((part) => part === "constructor" || part === "prototype")) {
+    throw new InvalidScopeError(`invalid vault scope name "${name}" - reserved segment`);
+  }
 }
 
 /**
@@ -68,25 +72,32 @@ export interface VaultScope<Context extends string = string> {
   blindIndex(context: Context, value: string): string;
 }
 
-export function createVaultScope<Context extends string = string>(name: string, keys: ScopeKeys): VaultScope<Context> {
+export function createVaultScope<Context extends string = string>(name: string, keys: ScopeKeys, isRevoked: () => boolean = () => false): VaultScope<Context> {
   const { encryptionKey, indexKey } = keys;
+  const guard = () => {
+    if (isRevoked()) throw new Error("vault session has been locked");
+  };
   const open = (context: string, envelope: Buffer) => {
+    guard();
     assertContext(context);
     return openEnvelope(encryptionKey, context, envelope);
   };
   return {
     name,
     encrypt(context, plaintext) {
+      guard();
       assertContext(context);
       return sealEnvelope(encryptionKey, context, plaintext);
     },
     encryptString(context, plaintext) {
+      guard();
       assertContext(context);
       return sealEnvelope(encryptionKey, context, Buffer.from(plaintext, "utf8"));
     },
     decrypt: open,
     decryptString: (context, envelope) => open(context, envelope).toString("utf8"),
     blindIndex(context, value) {
+      guard();
       assertContext(context);
       return createHmac("sha256", indexKey).update(context, "utf8").update("\0").update(value, "utf8").digest("hex");
     },
@@ -108,12 +119,34 @@ export interface LegacyVaultScope {
   blindIndex(value: string): string;
 }
 
-export function createLegacyScope(dek: Buffer, indexKey: Buffer = deriveBlindIndexKey(dek, LEGACY_BLIND_INDEX_INFO)): LegacyVaultScope {
+export function createLegacyScope(
+  dek: Buffer,
+  indexKey: Buffer = deriveBlindIndexKey(dek, LEGACY_BLIND_INDEX_INFO),
+  isRevoked: () => boolean = () => false,
+): LegacyVaultScope {
+  const guard = () => {
+    if (isRevoked()) throw new Error("vault session has been locked");
+  };
   return {
-    encrypt: (plaintext) => encryptField(dek, plaintext),
-    encryptString: (plaintext) => encryptField(dek, Buffer.from(plaintext, "utf8")),
-    decrypt: (blob) => decryptField(dek, blob),
-    decryptString: (blob) => decryptField(dek, blob).toString("utf8"),
-    blindIndex: (value) => legacyBlindIndex(indexKey, value),
+    encrypt: (plaintext) => {
+      guard();
+      return encryptField(dek, plaintext);
+    },
+    encryptString: (plaintext) => {
+      guard();
+      return encryptField(dek, Buffer.from(plaintext, "utf8"));
+    },
+    decrypt: (blob) => {
+      guard();
+      return decryptField(dek, blob);
+    },
+    decryptString: (blob) => {
+      guard();
+      return decryptField(dek, blob).toString("utf8");
+    },
+    blindIndex: (value) => {
+      guard();
+      return legacyBlindIndex(indexKey, value);
+    },
   };
 }

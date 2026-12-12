@@ -108,8 +108,9 @@ export function createRemoteVault(config: RemoteVaultConfig) {
   const cache = new Map<string, { handle: VaultHandle; expiresAt: number }>();
 
   async function prepare(sessionId: string): Promise<void> {
-    const cached = cache.get(sessionId);
-    if (cached && cached.expiresAt > Date.now()) return;
+    // Always revalidate against the API process: a lock/disable there must stop
+    // this worker serving the session, not wait out the local TTL. The cache
+    // still bounds vaultFor() between prepares (a running job keeps its keys).
 
     const response = await fetch(`${config.baseUrl}/scope-keys`, {
       method: "POST",
