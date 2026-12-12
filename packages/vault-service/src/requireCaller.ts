@@ -4,6 +4,20 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import type { AuthMode } from "./auth/mode.js";
 import { user } from "./schema.js";
 import { authFactsOf, passwordChangeRequired, sessionStatus, type AuthFacts } from "./accountStatus.js";
+
+/**
+ * The logged-in caller for a request, or undefined — the non-replying probe
+ * behind `createRequireCaller`, for gates that must decide themselves (e.g.
+ * the portal module's password mode, where this instance is the *client*
+ * realm and the caller is resolved per subject). A session on an admin-set
+ * temporary password that must still be changed does not count as signed in.
+ */
+export function callerOfSession(db: BetterSQLite3Database<any>, request: FastifyRequest): { userId: number; sessionId: string } | undefined {
+  const session = typedSession(request);
+  const authUserId = session.get("authUserId");
+  if (authUserId === undefined || sessionStatus(db, session) !== "ok" || passwordChangeRequired(session)) return undefined;
+  return { userId: Number(authUserId), sessionId: ensureSessionId(session) };
+}
 import { ensureSessionId, typedSession } from "./session.js";
 
 export interface LoggedInCaller {

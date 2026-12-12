@@ -90,6 +90,40 @@ Remove the provider from `oidc` config and redeploy (discovery cache
 TTL is 10 min), then `revokeEverywhere()` — local sessions don't depend on
 the IdP staying reachable, which is exactly why revocation is yours to run.
 
+## Client accounts (password portal)
+
+Two client-sign-in shapes exist, deliberately separate:
+
+- **Magic links (default):** clients are not users. Staff/system sends a
+  one-time link per record; the portal session cookie is scoped to that
+  record only. Nothing to provision, nothing to leak.
+- **Password accounts:** when clients need a consistent place of their own
+  (username + password, saved login, "remember me"), run a **second
+  vault-service instance as the client realm** — its own database, session
+  secret and MFA key, `signup: "closed"`, accounts staff-provisioned with
+  `createAccountStore(clientDb).create(...)` (admin-set temporary passwords
+  force a change at first login via `mustChangePassword`). Wire it into the
+  portal module's `passwordAuth`:
+
+  ```ts
+  import { callerOfSession } from "@hakeee/vault-service";
+
+  passwordAuth: {
+    // The client realm's session cookie, checked against its own database.
+    caller: (request) => callerOfSession(clientDb, request),
+    // The app's own mapping: which records this client account may see.
+    subjectsOf: async (caller) => recordsOfClient(caller.userId), // [{ ref: "client:42", orgId: 1 }]
+    loginPath: "/client-login", // your login page for the client realm
+  }
+  ```
+
+  The portal then accepts either sign-in: magic-link sessions stay
+  subject-bound server-side, password sessions resolve caller → subjects per
+  request and the subject's `access` rule arbitrates ownership (encode "own
+  records only" there, keyed on the client caller). Keep the realms apart:
+  the staff instance stays closed/IdP-gated, the client realm never sees
+  staff roles, and a person who is both simply has two identities.
+
 ## Production startup checklist
 
 - `NODE_ENV=production` with: auth `mode` single/oidc (never `none`),

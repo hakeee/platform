@@ -76,6 +76,22 @@ export interface PortalOptions extends ModuleOptions {
   sessionDays?: number;
   /** Links per client per hour, so nobody floods an inbox. Default 5. */
   linksPerHour?: number;
+  /**
+   * Password logins for clients whose accounts live in a *separate* vault-service
+   * instance (the client realm: its own db, session secret and MFA key; signup
+   * closed, accounts staff-provisioned — see OPERATIONS.md "Client accounts").
+   * When set, the portal also accepts that realm's session cookie: the caller is
+   * resolved per request, the client picks (or defaults to) one of `subjectsOf`'s
+   * refs, and the subject's `access` rule arbitrates as the ownership check with
+   * the client caller (`sessionId: "portal-password:…"`) — encode "own records
+   * only" there. Magic links keep working alongside.
+   */
+  passwordAuth?: {
+    caller(request: FastifyRequest): Promise<{ userId: number; sessionId: string } | undefined>;
+    subjectsOf(caller: { userId: number; sessionId: string }): Promise<readonly { ref: string; orgId: number }[]>;
+    /** Where signed-out clients log in (the client realm's login page). */
+    loginPath: string;
+  };
 }
 
 type SourceClient = {
@@ -191,10 +207,28 @@ export function createPortalServer(options: PortalOptions) {
         if (time - row.lastSeenAt > 60_000) db.update(portalSession).set({ lastSeenAt: time }).where(eq(portalSession.id, row.id)).run();
         return row;
       };
-      const requireSession = (request: FastifyRequest) => {
+      /**
+       * Who is in the portal and for which subject: a magic-link session (bound to
+       * one subject), or a password session from the client realm resolved against
+       * the caller's subjects (an explicit ?subject= wins; a single subject is the
+       * default; anything else is a 404 that reveals nothing).
+       */
+      type ClientAccess = { subject: string; orgId: number; via: "link" | "password"; subjects?: readonly { ref: string; orgId: number }[] };
+      const resolveClient = async (request: FastifyRequest, subjectHint?: string): Promise<ClientAccess> => {
         const s = sessionOf(request);
-        if (!s) throw new OperationError(401, "not signed in");
-        return s;
+        if (s) return { subject: s.subject, orgId: s.orgId, via: "link" };
+        if (options.passwordAuth) {
+          const caller = await options.passwordAuth.caller(request);
+          if (caller) {
+            const mine = await options.passwordAuth.subjectsOf(caller);
+            const wanted = subjectHint ?? (mine.length === 1 ? mine[0]!.ref : undefined);
+            const hit = mine.find((m) => m.ref === wanted);
+            if (!hit || !parseRef(hit.ref)) throw new OperationError(404, "no such record");
+            await subjectFor({ userId: caller.userId, sessionId: `portal-password:${caller.sessionId}`, orgId: hit.orgId }, hit.ref, "read");
+            return { subject: hit.ref, orgId: hit.orgId, via: "password", subjects: mine };
+          }
+        }
+        throw new OperationError(401, "not signed in");
       };
       const actor = async (orgId: number) => {
         const a = await options.actorOf(orgId);
@@ -251,28 +285,47 @@ export function createPortalServer(options: PortalOptions) {
           return { ok: true };
         });
 
-        app.get<{ Querystring: { language?: string } }>("/me", async (request) => {
-          const s = requireSession(request);
-          const ref = parseRef(s.subject)!;
-          const language = /^[a-z]{2,3}$/.test(request.query.language ?? "") ? request.query.language! : languageOf(s.orgId);
-          const contact = await options.subjects[ref.type]?.contact(ref, s.orgId);
+        app.get<{ Querystring: { language?: string; subject?: string } }>("/me", async (request) => {
+          const access = await resolveClient(request, request.query.subject);
+          const ref = parseRef(access.subject)!;
+          const language = /^[a-z]{2,3}$/.test(request.query.language ?? "") ? request.query.language! : languageOf(access.orgId);
+          const contact = await options.subjects[ref.type]?.contact(ref, access.orgId);
+          const linkSession = access.via === "link" ? sessionOf(request) : null;
           return {
             name: contact?.name ?? "",
-            title: options.title?.(s.orgId, language) ?? "",
-            language: languageOf(s.orgId),
-            expiresAt: iso(s.expiresAt),
+            title: options.title?.(access.orgId, language) ?? "",
+            language: languageOf(access.orgId),
+            expiresAt: linkSession ? iso(linkSession.expiresAt) : null,
+            ...(access.via === "password"
+              ? {
+                  passwordLogin: true as const,
+                  subject: access.subject,
+                  subjects: await Promise.all(
+                    (access.subjects ?? []).map(async (m) => {
+                      const r = parseRef(m.ref)!;
+                      return { ref: m.ref, name: (await options.subjects[r.type]?.contact(r, m.orgId))?.name ?? "" };
+                    }),
+                  ),
+                }
+              : {}),
           };
         });
 
-        app.get<{ Querystring: { language?: string } }>("/items", async (request) => {
-          const s = requireSession(request);
-          const ref = parseRef(s.subject)!;
-          const language = /^[a-z]{2,3}$/.test(request.query.language ?? "") ? request.query.language! : languageOf(s.orgId);
-          const call = await actor(s.orgId);
-          const email = (await options.subjects[ref.type]?.contact(ref, s.orgId))?.email;
+        /** What sign-in the signed-out page can offer (checked before /me answers 401). */
+        app.get("/auth-mode", async () => ({
+          passwordLogin: options.passwordAuth !== undefined,
+          ...(options.passwordAuth ? { loginPath: options.passwordAuth.loginPath } : {}),
+        }));
+
+        app.get<{ Querystring: { language?: string; subject?: string } }>("/items", async (request) => {
+          const access = await resolveClient(request, request.query.subject);
+          const ref = parseRef(access.subject)!;
+          const language = /^[a-z]{2,3}$/.test(request.query.language ?? "") ? request.query.language! : languageOf(access.orgId);
+          const call = await actor(access.orgId);
+          const email = (await options.subjects[ref.type]?.contact(ref, access.orgId))?.email;
           const sections: { key: string; label: string; items: (PortalItem & { source: string })[] }[] = [];
           for (const [key, section] of Object.entries(options.sections ?? {})) {
-            const items = await Promise.resolve(section.items(ref, s.orgId, language)).catch(() => []);
+            const items = await Promise.resolve(section.items(ref, access.orgId, language)).catch(() => []);
             const label = say(section.label, language);
             if (items.length) sections.push({ key, label, items: items.map((i) => ({ ...i, section: key, sectionLabel: label, source: "app" })) });
           }
@@ -280,7 +333,7 @@ export function createPortalServer(options: PortalOptions) {
           const lists = await Promise.all(
             sources.map((c) =>
               source(c)
-                .queries.portal(call, { subject: s.subject, language, ...(email ? { email } : {}) })
+                .queries.portal(call, { subject: access.subject, language, ...(email ? { email } : {}) })
                 .then(
                   (items) => items.map((i) => ({ ...i, source: c.id })),
                   () => [],
@@ -297,11 +350,11 @@ export function createPortalServer(options: PortalOptions) {
           return { sections };
         });
 
-        app.get<{ Querystring: { source?: string; id?: string } }>("/file", async (request, reply) => {
-          const s = requireSession(request);
+        app.get<{ Querystring: { source?: string; id?: string; subject?: string } }>("/file", async (request, reply) => {
+          const access = await resolveClient(request, request.query.subject);
           const c = sources.find((x) => x.id === request.query.source);
           if (!c || !("portalFile" in ((c as { queries?: object }).queries ?? {})) || !request.query.id) throw new OperationError(404, "no such file");
-          const file = await source(c).queries.portalFile(await actor(s.orgId), { subject: s.subject, id: request.query.id });
+          const file = await source(c).queries.portalFile(await actor(access.orgId), { subject: access.subject, id: request.query.id });
           // Always a download, never rendered in the portal's origin.
           return reply
             .header("content-type", file.mimeType || "application/octet-stream")
@@ -311,18 +364,18 @@ export function createPortalServer(options: PortalOptions) {
         });
 
         // Forms the client was asked to fill in, from the sources that have them.
-        app.get<{ Querystring: { language?: string } }>("/forms", async (request) => {
-          const s = requireSession(request);
-          const ref = parseRef(s.subject)!;
-          const language = /^[a-z]{2,3}$/.test(request.query.language ?? "") ? request.query.language! : languageOf(s.orgId);
-          const call = await actor(s.orgId);
-          const email = (await options.subjects[ref.type]?.contact(ref, s.orgId))?.email;
+        app.get<{ Querystring: { language?: string; subject?: string } }>("/forms", async (request) => {
+          const access = await resolveClient(request, request.query.subject);
+          const ref = parseRef(access.subject)!;
+          const language = /^[a-z]{2,3}$/.test(request.query.language ?? "") ? request.query.language! : languageOf(access.orgId);
+          const call = await actor(access.orgId);
+          const email = (await options.subjects[ref.type]?.contact(ref, access.orgId))?.email;
           const lists = await Promise.all(
             sources
               .filter((c) => has(c, "queries", "portalForms") && has(c, "commands", "portalSubmit"))
               .map((c) =>
                 source(c)
-                  .queries.portalForms(call, { subject: s.subject, language, ...(email ? { email } : {}) })
+                  .queries.portalForms(call, { subject: access.subject, language, ...(email ? { email } : {}) })
                   .then(
                     (forms) => forms.map((f) => ({ ...f, source: c.id })),
                     () => [],
@@ -332,16 +385,21 @@ export function createPortalServer(options: PortalOptions) {
           return { forms: lists.flat() };
         });
 
-        app.post<{ Body: { source?: unknown; id?: unknown; answers?: unknown; language?: unknown } }>("/forms/submit", async (request) => {
+        app.post<{ Body: { source?: unknown; id?: unknown; answers?: unknown; language?: unknown; subject?: unknown } }>("/forms/submit", async (request) => {
           requireJson(request);
-          const s = requireSession(request);
+          const access = await resolveClient(request, typeof request.body?.subject === "string" ? request.body.subject : undefined);
           const c = sources.find((x) => x.id === request.body?.source && has(x, "commands", "portalSubmit"));
           const id = request.body?.id;
           const answers = request.body?.answers;
           if (!c || typeof id !== "string" || !answers || typeof answers !== "object" || Array.isArray(answers)) throw new OperationError(404, "no such form");
           const language =
-            typeof request.body?.language === "string" && /^[a-z]{2,3}$/.test(request.body.language) ? request.body.language : languageOf(s.orgId);
-          await source(c).commands.portalSubmit(await actor(s.orgId), { subject: s.subject, id, answers: answers as PortalSubmitInput["answers"], language });
+            typeof request.body?.language === "string" && /^[a-z]{2,3}$/.test(request.body.language) ? request.body.language : languageOf(access.orgId);
+          await source(c).commands.portalSubmit(await actor(access.orgId), {
+            subject: access.subject,
+            id,
+            answers: answers as PortalSubmitInput["answers"],
+            language,
+          });
           return { ok: true };
         });
 

@@ -189,15 +189,22 @@ interface PortalFormData {
   fields: FormField[];
   due?: string;
 }
+type PortalMe = {
+  name: string;
+  title: string;
+  subject?: string;
+  passwordLogin?: boolean;
+  subjects?: { ref: string; name: string }[];
+};
 type State =
   | { kind: "loading" }
   | { kind: "expired" }
-  | { kind: "signedOut" }
+  | { kind: "signedOut"; loginPath?: string }
   | { kind: "error" }
-  | { kind: "in"; me: { name: string; title: string }; sections: PortalSectionData[]; forms: PortalFormData[] };
+  | { kind: "in"; me: PortalMe; sections: PortalSectionData[]; forms: PortalFormData[] };
 
 /** One form waiting for the client: opens to the fields, checked here as the server will, then sent. */
-function PortalFormItem({ form, baseUrl, onSent }: { form: PortalFormData; baseUrl: string; onSent: () => void }) {
+function PortalFormItem({ form, baseUrl, subject, onSent }: { form: PortalFormData; baseUrl: string; subject?: string; onSent: () => void }) {
   const t = useT(portalStrings);
   const language = useLanguage();
   const [open, setOpen] = useState(false);
@@ -216,7 +223,7 @@ function PortalFormItem({ form, baseUrl, onSent }: { form: PortalFormData; baseU
       const r = await fetch(`${baseUrl}/forms/submit`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ source: form.source, id: form.id, answers: values, language }),
+        body: JSON.stringify({ source: form.source, id: form.id, answers: values, language, ...(subject ? { subject } : {}) }),
         credentials: "same-origin",
       });
       if (!r.ok) throw new Error(String(r.status));
@@ -278,6 +285,8 @@ export function PortalApp({ baseUrl }: { baseUrl: string }) {
   const t = useT(portalStrings);
   const language = useLanguage();
   const [state, setState] = useState<State>({ kind: "loading" });
+  // Password-mode subject selection (magic-link sessions are bound to one subject server-side).
+  const [subject, setSubject] = useState<string | undefined>(undefined);
   const [reload, setReload] = useState(0);
   const [thanks, setThanks] = useState(false);
 
@@ -296,13 +305,19 @@ export function PortalApp({ baseUrl }: { baseUrl: string }) {
           if (!still.ok) return live && setState({ kind: r.status === 410 ? "expired" : "error" });
         }
       }
+      const subjectQuery = subject ? `&subject=${encodeURIComponent(subject)}` : "";
       const [me, items, forms] = await Promise.all([
-        fetch(`${baseUrl}/me?language=${language}`, { credentials: "same-origin" }),
-        fetch(`${baseUrl}/items?language=${language}`, { credentials: "same-origin" }),
-        fetch(`${baseUrl}/forms?language=${language}`, { credentials: "same-origin" }),
+        fetch(`${baseUrl}/me?language=${language}${subjectQuery}`, { credentials: "same-origin" }),
+        fetch(`${baseUrl}/items?language=${language}${subjectQuery}`, { credentials: "same-origin" }),
+        fetch(`${baseUrl}/forms?language=${language}${subjectQuery}`, { credentials: "same-origin" }),
       ]);
       if (!live) return;
-      if (me.status === 401) return setState({ kind: "signedOut" });
+      if (me.status === 401) {
+        const mode = await fetch(`${baseUrl}/auth-mode`, { credentials: "same-origin" })
+          .then((r) => (r.ok ? (r.json() as Promise<{ passwordLogin?: boolean; loginPath?: string }>) : null))
+          .catch(() => null);
+        return setState({ kind: "signedOut", ...(mode?.passwordLogin && mode.loginPath ? { loginPath: mode.loginPath } : {}) });
+      }
       if (!me.ok || !items.ok) return setState({ kind: "error" });
       setState({
         kind: "in",
@@ -315,7 +330,7 @@ export function PortalApp({ baseUrl }: { baseUrl: string }) {
     return () => {
       live = false;
     };
-  }, [baseUrl, language, reload]);
+  }, [baseUrl, language, reload, subject]);
 
   const signOut = async () => {
     await fetch(`${baseUrl}/logout`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", credentials: "same-origin" }).catch(
@@ -332,7 +347,20 @@ export function PortalApp({ baseUrl }: { baseUrl: string }) {
   );
   if (state.kind === "loading") return message(t("signingIn"));
   if (state.kind === "expired") return message(t("linkExpired"), t("askForLink"));
-  if (state.kind === "signedOut") return message(t("signedOut"), t("askForLink"));
+  if (state.kind === "signedOut")
+    return state.loginPath ? (
+      <div className="mx-auto max-w-md space-y-3 p-8 text-center" role="status">
+        <p className="text-lg font-medium">{t("signedOut")}</p>
+        <p>
+          <a className="font-medium underline" href={state.loginPath}>
+            {t("passwordSignIn")}
+          </a>
+        </p>
+        <p className="text-sm text-muted-foreground">{t("askForLink")}</p>
+      </div>
+    ) : (
+      message(t("signedOut"), t("askForLink"))
+    );
   if (state.kind === "error") return message(t("portalError"));
 
   return (
@@ -351,6 +379,21 @@ export function PortalApp({ baseUrl }: { baseUrl: string }) {
           <AlertDescription>{t("thanks")}</AlertDescription>
         </Alert>
       )}
+      {state.me.passwordLogin && (state.me.subjects?.length ?? 0) > 1 && (
+        <div className="flex flex-wrap gap-2" role="group" aria-label={t("hello", { name: "" })}>
+          {state.me.subjects!.map((s) => (
+            <Button
+              key={s.ref}
+              type="button"
+              variant={subject === s.ref || (!subject && state.me.subject === s.ref) ? "default" : "secondary"}
+              size="sm"
+              onClick={() => setSubject(s.ref)}
+            >
+              {s.name || s.ref}
+            </Button>
+          ))}
+        </div>
+      )}
       {state.forms.length > 0 && (
         <section className="space-y-2" aria-label={t("toFill")} data-section="forms">
           <h2 className="text-lg font-semibold">{t("toFill")}</h2>
@@ -360,6 +403,7 @@ export function PortalApp({ baseUrl }: { baseUrl: string }) {
                 key={`${form.source}:${form.id}`}
                 form={form}
                 baseUrl={baseUrl}
+                subject={state.me.passwordLogin ? (subject ?? state.me.subject) : undefined}
                 onSent={() => {
                   setThanks(true);
                   setReload((n) => n + 1);
@@ -384,7 +428,7 @@ export function PortalApp({ baseUrl }: { baseUrl: string }) {
                 {item.file && (
                   <a
                     className="inline-block font-medium underline"
-                    href={`${baseUrl}/file?source=${encodeURIComponent(item.source)}&id=${encodeURIComponent(item.id)}`}
+                    href={`${baseUrl}/file?source=${encodeURIComponent(item.source)}&id=${encodeURIComponent(item.id)}${state.me.passwordLogin ? `&subject=${encodeURIComponent(subject ?? state.me.subject ?? "")}` : ""}`}
                     download={item.file.name}
                   >
                     {t("download")} · {sizeText(item.file.size)}

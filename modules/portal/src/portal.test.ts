@@ -5,7 +5,7 @@ import { createTestHost } from "@hakeee/testing";
 import Fastify from "fastify";
 import { describe, expect, it } from "vitest";
 import { portalContract } from "./contract.js";
-import { createPortalServer, maskEmail, type PortalMessage } from "./server.js";
+import { createPortalServer, maskEmail, type PortalMessage, type PortalOptions } from "./server.js";
 
 // A portal source standing in for notes or files: one note for client 4, one shared file, and who asked.
 const docsContract = defineContract({ id: "docs", version: 1, queries: { portal: portalQuery, portalFile: portalFileQuery } });
@@ -80,7 +80,7 @@ const coordinator = defineServerModule({ id: "coord", setup: (ctx) => void (priv
 
 const CLIENTS: Record<string, { email: string; name: string } | null> = { "4": { email: "anna@example.com", name: "Anna" }, "5": null };
 
-async function setup(extra: { linksPerHour?: number } = {}) {
+async function setup(extra: { linksPerHour?: number; passwordAuth?: PortalOptions["passwordAuth"] } = {}) {
   let clock = Date.parse("2026-12-08T10:00:00Z");
   const sent: PortalMessage[] = [];
   received.length = 0;
@@ -269,5 +269,43 @@ describe("the client's portal", () => {
     expect(maskEmail("bob@example.com")).toBe("b***@example.com");
     expect(await privacy.run("erase", as(1, 1), "client", 4)).toEqual([{ module: "portal", result: { removed: 2 } }]);
     expect((await portal.queries.access(as(1, 1), { subject: "client:4" })).links).toEqual([]);
+  });
+});
+
+describe("portal password mode (client-realm accounts)", () => {
+  it("a password caller sees only their subjects; the signed-out page learns where to log in", async () => {
+    const { app } = await setup({
+      passwordAuth: {
+        caller: async (request) => (request.headers["x-client-session"] === "good" ? { userId: 42, sessionId: "client-session-1" } : undefined),
+        subjectsOf: async () => [
+          { ref: "client:4", orgId: 1 },
+          { ref: "client:5", orgId: 1 },
+        ],
+        loginPath: "/client-login",
+      },
+    });
+    const good = { "x-client-session": "good" };
+
+    expect((await app.inject({ method: "GET", url: "/p/portal/auth-mode" })).json()).toEqual({ passwordLogin: true, loginPath: "/client-login" });
+    expect((await app.inject({ method: "GET", url: "/p/portal/me" })).statusCode).toBe(401);
+
+    // Two subjects and no hint: no default (the client must pick), nothing leaks.
+    expect((await app.inject({ method: "GET", url: "/p/portal/me", headers: good })).statusCode).toBe(404);
+    const me = await app.inject({ method: "GET", url: "/p/portal/me?subject=client:4", headers: good });
+    expect(me.statusCode).toBe(200);
+    expect(me.json()).toMatchObject({
+      name: "Anna",
+      passwordLogin: true,
+      subject: "client:4",
+      subjects: [
+        { ref: "client:4", name: "Anna" },
+        { ref: "client:5", name: "" },
+      ],
+    });
+    // Not their subject: 404, and items never reach the source.
+    expect((await app.inject({ method: "GET", url: "/p/portal/items?subject=client:99", headers: good })).statusCode).toBe(404);
+    const items = await app.inject({ method: "GET", url: "/p/portal/items?subject=client:4", headers: good });
+    expect(items.statusCode).toBe(200);
+    expect((await items.json()).sections.flatMap((s: { items: unknown[] }) => s.items)).toHaveLength(3);
   });
 });
