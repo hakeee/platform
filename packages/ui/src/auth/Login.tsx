@@ -5,6 +5,7 @@ import {
   useForgetAccount,
   useLogin,
   useOidcLoginUrl,
+  useOidcProviders,
   usePasskeyLogin,
   useAuthStatus,
   useChangeLoginPassword,
@@ -121,7 +122,9 @@ function takeLoginError(provider: string): string | null {
 }
 
 function OidcLogin({ provider }: { provider: string }) {
-  const url = useOidcLoginUrl();
+  const baseUrl = useOidcLoginUrl();
+  const urlFor = (id?: string) => (id ? `${baseUrl}?provider=${encodeURIComponent(id)}` : baseUrl);
+  const providers = useOidcProviders().data?.providers ?? [];
   const [error] = useState(() => takeLoginError(provider));
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center p-6">
@@ -132,9 +135,21 @@ function OidcLogin({ provider }: { provider: string }) {
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
-        <Button type="button" onClick={() => window.location.assign(url)}>
-          Log in with {provider}
-        </Button>
+        {providers.length > 1 ? (
+          providers.map((p) => (
+            <Button key={p.id} type="button" onClick={() => window.location.assign(urlFor(p.id))}>
+              Log in with {p.label}
+            </Button>
+          ))
+        ) : providers.length === 1 ? (
+          <Button type="button" onClick={() => window.location.assign(urlFor(providers[0]!.id))}>
+            Log in with {providers[0]!.label}
+          </Button>
+        ) : (
+          <Button type="button" onClick={() => window.location.assign(urlFor())}>
+            Log in with {provider}
+          </Button>
+        )}
       </div>
     </main>
   );
@@ -177,7 +192,15 @@ function ForgotPassword({ initialEmail, onBack }: { initialEmail: string; onBack
           </p>
         ) : (
           <>
-            <Input type="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" autoComplete="email" />
+            <Input
+              type="email"
+              autoFocus
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="Email"
+              aria-label="Email"
+              autoComplete="email"
+            />
             {error && (
               <Alert variant="destructive">
                 <AlertDescription>{error}</AlertDescription>
@@ -297,7 +320,14 @@ function PasswordLogin() {
       <form onSubmit={submit} className="flex w-full max-w-sm flex-col gap-3">
         <h1 className="text-2xl font-semibold">Log in</h1>
         <Input type="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" autoComplete="email" />
-        <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" autoComplete="current-password" />
+        <Input
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="Password"
+          aria-label="Password"
+          autoComplete="current-password"
+        />
         {error && (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>

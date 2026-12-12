@@ -89,6 +89,7 @@ export function LockedNotice({ what = "this" }: { what?: string }) {
 function UnlockForm({ vault, onRecovered }: { vault: VaultInfo; onRecovered?: () => void }) {
   const [useRecovery, setUseRecovery] = useState(false);
   const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
   const unlock = useUnlockWithPassword();
   const passkey = useUnlockWithPasskey();
 
@@ -96,7 +97,7 @@ function UnlockForm({ vault, onRecovered }: { vault: VaultInfo; onRecovered?: ()
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (password) unlock.mutate(password);
+    if (password && (vault.hasVault || password === confirm)) unlock.mutate(password);
   }
 
   const error =
@@ -131,14 +132,32 @@ function UnlockForm({ vault, onRecovered }: { vault: VaultInfo; onRecovered?: ()
         value={password}
         onChange={(e) => setPassword(e.target.value)}
         placeholder={vault.hasVault ? "Passphrase" : "Passphrase (at least 8 characters)"}
+        aria-label={vault.hasVault ? "Passphrase" : "New passphrase"}
+        aria-invalid={unlock.isError || undefined}
         autoComplete={vault.hasVault ? "current-password" : "new-password"}
       />
+      {!vault.hasVault && (
+        <Input
+          type="password"
+          value={confirm}
+          onChange={(e) => setConfirm(e.target.value)}
+          placeholder="Repeat the passphrase"
+          aria-label="Repeat the passphrase"
+          aria-invalid={(confirm !== "" && confirm !== password) || undefined}
+          autoComplete="new-password"
+        />
+      )}
+      {!vault.hasVault && confirm !== "" && confirm !== password && <p className="text-sm text-destructive">The passphrases don't match.</p>}
       {error && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      <Button type="submit" variant={vault.hasPasskey ? "secondary" : "default"} disabled={unlock.isPending || !password}>
+      <Button
+        type="submit"
+        variant={vault.hasPasskey ? "secondary" : "default"}
+        disabled={unlock.isPending || !password || (!vault.hasVault && password !== confirm)}
+      >
         {unlock.isPending ? "Unlocking…" : vault.hasVault ? "Unlock" : "Set passphrase"}
       </Button>
       {vault.hasRecoveryKey && (

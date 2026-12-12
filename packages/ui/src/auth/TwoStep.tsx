@@ -217,6 +217,14 @@ export function MfaVerifyScreen() {
   const otherLabel: Record<Method, string> = { totp: "Use your authenticator app", passkey: "Use a passkey", recovery: "Use a recovery code" };
 
   if (status.isPending) return null;
+  if (status.isError)
+    return (
+      <LoginStepFrame title="Two-step login" description="This step expired - log in again.">
+        <Button type="button" onClick={() => window.location.assign("/")}>
+          Back to log in
+        </Button>
+      </LoginStepFrame>
+    );
   return (
     <LoginStepFrame title="Two-step login" description="Your password was right. Now confirm it's you.">
       {method === "totp" && <VerifyTotp />}

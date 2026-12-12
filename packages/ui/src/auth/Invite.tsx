@@ -126,9 +126,17 @@ function PasswordAccept({ token, email, onDone }: { token: string; email: string
         value={password}
         onChange={(e) => setPassword(e.target.value)}
         placeholder={`Choose a password (at least ${minLength} characters)`}
+        aria-label="Choose a password"
         autoComplete="new-password"
       />
-      <Input type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} placeholder="Repeat it" autoComplete="new-password" />
+      <Input
+        type="password"
+        value={repeat}
+        onChange={(e) => setRepeat(e.target.value)}
+        placeholder="Repeat it"
+        aria-label="Repeat password"
+        autoComplete="new-password"
+      />
       {mismatch && <p className="text-sm text-destructive">The passwords don't match.</p>}
       {error && (
         <Alert variant="destructive">
