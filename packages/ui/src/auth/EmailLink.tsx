@@ -1,4 +1,11 @@
-import { ApiError, useConfirmEmailChange, useConfirmEmailLogin, useConfirmEmailVerification, useConfirmPasswordReset } from "@hakeee/vault-service-react";
+import {
+  ApiError,
+  useAuthStatus,
+  useConfirmEmailChange,
+  useConfirmEmailLogin,
+  useConfirmEmailVerification,
+  useConfirmPasswordReset,
+} from "@hakeee/vault-service-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Alert, AlertDescription, Button, Input } from "../index.js";
 
@@ -30,6 +37,7 @@ function linkError(error: Error | null, what: string): string | null {
  * recovery key restores that).
  */
 export function ResetPasswordScreen({ token, onDone }: { token: string; onDone: () => void }) {
+  const minLength = useAuthStatus().data?.passwordMinLength ?? 8;
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
   const reset = useConfirmPasswordReset();
@@ -37,7 +45,7 @@ export function ResetPasswordScreen({ token, onDone }: { token: string; onDone: 
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (password.length >= 8 && password === repeat) reset.mutate({ token, password });
+    if (password.length >= minLength && password === repeat) reset.mutate({ token, password });
   }
 
   const error = linkError(reset.error, "reset your password");
@@ -57,7 +65,7 @@ export function ResetPasswordScreen({ token, onDone }: { token: string; onDone: 
             autoFocus
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="New password (at least 8 characters)"
+            placeholder={`New password (at least ${minLength} characters)`}
             autoComplete="new-password"
           />
           <Input type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} placeholder="Repeat it" autoComplete="new-password" />
@@ -67,7 +75,7 @@ export function ResetPasswordScreen({ token, onDone }: { token: string; onDone: 
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
-          <Button type="submit" disabled={reset.isPending || password.length < 8 || password !== repeat}>
+          <Button type="submit" disabled={reset.isPending || password.length < minLength || password !== repeat}>
             {reset.isPending ? "Saving…" : "Set new password"}
           </Button>
         </form>

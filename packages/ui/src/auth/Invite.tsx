@@ -1,4 +1,4 @@
-import { ApiError, useAcceptInvite, useInvite, useInviteStartUrl, useLogout } from "@hakeee/vault-service-react";
+import { ApiError, useAcceptInvite, useAuthStatus, useInvite, useInviteStartUrl, useLogout } from "@hakeee/vault-service-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Alert, AlertDescription, Button, Input } from "../index.js";
 
@@ -94,6 +94,7 @@ function OidcAccept({ token, provider }: { token: string; provider: string }) {
 }
 
 function PasswordAccept({ token, email, onDone }: { token: string; email: string; onDone: () => void }) {
+  const minLength = useAuthStatus().data?.passwordMinLength ?? 8;
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
   const accept = useAcceptInvite(token);
@@ -101,7 +102,7 @@ function PasswordAccept({ token, email, onDone }: { token: string; email: string
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (password.length >= 8 && password === repeat) accept.mutate({ password }, { onSuccess: onDone });
+    if (password.length >= minLength && password === repeat) accept.mutate({ password }, { onSuccess: onDone });
   }
 
   const error =
@@ -124,7 +125,7 @@ function PasswordAccept({ token, email, onDone }: { token: string; email: string
         autoFocus
         value={password}
         onChange={(e) => setPassword(e.target.value)}
-        placeholder="Choose a password (at least 8 characters)"
+        placeholder={`Choose a password (at least ${minLength} characters)`}
         autoComplete="new-password"
       />
       <Input type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} placeholder="Repeat it" autoComplete="new-password" />
@@ -134,7 +135,7 @@ function PasswordAccept({ token, email, onDone }: { token: string; email: string
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      <Button type="submit" disabled={accept.isPending || password.length < 8 || password !== repeat}>
+      <Button type="submit" disabled={accept.isPending || password.length < minLength || password !== repeat}>
         {accept.isPending ? "Saving…" : "Set password and continue"}
       </Button>
     </form>

@@ -6,6 +6,7 @@ import {
   useLogin,
   useOidcLoginUrl,
   usePasskeyLogin,
+  useAuthStatus,
   useChangeLoginPassword,
   useRememberedAccount,
   useRequestEmailLogin,
@@ -200,6 +201,7 @@ function ForgotPassword({ initialEmail, onBack }: { initialEmail: string; onBack
 
 /** Forced password change: logged in on an admin-set temporary password (see vault-service AUTH.md). */
 export function ChangePasswordScreen({ onChanged }: { onChanged: () => void }) {
+  const minLength = useAuthStatus().data?.passwordMinLength ?? 8;
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [repeat, setRepeat] = useState("");
@@ -219,7 +221,7 @@ export function ChangePasswordScreen({ onChanged }: { onChanged: () => void }) {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (current && next.length >= 8 && next === repeat) change.mutate({ currentPassword: current, newPassword: next }, { onSuccess: onChanged });
+          if (current && next.length >= minLength && next === repeat) change.mutate({ currentPassword: current, newPassword: next }, { onSuccess: onChanged });
         }}
         className="flex w-full max-w-sm flex-col gap-3"
       >
@@ -238,7 +240,7 @@ export function ChangePasswordScreen({ onChanged }: { onChanged: () => void }) {
           type="password"
           value={next}
           onChange={(e) => setNext(e.target.value)}
-          placeholder="New password (at least 8 characters)"
+          placeholder={`New password (at least ${minLength} characters)`}
           aria-label="New password"
           autoComplete="new-password"
         />
@@ -256,7 +258,7 @@ export function ChangePasswordScreen({ onChanged }: { onChanged: () => void }) {
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
-        <Button type="submit" disabled={change.isPending || !current || next.length < 8 || next !== repeat}>
+        <Button type="submit" disabled={change.isPending || !current || next.length < minLength || next !== repeat}>
           {change.isPending ? "Changing…" : "Change password"}
         </Button>
       </form>

@@ -11,6 +11,8 @@ export interface AuthStatus {
   mfa?: MfaStage;
   /** Logged in on an admin-set temporary password: must change it before anything else. */
   mustChangePassword?: boolean;
+  /** The server's configured minimum secret length, so forms gate on the real policy. */
+  passwordMinLength?: number;
   /** Once logged in: the account's email, and whether its ownership was proved. */
   email?: string;
   emailVerified?: boolean;

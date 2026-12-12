@@ -1,9 +1,12 @@
 export class ApiError extends Error {
   readonly status: number;
+  /** Stable machine-readable code when the server sent one (e.g. "password_change_required"). */
+  readonly code?: string;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -35,8 +38,8 @@ export function createVaultServiceClient(baseUrl: string): VaultServiceClient {
     });
 
     if (!response.ok) {
-      const body = (await response.json().catch(() => ({}))) as { error?: string };
-      throw new ApiError(response.status, body.error ?? response.statusText);
+      const body = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
+      throw new ApiError(response.status, body.error ?? response.statusText, body.code);
     }
 
     return response.json() as Promise<T>;

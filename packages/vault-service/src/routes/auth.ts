@@ -12,7 +12,7 @@ import { auditor, securityNotifier, type AuditHandler, type AuthAuditEvent, type
 import { buildAuthorizationRequest, buildLogoutUrl, createOidcClient, handleOidcCallback, oidcProviderId, type OidcConfig } from "../auth/oidc.js";
 import { verifyLogoutToken } from "../auth/logoutToken.js";
 import { hashPassword, needsRehash, verifyPasswordHash } from "../auth/password.js";
-import { passwordPolicyProblem, type PasswordPolicy } from "../auth/passwordPolicy.js";
+import { passwordPolicyProblem, resolvedMinLength, type PasswordPolicy } from "../auth/passwordPolicy.js";
 import { resolveOidcAccount, type OidcLoginError } from "../auth/accountResolution.js";
 import type { AuthMode } from "../auth/mode.js";
 import { normalizeEmail, user, userIdentity, vaultUnlockMethod } from "../schema.js";
@@ -638,6 +638,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       return {
         mode,
         authenticated: status === "ok",
+        passwordMinLength: resolvedMinLength(config.passwordPolicy),
         ...(step ? { mfa: step } : {}),
         ...(status === "ok" && session.get("mustChangePassword") === "1" ? { mustChangePassword: true } : {}),
         ...(who ? { email: who.email, emailVerified: who.emailVerifiedAt !== null } : {}),

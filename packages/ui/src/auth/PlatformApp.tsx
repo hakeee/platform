@@ -94,6 +94,15 @@ export function PlatformApp({
   };
   if (gate.status === "pending") return null;
   if (gate.status === "offline") return <main className="p-6">Can't reach the server.</main>;
+  if (gate.status === "error")
+    return (
+      <main className="flex min-h-dvh flex-col items-center justify-center gap-3 p-6">
+        <p>Something went wrong checking your session.</p>
+        <Button type="button" onClick={gate.retry}>
+          Try again
+        </Button>
+      </main>
+    );
   if (inviteToken) {
     return <InviteScreen token={inviteToken} loggedIn={gate.status !== "login-required"} oidcProvider={oidcProvider} onDone={leaveInvite} />;
   }

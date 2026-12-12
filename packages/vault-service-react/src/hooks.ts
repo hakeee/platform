@@ -114,9 +114,12 @@ export function useLogout(): UseMutationResult<{ status: string; logoutUrl?: str
 /** Changes the login password (single mode) - not the vault passphrase (`useChangePassword`). */
 export function useChangeLoginPassword(): UseMutationResult<{ status: string }, Error, { currentPassword: string; newPassword: string }> {
   const client = useVaultServiceClient();
+  const queryClient = useQueryClient();
   return useMutation({
     gcTime: 0,
     mutationFn: (body) => client.request("/auth/password", { method: "POST", body: JSON.stringify(body) }),
+    // A forced change (mustChangePassword) clears server-side too; re-read status so gates update.
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["vaultService", "authStatus"] }),
   });
 }
 
@@ -132,6 +135,7 @@ export function useRequestPasswordReset(): UseMutationResult<{ status: string },
 export function useConfirmPasswordReset(): UseMutationResult<{ status: string }, Error, { token: string; password: string }> {
   const client = useVaultServiceClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: (body) => client.request("/auth/password-reset/confirm", { method: "POST", body: JSON.stringify(body) }),
   });
 }
@@ -152,6 +156,7 @@ export function useConfirmEmailLogin(): UseMutationResult<{ status: string }, Er
   const client = useVaultServiceClient();
   const queryClient = useQueryClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: (body) => client.request("/auth/email-login/confirm", { method: "POST", body: JSON.stringify(body) }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["vaultService"] }),
   });
@@ -170,6 +175,7 @@ export function useConfirmEmailVerification(): UseMutationResult<{ status: strin
   const client = useVaultServiceClient();
   const queryClient = useQueryClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: (body) => client.request("/auth/email/verification/confirm", { method: "POST", body: JSON.stringify(body) }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["vaultService", "authStatus"] }),
   });
@@ -179,6 +185,7 @@ export function useConfirmEmailVerification(): UseMutationResult<{ status: strin
 export function useRequestEmailChange(): UseMutationResult<{ status: string }, Error, { newEmail: string; currentPassword: string }> {
   const client = useVaultServiceClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: (body) => client.request("/auth/email/change/request", { method: "POST", body: JSON.stringify(body) }),
   });
 }
@@ -188,6 +195,7 @@ export function useConfirmEmailChange(): UseMutationResult<{ status: string }, E
   const client = useVaultServiceClient();
   const queryClient = useQueryClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: (body) => client.request("/auth/email/change/confirm", { method: "POST", body: JSON.stringify(body) }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: vaultServiceQueryKey }),
   });
@@ -255,9 +263,19 @@ export function useRevokeApiToken(): UseMutationResult<{ status: string }, Error
 }
 
 /** Full-page navigation, not a fetch - the IdP's login page isn't something the client's request() can handle. */
-export function useOidcLoginUrl(): string {
+/** The configured identity providers (`GET /auth/oidc/providers`); errors (single/none mode) read as empty. */
+export function useOidcProviders(): UseQueryResult<{ providers: { id: string; label: string }[] }> {
   const client = useVaultServiceClient();
-  return `${client.baseUrl}/auth/oidc/login`;
+  return useQuery({
+    queryKey: ["vaultService", "oidcProviders"],
+    queryFn: () => client.request<{ providers: { id: string; label: string }[] }>("/auth/oidc/providers"),
+    retry: false,
+  });
+}
+
+export function useOidcLoginUrl(providerId?: string): string {
+  const client = useVaultServiceClient();
+  return `${client.baseUrl}/auth/oidc/login${providerId ? `?provider=${encodeURIComponent(providerId)}` : ""}`;
 }
 
 export function useVaultStatus(options: { enabled?: boolean } = {}): UseQueryResult<VaultStatus> {
@@ -367,6 +385,9 @@ export function useChangePassword(): UseMutationResult<{ status: string }, Error
   });
 }
 
+/** Alias with the unambiguous name: this changes the vault *passphrase*, not the login password. */
+export { useChangePassword as useChangePassphrase };
+
 // Re-exported so a consumer never needs to import @simplewebauthn/browser
 // itself just to type a passkey ceremony's response.
 export type { AuthenticationResponseJSON, RegistrationResponseJSON };
@@ -391,7 +412,11 @@ function useAfterMfaStep() {
 export function useVerifyTotp(): UseMutationResult<{ status: string }, Error, string> {
   const client = useVaultServiceClient();
   const done = useAfterMfaStep();
-  return useMutation({ mutationFn: (code) => client.request("/auth/mfa/verify/totp", { method: "POST", body: JSON.stringify({ code }) }), onSuccess: done });
+  return useMutation({
+    gcTime: 0,
+    mutationFn: (code) => client.request("/auth/mfa/verify/totp", { method: "POST", body: JSON.stringify({ code }) }),
+    onSuccess: done,
+  });
 }
 
 /** The second step with a recovery code (each works once). */
@@ -483,6 +508,7 @@ export function useAcceptInvite(token: string): UseMutationResult<LoginResult, E
   const client = useVaultServiceClient();
   const queryClient = useQueryClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: (body) => client.request(`/auth/invites/${encodeURIComponent(token)}/accept`, { method: "POST", body: JSON.stringify(body) }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["vaultService", "authStatus"] }),
   });

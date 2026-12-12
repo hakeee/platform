@@ -5,6 +5,8 @@ export type VaultGateState =
   | { status: "pending" }
   /** Can't reach the server to check status at all - a PWA-style app that must work offline may want to render its main shell here anyway. */
   | { status: "offline" }
+  /** A status check failed (not pending, not a clean offline): retry explicitly instead of a dead shell. */
+  | { status: "error"; retry: () => void }
   /** `mfa`: the password is done; the second step is due (or a factor must be set up first). */
   | { status: "login-required"; mode: AuthMode; mfa?: MfaStage }
   /** Logged in on an admin-set temporary password: change it before the vault or anything else. */
@@ -27,7 +29,7 @@ export function useVaultGate(): VaultGateState {
   const vaultStatus = useVaultStatus({ enabled: vaultStatusEnabled });
 
   if (authStatus.isPending) return { status: "pending" };
-  if (authStatus.isError) return { status: "offline" };
+  if (authStatus.isError) return { status: "error", retry: () => void authStatus.refetch() };
 
   if (authStatus.data.mode !== "none" && !authStatus.data.authenticated) {
     return { status: "login-required", mode: authStatus.data.mode, ...(authStatus.data.mfa ? { mfa: authStatus.data.mfa } : {}) };
@@ -36,7 +38,7 @@ export function useVaultGate(): VaultGateState {
   if (authStatus.data.mustChangePassword) return { status: "password-change-required" };
 
   if (vaultStatus.isPending) return { status: "pending" };
-  if (vaultStatus.isError) return { status: "offline" };
+  if (vaultStatus.isError) return { status: "error", retry: () => void vaultStatus.refetch() };
 
   if (!vaultStatus.data.unlocked) {
     return {
