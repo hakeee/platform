@@ -85,6 +85,13 @@
       "when": 1797033530146,
       "tag": "0011_erased_at",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797035076973,
+      "tag": "0012_credential_unique",
+      "breakpoints": true
     }
   ]
 }

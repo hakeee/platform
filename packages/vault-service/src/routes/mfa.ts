@@ -296,7 +296,7 @@ export function createMfaRoutes(deps: MfaRoutesDeps) {
       }
       // A counter that didn't go up means a cloned authenticator, except 0 -> 0 (synced passkeys don't count).
       if (!(newCounter > passkey.counter || (newCounter === 0 && passkey.counter === 0))) return codeFailed(request, who, reply, "passkey verification failed");
-      store.passkeyUsed(passkey.id, newCounter);
+      if (!store.passkeyUsed(passkey.id, newCounter, passkey.counter)) return codeFailed(request, who, reply, "passkey verification failed");
       await loggedIn(request, reply, who);
       return { status: "logged_in" };
     });
@@ -355,7 +355,11 @@ export function createMfaRoutes(deps: MfaRoutesDeps) {
       } catch {
         return reply.code(400).send({ error: "passkey registration could not be verified" });
       }
-      store.addPasskey(who.userId, credential, body.label || "Passkey");
+      try {
+        store.addPasskey(who.userId, credential, body.label || "Passkey");
+      } catch {
+        return reply.code(409).send({ error: "that passkey is already registered" });
+      }
       return enrolled(request, reply, who, "passkey");
     });
 

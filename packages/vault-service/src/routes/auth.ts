@@ -677,9 +677,17 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         return reply.code(403).send({ error: "account disabled" });
       }
 
-      if (passkey.kind === "vault") {
-        await db.update(vaultUnlockMethod).set({ counter: newCounter, lastUsedAt: new Date() }).where(eq(vaultUnlockMethod.id, passkey.id));
-      } else mfa!.store.passkeyUsed(passkey.id, newCounter);
+      // Claim the counter atomically: a racing clone with the same assertion loses here.
+      const claimed =
+        passkey.kind === "vault"
+          ? db
+              .update(vaultUnlockMethod)
+              .set({ counter: newCounter, lastUsedAt: new Date() })
+              .where(and(eq(vaultUnlockMethod.id, passkey.id), eq(vaultUnlockMethod.counter, passkey.counter)))
+              .returning({ id: vaultUnlockMethod.id })
+              .all().length > 0
+          : mfa!.store.passkeyUsed(passkey.id, newCounter, passkey.counter);
+      if (!claimed) return failed("counter did not increase");
       perDevice.clear(found.deviceId);
       await completeLogin(request, reply, userId, false, "local", undefined, "passkey", true);
 
@@ -746,9 +754,16 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         return reply.code(403).send({ error: "account disabled" });
       }
 
-      if (owner.kind === "vault") {
-        await db.update(vaultUnlockMethod).set({ counter: newCounter, lastUsedAt: new Date() }).where(eq(vaultUnlockMethod.id, owner.id));
-      } else mfa!.store.passkeyUsed(owner.id, newCounter);
+      const claimed =
+        owner.kind === "vault"
+          ? db
+              .update(vaultUnlockMethod)
+              .set({ counter: newCounter, lastUsedAt: new Date() })
+              .where(and(eq(vaultUnlockMethod.id, owner.id), eq(vaultUnlockMethod.counter, owner.counter)))
+              .returning({ id: vaultUnlockMethod.id })
+              .all().length > 0
+          : mfa!.store.passkeyUsed(owner.id, newCounter, owner.counter);
+      if (!claimed) return failed("counter did not increase (discoverable)", owner.userId);
       discoverableFailures.clear(ipBucket(request.ip));
       await completeLogin(request, reply, owner.userId, false, "local", undefined, "passkey-discoverable", true);
 

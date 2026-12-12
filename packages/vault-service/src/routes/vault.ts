@@ -426,6 +426,17 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
       }
       const wrappedDek = wrapDekForPasskey(session.dek, prfBytes);
 
+      // One credential id, one owner (the unique index backs this; say it cleanly):
+      // duplicates would make discoverable-login ownership ambiguous.
+      const [duplicate] = await db
+        .select({ id: vaultUnlockMethod.id })
+        .from(vaultUnlockMethod)
+        .where(eq(vaultUnlockMethod.credentialId, verified.credentialId));
+      if (duplicate) {
+        reply.code(409).send({ error: "that passkey is already registered" });
+        return;
+      }
+
       await db.insert(vaultUnlockMethod).values({
         userId: session.userId,
         method: "passkey",
@@ -535,7 +546,18 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
         return;
       }
 
-      await db.update(vaultUnlockMethod).set({ counter: verified.newCounter, lastUsedAt: new Date() }).where(eq(vaultUnlockMethod.id, methodRow.id));
+      // Claim the counter atomically before starting the session: a racing clone loses here.
+      const claimed = db
+        .update(vaultUnlockMethod)
+        .set({ counter: verified.newCounter, lastUsedAt: new Date() })
+        .where(and(eq(vaultUnlockMethod.id, methodRow.id), eq(vaultUnlockMethod.counter, storedCounter)))
+        .returning({ id: vaultUnlockMethod.id })
+        .all();
+      if (claimed.length === 0) {
+        failPasskeyUnlock(methodRow.userId);
+        reply.code(401).send({ error: "passkey counter did not increase - possible cloned authenticator" });
+        return;
+      }
 
       unlockFailures.clear(String(methodRow.userId));
       startSession(request, { userId: methodRow.userId, dek }, "passkey");

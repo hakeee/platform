@@ -120,6 +120,9 @@ export function createMfaStore(db: BetterSQLite3Database<any>, key: Buffer, prev
     },
 
     addPasskey(userId: number, credential: { credentialId: string; publicKey: Buffer; counter: number }, label: string | null): void {
+      // One credential id, one owner: duplicates make discoverable-login ownership ambiguous.
+      const existing = this.passkeyByCredentialId(credential.credentialId);
+      if (existing) throw new Error("credential already registered");
       db.insert(userMfaFactor)
         .values({ userId, kind: "passkey", label, ...credential, createdAt: now() })
         .run();
@@ -144,8 +147,19 @@ export function createMfaStore(db: BetterSQLite3Database<any>, key: Buffer, prev
       return { userId: row.userId, id: row.id, credentialId: row.credentialId, publicKey: row.publicKey, counter: row.counter ?? 0 };
     },
 
-    passkeyUsed(id: number, counter: number): void {
-      db.update(userMfaFactor).set({ counter, lastUsedAt: now() }).where(eq(userMfaFactor.id, id)).run();
+    /**
+     * Claims a counter increase atomically: true only if the row still held
+     * `expectedCounter` (two concurrent assertions from a cloned authenticator
+     * both pass the stale-snapshot check, but only one claim lands).
+     */
+    passkeyUsed(id: number, newCounter: number, expectedCounter: number): boolean {
+      const claimed = db
+        .update(userMfaFactor)
+        .set({ counter: newCounter, lastUsedAt: now() })
+        .where(and(eq(userMfaFactor.id, id), eq(userMfaFactor.counter, expectedCounter)))
+        .returning({ id: userMfaFactor.id })
+        .all();
+      return claimed.length > 0;
     },
 
     /** A fresh set of recovery codes, replacing any old ones. Returned once; only hashes are kept. */

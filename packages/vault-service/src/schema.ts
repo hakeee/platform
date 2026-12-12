@@ -66,7 +66,7 @@ export const userIdentity = sqliteTable(
   },
   (t) => [
     index("user_identity_user_provider_idx").on(t.userId, t.provider),
-    index("user_identity_provider_issuer_subject_idx").on(t.provider, t.issuer, t.subject),
+    uniqueIndex("user_identity_provider_issuer_subject_unique").on(t.provider, t.issuer, t.subject),
   ],
 );
 
@@ -89,7 +89,7 @@ export const vaultUnlockMethod = sqliteTable(
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" }),
   },
-  (t) => [index("vault_unlock_method_user_method_idx").on(t.userId, t.method), index("vault_unlock_method_credential_idx").on(t.credentialId)],
+  (t) => [index("vault_unlock_method_user_method_idx").on(t.userId, t.method), uniqueIndex("vault_unlock_method_credential_unique").on(t.credentialId)],
 );
 
 /**
@@ -116,7 +116,7 @@ export const userMfaFactor = sqliteTable(
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" }),
   },
-  (t) => [index("user_mfa_factor_user_idx").on(t.userId), index("user_mfa_factor_credential_idx").on(t.credentialId)],
+  (t) => [index("user_mfa_factor_user_idx").on(t.userId), uniqueIndex("user_mfa_factor_credential_unique").on(t.credentialId)],
 );
 
 /**

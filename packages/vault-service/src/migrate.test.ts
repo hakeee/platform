@@ -41,7 +41,14 @@ describe("migrateVaultService", () => {
       const expected = config.columns.map((c) => ({ name: c.name, notNull: c.notNull, primaryKey: c.primary })).sort((a, b) => a.name.localeCompare(b.name));
       expect(columnsOf(sqlite, config.name), config.name).toEqual(expected);
 
-      const uniqueColumns = config.columns.filter((c) => c.isUnique).map((c) => c.name);
+      const uniqueColumns = [
+        ...config.columns.filter((c) => c.isUnique).map((c) => c.name),
+        // Table-level unique indexes contribute their columns too (expression indexes contribute none).
+        ...config.indexes
+          .filter((i) => i.config.unique)
+          .flatMap((i) => i.config.columns.map((c) => ("name" in c ? c.name : undefined)))
+          .filter((n) => n !== undefined),
+      ];
       const indexList = sqlite.pragma(`index_list(${config.name})`) as { name: string; unique: number }[];
       const uniqueIndexes = indexList
         .filter((i) => i.unique === 1 && !i.name.startsWith("sqlite_autoindex"))
