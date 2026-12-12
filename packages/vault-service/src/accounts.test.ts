@@ -16,6 +16,46 @@ function setup() {
   return { sqlite, accounts, dropped };
 }
 
+describe("account export (DSAR)", () => {
+  it("returns the person's record without any credential material", async () => {
+    const { sqlite, accounts } = setup();
+    const created = await accounts.create({ email: "t@example.com", password: "pw123456", displayName: "Tereza" });
+    if (!("id" in created)) throw new Error("not created");
+    const id = created.id;
+    const { token } = accounts.apiTokens.create(id, { name: "ci" });
+    accounts.issueEmailToken(id, "change-email", { newEmail: "new@example.com" });
+    sqlite
+      .prepare("INSERT INTO vault_unlock_method (user_id, method, wrapped_dek, credential_id, created_at) VALUES (?, 'passkey', x'00', 'cred-1', 0)")
+      .run(id);
+    sqlite.prepare("INSERT INTO auth_attempt_bucket (bucket, key, count, reset_at) VALUES ('login-account', 't@example.com', 3, 0)").run();
+
+    const exported = await accounts.export(id);
+    expect(exported).not.toHaveProperty("error");
+    const record = exported as {
+      user: { email: string; displayName: string };
+      identities: { provider: string; hasPassword: boolean }[];
+      unlockMethods: { method: string; credentialId: string }[];
+      apiTokens: { name: string }[];
+      emailTokens: { kind: string; newEmail: string }[];
+      attemptBuckets: { bucket: string; count: number }[];
+    };
+    expect(record.user).toMatchObject({ email: "t@example.com", displayName: "Tereza" });
+    expect(record.identities).toEqual([expect.objectContaining({ provider: "local", hasPassword: true })]);
+    expect(record.unlockMethods).toEqual([expect.objectContaining({ method: "passkey", credentialId: "cred-1" })]);
+    expect(record.apiTokens).toEqual([expect.objectContaining({ name: "ci" })]);
+    expect(record.emailTokens).toEqual([expect.objectContaining({ kind: "change-email", newEmail: "new@example.com" })]);
+    expect(record.attemptBuckets).toEqual([expect.objectContaining({ bucket: "login-account", count: 3 })]);
+
+    // Nothing a leak could replay: no token secret, no password hash, no wrapped key.
+    const json = JSON.stringify(exported);
+    const passwordHash = (sqlite.prepare("SELECT password_hash AS h FROM user_identity WHERE user_id = ?").get(id) as { h: string }).h;
+    expect(json).not.toContain(token);
+    expect(json).not.toContain(passwordHash);
+    expect(json).not.toContain("wrapped_dek");
+    expect(await accounts.export(999)).toEqual({ error: "not-found" });
+  });
+});
+
 describe("account erasure", () => {
   it("only erases a disabled account, keeps the row, and removes logins and vault keys", async () => {
     const { sqlite, accounts, dropped } = setup();

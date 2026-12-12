@@ -187,6 +187,143 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
     },
 
     /**
+     * Everything vault-service holds about the person, for a data-subject access
+     * request: JSON-safe metadata only — never password hashes, token hashes,
+     * wrapped DEKs, TOTP secrets or recovery-code hashes (those prove/grant
+     * access; a DSAR export must not become a credential bundle). Identity
+     * providers' own copies and app-side module data are the app's to add (its
+     * privacy hooks); hand this result to the subject, or include it in yours.
+     */
+    async export(userId: number): Promise<Record<string, unknown> | { error: "not-found" }> {
+      const [row] = await db.select().from(user).where(eq(user.id, userId));
+      if (!row) return { error: "not-found" };
+      const iso = (d: Date | null) => (d === null ? null : d.toISOString());
+      const buckets = db
+        .select()
+        .from(authAttemptBucket)
+        .where(
+          sql`${authAttemptBucket.key} = ${row.email} OR ${authAttemptBucket.key} LIKE ${`${row.email.replace(/[\\%_]/g, (c) => `\\${c}`)} %`} ESCAPE '\' OR ${authAttemptBucket.key} = ${String(userId)} OR ${authAttemptBucket.key} LIKE ${`${userId}:%`}`,
+        )
+        .all();
+      return {
+        user: {
+          id: row.id,
+          email: row.email,
+          displayName: row.displayName,
+          createdAt: iso(row.createdAt),
+          disabledAt: iso(row.disabledAt),
+          erasedAt: iso(row.erasedAt),
+          emailVerifiedAt: iso(row.emailVerifiedAt),
+          service: row.isServiceAccount,
+        },
+        identities: db
+          .select({
+            provider: userIdentity.provider,
+            issuer: userIdentity.issuer,
+            subject: userIdentity.subject,
+            hasPassword: sql<boolean>`${userIdentity.passwordHash} IS NOT NULL`,
+          })
+          .from(userIdentity)
+          .where(eq(userIdentity.userId, userId))
+          .all()
+          .map((r) => ({ provider: r.provider, issuer: r.issuer, subject: r.subject, hasPassword: Boolean(r.hasPassword) })),
+        mfaFactors: db
+          .select({
+            kind: userMfaFactor.kind,
+            label: userMfaFactor.label,
+            credentialId: userMfaFactor.credentialId,
+            codes: userMfaFactor.codes,
+            createdAt: userMfaFactor.createdAt,
+            lastUsedAt: userMfaFactor.lastUsedAt,
+          })
+          .from(userMfaFactor)
+          .where(eq(userMfaFactor.userId, userId))
+          .all()
+          .map((r) => ({
+            kind: r.kind,
+            label: r.label,
+            credentialId: r.credentialId,
+            createdAt: iso(r.createdAt),
+            lastUsedAt: iso(r.lastUsedAt),
+            ...(r.kind === "recovery" ? { remaining: (JSON.parse(r.codes ?? "[]") as string[]).length } : {}),
+          })),
+        unlockMethods: db
+          .select({
+            method: vaultUnlockMethod.method,
+            credentialId: vaultUnlockMethod.credentialId,
+            createdAt: vaultUnlockMethod.createdAt,
+            lastUsedAt: vaultUnlockMethod.lastUsedAt,
+          })
+          .from(vaultUnlockMethod)
+          .where(eq(vaultUnlockMethod.userId, userId))
+          .all()
+          .map((r) => ({ method: r.method, credentialId: r.credentialId, createdAt: iso(r.createdAt), lastUsedAt: iso(r.lastUsedAt) })),
+        sessions: db
+          .select({
+            createdAt: userSession.createdAt,
+            authAt: userSession.authAt,
+            lastSeenAt: userSession.lastSeenAt,
+            expiresAt: userSession.expiresAt,
+            ip: userSession.ip,
+            userAgent: userSession.userAgent,
+            revokedAt: userSession.revokedAt,
+          })
+          .from(userSession)
+          .where(eq(userSession.userId, userId))
+          .all()
+          .map((r) => ({
+            createdAt: iso(r.createdAt),
+            authAt: iso(r.authAt),
+            lastSeenAt: iso(r.lastSeenAt),
+            expiresAt: iso(r.expiresAt),
+            ip: r.ip,
+            userAgent: r.userAgent,
+            revokedAt: iso(r.revokedAt),
+          })),
+        apiTokens: db
+          .select({
+            name: userApiToken.name,
+            createdAt: userApiToken.createdAt,
+            lastUsedAt: userApiToken.lastUsedAt,
+            expiresAt: userApiToken.expiresAt,
+            revokedAt: userApiToken.revokedAt,
+          })
+          .from(userApiToken)
+          .where(eq(userApiToken.userId, userId))
+          .all()
+          .map((r) => ({ name: r.name, createdAt: iso(r.createdAt), lastUsedAt: iso(r.lastUsedAt), expiresAt: iso(r.expiresAt), revokedAt: iso(r.revokedAt) })),
+        invites: db
+          .select({ createdAt: userInvite.createdAt, expiresAt: userInvite.expiresAt, acceptedAt: userInvite.acceptedAt, revokedAt: userInvite.revokedAt })
+          .from(userInvite)
+          .where(eq(userInvite.userId, userId))
+          .all()
+          .map((r) => ({ createdAt: iso(r.createdAt), expiresAt: iso(r.expiresAt), acceptedAt: iso(r.acceptedAt), revokedAt: iso(r.revokedAt) })),
+        emailTokens: db
+          .select({
+            kind: userEmailToken.kind,
+            newEmail: userEmailToken.newEmail,
+            createdAt: userEmailToken.createdAt,
+            expiresAt: userEmailToken.expiresAt,
+            usedAt: userEmailToken.usedAt,
+            revokedAt: userEmailToken.revokedAt,
+          })
+          .from(userEmailToken)
+          .where(eq(userEmailToken.userId, userId))
+          .all()
+          .map((r) => ({
+            kind: r.kind,
+            newEmail: r.newEmail,
+            createdAt: iso(r.createdAt),
+            expiresAt: iso(r.expiresAt),
+            usedAt: iso(r.usedAt),
+            revokedAt: iso(r.revokedAt),
+          })),
+        // Bucket names + counts only: the keys themselves are emails/IPs of attempts.
+        attemptBuckets: buckets.map((b) => ({ bucket: b.bucket, count: b.count, resetAt: iso(b.resetAt) })),
+      };
+    },
+
+    /**
      * Erasure (GDPR): the person is gone, the row stays so the app's foreign
      * keys and history still resolve. Name and email are replaced, every login
      * identity is removed, and every vault unlock method is deleted, which
