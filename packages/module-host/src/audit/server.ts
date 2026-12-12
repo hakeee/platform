@@ -133,13 +133,28 @@ export function createAudit(options: AuditOptions = {}) {
       const about = "(actor_id = ? OR target_user_id = ?)";
       // GDPR: the trail is kept for accountability (and only for the retention), but a person can see what it
       // says about them, and erasure drops what identifies them beyond the account id (typed email, address).
+      // Rows recorded before an account existed (or by typed email alone) have no
+      // actor/target id: the coordinator's terms carry the subject's addresses, so
+      // export/erase match those too — otherwise that slice escapes both.
+      const aboutTerms = (terms: readonly string[]) => {
+        const emails = terms.filter((t) => t.includes("@"));
+        return emails.length > 0
+          ? { where: `(${about} OR email IN (${emails.map(() => "?").join(",")}))`, params: emails }
+          : { where: about, params: [] as string[] };
+      };
       ctx.privacy.handle("user", {
-        export: (_call, userId) => ({
-          events: (raw!.prepare(`SELECT * FROM audit_event WHERE ${about} ORDER BY id DESC`).all(userId, userId) as Row[]).map(toDto),
-        }),
-        erase: (_call, userId) => ({
-          anonymized: raw!.prepare(`UPDATE audit_event SET email = NULL, ip = NULL WHERE ${about}`).run(userId, userId).changes,
-        }),
+        export: (_call, userId, request) => {
+          const { where, params } = aboutTerms(request.terms);
+          return {
+            events: (raw!.prepare(`SELECT * FROM audit_event WHERE ${where} ORDER BY id DESC`).all(userId, userId, ...params) as Row[]).map(toDto),
+          };
+        },
+        erase: (_call, userId, request) => {
+          const { where, params } = aboutTerms(request.terms);
+          return {
+            anonymized: raw!.prepare(`UPDATE audit_event SET email = NULL, ip = NULL WHERE ${where}`).run(userId, userId, ...params).changes,
+          };
+        },
       });
       return {
         queries: {
