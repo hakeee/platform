@@ -187,15 +187,17 @@ export const userEmailToken = sqliteTable(
 /**
  * Server-side login sessions: one row per completed login. The encrypted session
  * cookie carries the login's data, but this table decides whether the login still
- * exists, and is what device lists and per-session revocation read. `session_id`
- * is the id the vault cache keys on (also in the cookie); lookups go by its hash.
+ * exists, and is what device lists and per-session revocation read. Only the
+ * session id's hash is stored (the vault cache keys on the plaintext id at
+ * runtime, from the cookie); lookups go by hash.
  */
 export const userSession = sqliteTable(
   "user_session",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
-    sessionId: text("session_id").notNull(),
     sessionIdHash: text("session_id_hash").notNull().unique(),
+    /** The IdP session id (OIDC `sid` claim) for back-channel logout by sid; null for local logins. */
+    sid: text("sid"),
     userId: integer("user_id")
       .notNull()
       .references(() => user.id),
@@ -208,7 +210,11 @@ export const userSession = sqliteTable(
     userAgent: text("user_agent"),
     revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
   },
-  (t) => [index("user_session_user_idx").on(t.userId, t.revokedAt, t.lastSeenAt), index("user_session_expires_idx").on(t.expiresAt)],
+  (t) => [
+    index("user_session_user_idx").on(t.userId, t.revokedAt, t.lastSeenAt),
+    index("user_session_expires_idx").on(t.expiresAt),
+    index("user_session_sid_idx").on(t.sid),
+  ],
 );
 
 /**

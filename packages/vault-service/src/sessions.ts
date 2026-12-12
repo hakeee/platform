@@ -22,7 +22,7 @@ export interface SessionInfo {
   userAgent: string | null;
 }
 
-const hashSessionId = (sessionId: string) => createHash("sha256").update(sessionId).digest("hex");
+export const hashSessionId = (sessionId: string) => createHash("sha256").update(sessionId).digest("hex");
 
 /** Touch at most this often while listing/checking, so a request isn't a write per call. */
 const TOUCH_MS = 60_000;
@@ -50,15 +50,15 @@ export function createSessionStore(db: BetterSQLite3Database<any>) {
     },
 
     /** Records a fresh login. Any earlier row for the same session id is replaced. */
-    create(input: { sessionId: string; userId: number; ip?: string | null; userAgent?: string | null }): void {
+    create(input: { sessionId: string; userId: number; ip?: string | null; userAgent?: string | null; sid?: string | null }): void {
       const now = new Date();
       db.delete(userSession)
         .where(lt(userSession.expiresAt, new Date(now.getTime() - MAX_SESSION_AGE_MS)))
         .run();
       db.insert(userSession)
         .values({
-          sessionId: input.sessionId,
           sessionIdHash: hashSessionId(input.sessionId),
+          sid: input.sid ?? null,
           userId: input.userId,
           createdAt: now,
           authAt: now,
@@ -69,7 +69,14 @@ export function createSessionStore(db: BetterSQLite3Database<any>) {
         })
         .onConflictDoUpdate({
           target: userSession.sessionIdHash,
-          set: { userId: input.userId, authAt: now, lastSeenAt: now, expiresAt: new Date(now.getTime() + MAX_SESSION_AGE_MS), revokedAt: null },
+          set: {
+            userId: input.userId,
+            sid: input.sid ?? null,
+            authAt: now,
+            lastSeenAt: now,
+            expiresAt: new Date(now.getTime() + MAX_SESSION_AGE_MS),
+            revokedAt: null,
+          },
         })
         .run();
     },
@@ -113,9 +120,26 @@ export function createSessionStore(db: BetterSQLite3Database<any>) {
     /** Moves a login's row to a new session id (rotation at unlock): the old id's hash stops resolving. */
     rotateId(oldId: string, newId: string): void {
       db.update(userSession)
-        .set({ sessionId: newId, sessionIdHash: hashSessionId(newId) })
+        .set({ sessionIdHash: hashSessionId(newId) })
         .where(eq(userSession.sessionIdHash, hashSessionId(oldId)))
         .run();
+    },
+
+    /**
+     * Ends live logins recorded under an IdP session id (back-channel logout by
+     * `sid`, optionally scoped to one user when the token also names them).
+     * Returns the distinct users whose logins ended.
+     */
+    revokeBySid(sid: string, userId?: number): number[] {
+      const conditions = [eq(userSession.sid, sid), isNull(userSession.revokedAt)];
+      if (userId !== undefined) conditions.push(eq(userSession.userId, userId));
+      const revoked = db
+        .update(userSession)
+        .set({ revokedAt: new Date() })
+        .where(and(...conditions))
+        .returning({ userId: userSession.userId })
+        .all();
+      return [...new Set(revoked.map((r) => r.userId))];
     },
 
     /** Ends one login by its session id (rotation at the next login, logout, admin actions). */
@@ -130,23 +154,24 @@ export function createSessionStore(db: BetterSQLite3Database<any>) {
       return db.select().from(userSession).where(eq(userSession.id, id)).get();
     },
 
-    /** Ends one login by row id, with the vault session id so the caller can lock its vault too. */
-    revokeById(id: number): { sessionId: string; userId: number } | undefined {
+    /** Ends one login by row id, returning its session-id hash so the caller can lock its vault too. */
+    revokeById(id: number): { sessionIdHash: string; userId: number } | undefined {
       const row = db.select().from(userSession).where(eq(userSession.id, id)).get();
       if (!row) return undefined;
       db.update(userSession).set({ revokedAt: new Date() }).where(eq(userSession.id, id)).run();
-      return { sessionId: row.sessionId, userId: row.userId };
+      return { sessionIdHash: row.sessionIdHash, userId: row.userId };
     },
 
     /** Ends every login of a user except one session id's ("sign out everywhere else", disable, password reset). */
     revokeAllForUser(userId: number, exceptSessionId?: string): void {
+      const exceptHash = exceptSessionId !== undefined ? hashSessionId(exceptSessionId) : undefined;
       const rows = db
-        .select({ id: userSession.id, sessionId: userSession.sessionId })
+        .select({ id: userSession.id, sessionIdHash: userSession.sessionIdHash })
         .from(userSession)
         .where(and(eq(userSession.userId, userId), isNull(userSession.revokedAt)))
         .all();
       for (const row of rows)
-        if (row.sessionId !== exceptSessionId) db.update(userSession).set({ revokedAt: new Date() }).where(eq(userSession.id, row.id)).run();
+        if (row.sessionIdHash !== exceptHash) db.update(userSession).set({ revokedAt: new Date() }).where(eq(userSession.id, row.id)).run();
     },
 
     /** A person's live logins, newest activity first. `currentSessionId` marks this browser's. */
@@ -161,7 +186,7 @@ export function createSessionStore(db: BetterSQLite3Database<any>) {
         .sort((a, b) => b.lastSeenAt.getTime() - a.lastSeenAt.getTime())
         .map((row) => ({
           id: row.id,
-          current: currentSessionId !== undefined && row.sessionId === currentSessionId,
+          current: currentSessionId !== undefined && row.sessionIdHash === hashSessionId(currentSessionId),
           createdAt: row.createdAt.toISOString(),
           authAt: row.authAt.toISOString(),
           lastSeenAt: row.lastSeenAt.toISOString(),

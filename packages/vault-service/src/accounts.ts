@@ -5,7 +5,7 @@ import { normalizeEmail, user, userIdentity, userInvite, userMfaFactor, vaultUnl
 import type { SessionCache } from "./sessionCache.js";
 import { createInviteStore, type InviteState } from "./invites.js";
 import { createEmailTokenStore, type EmailTokenKind } from "./emailTokens.js";
-import { authAttemptBucket, revokedSession, userApiToken, userEmailToken, userSession } from "./schema.js";
+import { authAttemptBucket, userApiToken, userEmailToken, userSession } from "./schema.js";
 import { createSessionStore } from "./sessions.js";
 import { passwordPolicyProblem, type PasswordPolicy } from "./auth/passwordPolicy.js";
 import { createApiTokenStore } from "./apiTokens.js";
@@ -410,16 +410,9 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
         tx.delete(userMfaFactor).where(eq(userMfaFactor.userId, userId)).run();
         tx.delete(userInvite).where(eq(userInvite.userId, userId)).run();
         tx.delete(userEmailToken).where(eq(userEmailToken.userId, userId)).run();
-        // Raw revoked-session ids of this person's logins go too (they'd otherwise
-        // outlive the rows they name, joining nothing but still identifying them).
-        const sessionIds = tx
-          .select({ sessionId: userSession.sessionId })
-          .from(userSession)
-          .where(eq(userSession.userId, userId))
-          .all()
-          .map((r) => r.sessionId);
         tx.delete(userSession).where(eq(userSession.userId, userId)).run();
-        for (const sessionId of sessionIds) tx.delete(revokedSession).where(eq(revokedSession.sessionId, sessionId)).run();
+        // revoked_session rows keyed by the person's old session ids become
+        // unlinkable once the rows above are gone, and age-prune on their own.
         tx.delete(userApiToken).where(eq(userApiToken.userId, userId)).run();
         // Throttle buckets keyed by their email / ip pair or user id hold the erased
         // address verbatim — and a re-registration with it would inherit the blocks.

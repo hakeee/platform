@@ -2,7 +2,8 @@ import { createPublicKey, verify as cryptoVerify, constants } from "node:crypto"
 
 export interface LogoutTokenClaims {
   iss: string;
-  sub: string;
+  /** Absent on sid-only tokens (the spec allows either identifier). */
+  sub?: string;
   aud: string[];
   iat: number;
   exp: number;
@@ -58,7 +59,7 @@ export async function verifyLogoutToken(
   if (typeof payload.exp !== "number" || payload.exp * 1000 <= now) throw new Error("expired");
   const events = payload.events as Record<string, unknown> | undefined;
   if (!events || !(LOGOUT_EVENT in events)) throw new Error("not a logout event");
-  if (typeof payload.sub !== "string") throw new Error("no subject");
+  if (typeof payload.sub !== "string" && typeof payload.sid !== "string") throw new Error("no subject");
 
   const jwks = (await options.jwksFor(iss)) as { keys?: Array<Record<string, unknown>> };
   const kid = typeof header.kid === "string" ? header.kid : undefined;
@@ -74,7 +75,7 @@ export async function verifyLogoutToken(
 
   return {
     iss,
-    sub: payload.sub,
+    ...(typeof payload.sub === "string" ? { sub: payload.sub } : {}),
     aud,
     iat: typeof payload.iat === "number" ? payload.iat : 0,
     exp: payload.exp,

@@ -113,6 +113,13 @@
       "when": 1797068232908,
       "tag": "0015_one_password_method",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1797069490130,
+      "tag": "0016_session_sid",
+      "breakpoints": true
     }
   ]
 }

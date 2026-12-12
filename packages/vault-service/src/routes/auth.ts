@@ -3,7 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { createInviteStore } from "../invites.js";
 import { createEmailTokenStore, type EmailTokenKind } from "../emailTokens.js";
-import { createSessionStore } from "../sessions.js";
+import { createSessionStore, hashSessionId } from "../sessions.js";
 import { createApiTokenStore } from "../apiTokens.js";
 import { z } from "zod";
 import { createDbAttemptLimiter, ipBucket, type AttemptLimit } from "../attemptLimiter.js";
@@ -453,7 +453,14 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     const userAgent = request.headers["user-agent"] ?? null;
     // Before recording: is this a device (ip + browser) this account has logged in from before?
     const history = sessions.deviceHistory(userId, request.ip, userAgent);
-    if (sessionId) sessions.create({ sessionId, userId, ip: request.ip, userAgent });
+    if (sessionId)
+      sessions.create({
+        sessionId,
+        userId,
+        ip: request.ip,
+        userAgent,
+        sid: provider === "oidc" ? (session.get("oidcSid") ?? null) : null,
+      });
     // A returning account on a never-seen device: worth telling them about right away.
     if (!created && history.returning && !history.known) notify({ userId, kind: "new-device", ip: request.ip, userAgent });
     // Admin-set temporary passwords (accounts.create/resetPassword) must be replaced
@@ -1540,6 +1547,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         return refuseOidc(request, reply, 403, "disabled", "account disabled");
       }
       if (invite && invite.userId === authUserId && invites.accept(invite.id)) audit(request, "invite.accept", "ok", { userId: authUserId });
+      if (typeof claims.raw?.sid === "string") session.set("oidcSid", claims.raw.sid);
       await completeLogin(request, reply, authUserId, resolution.action === "create", "oidc", claims.raw, "oidc", amrShowsMfa(claims.raw ?? {}));
       session.set("oidcState", "");
       session.set("oidcNonce", "");
@@ -1573,10 +1581,19 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         request.log.warn({ err: error }, "oidc backchannel logout token refused");
         return reply.code(400).send({ error: "invalid_logout_token" });
       }
-      const [identity] = await db
-        .select()
-        .from(userIdentity)
-        .where(and(eq(userIdentity.provider, "oidc"), eq(userIdentity.issuer, claims.iss), eq(userIdentity.subject, claims.sub)));
+      const [identity] = claims.sub
+        ? await db
+            .select()
+            .from(userIdentity)
+            .where(and(eq(userIdentity.provider, "oidc"), eq(userIdentity.issuer, claims.iss), eq(userIdentity.subject, claims.sub)))
+        : [];
+      if (claims.sid) {
+        // Sid-scoped (or sid-only) logout: end exactly the logins recorded under it.
+        for (const userId of sessions.revokeBySid(claims.sid, identity?.userId)) {
+          sessionCache?.dropUser(userId);
+          audit(request, "logout", "ok", { userId, detail: "oidc-backchannel-sid" });
+        }
+      }
       if (identity) {
         db.update(user).set({ sessionsValidAfter: new Date() }).where(eq(user.id, identity.userId)).run();
         sessions.revokeAllForUser(identity.userId);
@@ -1656,8 +1673,9 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       const row = sessions.findById(id);
       if (!row || row.userId !== userId) return reply.code(404).send({ error: "not found" });
       sessions.revokeById(id);
-      sessionCache?.dropSession(row.sessionId);
-      const own = row.sessionId === typedSession(request).get("id");
+      sessionCache?.dropSessionByHash(row.sessionIdHash);
+      const currentId = typedSession(request).get("id");
+      const own = currentId !== undefined && hashSessionId(currentId) === row.sessionIdHash;
       if (own) typedSession(request).delete();
       audit(request, "logout", "ok", { userId, detail: "session revoked" });
       return { status: "revoked", current: own };

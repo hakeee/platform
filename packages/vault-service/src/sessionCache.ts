@@ -1,4 +1,5 @@
 import { createLegacyScope, createVaultScope, deriveScopeKeys, type LegacyVaultScope, type ScopeKeys, type VaultScope } from "./crypto/scope.js";
+import { hashSessionId } from "./sessions.js";
 
 /**
  * What an app gets for an unlocked session: who it is, and per-feature
@@ -177,6 +178,11 @@ export function createSessionCache(idleTimeoutMs: number, absoluteTimeoutMs: num
 
     dropSession(sessionId: string): void {
       remove(sessionId);
+    },
+
+    /** Drops by session-id hash (the DB stores only hashes now): scans live entries, a rare admin path. */
+    dropSessionByHash(sessionIdHash: string): void {
+      for (const id of sessions.keys()) if (hashSessionId(id) === sessionIdHash) remove(id);
     },
 
     /**

@@ -45,5 +45,9 @@ describe("verifyLogoutToken", () => {
     await expect(verify(token({ ...goodPayload, iss: "https://evil.example.com" }))).rejects.toThrow(/unknown issuer/);
     await expect(verify(token(goodPayload, { alg: "none", typ: "JWT" }))).rejects.toThrow(/unsupported alg/);
     await expect(verify("not-a-jwt")).rejects.toThrow(/not a JWT/);
+    // Sid-only tokens (no sub) are spec-valid: the session id identifies the login.
+    const { sub: _drop, ...sidOnlyPayload } = goodPayload;
+    await expect(verify(token({ ...sidOnlyPayload, sid: "session-42" }))).resolves.toMatchObject({ sid: "session-42" });
+    await expect(verify(token(sidOnlyPayload))).rejects.toThrow(/no subject/);
   });
 });
