@@ -1,0 +1,73 @@
+import "./index.css";
+import { LanguageProvider } from "@hakeee/i18n/react";
+import { createWebHost } from "@hakeee/module-host/web";
+import { PortalApp, portalWeb } from "@hakeee/module-portal/web";
+import { PlatformApp, ChangePasswordScreen, LoginScreen } from "@hakeee/ui/auth";
+import { accessWeb } from "@hakeee/ui/access";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { createRoot } from "react-dom/client";
+import { VaultServiceProvider, useVaultGate } from "@hakeee/vault-service-react";
+import { appContract } from "./contract.js";
+import { appWeb } from "./pages.js";
+
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
+
+const host = createWebHost({
+  modules: [appWeb, accessWeb, portalWeb],
+  baseUrl: "/m",
+  publicUrl: "/portal",
+  liveUrl: `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/m/_live`,
+  home: appContract.pages.tour,
+});
+
+/** Staff app: <PlatformApp> is the whole frame (login → shell, Security, IAM pages). */
+function App() {
+  return (
+    <LanguageProvider language="en" fallbacks={["cs"]}>
+      <QueryClientProvider client={queryClient}>
+        <VaultServiceProvider baseUrl="/auth">
+          <PlatformApp host={host} title="Auth demo" iam securityPage={appContract.pages.security} themeToggle />
+        </VaultServiceProvider>
+      </QueryClientProvider>
+    </LanguageProvider>
+  );
+}
+
+/** The client's portal: its own page outside the staff app (the magic link opens it). */
+function Portal() {
+  return (
+    <LanguageProvider language="en" fallbacks={["cs"]}>
+      <PortalApp baseUrl="/portal" />
+    </LanguageProvider>
+  );
+}
+
+/**
+ * The client realm's login page: same ui screens, pointed at the second
+ * vault-service instance (/client-auth). A temporary password lands on the
+ * forced-change screen; a completed login continues into the portal.
+ */
+function ClientLogin() {
+  const gate = useVaultGate();
+  useEffect(() => {
+    if (gate.status === "vault-locked" || gate.status === "unlocked") window.location.assign("/portal");
+  }, [gate.status]);
+  if (gate.status === "password-change-required") return <ChangePasswordScreen onChanged={() => window.location.assign("/portal")} />;
+  return <LoginScreen mode="single" />;
+}
+function ClientLoginPage() {
+  return (
+    <LanguageProvider language="en" fallbacks={["cs"]}>
+      <QueryClientProvider client={queryClient}>
+        <VaultServiceProvider baseUrl="/client-auth">
+          <ClientLogin />
+        </VaultServiceProvider>
+      </QueryClientProvider>
+    </LanguageProvider>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(
+  location.pathname.startsWith("/portal") ? <Portal /> : location.pathname.startsWith("/client-login") ? <ClientLoginPage /> : <App />,
+);

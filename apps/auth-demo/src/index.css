@@ -1,0 +1,12 @@
+/*
+ * One Tailwind build for the app, the ui components and the modules' web parts.
+ * Importing @hakeee/ui/style.css next to the app's own Tailwind would load two
+ * copies of the utilities, and the second copy's `.hidden` beats the app's
+ * `md:block`. So: ui's theme from its source (in this workspace), and Tailwind
+ * scans every package whose classes appear on screen.
+ */
+@import "../../../packages/ui/src/styles.css";
+
+@source "../../../modules";
+@source "../../../packages/ui/src";
+@source "../../../packages/module-host/src";
