@@ -89,8 +89,10 @@
     "zod": "^4.0.0"
   },
   "dependencies": {
+    "@hakeee/ai": "workspace:*",
     "@hakeee/module-kit": "workspace:*",
-    "@hakeee/ai": "workspace:*"
+    "@micdrop/server": "^2.16.0",
+    "@micdrop/web": "^1.6.0"
   },
   "devDependencies": {
     "@hakeee/i18n": "workspace:*",

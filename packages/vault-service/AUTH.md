@@ -324,7 +324,8 @@ not a patch):
    rotation; needs a server-side device epoch.
 9. **Mail endpoints** need per-account global caps (per-IP-only today):
    link-churn mail-bombing, unthrottled verification requests, email-change
-   enumeration via 409.
+   enumeration via 409. — *Caps landed in round 2 (per-account budget, verify
+   counted, target cap); the 409 enumeration remains open.*
 10. **Plaintext session ids at rest** (`user_session.session_id`) beside their
     hashes — key the cache/internal routes by hash and drop the column.
 11. **Assorted hardening:** KDF params from DB unbounded (DoS via tampered
@@ -332,6 +333,42 @@ not a patch):
     account-store privileged ops unaudited and silent on nonexistent users;
     internal routes unaudited with no secret-strength floor; GET-initiated
     OIDC login is login-CSRF-able; CSRF guard still opt-in for standalone use.
+
+**Round 2 (same day, five more audits: client/browser, privacy & lifecycle,
+abuse/DoS, enterprise ops, supply chain).** Fixed since: indexes on every
+by-user query + sampled bucket prune (hammering any status/list call used to
+scan whole tables synchronously); erasure made terminal (`erased_at`,
+enable/reinvite refuse, bucket/session cleanup, sign-outs burn open links);
+`accounts.export()` DSAR record with no credential material; signup-creation
+and per-account mail caps (verify-request was unthrottled); invite
+consume-before-hash; KDF parameter bounds on read; client secrets scrubbed
+from URLs on mount, `gcTime: 0` on secret mutations, password-typed recovery
+fields cleared on settle, clipboard self-clear, PRF fallback requires UV;
+`dropAll()`/`revokeEverywhere()` incident levers, `vault.lock` audit,
+`engines`, lean tarballs (no src/maps), corrected install URLs and
+`productionProblems` wording, `SECURITY.md`. Newly tracked for enterprise
+grade, on top of items 1–11 above where not already covered:
+
+12. **Boot-time production enforcement** from constructed config (not env
+    names): none-mode, open signup/bootstrap, MFA/requires, linkByEmail,
+    authorize presence, cookie/trustProxy values, secret entropy+distinctness,
+    OIDC URL/secret checks — `productionProblems` as-is is advisory only.
+13. **Must-change-password** for admin-set temporary passwords, and a
+    dormant/last-login lifecycle (`last_login_at` doesn't exist yet).
+14. **Actor-attributed audit** for account-store operations (disable/erase/…)
+    and internal routes; health/metrics endpoints; audit export to SIEM.
+15. **Release integrity:** signed/attested tarballs + SBOM + published hashes
+    (today: trust-on-first-fetch via lockfile), exact-pinned or matrix-tested
+    auth-critical deps (caret ranges drift past tested versions), CI SHA-pinned
+    actions + audit gates, packed-artifact smoke test in the release job.
+16. **Retention that exists:** prune sweeps for email tokens/invites/api
+    tokens/sessions/buckets (only audit has one today), `__module_jobs`
+    payload scrubbing + terminal-row deletion, audit rows keyed by typed
+    email escaping DSAR/erasure, `secure_delete` for SQLite freelist residue.
+17. **Secret rotation runbooks** for everything except the MFA key (which has
+    overlap): session secret (kills all cookies/MFA-pending), worker/internal
+    secrets (coordinated restart today), DEK itself (no re-wrap-to-new-DEK;
+    a leaked DEK is forever short of erasure), scope secrets with TTL ceilings.
 
 ## Deliberately kept absent
 

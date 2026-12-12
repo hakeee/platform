@@ -267,6 +267,12 @@ importers:
       '@hakeee/module-kit':
         specifier: workspace:*
         version: link:../../libs/module-kit
+      '@micdrop/server':
+        specifier: ^2.16.0
+        version: 2.16.0
+      '@micdrop/web':
+        specifier: ^1.6.0
+        version: 1.6.0(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
     devDependencies:
       '@hakeee/i18n':
         specifier: workspace:*
@@ -1606,6 +1612,40 @@ packages:
 
   '@levischuck/tiny-cbor@0.2.13':
     resolution: {integrity: sha512-cGi6gJbe8/gC11KLNeBSUlq6jyuPTO4xQWka+8xn3m3JROdW062nu/x156z/7N4TnhMMBKSNOOpNw7++prLr5Q==}
+
+  '@micdrop/client@3.9.0':
+    resolution: {integrity: sha512-yzorOyfG9ZoJTRQtFl51g5Wgv6SbSayScYpgjgeEQHYExqcP6630Txz8yWbog4J9kMF1nqYzNKuYTUBlHFVJ/Q==}
+
+  '@micdrop/core@0.1.0':
+    resolution: {integrity: sha512-wImRMxpn6D7ZXGzWUWVk2EbRi0Axgjd1UW7Z7akYg4STyIYl5hGHT81QD/V+AXNwicV3P8uDTCEgsqev/aiwCQ==}
+
+  '@micdrop/server@2.16.0':
+    resolution: {integrity: sha512-p7xl8lTbRxdO6gNwB4WIZNlZjmQ6QN9VWzq3OHDx7wH06v5/itKJHZWvGRVXS+4bGmB1n8RoCra/TRgTokvLWw==}
+
+  '@micdrop/silero@0.1.0':
+    resolution: {integrity: sha512-LrQdV+2BL4kIZ3lx/rvn40kd07eVjKMzx6ILQwzvFl6GVfWr34r3H1h9xvkWhDcJYeotwweZIDtB1nzvnmoJYA==}
+    peerDependencies:
+      onnxruntime-node: '>=1.20.0'
+      onnxruntime-react-native: '>=1.20.0'
+      onnxruntime-web: '>=1.20.0'
+    peerDependenciesMeta:
+      onnxruntime-node:
+        optional: true
+      onnxruntime-react-native:
+        optional: true
+      onnxruntime-web:
+        optional: true
+
+  '@micdrop/web@1.6.0':
+    resolution: {integrity: sha512-jrStNC/ZenHBisX9+Oi+oZH/I8cEqishubhQiQOVa/cZl0H7ZIe5W7MHKzKAZ6DSVqLjD0eeK7y3AbqVYDjj9g==}
+    peerDependencies:
+      onnxruntime-web: '>=1.20.0'
+      vite: '>=5.0.0'
+    peerDependenciesMeta:
+      onnxruntime-web:
+        optional: true
+      vite:
+        optional: true
 
   '@node-rs/argon2-android-arm-eabi@2.2.2':
     resolution: {integrity: sha512-c11BOrPLBWNC1cDyzGB+Bil+flmxfZbB2hv8EhcobmAsFKMyqkHPNhUY4qhcjv1U+4+Vmw4G8H+l224iO2g/Dw==}
@@ -3104,6 +3144,9 @@ packages:
 
   estree-walker@3.0.3:
     resolution: {integrity: sha512-7RUKfXgSMMkzt6ZuXmqapOurLGPPfgj6l9uRZ7lRGolvk0y2yocc35LdcxKC5PQZdn2DMqioAQ2NoWcrTKmm6g==}
+
+  eventemitter3@5.0.4:
+    resolution: {integrity: sha512-mlsTRyGaPBjPedk6Bvw+aqbsXDtoAyAzm5MO7JgU+yVRyMQ5O8bD4Kcci7BS85f93veegeCPkL8R4GLClnjLFw==}
 
   events-universal@1.0.1:
     resolution: {integrity: sha512-LUd5euvbMLpwOF8m6ivPCbhQeSiYVNb8Vs0fQ8QjXo0JTkEHpz8pxdQf0gStltaPpw0Cca8b39KxvK9cfKRiAw==}
@@ -4660,6 +4703,38 @@ snapshots:
 
   '@levischuck/tiny-cbor@0.2.13': {}
 
+  '@micdrop/client@3.9.0':
+    dependencies:
+      '@micdrop/core': 0.1.0
+      eventemitter3: 5.0.4
+
+  '@micdrop/core@0.1.0':
+    dependencies:
+      eventemitter3: 5.0.4
+
+  '@micdrop/server@2.16.0':
+    dependencies:
+      '@micdrop/core': 0.1.0
+      eventemitter3: 5.0.4
+      ws: 8.23.1
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  '@micdrop/silero@0.1.0':
+    dependencies:
+      '@micdrop/core': 0.1.0
+
+  '@micdrop/web@1.6.0(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))':
+    dependencies:
+      '@micdrop/client': 3.9.0
+      '@micdrop/silero': 0.1.0
+    optionalDependencies:
+      vite: 8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
+    transitivePeerDependencies:
+      - onnxruntime-node
+      - onnxruntime-react-native
+
   '@node-rs/argon2-android-arm-eabi@2.2.2':
     optional: true
 
@@ -6110,6 +6185,8 @@ snapshots:
   estree-walker@3.0.3:
     dependencies:
       '@types/estree': 1.0.11
+
+  eventemitter3@5.0.4: {}
 
   events-universal@1.0.1:
     dependencies:
