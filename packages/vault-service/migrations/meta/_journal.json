@@ -99,6 +99,13 @@
       "when": 1797035551976,
       "tag": "0013_must_change_password",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1797035781128,
+      "tag": "0014_last_login_at",
+      "breakpoints": true
     }
   ]
 }

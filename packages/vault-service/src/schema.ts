@@ -40,6 +40,8 @@ export const user = sqliteTable(
     erasedAt: integer("erased_at", { mode: "timestamp_ms" }),
     /** Sessions that logged in before this are no longer valid ("log out everywhere"). */
     sessionsValidAfter: integer("sessions_valid_after", { mode: "timestamp_ms" }),
+    /** Last completed login (dormant-account reviews; survives session pruning). */
+    lastLoginAt: integer("last_login_at", { mode: "timestamp_ms" }),
     /** Set when the person proved they own `email` (verification link, or a verified OIDC claim). */
     emailVerifiedAt: integer("email_verified_at", { mode: "timestamp_ms" }),
     /**

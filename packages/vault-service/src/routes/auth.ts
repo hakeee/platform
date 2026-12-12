@@ -444,6 +444,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     if (identity?.mustChangePassword) session.set("mustChangePassword", "1");
     else unsetSessionKeys(session, ["mustChangePassword"]);
     if (provider === "local") devices.issue(request, reply, userId);
+    db.update(user).set({ lastLoginAt: new Date() }).where(eq(user.id, userId)).run();
     audit(request, "login", "ok", { userId, detail: how });
     await onLogin?.({ userId, created, provider, ...(claims ? { claims } : {}) });
   }

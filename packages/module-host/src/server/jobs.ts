@@ -131,7 +131,9 @@ export function createJobStore(sqlite: RawSqlite) {
     },
 
     done(id: number): void {
-      sqlite.prepare(`UPDATE ${JOBS_TABLE} SET status = 'done', error = NULL, updated_at = ? WHERE id = ?`).run(Date.now(), id);
+      // Payload scrubbed on completion: terminal rows keep ids/timestamps for
+      // debugging, not the (encrypted) payload they no longer need.
+      sqlite.prepare(`UPDATE ${JOBS_TABLE} SET status = 'done', error = NULL, payload = zeroblob(0), updated_at = ? WHERE id = ?`).run(Date.now(), id);
     },
 
     /** Counts an attempt; requeues at `retryAt`, or fails for good once attempts run out. */
@@ -139,8 +141,10 @@ export function createJobStore(sqlite: RawSqlite) {
       const attempts = row.attempts + 1;
       const final = attempts >= row.max_attempts;
       sqlite
-        .prepare(`UPDATE ${JOBS_TABLE} SET status = ?, attempts = ?, error = ?, run_at = ?, updated_at = ? WHERE id = ?`)
-        .run(final ? "failed" : "queued", attempts, errorCode, final ? row.run_at : retryAt, Date.now(), row.id);
+        .prepare(
+          `UPDATE ${JOBS_TABLE} SET status = ?, attempts = ?, error = ?, run_at = ?, payload = CASE WHEN ? THEN zeroblob(0) ELSE payload END, updated_at = ? WHERE id = ?`,
+        )
+        .run(final ? "failed" : "queued", attempts, errorCode, final ? row.run_at : retryAt, final ? 1 : 0, Date.now(), row.id);
       return final ? "failed" : "retry";
     },
 

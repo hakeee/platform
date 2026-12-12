@@ -76,6 +76,8 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
         disabled: boolean;
         /** Erasure is terminal (erased_at set): enable/reinvite refuse these. */
         erased: boolean;
+        /** Last completed login, ISO, or null if never (dormant-account reviews). */
+        lastLoginAt: string | null;
         mfa: boolean;
         login: boolean;
         /** The person proved they own `email` (verification link, or a verified OIDC claim). */
@@ -90,6 +92,7 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
           displayName: user.displayName,
           disabledAt: user.disabledAt,
           erasedAt: user.erasedAt,
+          lastLoginAt: user.lastLoginAt,
           emailVerifiedAt: user.emailVerifiedAt,
           isServiceAccount: user.isServiceAccount,
         })
@@ -110,11 +113,12 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
           .all()
           .map((r) => r.userId),
       );
-      return rows.map(({ disabledAt, erasedAt, emailVerifiedAt, isServiceAccount, ...rest }) => ({
+      return rows.map(({ disabledAt, erasedAt, lastLoginAt, emailVerifiedAt, isServiceAccount, ...rest }) => ({
         ...rest,
         service: isServiceAccount,
         disabled: disabledAt !== null,
         erased: erasedAt !== null,
+        lastLoginAt: lastLoginAt?.toISOString() ?? null,
         emailVerified: emailVerifiedAt !== null,
         mfa: withMfa.has(rest.id),
         login: withLogin.has(rest.id),
@@ -227,6 +231,7 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
           email: row.email,
           displayName: row.displayName,
           createdAt: iso(row.createdAt),
+          lastLoginAt: iso(row.lastLoginAt),
           disabledAt: iso(row.disabledAt),
           erasedAt: iso(row.erasedAt),
           emailVerifiedAt: iso(row.emailVerifiedAt),
