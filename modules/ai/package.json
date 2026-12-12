@@ -95,6 +95,7 @@
     "@micdrop/web": "^1.6.0"
   },
   "devDependencies": {
+    "@fastify/websocket": "11.3.7",
     "@hakeee/i18n": "workspace:*",
     "@hakeee/testing": "workspace:*",
     "@hakeee/ui": "workspace:*",

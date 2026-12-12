@@ -1,5 +1,5 @@
 import { button, byLabel, click, mountWeb, submit, type, unmountWeb, until } from "@hakeee/testing/web";
-import { fakeProvider, type Provider } from "@hakeee/ai";
+import { fakeProvider, fakeTranscriber, type Provider } from "@hakeee/ai";
 import { defineContract } from "@hakeee/module-host";
 import { defineServerModule } from "@hakeee/module-host/server";
 import { createWebHost, memoryHistory, webModule, type PageProps } from "@hakeee/module-host/web";
@@ -182,6 +182,28 @@ describe("DraftButton", () => {
     web.remount();
     await new Promise((r) => setTimeout(r, 50));
     expect(text()).not.toContain("Anna");
+  });
+
+  it("offers dictation only with a speech model, and while the org has it on", async () => {
+    const dictateContract = defineContract({ id: "dictate", version: 1, pages: { page: { path: "/dictate", params: z.object({}) } } });
+    const dictateMod = webModule({ contract: dictateContract, requires: [aiContract] });
+    const dictateWeb = dictateMod.define({ pages: { page: () => <dictateMod.Component of={aiContract.components.DictateButton} onText={() => undefined} /> } });
+    const build = (speech: boolean) =>
+      createTestHost([createAiServer({ providers: [local()], tasks, ...(speech ? { speech: { transcriber: fakeTranscriber(() => "") } } : {}) })], {
+        authorize: (async (caller: { userId: number }, action: string) => access(caller, action)) as never,
+      });
+    const none = build(false);
+    mountWeb(none, { serve: [aiContract], modules: [dictateWeb, aiWeb], path: "/dictate", language: "en", userId: 2, access });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(text()).not.toContain("Dictate");
+    unmountWeb();
+    const t = build(true);
+    const web = mountWeb(t, { serve: [aiContract], modules: [dictateWeb, aiWeb], path: "/dictate", language: "en", userId: 2, access });
+    expect((await until(() => button("🎙 Dictate"))).getAttribute("aria-pressed")).toBe("false");
+    await t.host.client(aiContract).commands.saveSettings(t.as(1, 1), { enabled: true, allowCloud: false, disabledTasks: ["dictation"] });
+    web.remount();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(text()).not.toContain("Dictate");
   });
 
   it("is translated completely", () => {

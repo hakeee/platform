@@ -35,7 +35,8 @@ libs/       pure libraries, no database
   export      one sheet model: CSV (formula guard, parser for imports), ./xlsx, ./pdf
   schedule    recurrence, terms with breaks, exceptions, occurrence keys, rotas, clashes, free slots, time zones
   ai          providers (Ollama, OpenAI-compatible, fake) and embedders for search by meaning (the same three) and an assistant: consent for cloud, timeouts, redaction, usage events;
-              `limitProvider` for a local server with one slot (colibri): one request at a time, the rest wait in order
+              `limitProvider` for a local server with one slot (colibri): one request at a time, the rest wait in order; transcribers for
+              speech to text (`openAiCompatibleTranscriber`: `/v1/audio/transcriptions`, e.g. `llama serve` with LFM3-Omni; `wavOf`)
   module-kit  what every module shares: orgOf, refs between modules, JSON columns; ./knowledge: the `knowledge` query a
               knowledge source declares (passages with links), BM25 ranking over accent-folded stems, merged by rank with
               vectors' cosine when the source has an embedder (`rankHybrid`), and the `context`
@@ -97,7 +98,10 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   read as the caller, so AI sees only what the person asking may; per org, admins switch tasks and sources off (`/ai`);
   people's own say over their details: the app's `consent: { types, of }` answers yes/no/not asked per record, the org
   counts "not asked" as no (`optIn`, the default) or yes (`optOut`); drafts `about` a record without it are refused,
-  conversations leave it out (`withheld`), search doesn't offer it; `forget` drops the conversations about a record)
+  conversations leave it out (`withheld`), search doesn't offer it; `forget` drops the conversations about a record;
+  speaking instead of typing: `speech: { transcriber, origins }` serves a Micdrop WebSocket at `/ai/dictate` (the
+  browser's `@micdrop/web` finds the turns, each turn's PCM goes to the transcriber, text comes back, nothing kept;
+  the app registers `@fastify/websocket`), `DictateButton` beside any field, switched off per org as "dictation")
 apps/demo   every ui component and module web part against a real server with seeded data (`pnpm demo`, http://localhost:5190);
             documentation and inspiration for real pages. Add new components and module parts to it (private)
 tools/testing   createTestHost: in-memory SQLite, migrations, users with unlockable vaults; ./web (mountWeb; `refresh()` stands in for

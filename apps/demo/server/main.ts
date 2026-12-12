@@ -14,6 +14,7 @@ import {
   openAiCompatibleEmbedder,
   limitProvider,
   openAiCompatibleProvider,
+  openAiCompatibleTranscriber,
   type Embedder,
   type Provider,
 } from "@hakeee/ai";
@@ -649,6 +650,20 @@ const host = createServerHost({
     }),
     createAiServer({
       providers,
+      // Speaking instead of typing (the Dictate buttons): SPEECH_URL is a server with /v1/audio/transcriptions,
+      // e.g. ai-kit's `pnpm llama` (LFM3-Omni, http://127.0.0.1:9931, SPEECH_MODEL=omni).
+      ...(process.env.SPEECH_URL
+        ? {
+            speech: {
+              transcriber: openAiCompatibleTranscriber({
+                id: "speech",
+                baseUrl: process.env.SPEECH_URL,
+                model: process.env.SPEECH_MODEL ?? "omni",
+                kind: "local",
+              }),
+            },
+          }
+        : {}),
       // A local model on a CPU can take a while.
       timeoutMs: process.env.LLM_URL || process.env.OLLAMA_URL ? 120_000 : undefined,
       tasks: {

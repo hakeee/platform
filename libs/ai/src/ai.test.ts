@@ -307,7 +307,10 @@ describe("speech to text", () => {
       baseUrl: "http://127.0.0.1:9931/",
       model: "omni",
       kind: "local",
-      fetch: (async (url: string, init: { body: FormData }) => ((sent = { url, form: init.body }), new Response(JSON.stringify({ text: " Rex přišel. " })))) as never,
+      fetch: (async (url: string, init: { body: FormData }) => (
+        (sent = { url, form: init.body }),
+        new Response(JSON.stringify({ text: " Rex přišel. " }))
+      )) as never,
     });
     const pcm = new Uint8Array(3200);
     expect(await t.transcribe({ pcm16: pcm, sampleRate: 16000 }, { language: "cs" })).toBe("Rex přišel.");

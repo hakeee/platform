@@ -45,6 +45,7 @@ import {
   type AssistantProps,
   type ChatReply,
   type ContextRef,
+  type DictateButtonProps,
   type DraftButtonProps,
   type Prompt,
   type Source,
@@ -227,11 +228,11 @@ function Settings() {
       {!asking && settings.data.allowCloud && current.allowCloud && settings.data.consentText && (
         <ConsentRecord by={settings.data.consentBy} at={settings.data.consentAt} text={settings.data.consentText} />
       )}
-      {status.data && status.data.tasks.length > 0 && (
+      {status.data && (status.data.tasks.length > 0 || status.data.speech) && (
         <fieldset className="space-y-1" disabled={!current.enabled}>
           <legend className="text-sm font-medium">{t("where.title")}</legend>
           <p className="text-xs text-muted-foreground">{t("where.hint")}</p>
-          {status.data.tasks.map((task) => (
+          {[...status.data.tasks, ...(status.data.speech ? [{ key: "dictation", label: t("where.dictation") }] : [])].map((task) => (
             <label key={task.key} className="flex items-center gap-2 text-sm">
               <Checkbox
                 aria-label={task.label}
@@ -436,6 +437,87 @@ export function DraftButton({ task, facts, material, instruction, knowledge, onD
       {used.length > 0 && <Sources label={t("basedOn")} sources={used} />}
       {problem && <p className="text-xs text-destructive">{problem}</p>}
     </div>
+  );
+}
+
+// --- speaking instead of typing --------------------------------------------------------
+
+/** The dictation socket's address: the module's route on the page's host, ws:// or wss://. */
+const socketUrl = (host: WebHost, path: string) => new URL(host.url(path), location.href).href.replace(/^http/, "ws");
+
+/**
+ * Speak instead of typing: a press opens the mic and the module's dictation socket; each sentence, once it's
+ * recognised, goes to `onText`; a second press stops. Nothing while AI is off, dictation is switched off or the
+ * app has no speech model. The browser asks for the mic the first time.
+ */
+export function DictateButton({ onText, language: spoken, label }: DictateButtonProps) {
+  const t = mod.useT();
+  const pageLanguage = useLanguage();
+  const language = spoken ?? pageLanguage;
+  const ai = mod.useModule(aiContract);
+  const host = useWebHost();
+  const status = ai.queries.status.useQuery({});
+  const [state, setState] = useState<"idle" | "starting" | "listening" | "hearing" | "writing">("idle");
+  const [problem, setProblem] = useState<string | null>(null);
+  const stop = useRef<(() => void) | null>(null);
+  const deliver = useRef(onText);
+  deliver.current = onText;
+  // Leaving the page stops the mic.
+  useEffect(() => () => stop.current?.(), []);
+  if (!status.data?.enabled || !status.data.speech?.enabled) return null;
+
+  const start = async () => {
+    setProblem(null);
+    setState("starting");
+    try {
+      // Loaded on the first press: the audio code stays out of pages nobody dictates on.
+      const { Micdrop } = await import("@micdrop/web");
+      const onMessage = (item: { role?: string; content?: unknown }) => {
+        if (item.role === "user" && typeof item.content === "string" && item.content.trim()) deliver.current(item.content.trim());
+      };
+      const onState = (s: { activity: string }) =>
+        setState(s.activity === "userSpeaking" ? "hearing" : s.activity === "processing" ? "writing" : s.activity === "listening" ? "listening" : "starting");
+      const onError = () => {
+        setProblem(t("dictate.failed"));
+        stop.current?.();
+      };
+      Micdrop.on("Message", onMessage as never);
+      Micdrop.on("StateChange", onState as never);
+      Micdrop.on("Error", onError);
+      stop.current = () => {
+        Micdrop.off("Message", onMessage as never);
+        Micdrop.off("StateChange", onState as never);
+        Micdrop.off("Error", onError);
+        stop.current = null;
+        void Micdrop.stop();
+        setState("idle");
+      };
+      await Micdrop.start({ url: socketUrl(host, `/ai/dictate?language=${encodeURIComponent(language)}`), vad: "volume" });
+    } catch (error) {
+      stop.current?.();
+      setState("idle");
+      setProblem(error instanceof Error && /permission|denied|notallowed/i.test(`${error.name} ${error.message}`) ? t("dictate.noMic") : t("dictate.failed"));
+    }
+  };
+
+  const on = state !== "idle";
+  return (
+    <span className="inline-flex flex-col gap-1">
+      <Button
+        type="button"
+        size="sm"
+        variant={on ? "default" : "secondary"}
+        aria-pressed={on}
+        onClick={() => (on ? stop.current?.() : void start())}
+        title={on ? t("dictate.stop") : t("dictate.hint")}
+      >
+        <span aria-hidden className={state === "hearing" ? "animate-pulse" : ""}>
+          🎙
+        </span>{" "}
+        {on ? t(`dictate.${state}`) : (label ?? t("dictate"))}
+      </Button>
+      {problem && <span className="text-xs text-destructive">{problem}</span>}
+    </span>
   );
 }
 
@@ -1144,7 +1226,7 @@ function PromptsPage() {
 /** The AI web module: the settings, assistant (ask) and prompts pages, nav entries, `DraftButton`, `AskKnowledge` and `Assistant`. */
 export const aiWeb = mod.define({
   pages: { settings: SettingsPage, ask: AskPage, prompts: PromptsPage },
-  components: { DraftButton, AskKnowledge, Assistant },
+  components: { DraftButton, DictateButton, AskKnowledge, Assistant },
   nav: [
     { label: (t) => t("ask.nav"), to: aiContract.pages.ask, order: 61 },
     { label: (t) => t("nav"), to: aiContract.pages.settings, order: 85 },

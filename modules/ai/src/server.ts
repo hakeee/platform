@@ -1,10 +1,11 @@
-import { AiTimeoutError, AiUnavailableError, createAssistant, type Provider, type Task, type UsageEvent } from "@hakeee/ai";
+import { AiTimeoutError, AiUnavailableError, createAssistant, type Provider, type Task, type Transcriber, type UsageEvent } from "@hakeee/ai";
 import { OperationError, type AnyContract } from "@hakeee/module-host";
 import { defineServerModule, type Caller } from "@hakeee/module-host/server";
 import { iso, isoOrNull, json, resolveOptions, type ModuleOptions } from "@hakeee/module-kit";
 import { defineAutomation, type Label } from "@hakeee/module-kit/automation";
 import { and, asc, desc, eq, gte, isNull, like, lt, or } from "drizzle-orm";
 import { Readable } from "node:stream";
+import { MicdropServer, STT } from "@micdrop/server";
 import { fileURLToPath } from "node:url";
 import type { ContextInput, ContextItem, KnowledgeInput, Passage } from "@hakeee/module-kit/knowledge";
 import type { LookupInput, LookupItem } from "@hakeee/module-kit/records";
@@ -52,6 +53,13 @@ export interface AiOptions extends ModuleOptions {
   keepConversationsDays?: number;
   /** Privacy: which record type is the client subject; conversations about one go when it's erased. Default `client`. */
   clientTarget?: string;
+  /**
+   * Speaking instead of typing (`DictateButton`): a WebSocket at `<module>/dictate` speaking the Micdrop protocol
+   * (the browser finds the turns; each turn's PCM goes to `transcriber`, its text back). Nothing is stored: no
+   * audio, no text. `origins`: the pages allowed to open it (browsers send cookies with WebSocket handshakes).
+   * Needs `@fastify/websocket` registered by the app. Switched off per org as the use "dictation".
+   */
+  speech?: { transcriber: Transcriber; origins?: readonly string[] };
   /**
    * People's say over AI using their details: refs of these `types` (`client`, `pet`) are asked about with `of`,
    * as the caller, which answers each ref's subject's choice: true (agreed), false (refused) or null (not asked).
@@ -107,6 +115,45 @@ const ASSISTANT_DESCRIPTION = {
 const pick = (texts: Readonly<Record<string, string>>, language: string) => texts[language] ?? texts.en ?? Object.values(texts)[0] ?? "";
 
 const toSource = (p: Passage): Source => ({ ref: p.ref, title: p.title, heading: p.heading, link: p.link ?? null });
+
+/**
+ * Micdrop's speech-to-text step on the app's transcriber: each turn's audio (PCM16, 16 kHz, mono) is gathered,
+ * transcribed, and its text emitted, one transcript per turn, in the order spoken.
+ */
+class TranscriberSTT extends STT {
+  private queue: Promise<void> = Promise.resolve();
+  constructor(
+    private readonly transcriber: Transcriber,
+    private readonly language: string | undefined,
+    private readonly usage: (ms: number, audioBytes: number, text: string, error?: unknown) => void,
+  ) {
+    super();
+  }
+  transcribe(audioStream: Readable) {
+    const chunks: Buffer[] = [];
+    audioStream.on("data", (chunk: Buffer) => chunks.push(chunk));
+    const ended = new Promise<void>((resolve) => {
+      audioStream.once("end", resolve);
+      audioStream.once("close", resolve);
+      audioStream.once("error", resolve);
+    });
+    this.queue = this.queue.then(async () => {
+      await ended;
+      const pcm = Buffer.concat(chunks);
+      const started = Date.now();
+      try {
+        // A tap on the mic (under 0.2 s) has nothing to say.
+        const text =
+          pcm.length < 6400 ? "" : await this.transcriber.transcribe({ pcm16: pcm, sampleRate: 16000 }, this.language ? { language: this.language } : {});
+        if (pcm.length >= 6400) this.usage(Date.now() - started, pcm.length, text);
+        this.emit("Transcript", text);
+      } catch (error) {
+        this.usage(Date.now() - started, pcm.length, "", error);
+        this.emit("Failed", chunks);
+      }
+    });
+  }
+}
 
 export function createAiServer(options: AiOptions) {
   const { orgOf, now } = resolveOptions(options);
@@ -523,6 +570,49 @@ export function createAiServer(options: AiOptions) {
         erase: (_call, id) => ({ removed: db.delete(aiConversation).where(aboutClient(id)).run().changes }),
       });
 
+      // Speaking instead of typing: who may open the socket is decided before it opens, then each turn is transcribed in order.
+      const speech = options.speech;
+      if (speech) {
+        const admitted = new WeakMap<object, { call: Caller; language?: string }>();
+        ctx.routes((app) => {
+          app.get(
+            "/dictate",
+            {
+              websocket: true,
+              preValidation: async (request, reply) => {
+                if (speech.origins && !speech.origins.includes(String(request.headers.origin))) return reply.code(403).send({ error: "origin not allowed" });
+                const call = ctx.requireCaller(request, reply);
+                if (!call) return reply;
+                if (!(await ctx.can(call, "ai:draft"))) return reply.code(403).send({ error: "not allowed" });
+                const s = settingsOf(orgOf(call));
+                if (!s.enabled || s.disabledTasks.includes("dictation")) return reply.code(409).send({ error: "dictation is switched off here" });
+                if (speech.transcriber.kind === "cloud" && !s.allowCloud) return reply.code(409).send({ error: "no consent to use a cloud model" });
+                const language = (request.query as { language?: string }).language;
+                admitted.set(request, { call, ...(language && /^[a-z]{2,3}$/.test(language) ? { language } : {}) });
+              },
+            },
+            (socket, request) => {
+              const who = admitted.get(request);
+              if (!who) return void socket.close(1008, "not allowed");
+              const usage = (ms: number, audioBytes: number, text: string, error?: unknown) =>
+                record({
+                  task: "dictation",
+                  provider: speech.transcriber.id,
+                  model: speech.transcriber.model,
+                  kind: speech.transcriber.kind,
+                  ms,
+                  inputChars: audioBytes,
+                  outputChars: text.length,
+                  ok: !error,
+                  ...(error ? { error: error instanceof Error ? error.name : "Error" } : {}),
+                  context: { org: orgOf(who.call), user: who.call.userId },
+                });
+              new MicdropServer(socket as never, { stt: new TranscriberSTT(speech.transcriber, who.language, usage) });
+            },
+          );
+        });
+      }
+
       ctx.routes((app) => {
         app.post("/stream", async (request, reply) => {
           const call = ctx.requireCall(request, reply);
@@ -616,7 +706,14 @@ export function createAiServer(options: AiOptions) {
               enabled: s.enabled,
               allowCloud: s.allowCloud,
               provider: s.enabled ? assistant.providerFor({ allowCloud: s.allowCloud }) : null,
-              cloudAvailable: options.providers.some((p) => p.kind === "cloud"),
+              cloudAvailable: options.providers.some((p) => p.kind === "cloud") || options.speech?.transcriber.kind === "cloud",
+              speech: options.speech
+                ? {
+                    enabled: s.enabled && !s.disabledTasks.includes("dictation") && (options.speech.transcriber.kind === "local" || s.allowCloud),
+                    kind: options.speech.transcriber.kind,
+                    model: options.speech.transcriber.model,
+                  }
+                : null,
               tasks: Object.entries(options.tasks).map(([key, t]) => ({ key, label: t.label, enabled: !s.disabledTasks.includes(key) })),
               knowledge: allowed(call, sources).length > 0,
               context: allowed(call, contextSources).length > 0,
@@ -797,7 +894,8 @@ export function createAiServer(options: AiOptions) {
             await manager(call);
             const orgId = orgOf(call);
             const before = settingsOf(orgId);
-            if (allowCloud && !options.providers.some((p) => p.kind === "cloud")) throw new OperationError(400, "there is no cloud model to allow");
+            if (allowCloud && !options.providers.some((p) => p.kind === "cloud") && options.speech?.transcriber.kind !== "cloud")
+              throw new OperationError(400, "there is no cloud model to allow");
             if (allowCloud && !before.allowCloud && !consentText?.trim())
               throw new OperationError(400, "allowing a cloud model needs the consent text that was agreed to");
             // Consent is recorded when it's given, and cleared when it's withdrawn.

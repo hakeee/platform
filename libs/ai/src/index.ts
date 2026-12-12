@@ -290,7 +290,14 @@ export function wavOf(pcm16: Uint8Array, sampleRate: number): Uint8Array {
  * A server with the OpenAI `POST /v1/audio/transcriptions`: `llama serve` (`model: "omni"` in router mode),
  * a Whisper server, or OpenAI itself (`kind: "cloud"`).
  */
-export function openAiCompatibleTranscriber(options: { id?: string; baseUrl: string; model: string; apiKey?: string; kind: "local" | "cloud"; fetch?: Fetch }): Transcriber {
+export function openAiCompatibleTranscriber(options: {
+  id?: string;
+  baseUrl: string;
+  model: string;
+  apiKey?: string;
+  kind: "local" | "cloud";
+  fetch?: Fetch;
+}): Transcriber {
   const f = options.fetch ?? fetch;
   const id = options.id ?? "openai-compatible";
   return {
@@ -316,7 +323,10 @@ export function openAiCompatibleTranscriber(options: { id?: string; baseUrl: str
 }
 
 /** A transcriber that answers with a function: for tests and development without a speech model. */
-export function fakeTranscriber(answer: (audio: { pcm16: Uint8Array; sampleRate: number }, language?: string) => string, options: { kind?: "local" | "cloud" } = {}): Transcriber {
+export function fakeTranscriber(
+  answer: (audio: { pcm16: Uint8Array; sampleRate: number }, language?: string) => string,
+  options: { kind?: "local" | "cloud" } = {},
+): Transcriber {
   return { id: "fake", kind: options.kind ?? "local", model: "fake", transcribe: async (audio, call) => answer(audio, call?.language) };
 }
 

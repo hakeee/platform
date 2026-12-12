@@ -1,4 +1,5 @@
-import { fakeProvider } from "@hakeee/ai";
+import { fakeProvider, fakeTranscriber } from "@hakeee/ai";
+import websocket from "@fastify/websocket";
 import { defineContract } from "@hakeee/module-host";
 import { defineServerModule, type ServerContext } from "@hakeee/module-host/server";
 import { contextQuery, knowledgeQuery, rankPassages } from "@hakeee/module-kit/knowledge";
@@ -528,5 +529,55 @@ describe("kept conversations", () => {
     expect((await ai.queries.conversations(t.as(2, 1), {})).length).toBe(1);
     await privacy.run("erase", t.as(1), "user", 3);
     expect(await ai.queries.conversations(t.as(3, 1), {})).toEqual([]);
+  });
+});
+
+describe("dictation", () => {
+  it("turns speech into text over the socket, for the pages allowed, as the org allows", async () => {
+    const heard: (string | undefined)[] = [];
+    const t = createTestHost(
+      [
+        createAiServer({
+          providers: [fakeProvider(() => "x")],
+          tasks,
+          speech: { transcriber: fakeTranscriber((audio, language) => (heard.push(language), `${audio.pcm16.length} bytes`)), origins: ["http://app.test"] },
+        }),
+      ],
+      { authorize: authorize as never },
+    );
+    const ai = t.host.client(aiContract);
+    const app = Fastify();
+    await app.register(websocket);
+    await app.register(t.host.routes, { prefix: "/m" });
+    await app.ready(); // injectWS doesn't wait for the routes
+    t.unlock(2);
+    const open = (headers: Record<string, string> = {}) =>
+      app.injectWS("/m/ai/dictate?language=cs", { headers: { origin: "http://app.test", "x-test-user": "2", "x-test-org": "1", ...headers } });
+    expect((await ai.queries.status(t.as(2, 1), {})).speech).toEqual({ enabled: true, kind: "local", model: "fake" });
+
+    // The client says when it speaks and sends its audio; the text comes back as the user's message.
+    const ws = await open();
+    const said = new Promise<string>((resolve) =>
+      ws.on("message", (data: Buffer, binary: boolean) => {
+        const text = data.toString();
+        if (!binary && text.startsWith("Message ")) resolve((JSON.parse(text.slice(8)) as { content: string }).content);
+      }),
+    );
+    ws.send("StartSpeaking");
+    ws.send(Buffer.alloc(16000));
+    ws.send("StopSpeaking");
+    expect(await said).toBe("16000 bytes");
+    expect(heard).toEqual(["cs"]);
+    ws.terminate();
+    // Usage is counted like any other use, without the text.
+    const rows = t.sqlite.prepare("SELECT task, output_chars FROM ai_usage").all();
+    expect(rows).toEqual([{ task: "dictation", output_chars: 11 }]);
+
+    // Another site's page can't open it with someone's cookies; nor can anyone once the org switches it off.
+    await expect(open({ origin: "http://evil.test" })).rejects.toThrow();
+    await ai.commands.saveSettings(t.as(1, 1), { enabled: true, allowCloud: false, disabledTasks: ["dictation"] });
+    expect((await ai.queries.status(t.as(2, 1), {})).speech?.enabled).toBe(false);
+    await expect(open()).rejects.toThrow();
+    await app.close();
   });
 });

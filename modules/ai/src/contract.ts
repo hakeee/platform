@@ -190,6 +190,16 @@ export interface DraftButtonProps {
   about?: readonly string[];
 }
 
+/** Props of the "speak instead of typing" button next to a text field. */
+export interface DictateButtonProps {
+  /** Each finished sentence, as it's recognised: the field adds it to its text. */
+  onText: (text: string) => void;
+  /** The language spoken; default the page's. */
+  language?: string;
+  /** The button's text; default "Dictate". */
+  label?: string;
+}
+
 /** Props of the assistant panel: pick a prompt, attach records, ask and refine. */
 export interface AssistantProps {
   /** Records the conversation is about, attached from the start (`["client:4"]`); people can add and remove more. */
@@ -247,6 +257,8 @@ export const aiContract = defineContract({
         provider: z.object({ id: z.string(), kind: z.enum(["local", "cloud"]), model: z.string() }).nullable(),
         /** Whether the app has a cloud model at all (without one, there's nothing to allow). */
         cloudAvailable: z.boolean(),
+        /** Speaking instead of typing (`createAiServer({ speech })`): null when the app has no speech model; else whether it's on here. */
+        speech: z.object({ enabled: z.boolean(), kind: z.enum(["local", "cloud"]), model: z.string() }).nullable(),
         tasks: z.array(z.object({ key: z.string(), label: z.string(), enabled: z.boolean() })),
         /** Whether there's a knowledge base to draw on (an enabled source). */
         knowledge: z.boolean(),
@@ -303,6 +315,8 @@ export const aiContract = defineContract({
   components: {
     /** Drafts a text for an editor; shows nothing while AI is off or no model is available. */
     DraftButton: component<DraftButtonProps>(),
+    /** Speak instead of typing into a field: the voice is turned into text by the app's speech model, nothing kept. */
+    DictateButton: component<DictateButtonProps>(),
     /** A question box answering from the knowledge base, citing its pages; nothing while AI is off or there's no knowledge base. */
     AskKnowledge: component<AskKnowledgeProps>(),
     /** A conversation with a picked prompt, about attached records, drawing on the knowledge base; answers can be refined and used. */

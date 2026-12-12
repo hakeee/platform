@@ -624,6 +624,37 @@
           "cloudAvailable": {
             "type": "boolean"
           },
+          "speech": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "local",
+                      "cloud"
+                    ]
+                  },
+                  "model": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "enabled",
+                  "kind",
+                  "model"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "tasks": {
             "type": "array",
             "items": {
@@ -699,6 +730,7 @@
           "allowCloud",
           "provider",
           "cloudAvailable",
+          "speech",
           "tasks",
           "knowledge",
           "context",
