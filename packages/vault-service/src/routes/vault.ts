@@ -26,6 +26,8 @@ import { DEFAULT_PASSWORD_KDF_PARAMS, type KdfParams } from "../crypto/kek.js";
 import type { AuthMode } from "../auth/mode.js";
 import { user, vaultUnlockMethod } from "../schema.js";
 import { ensureSessionId, typedSession } from "../session.js";
+import { randomUUID } from "node:crypto";
+import { createSessionStore } from "../sessions.js";
 import { sessionCacheInternals, type SessionCache } from "../sessionCache.js";
 import { authFactsOf, sessionStatus, type SelfServiceAction, type SelfServiceAuthorizer } from "../accountStatus.js";
 import { auditor, securityNotifier, type AuditHandler, type AuthAuditEvent, type SecurityEventHandler } from "../securityEvents.js";
@@ -111,7 +113,8 @@ interface UnlockedVault {
  */
 export function createVaultRoutes(config: VaultRoutesConfig) {
   const { db, mode, webauthn, noneMode, sessionCache } = config;
-  const { cacheSession, getSession } = sessionCacheInternals(sessionCache);
+  const { cacheSession, getSession, peekSession } = sessionCacheInternals(sessionCache);
+  const userSessions = createSessionStore(db);
   let logError: (error: unknown) => void = (error) => console.error("vault-service: onAudit failed", error);
   const record = auditor(config.onAudit, (error) => logError(error));
   const notify = securityNotifier(config.onSecurityEvent, (error) => logError(error));
@@ -140,7 +143,19 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
   /** Caches the session the same way for every unlock path (password, passkey, bootstrap). */
   function startSession(request: FastifyRequest, unlocked: UnlockedVault, how: "passphrase" | "recovery" | "passkey"): void {
     audit(request, "vault.unlock", "ok", unlocked.userId, how);
-    cacheSession(ensureSessionId(typedSession(request)), unlocked.userId, unlocked.dek);
+    // Rotate the session id at the locked→unlocked transition: a cookie copied
+    // while locked must not become vault-capable when the victim unlocks. Other
+    // tabs holding the old id keep their login but see a locked vault until they
+    // unlock again under the new id; jobs keyed to the old id re-prepare then.
+    const typed = typedSession(request);
+    const oldId = typed.get("id");
+    const newId = randomUUID();
+    if (oldId) {
+      sessionCache.dropSession(oldId);
+      userSessions.rotateId(oldId, newId);
+    }
+    typed.set("id", newId);
+    cacheSession(newId, unlocked.userId, unlocked.dek);
   }
 
   const STEP_UP_ACTIONS: ReadonlySet<SelfServiceAction> = new Set([
@@ -353,7 +368,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
       // `none` mode has no login to set the id, and the live socket needs
       // one before unlock; the app checks status first, so set it here.
       const sessionId = ensureSessionId(typedSession(request));
-      const unlocked = getSession(sessionId) !== undefined;
+      const unlocked = peekSession(sessionId) !== undefined;
 
       const userId = await resolveUserIdForStatus(request);
       const hasVault = userId !== undefined && (await hasPasswordVaultMethod(userId));

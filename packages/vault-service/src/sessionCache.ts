@@ -26,12 +26,16 @@ export interface CachedVaultSession {
   revoked: boolean;
   /** When this session unlocked (step-up freshness for credential changes). */
   unlockedAt: number;
+  /** When the cache entry was created (the absolute lifetime runs from here). */
+  createdAt: number;
 }
 
 /** @internal - raw session access for this package's own routes. */
 export interface SessionCacheInternals {
   cacheSession(sessionId: string, userId: number, dek: Buffer): void;
   getSession(sessionId: string): CachedVaultSession | undefined;
+  /** Like getSession but does not extend the idle timeout (status polls, liveness checks). */
+  peekSession(sessionId: string): CachedVaultSession | undefined;
 }
 
 const SWEEP_INTERVAL_MS = 60_000;
@@ -77,7 +81,7 @@ function toHandle(session: CachedVaultSession): VaultHandle {
   };
 }
 
-export function createSessionCache(idleTimeoutMs: number) {
+export function createSessionCache(idleTimeoutMs: number, absoluteTimeoutMs: number = 7 * 24 * 60 * 60_000) {
   /**
    * One entry per unlocked session - never serialized, logged, or sent to
    * the browser; dropped on idle timeout or process restart. Call this
@@ -119,21 +123,32 @@ export function createSessionCache(idleTimeoutMs: number) {
     // Overwriting an id revokes the previous entry first: its handles must not
     // keep serving the old user's vault under the recycled id.
     if (sessions.has(sessionId)) remove(sessionId);
-    sessions.set(sessionId, { userId, dek, expiresAt: Date.now() + idleTimeoutMs, scopeKeys: new Map(), revoked: false, unlockedAt: Date.now() });
+    const now = Date.now();
+    sessions.set(sessionId, { userId, dek, expiresAt: now + idleTimeoutMs, scopeKeys: new Map(), revoked: false, unlockedAt: now, createdAt: now });
     notify({ sessionId, userId, unlocked: true });
   }
 
   /** Reading a session resets its idle timeout - an active session shouldn't lock mid-use. */
   function getSession(sessionId: string): CachedVaultSession | undefined {
+    return lookup(sessionId, true);
+  }
+
+  /** Liveness without extending: status polls and heartbeats must not keep a vault alive forever. */
+  function peekSession(sessionId: string): CachedVaultSession | undefined {
+    return lookup(sessionId, false);
+  }
+
+  function lookup(sessionId: string, extend: boolean): CachedVaultSession | undefined {
     const session = sessions.get(sessionId);
     if (!session) return undefined;
 
-    if (session.expiresAt < Date.now()) {
+    const now = Date.now();
+    if (session.expiresAt < now || now - session.createdAt > absoluteTimeoutMs) {
       remove(sessionId);
       return undefined;
     }
 
-    session.expiresAt = Date.now() + idleTimeoutMs;
+    if (extend) session.expiresAt = now + idleTimeoutMs;
     return session;
   }
 
@@ -145,7 +160,7 @@ export function createSessionCache(idleTimeoutMs: number) {
     },
 
     isUnlocked(sessionId: string): boolean {
-      return getSession(sessionId) !== undefined;
+      return peekSession(sessionId) !== undefined;
     },
 
     /**
@@ -155,7 +170,9 @@ export function createSessionCache(idleTimeoutMs: number) {
      */
     unlockedSessions(): { userId: number; sessionId: string }[] {
       const now = Date.now();
-      return [...sessions].filter(([, s]) => s.expiresAt >= now).map(([sessionId, s]) => ({ userId: s.userId, sessionId }));
+      return [...sessions]
+        .filter(([, s]) => s.expiresAt >= now && now - s.createdAt <= absoluteTimeoutMs)
+        .map(([sessionId, s]) => ({ userId: s.userId, sessionId }));
     },
 
     dropSession(sessionId: string): void {
@@ -202,7 +219,7 @@ export function createSessionCache(idleTimeoutMs: number) {
     },
   };
 
-  internalsByCache.set(cache, { cacheSession, getSession });
+  internalsByCache.set(cache, { cacheSession, getSession, peekSession });
   return cache;
 }
 

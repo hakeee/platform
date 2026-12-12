@@ -487,7 +487,7 @@ describe("bootstrapEmail - only the owner creates the first account", () => {
 });
 
 describe("mode: single - caller without the vault", () => {
-  it("identifies a logged-in caller before unlock, under the id the vault later unlocks with", async () => {
+  it("identifies a logged-in caller before unlock; unlocking rotates the session id", async () => {
     const { app } = buildTestApp("single");
     await app.ready();
     expect((await app.inject({ method: "GET", url: "/whoami" })).statusCode).toBe(401);
@@ -509,7 +509,10 @@ describe("mode: single - caller without the vault", () => {
     cookie = unlockRes.cookies.find((c: { name: string }) => c.name === "session") ?? cookie;
     const secretRes = await app.inject({ method: "GET", url: "/secret", cookies: { [cookie.name]: cookie.value } });
     // /secret answers the vault gate's ids; /whoami additionally carries the login's auth facts.
-    expect(secretRes.json()).toEqual({ userId: who.userId, sessionId: who.sessionId });
+    // Unlock rotated the id: same user, new session id (a cookie copied while locked stays locked-out).
+    const secret = secretRes.json() as { userId: number; sessionId: string };
+    expect(secret.userId).toBe(who.userId);
+    expect(secret.sessionId).not.toBe(who.sessionId);
   });
 
   it("starts a new session id on login, so an unlocked vault doesn't carry over", async () => {

@@ -60,16 +60,31 @@ describe("session cache", () => {
     expect(cache.getVault("s1")!.scope("notes").decryptString("c", sealed)).toBe("x");
   });
 
-  it("locks after the idle timeout, and reading extends it", () => {
+  it("locks after the idle timeout; vault reads extend it, status peeks don't", () => {
     vi.useFakeTimers();
     const cache = createSessionCache(1_000);
     sessionCacheInternals(cache).cacheSession("s1", 1, generateDek());
 
     vi.advanceTimersByTime(800);
-    expect(cache.isUnlocked("s1")).toBe(true); // extends to t=1800
+    expect(cache.isUnlocked("s1")).toBe(true); // peek: does NOT extend (still expires t=1000)
+    vi.advanceTimersByTime(100);
+    expect(cache.getVault("s1")).toBeDefined(); // extends to t=1900
     vi.advanceTimersByTime(800);
-    expect(cache.getVault("s1")).toBeDefined();
-    vi.advanceTimersByTime(1_001);
+    expect(cache.isUnlocked("s1")).toBe(true); // peek again, no extension
+    vi.advanceTimersByTime(201); // t=1901: past the extended expiry
+    expect(cache.getVault("s1")).toBeUndefined();
+  });
+
+  it("locks at the absolute cap even if reads keep extending the idle timeout", () => {
+    vi.useFakeTimers();
+    const cache = createSessionCache(1_000, 2_500);
+    sessionCacheInternals(cache).cacheSession("s1", 1, generateDek());
+    for (let i = 0; i < 5; i++) {
+      vi.advanceTimersByTime(500);
+      expect(cache.getVault("s1")).toBeDefined();
+    }
+    // t=2500: at the cap boundary the next read locks.
+    vi.advanceTimersByTime(501);
     expect(cache.getVault("s1")).toBeUndefined();
   });
 

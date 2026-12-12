@@ -110,6 +110,14 @@ export function createSessionStore(db: BetterSQLite3Database<any>) {
       }
     },
 
+    /** Moves a login's row to a new session id (rotation at unlock): the old id's hash stops resolving. */
+    rotateId(oldId: string, newId: string): void {
+      db.update(userSession)
+        .set({ sessionId: newId, sessionIdHash: hashSessionId(newId) })
+        .where(eq(userSession.sessionIdHash, hashSessionId(oldId)))
+        .run();
+    },
+
     /** Ends one login by its session id (rotation at the next login, logout, admin actions). */
     revokeBySessionId(sessionId: string): void {
       db.update(userSession)
