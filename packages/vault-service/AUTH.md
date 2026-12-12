@@ -354,9 +354,16 @@ grade, on top of items 1–11 above where not already covered:
     authorize presence, cookie/trustProxy values, secret entropy+distinctness,
     OIDC URL/secret checks — `productionProblems` as-is is advisory only.
 13. **Must-change-password** for admin-set temporary passwords, and a
-    dormant/last-login lifecycle (`last_login_at` doesn't exist yet).
+    dormant/last-login lifecycle. — *done 2026-12-12 (round 3):*
+    `must_change_password` on the identity (set by accounts.create/resetPassword,
+    cleared by change/reset/invite-accept), stamped on the session at login,
+    enforced as a 403 fence in `requireAuth`, forced-change screen in the UI
+    gate; `user.last_login_at` stamped per login and exposed via list/export
+    for dormant reviews (auto-disable policy remains the app's call).
 14. **Actor-attributed audit** for account-store operations (disable/erase/…)
     and internal routes; health/metrics endpoints; audit export to SIEM.
+    — *Account-store hook landed (`onAccountEvent`, round 3); internal-route
+    audit and health/metrics remain open.*
 15. **Release integrity:** signed/attested tarballs + SBOM + published hashes
     (today: trust-on-first-fetch via lockfile), exact-pinned or matrix-tested
     auth-critical deps (caret ranges drift past tested versions), CI SHA-pinned
@@ -365,6 +372,11 @@ grade, on top of items 1–11 above where not already covered:
     tokens/sessions/buckets (only audit has one today), `__module_jobs`
     payload scrubbing + terminal-row deletion, audit rows keyed by typed
     email escaping DSAR/erasure, `secure_delete` for SQLite freelist residue.
+    — *Partially landed round 3: per-user pruning on issue/mint for the three
+    token stores, job payloads scrubbed at terminal states, audit hooks match
+    typed-email rows via privacy terms, limiter prune sampled+indexed.
+    Terminal-row deletion, `secure_delete`, and guaranteed global sweeps
+    (vs opportunistic) remain open.*
 17. **Secret rotation runbooks** for everything except the MFA key (which has
     overlap): session secret (kills all cookies/MFA-pending), worker/internal
     secrets (coordinated restart today), DEK itself (no re-wrap-to-new-DEK;
