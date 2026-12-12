@@ -35,12 +35,11 @@ import {
   createVaultRoutes,
   migrateVaultService,
   SELF_SERVICE_ACTIONS,
-  user,
 } from "@hakeee/vault-service";
-import { eq } from "drizzle-orm";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import Fastify from "fastify";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { DEMO_CLIENTS } from "../src/clients.js";
@@ -50,13 +49,29 @@ const CLIENT_PORT = Number(process.env.AUTH_DEMO_CLIENT_PORT ?? 5182);
 const WEB_ORIGIN = process.env.AUTH_DEMO_WEB_ORIGIN ?? "http://localhost:5191";
 const OWNER_EMAIL = "owner@example.com";
 
-/** A dev secret as hex (openssl rand -hex 32): from the environment when set, ephemeral (with a warning) when not. */
+/**
+ * A dev secret as hex (openssl rand -hex 32): from the environment when set,
+ * ephemeral (with a warning) when not — except in production, where an unset
+ * secret refuses to start rather than silently minting a throwaway key.
+ */
 function secretBytes(envName: string): Buffer {
   const fromEnv = process.env[envName];
   if (fromEnv) return Buffer.from(fromEnv, "hex");
+  if (process.env.NODE_ENV === "production") throw new Error(`[auth-demo] ${envName} must be set in production (openssl rand -hex 32)`);
   console.warn(`[auth-demo] ${envName} unset: generating an ephemeral secret (sessions won't survive a restart)`);
   return randomBytes(32);
 }
+
+const STAFF_SESSION_KEY = secretBytes("SESSION_SECRET");
+const CLIENT_SESSION_KEY = secretBytes("CLIENT_SESSION_SECRET");
+const MFA_KEY = secretBytes("MFA_KEY");
+// The realms' separation rests on these being different keys: refuse a config that merges them.
+if (STAFF_SESSION_KEY.equals(CLIENT_SESSION_KEY) || STAFF_SESSION_KEY.equals(MFA_KEY) || CLIENT_SESSION_KEY.equals(MFA_KEY)) {
+  throw new Error("[auth-demo] SESSION_SECRET, CLIENT_SESSION_SECRET and MFA_KEY must be three distinct secrets");
+}
+
+/** Behind a reverse proxy, the proxy must be trusted for request.ip (the login limiter buckets) to be the client's. */
+const TRUST_PROXY = process.env.AUTH_DEMO_TRUST_PROXY === "true";
 
 const webauthn = { rpID: "localhost", rpName: "Auth demo", origin: WEB_ORIGIN };
 const auditLog = (where: string) => (event: { action: string; outcome: string; userId?: number; detail?: string }) =>
@@ -71,11 +86,23 @@ const clientSessionCache = createSessionCache(30 * 60 * 1000);
 clientSessionCache.startSweep();
 const clientAccounts = createAccountStore(clientDb);
 
+/**
+ * Client-realm account id → portal subject ref, fixed when the account is
+ * provisioned. A real app derives this from its own records (keyed by the
+ * account id it issued) — never by matching the account's *current* email,
+ * which the client controls and could change to someone else's address.
+ */
+const clientSubjectByAccount = new Map<number, string>();
+
 // Seed one client account (Anna). Staff-provisioned, temporary password:
 // her first login must change it (mustChangePassword, set by accounts.create).
-void clientAccounts.create({ email: "anna@example.com", password: "client-temp-1", displayName: "Anna Novak" }).then((r) => {
-  if ("id" in r) console.log("[auth-demo] seeded client account anna@example.com (temporary password: client-temp-1)");
-});
+// Awaited before listen: the portal's subjectsOf reads the mapping per request.
+const annaSeed = await clientAccounts.create({ email: "anna@example.com", password: "client-temp-1", displayName: "Anna Novak" });
+if ("id" in annaSeed) {
+  const annaClient = DEMO_CLIENTS.find((c) => c.email === "anna@example.com");
+  if (annaClient) clientSubjectByAccount.set(annaSeed.id, `client:${annaClient.id}`);
+  console.log("[auth-demo] seeded client account anna@example.com (temporary password: client-temp-1)");
+}
 
 // --- staff realm (vault-service #1 + module-host): its own database ------------------------
 
@@ -90,8 +117,9 @@ const staffAccounts = createAccountStore(staffDb, {
   onAccountEvent: (e) => console.log("[account]", e.action, e.targetUserId, e.outcome),
 });
 
-// The magic link a portal invite "emails": captured so the demo can show it (never do this in an app).
-let lastPortalLink: string | undefined;
+// The magic link a portal invite "emails": captured per-request (AsyncLocalStorage, so
+// concurrent sends can't cross-wire) so the demo can show it (never do this in an app).
+const portalLinkCapture = new AsyncLocalStorage<string[]>();
 
 const subjectByClient = (ref: { id: string }) => DEMO_CLIENTS.find((c) => c.id === Number(ref.id));
 
@@ -112,12 +140,12 @@ const portal = createPortalServer({
         const client = subjectByClient(ref);
         return client ? { email: client.email, name: client.name } : null;
       },
-      // Staff may act on any client (demo simplification — a real app checks record
-      // access here); a password-signed-in client may only reach their own records.
-      access: async (call, ref) => {
-        if (!call.sessionId.startsWith("portal-password:")) return true;
-        const account = (await clientAccounts.list()).find((a) => a.id === call.userId);
-        return account?.email === subjectByClient(ref)?.email;
+      // Deny by default, positively: a password-signed-in client reaches only the
+      // subject their account was provisioned for; staff need the IAM permission
+      // for what they're doing (a real app checks record access here instead).
+      access: async (call, ref, mode) => {
+        if (call.sessionId.startsWith("portal-password:")) return clientSubjectByAccount.get(call.userId) === `client:${ref.id}`;
+        return iam.authorize(call, mode === "write" ? "portal:invite" : "iam:people");
       },
     },
   },
@@ -132,8 +160,8 @@ const portal = createPortalServer({
   },
   actorOf: (orgId) => ({ userId: 1, sessionId: "portal-actor", orgId }),
   deliver: async (_call, message) => {
-    lastPortalLink = message.url;
     console.log(`[portal] link for ${message.subject} → ${message.to}: ${message.url}`);
+    portalLinkCapture.getStore()?.push(message.url);
   },
   url: () => `${WEB_ORIGIN}/portal`,
   title: () => "Auth demo",
@@ -141,11 +169,19 @@ const portal = createPortalServer({
     // The client realm's session cookie, checked against the client realm's database.
     caller: async (request) => callerOfSession(clientDb, request),
     subjectsOf: async (caller) => {
-      const account = (await clientAccounts.list()).find((a) => a.id === caller.userId);
-      return DEMO_CLIENTS.filter((c) => c.email === account?.email).map((c) => ({ ref: `client:${c.id}`, orgId: 1 }));
+      const ref = clientSubjectByAccount.get(caller.userId);
+      return ref ? [{ ref, orgId: 1 }] : [];
     },
+    access: async (call, ref) => clientSubjectByAccount.get(call.userId) === `client:${ref.id}`,
     loginPath: "/client-login",
+    logoutPath: "/client-auth/logout",
   },
+});
+
+const staffRequireCaller = createRequireCaller({
+  db: staffDb,
+  mode: "single",
+  noneMode: { placeholderEmail: "local@test.internal" },
 });
 
 const host = createServerHost({
@@ -153,11 +189,7 @@ const host = createServerHost({
   db: staffDb as never,
   sharedTables: ["user"],
   vaultFor: (sessionId) => staffSessionCache.getVault(sessionId),
-  requireCaller: createRequireCaller({
-    db: staffDb,
-    mode: "single",
-    noneMode: { placeholderEmail: "local@test.internal" },
-  }),
+  requireCaller: staffRequireCaller,
   requireVault: createRequireVault(staffSessionCache, { db: staffDb }),
   authorize: (caller, action, resource) => iam.authorize(caller, action, resource),
   extraActions: SELF_SERVICE_ACTIONS.map((action) => ({ action, kind: "self-service" as const })),
@@ -169,25 +201,35 @@ host.migrate();
 // Seed a staff account with an admin-set temporary password (forced change at first login).
 // Deliberately NOT at boot: with closed signup + bootstrapEmail, any pre-existing
 // account blocks the owner's bootstrap login. It arrives with the owner's first login.
-let tempSeeded = false;
+let tempSeeding: Promise<void> | undefined;
 async function ensureTempStaff() {
-  if (tempSeeded) return;
-  tempSeeded = true;
-  const created = await staffAccounts.create({ email: "temp@example.com", password: "temporary1", displayName: "Temp Staff" });
-  if ("id" in created) {
-    // IAM seeds its starter roles lazily on first use; trigger that, then assign.
-    await iam.authorize({ userId: created.id, sessionId: "seed" }, "iam:users");
-    staffSqlite.prepare("INSERT OR IGNORE INTO iam_user_role (user_id, role, source) VALUES (?, 'member', 'manual')").run(created.id);
-    console.log("[auth-demo] seeded staff account temp@example.com (temporary password: temporary1)");
-  }
+  // One in-flight seed, however many first logins race here; a failure is
+  // logged (owner login must not break) and the next login retries.
+  tempSeeding ??= (async () => {
+    try {
+      const created = await staffAccounts.create({ email: "temp@example.com", password: "temporary1", displayName: "Temp Staff" });
+      if ("id" in created) {
+        // IAM seeds its starter roles lazily on first use; trigger that, then assign.
+        await iam.authorize({ userId: created.id, sessionId: "seed" }, "iam:users");
+        staffSqlite.prepare("INSERT OR IGNORE INTO iam_user_role (user_id, role, source) VALUES (?, 'member', 'manual')").run(created.id);
+        console.log("[auth-demo] seeded staff account temp@example.com (temporary password: temporary1)");
+      }
+    } catch (error) {
+      tempSeeding = undefined;
+      console.error("[auth-demo] seeding temp staff failed (will retry on next login)", error);
+    }
+  })();
+  await tempSeeding;
 }
 
 // --- staff app: vault-service #1 + host + demo routes --------------------------------------
 
-const staffApp = Fastify({ logger: false });
+const staffApp = Fastify({ logger: false, trustProxy: TRUST_PROXY });
 await staffApp.register(websocket);
 await staffApp.register(secureSession, {
-  key: secretBytes("SESSION_SECRET"),
+  key: STAFF_SESSION_KEY,
+  // Explicit name: the two realms must never share a cookie name (with distinct keys they can't be confused even then).
+  cookieName: "session",
   cookie: { path: "/", httpOnly: true, sameSite: "lax", secure: false }, // demo: http://localhost only — secure: true behind https
 });
 await staffApp.register(
@@ -205,7 +247,7 @@ await staffApp.register(
     webOrigins: [WEB_ORIGIN],
     passkeyLogin: { webauthn },
     mfa: {
-      key: secretBytes("MFA_KEY"),
+      key: MFA_KEY,
       issuer: "Auth demo",
       webauthn,
       required: () => false, // flip to true to force two-step login for everyone
@@ -238,34 +280,60 @@ await staffApp.register(async (protected_) => {
 }, {});
 await staffApp.register(host.routes, { prefix: "/m" });
 
-// Demo-only management routes (staff session required): the portal link sender and client accounts.
+// Demo-only management routes: a staff *session* is necessary but not sufficient —
+// every route also resolves the real caller and asks IAM, like a real app's routes must.
 await staffApp.register(
   async (demo) => {
     demo.addHook("onRequest", requireStaff);
-    demo.get("/clients", async () => ({ clients: DEMO_CLIENTS }));
-    demo.post<{ Body: { subject: string } }>("/invite", async (request, reply) => {
-      const { subject } = z.object({ subject: z.string() }).parse(request.body);
-      const owner = staffDb.select({ id: user.id }).from(user).where(eq(user.email, OWNER_EMAIL)).get();
-      if (!owner) return reply.code(409).send({ error: "the owner hasn't signed in yet (first login creates the account)" });
-      const sent = await host.client(portalContract).commands.invite({ userId: owner.id, sessionId: "demo-invite" }, { subject });
-      return { ...sent, url: lastPortalLink };
+    /** The logged-in staff caller (replies 401/403 itself), or undefined after replying. */
+    const callerOf = (request: Parameters<typeof staffRequireCaller>[0], reply: Parameters<typeof staffRequireCaller>[1]) => staffRequireCaller(request, reply);
+    const may = (caller: NonNullable<ReturnType<typeof staffRequireCaller>>, action: string) =>
+      iam.authorize({ userId: caller.userId, sessionId: caller.sessionId, ...(caller.auth ? { auth: caller.auth } : {}) }, action);
+    demo.get("/clients", async (request, reply) => {
+      const caller = callerOf(request, reply);
+      if (!caller) return;
+      if (!may(caller, "iam:people")) return reply.code(403).send({ error: "not allowed: iam:people" });
+      return { clients: DEMO_CLIENTS };
     });
-    demo.get("/client-accounts", async () => ({
-      accounts: (await clientAccounts.list()).map(({ id, email, displayName, createdAt, lastLoginAt, disabled, erased }) => ({
-        id,
-        email,
-        displayName,
-        createdAt,
-        lastLoginAt,
-        disabled,
-        erased,
-      })),
-    }));
+    demo.post<{ Body: { subject: string } }>("/invite", async (request, reply) => {
+      const caller = callerOf(request, reply);
+      if (!caller) return;
+      if (!may(caller, "portal:invite")) return reply.code(403).send({ error: "not allowed: portal:invite" });
+      const { subject } = z.object({ subject: z.string() }).parse(request.body);
+      const call = { userId: caller.userId, sessionId: caller.sessionId, ...(caller.auth ? { auth: caller.auth } : {}) };
+      return portalLinkCapture.run([], async () => {
+        const sent = await host.client(portalContract).commands.invite(call, { subject });
+        return { ...sent, url: portalLinkCapture.getStore()?.at(-1) };
+      });
+    });
+    demo.get("/client-accounts", async (request, reply) => {
+      const caller = callerOf(request, reply);
+      if (!caller) return;
+      if (!may(caller, "iam:people")) return reply.code(403).send({ error: "not allowed: iam:people" });
+      return {
+        accounts: (await clientAccounts.list()).map(({ id, email, displayName, createdAt, lastLoginAt, disabled, erased }) => ({
+          id,
+          email,
+          displayName,
+          createdAt,
+          lastLoginAt,
+          disabled,
+          erased,
+        })),
+      };
+    });
     demo.post<{ Body: { email: string; password: string; displayName: string } }>("/client-accounts", async (request, reply) => {
+      const caller = callerOf(request, reply);
+      if (!caller) return;
+      if (!may(caller, "iam:users")) return reply.code(403).send({ error: "not allowed: iam:users" });
       const body = z.object({ email: z.email(), password: z.string().min(8), displayName: z.string().min(1) }).parse(request.body);
       const created = await clientAccounts.create(body);
       if ("error" in created)
         return reply.code(409).send({ error: created.error === "email-taken" ? "that email already has a client account" : created.reason });
+      // Fixed at provisioning: a known demo client maps to their subject; other
+      // accounts get no portal subject until the app derives one from its records.
+      const known = DEMO_CLIENTS.find((c) => c.email.toLowerCase() === body.email.toLowerCase());
+      if (known) clientSubjectByAccount.set(created.id, `client:${known.id}`);
       return { id: created.id };
     });
   },
@@ -274,9 +342,9 @@ await staffApp.register(
 
 // --- client app: vault-service #2 + the portal's client routes ------------------------------
 
-const clientApp = Fastify({ logger: false });
+const clientApp = Fastify({ logger: false, trustProxy: TRUST_PROXY });
 await clientApp.register(secureSession, {
-  key: secretBytes("CLIENT_SESSION_SECRET"),
+  key: CLIENT_SESSION_KEY,
   cookieName: "client_session",
   cookie: { path: "/", httpOnly: true, sameSite: "lax", secure: false }, // demo: http://localhost only — secure: true behind https
 });

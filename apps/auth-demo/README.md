@@ -41,10 +41,17 @@ Restarting resets everything (in-memory databases by design for a demo).
   the portal share one browser context; magic links point at the web origin.
 - `passwordAuth.caller` uses `callerOfSession(clientDb, request)` from
   `@hakeee/vault-service` — the client realm's database, never the staff one.
-- `subjectsOf` is the app's own mapping (here: demo clients by email). The
-  subject `access` rule arbitrates ownership for password callers
-  (`sessionId: "portal-password:…"`); staff callers pass the demo's permissive
-  rule — write a real record check there.
-- Secrets are ephemeral per boot in the demo (`secretBytes`); a real app reads
-  `SESSION_SECRET` / `MFA_KEY` / client-realm equivalents from the environment
-  (see `OPERATIONS.md` at the repo root for the full inventory and runbook).
+- `subjectsOf` is the app's own mapping, keyed by the client account's id and
+  fixed at provisioning (`clientSubjectByAccount`) — never derived from the
+  account's current email. The subject `access` rule denies by default:
+  password callers reach only their provisioned subject, staff need the IAM
+  permission for the action (a real app checks record access there).
+- The demo routes (`/demo/*`) show the rule real routes need: a staff session
+  is authentication only — resolve the real caller and check an IAM action
+  (`portal:invite`, `iam:users`, …) before acting.
+- Secrets are ephemeral per boot in the demo (`secretBytes`), but refused
+  unset (and refused reused across realms) under `NODE_ENV=production`; a real
+  app reads `SESSION_SECRET` / `MFA_KEY` / client-realm equivalents from the
+  environment (see `OPERATIONS.md` at the repo root for the full inventory and
+  runbook). Behind a reverse proxy set `AUTH_DEMO_TRUST_PROXY=true` so
+  `request.ip` (login-limiter buckets) is the client's, not the proxy's.
