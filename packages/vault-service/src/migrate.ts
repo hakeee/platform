@@ -31,4 +31,11 @@ export function migrateVaultService<TSchema extends Record<string, unknown>>(db:
     migrationsFolder: vaultServiceMigrationsFolder,
     migrationsTable: VAULT_SERVICE_MIGRATIONS_TABLE,
   });
+  // Deleted rows (wrapped DEKs, emails) should not linger in freelist pages where a
+  // file-level reader could recover them. Per-connection, best-effort for other drivers.
+  try {
+    (db as unknown as { $client: { pragma?: (statement: string) => unknown } }).$client.pragma?.("secure_delete = ON");
+  } catch {
+    // Not a better-sqlite3-shaped client: the deployment's problem to configure.
+  }
 }

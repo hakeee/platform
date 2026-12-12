@@ -39,6 +39,12 @@ export interface InternalRoutesConfig {
    * the legacy scope - those don't leave the API process at all).
    */
   scopeSecrets?: Readonly<Record<string, string>>;
+  /**
+   * Observability for worker-process traffic: scope-key fetches and decrypt/encrypt
+   * calls (success and failure). Without it these routes are unaudited by design —
+   * wire it to your audit trail. Failures are logged, never thrown into the call.
+   */
+  onEvent?: (event: { route: string; scopes?: string[]; ok: boolean }) => void | Promise<void>;
 }
 
 function sameSecret(provided: unknown, expected: string): boolean {
@@ -68,6 +74,13 @@ export function createInternalRoutes(config: InternalRoutesConfig) {
   const { getSession } = sessionCacheInternals(sessionCache);
   const isWorker = (provided: unknown) => sameSecret(provided, workerSecret);
 
+  const emit = (route: string, ok: boolean, scopes?: string[]) => {
+    if (!config.onEvent) return;
+    void Promise.resolve()
+      .then(() => config.onEvent!({ route, ok, ...(scopes ? { scopes } : {}) }))
+      .catch((error) => console.error("vault-service: internal onEvent failed", error));
+  };
+
   return async function internalRoutes(app: FastifyInstance) {
     // Same bare-500 contract as the auth/vault routes: no Zod issues or decrypt messages leak.
     app.setErrorHandler(routeErrorHandler);
@@ -77,6 +90,7 @@ export function createInternalRoutes(config: InternalRoutesConfig) {
       const scopeRoute = request.routeOptions.url?.endsWith("/scope-keys");
       const known = isWorker(provided) || (scopeRoute && Object.values(scopeSecrets).some((s) => sameSecret(provided, s)));
       if (!known) {
+        emit(request.routeOptions.url ?? "internal", false);
         reply.code(401).send({ error: "unauthorized" });
       }
     });
@@ -99,15 +113,18 @@ export function createInternalRoutes(config: InternalRoutesConfig) {
         }
         const scopeSecret = Object.hasOwn(scopeSecrets, scope) ? scopeSecrets[scope] : undefined;
         if (!isWorker(provided) && !(scopeSecret && sameSecret(provided, scopeSecret))) {
+          emit("/scope-keys", false, scopes);
           reply.code(403).send({ error: `not allowed scope "${scope}"` });
           return;
         }
       }
       const session = getSession(sessionId);
       if (!session) {
+        emit("/scope-keys", false, scopes);
         reply.code(404).send({ error: "vault locked" });
         return;
       }
+      emit("/scope-keys", true, scopes);
       return {
         userId: session.userId,
         scopes: Object.fromEntries(
@@ -124,11 +141,13 @@ export function createInternalRoutes(config: InternalRoutesConfig) {
       const session = getSession(sessionId);
 
       if (!session) {
+        emit("/decrypt", false);
         reply.code(404).send({ error: "vault locked" });
         return;
       }
 
       const plaintext = decryptField(session.dek, Buffer.from(ciphertext, "base64"));
+      emit("/decrypt", true);
       return { plaintext: plaintext.toString("utf8") };
     });
 
@@ -139,11 +158,13 @@ export function createInternalRoutes(config: InternalRoutesConfig) {
       const session = getSession(sessionId);
 
       if (!session) {
+        emit("/decrypt-batch", false);
         reply.code(404).send({ error: "vault locked" });
         return;
       }
 
       const plaintexts = ciphertexts.map((ciphertext) => decryptField(session.dek, Buffer.from(ciphertext, "base64")).toString("utf8"));
+      emit("/decrypt-batch", true);
       return { plaintexts };
     });
 
@@ -152,11 +173,13 @@ export function createInternalRoutes(config: InternalRoutesConfig) {
       const session = getSession(sessionId);
 
       if (!session) {
+        emit("/encrypt", false);
         reply.code(404).send({ error: "vault locked" });
         return;
       }
 
       const ciphertext = encryptField(session.dek, Buffer.from(plaintext, "utf8"));
+      emit("/encrypt", true);
       return { ciphertext: ciphertext.toString("base64") };
     });
   };

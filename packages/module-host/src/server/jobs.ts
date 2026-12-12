@@ -65,6 +65,7 @@ export function createJobStore(sqlite: RawSqlite) {
   return {
     ensureTable(): void {
       sqlite.exec(JOBS_DDL);
+      sqlite.exec(`CREATE INDEX IF NOT EXISTS ${JOBS_TABLE}_terminal_idx ON ${JOBS_TABLE} (status, updated_at)`);
       // Tables made before jobs carried the caller's org (and then its login facts).
       const columns = sqlite.prepare(`PRAGMA table_info(${JOBS_TABLE})`).all() as { name: string }[];
       if (!columns.some((c) => c.name === "org_id")) sqlite.exec(`ALTER TABLE ${JOBS_TABLE} ADD COLUMN org_id INTEGER`);
@@ -85,6 +86,9 @@ export function createJobStore(sqlite: RawSqlite) {
       runAt: number;
     }): number {
       const now = Date.now();
+      // Retention: terminal rows older than 30 days are deleted opportunistically
+      // (sampled, indexed) — finished jobs keep only their audit shadow briefly.
+      if (Math.random() < 1 / 32) sqlite.prepare(`DELETE FROM ${JOBS_TABLE} WHERE status IN ('done', 'failed') AND updated_at < ?`).run(now - 30 * 86_400_000);
       const result = sqlite
         .prepare(
           `INSERT INTO ${JOBS_TABLE} (module, name, user_id, session_id, org_id, auth_at, auth_mfa, email_verified, payload, status, attempts, max_attempts, run_at, created_at, updated_at)

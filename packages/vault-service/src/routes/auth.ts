@@ -1242,7 +1242,12 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         .from(user)
         .where(sql`lower(${user.email}) = ${newKey}`)
         .limit(1);
-      if (taken && taken.id !== userId) return reply.code(409).send({ error: "an account with that email already exists" });
+      if (taken && taken.id !== userId) {
+        // Same answer as success (the taken-ness is audit-only): a 409 here would
+        // let any logged-in user probe which addresses have accounts.
+        audit(request, "email.change", "ok", { userId, detail: "taken" });
+        return { status: "ok" };
+      }
       if (accountMail.blockedFor(String(userId)) > 0 || targetMail.blockedFor(normalizeEmail(newEmail)) > 0) {
         audit(request, "email.change", "blocked", { userId, detail: "mail cap" });
         return { status: "ok" };
@@ -1306,12 +1311,12 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       return { providers: oidcConfigs.map((c) => ({ id: oidcProviderId(c), label: c.label ?? oidcProviderId(c) })) };
     });
 
-    app.get<{ Querystring: { provider?: string } }>("/oidc/login", async (request, reply) => {
+    const startOidcLogin = async (request: FastifyRequest, reply: FastifyReply, providerId: string | undefined) => {
       if (mode !== "oidc" || oidcConfigs.length === 0) {
         reply.code(404).send({ error: 'auth mode is not "oidc"' });
         return;
       }
-      const provider = oidcProvider(request.query.provider);
+      const provider = oidcProvider(providerId);
       if (!provider) {
         reply.code(400).send({ error: "unknown identity provider" });
         return;
@@ -1319,7 +1324,13 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       // A plain login isn't an invite, even if this browser opened one earlier.
       unsetSessionKeys(typedSession(request), ["inviteToken"]);
       return redirectToIdp(request, reply, provider);
-    });
+    };
+    app.get<{ Querystring: { provider?: string } }>("/oidc/login", async (request, reply) => startOidcLogin(request, reply, request.query.provider));
+    // POST initiation (a form) can't be triggered cross-site by a link the way GET can;
+    // the UI uses this. GET remains for API clients and direct links (documented residual).
+    app.post<{ Body: { provider?: string } }>("/oidc/login", async (request, reply) =>
+      startOidcLogin(request, reply, request.body?.provider ?? new URL(request.url, "http://localhost").searchParams.get("provider") ?? undefined),
+    );
 
     // --- invites ---------------------------------------------------------------
 
