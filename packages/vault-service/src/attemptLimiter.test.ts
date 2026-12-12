@@ -115,6 +115,27 @@ describe("createDbAttemptLimiter corners", () => {
     expect(limiter.fail("k")).toBe(false); // already at max: not a fresh block
   });
 
+  it("two instances over one db alternate to exact counts (no per-instance cache)", async () => {
+    const Database = (await import("better-sqlite3")).default;
+    const { drizzle } = await import("drizzle-orm/better-sqlite3");
+    const { migrateVaultService } = await import("./migrate.js");
+    const db = drizzle(new Database(":memory:"));
+    migrateVaultService(db);
+    const limit = { max: 3, windowMs: 60_000 };
+    const a = createDbAttemptLimiter(db, "shared", limit, () => 7_000_000);
+    const b = createDbAttemptLimiter(db, "shared", limit, () => 7_000_000);
+    expect(a.fail("k")).toBe(false);
+    expect(b.fail("k")).toBe(false);
+    expect(a.blockedFor("k")).toBe(0);
+    expect(b.fail("k")).toBe(true); // the third failure overall, whichever instance
+    expect(a.blockedFor("k")).toBe(60);
+    a.clear("k");
+    expect(b.blockedFor("k")).toBe(0);
+    expect(b.fail("k")).toBe(false);
+    expect(a.fail("k")).toBe(false);
+    expect(a.fail("k")).toBe(true);
+  });
+
   it("non-escalating limiter counts and blocks like the escalating one", async () => {
     const Database = (await import("better-sqlite3")).default;
     const { drizzle } = await import("drizzle-orm/better-sqlite3");

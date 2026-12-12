@@ -3,7 +3,7 @@ import { drizzle } from "drizzle-orm/better-sqlite3";
 import { eq } from "drizzle-orm";
 import secureSession from "@fastify/secure-session";
 import Fastify from "fastify";
-import { randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { hash as argonHash } from "@node-rs/argon2";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -45,7 +45,7 @@ import {
   verifyPasskeyAuthentication,
   verifyPasskeyRegistration,
 } from "./crypto/webauthn.js";
-import { buildAuthorizationRequest, buildLogoutUrl, handleOidcCallback } from "./auth/oidc.js";
+import { buildAuthorizationRequest, buildLogoutUrl, createOidcClient, handleOidcCallback } from "./auth/oidc.js";
 import { createRequireAuth } from "./requireAuth.js";
 import { createRequireCaller } from "./requireCaller.js";
 import { createRequireApiTokenCaller } from "./apiTokens.js";
@@ -1351,6 +1351,8 @@ describe("invites and OIDC hardening", () => {
     expect((await b("GET", "/whoami")).json().userId).toBe(invited.id);
     expect((await browser(app)("GET", `/auth/invites/${invited.token}`)).statusCode).toBe(404);
     expect((await browser(app)("POST", "/auth/login", { email: "jana@example.com", password: "janas-password" })).json()).toEqual({ status: "logged_in" });
+    // Accepting sets a password like any rotation: remembered devices are forgotten.
+    expect(db.select({ epoch: schema.user.devicesEpoch }).from(schema.user).where(eq(schema.user.id, invited.id)).get()?.epoch).toBeGreaterThan(0);
     expect((await accounts.list()).find((a) => a.id === invited.id)).toMatchObject({ login: true, invite: { state: "accepted" } });
     expect(await accounts.reinvite(invited.id)).toEqual({ error: "accepted" });
   });
@@ -1890,6 +1892,20 @@ describe("mode: single - one-tap passkey login of a remembered browser", () => {
     expect((await b("POST", "/auth/passkey", { response: { id: "cred-jana" }, prfOutput: PRF_OUT })).json()).toEqual({ status: "logged_in", unlocked: true });
     expect((await b("GET", "/whoami")).statusCode).toBe(200);
     expect((await b("GET", "/secret")).statusCode).toBe(200);
+  });
+
+  it("a password change forgets remembered browsers (device epoch)", async () => {
+    const { app, db } = buildTestApp("single", { passkeyLogin: { webauthn } });
+    await app.ready();
+    const first = await remembered(app, "jana@example.com", "cred-jana");
+    const b = returning(app, first);
+    expect((await b("GET", "/auth/remembered")).json()).toEqual({ remembered: true, name: "jana", passkey: true });
+
+    expect((await first("POST", "/auth/password", { currentPassword: "correct-password", newPassword: "a-new-password-1" })).statusCode).toBe(200);
+    // The pre-rotation device cookie no longer names a remembered account here.
+    expect((await b("GET", "/auth/remembered")).json()).toEqual({ remembered: false });
+    expect((await b("POST", "/auth/passkey/options")).statusCode).toBe(404);
+    expect(db.select({ epoch: schema.user.devicesEpoch }).from(schema.user).where(eq(schema.user.email, "jana@example.com")).get()?.epoch).toBeGreaterThan(0);
   });
 
   it("logs in but leaves the vault locked without a matching PRF output", async () => {
@@ -2512,6 +2528,54 @@ describe("oidc: several providers, RP logout, back-channel refusal", () => {
     expect(res.json()).toEqual({ error: "invalid_logout_token" });
     expect((await app.inject({ method: "POST", url: "/auth/oidc/backchannel-logout", payload: {} })).statusCode).toBe(400);
   });
+
+  it("back-channel logout with a sid ends exactly the logins recorded under that issuer + sid", async () => {
+    const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const jwk = { ...(publicKey.export({ format: "jwk" }) as object), kid: "k1", alg: "RS256", use: "sig" };
+    vi.mocked(createOidcClient).mockResolvedValueOnce({ serverMetadata: () => ({ jwks_uri: "https://corp.example.com/jwks" }) } as never);
+    vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => ({ keys: [jwk] }) }));
+    try {
+      const { app } = buildTestApp("oidc", { oidc: [corp, google] });
+      await app.ready();
+      const login = async (provider: string, subject: string, email: string) => {
+        vi.mocked(handleOidcCallback).mockResolvedValueOnce({
+          issuer: provider === "corp" ? "https://corp.example.com" : "https://google.example.com",
+          subject,
+          email,
+          emailVerified: true,
+          isAuthorized: true,
+          raw: { sid: "shared-sid" },
+        } as never);
+        const b = jar(app);
+        await b("GET", `/auth/oidc/login?provider=${provider}`);
+        await b("GET", "/auth/oidc/callback?code=x&state=test-state");
+        return b;
+      };
+      const corpBrowser = await login("corp", "corp-sub-1", "anna@corp.example");
+      const googleBrowser = await login("google", "google-sub-1", "bob@google.example");
+      expect((await corpBrowser("GET", "/whoami")).statusCode).toBe(200);
+      expect((await googleBrowser("GET", "/whoami")).statusCode).toBe(200);
+
+      // A sid-only logout token from corp (no sub): ends corp's login, not google's,
+      // even though both recorded the same sid string.
+      const now = Math.floor(Date.now() / 1000);
+      const enc = (v: object) => Buffer.from(JSON.stringify(v)).toString("base64url");
+      const head = `${enc({ alg: "RS256", typ: "JWT", kid: "k1" })}.${enc({
+        iss: "https://corp.example.com",
+        aud: "corp-client",
+        iat: now - 60,
+        exp: now + 600,
+        sid: "shared-sid",
+        events: { "http://schemas.openid.net/event/logout": {} },
+      })}`;
+      const token = `${head}.${sign("RSA-SHA256", Buffer.from(head), privateKey).toString("base64url")}`;
+      expect((await app.inject({ method: "POST", url: "/auth/oidc/backchannel-logout", payload: { logout_token: token } })).statusCode).toBe(200);
+      expect((await corpBrowser("GET", "/whoami")).statusCode).toBe(401);
+      expect((await googleBrowser("GET", "/whoami")).statusCode).toBe(200);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("security notifications: new device and vault changes", () => {
@@ -2677,6 +2741,9 @@ describe("vault rehash-on-unlock and step-up freshness", () => {
     expect((await call("POST", "/vault/unlock", { password: "a correct passphrase" })).statusCode).toBe(200);
     const [row] = await db.select().from(schema.vaultUnlockMethod).where(eq(schema.vaultUnlockMethod.userId, 1));
     expect(JSON.parse(row!.kdfParams!)).toMatchObject({ memoryCost: 65536, timeCost: 3 });
+    // The re-wrapped slot still unwraps with the same passphrase (functional equivalence).
+    await call("POST", "/vault/lock");
+    expect((await call("POST", "/vault/unlock", { password: "a correct passphrase" })).statusCode).toBe(200);
 
     // Fresh unlock: credential changes pass the step-up check.
     expect((await call("POST", "/vault/methods/recovery", { recoveryKey: "Ab3x-K9fZ-Qp7w-Tz1m-Lk5j-Nc8h-Rv2d-Xg4y" })).statusCode).toBe(200);
@@ -2688,5 +2755,69 @@ describe("vault rehash-on-unlock and step-up freshness", () => {
     const fenced = await call("PUT", "/vault/methods/password", { newPassword: "another fine passphrase" });
     expect(fenced.statusCode).toBe(403);
     expect(fenced.json()).toMatchObject({ code: "step_up_required" });
+  });
+
+  it("step-up: a recent MFA login satisfies it, an old one does not, and stepUpMinutes 0 disables it", async () => {
+    const jar = new Map<string, string>();
+    const makeCall = (app: ReturnType<typeof buildTestApp>["app"]) => async (method: "POST" | "PUT", url: string, payload?: unknown) => {
+      const res = await app.inject({ method, url, cookies: Object.fromEntries(jar), ...(payload === undefined ? {} : { payload: payload as object }) });
+      for (const c of res.cookies) c.value ? jar.set(c.name, c.value) : jar.delete(c.name);
+      return res;
+    };
+
+    const { app, db, sessionCache } = buildTestApp("single");
+    await app.ready();
+    const call = makeCall(app);
+    await call("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
+    await call("POST", "/vault/unlock", { password: "a correct passphrase" });
+    // Stamp the second-factor fact a real MFA/passkey login would leave (forge via the app's own encoder).
+    const decoded = app.decodeSecureSession(jar.get("session")!)!;
+    (decoded as unknown as { set(key: string, value: string): void }).set("authMfa", "1");
+    jar.set("session", app.encodeSecureSession(decoded));
+    const staleUnlock = () => {
+      const live = sessionCache.unlockedSessions().find((s) => s.userId === 1)!;
+      sessionCacheInternals(sessionCache).getSession(live.sessionId)!.unlockedAt = Date.now() - 60 * 60_000;
+    };
+    // Stale unlock, but the login completed MFA moments ago: allowed.
+    staleUnlock();
+    expect((await call("PUT", "/vault/methods/password", { newPassword: "another fine passphrase" })).statusCode).toBe(200);
+    // Age that login past the step-up window: the same MFA fact no longer suffices.
+    await db
+      .update(schema.userSession)
+      .set({ authAt: new Date(Date.now() - 2 * 60 * 60_000) })
+      .where(eq(schema.userSession.userId, 1))
+      .run();
+    staleUnlock();
+    const fenced = await call("PUT", "/vault/methods/password", { newPassword: "yet another fine passphrase" });
+    expect(fenced.statusCode).toBe(403);
+    expect(fenced.json()).toMatchObject({ code: "step_up_required" });
+
+    // stepUpMinutes: 0 is the deliberate escape hatch (single-user deployments).
+    jar.clear();
+    const lax = buildTestApp("single", {}, { stepUpMinutes: 0 });
+    await lax.app.ready();
+    const laxCall = makeCall(lax.app);
+    await laxCall("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
+    await laxCall("POST", "/vault/unlock", { password: "a correct passphrase" });
+    const live = lax.sessionCache.unlockedSessions().find((s) => s.userId === 1)!;
+    sessionCacheInternals(lax.sessionCache).getSession(live.sessionId)!.unlockedAt = Date.now() - 60 * 60_000;
+    expect((await laxCall("PUT", "/vault/methods/password", { newPassword: "another fine passphrase" })).statusCode).toBe(200);
+  });
+
+  it("unlock rotation invalidates the copied pre-unlock cookie everywhere", async () => {
+    const { app } = buildTestApp("single");
+    await app.ready();
+    const loginRes = await app.inject({ method: "POST", url: "/auth/login", payload: { email: "me@example.com", password: "correct-password" } });
+    const before = loginRes.cookies.find((c: { name: string }) => c.name === "session")!.value;
+    const unlockRes = await app.inject({ method: "POST", url: "/vault/unlock", cookies: { session: before }, payload: { password: "a correct passphrase" } });
+    expect(unlockRes.statusCode).toBe(200);
+    const after = unlockRes.cookies.find((c: { name: string }) => c.name === "session")!.value;
+    expect(after).not.toBe(before);
+    // The copied cookie is dead at the login gate and the vault gate alike…
+    expect((await app.inject({ method: "GET", url: "/whoami", cookies: { session: before } })).statusCode).toBe(401);
+    expect((await app.inject({ method: "GET", url: "/vault/status", cookies: { session: before } })).statusCode).toBe(401);
+    // …while the rotated one carries the unlocked vault.
+    expect((await app.inject({ method: "GET", url: "/whoami", cookies: { session: after } })).statusCode).toBe(200);
+    expect((await app.inject({ method: "GET", url: "/vault/status", cookies: { session: after } })).json()).toMatchObject({ unlocked: true });
   });
 });

@@ -126,6 +126,60 @@ describe("migrateVaultService", () => {
     }
   });
 
+  it("upgrades a populated legacy database without losing rows", () => {
+    // The pre-sessions/pre-epoch schema (as adopted above), now with real rows in
+    // every table: migration must preserve them and backfill new columns' defaults.
+    const { sqlite, db } = openMemoryDb();
+    sqlite.exec(`
+      CREATE TABLE \`user\` (
+        \`id\` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+        \`display_name\` text NOT NULL,
+        \`email\` text NOT NULL,
+        \`created_at\` integer NOT NULL
+      );
+      CREATE UNIQUE INDEX \`user_email_unique\` ON \`user\` (\`email\`);
+      CREATE TABLE \`user_identity\` (
+        \`id\` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+        \`user_id\` integer NOT NULL,
+        \`provider\` text NOT NULL,
+        \`issuer\` text,
+        \`subject\` text,
+        \`password_hash\` text,
+        FOREIGN KEY (\`user_id\`) REFERENCES \`user\`(\`id\`) ON UPDATE no action ON DELETE no action
+      );
+      CREATE TABLE \`vault_unlock_method\` (
+        \`id\` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+        \`user_id\` integer NOT NULL,
+        \`method\` text NOT NULL,
+        \`label\` blob,
+        \`wrapped_dek\` blob NOT NULL,
+        \`kdf_salt\` blob,
+        \`kdf_params\` text,
+        \`credential_id\` text,
+        \`prf_salt\` blob,
+        \`created_at\` integer NOT NULL,
+        \`last_used_at\` integer,
+        FOREIGN KEY (\`user_id\`) REFERENCES \`user\`(\`id\`) ON UPDATE no action ON DELETE no action
+      );
+      ALTER TABLE \`vault_unlock_method\` ADD \`public_key\` blob;
+      ALTER TABLE \`vault_unlock_method\` ADD \`counter\` integer;
+      INSERT INTO user (display_name, email, created_at) VALUES ('Existing', 'existing@example.com', 1);
+      INSERT INTO user_identity (user_id, provider, password_hash) VALUES (1, 'local', 'hash-1');
+      INSERT INTO vault_unlock_method (user_id, method, wrapped_dek, credential_id, public_key, created_at)
+        VALUES (1, 'passkey', X'DEADBEEF', 'cred-1', X'01', 2);
+    `);
+
+    migrateVaultService(db);
+
+    expect(sqlite.prepare("SELECT email, devices_epoch FROM user").get()).toEqual({ email: "existing@example.com", devices_epoch: 0 });
+    expect(sqlite.prepare("SELECT provider, password_hash FROM user_identity").get()).toEqual({ provider: "local", password_hash: "hash-1" });
+    const method = sqlite.prepare("SELECT credential_id, hex(wrapped_dek) AS dek FROM vault_unlock_method").get() as { credential_id: string; dek: string };
+    expect(method).toEqual({ credential_id: "cred-1", dek: "DEADBEEF" });
+    // The session registry the newer migrations add (sid included) is there and empty.
+    expect(sqlite.prepare("SELECT count(*) AS n FROM user_session").get()).toEqual({ n: 0 });
+    expect(columnsOf(sqlite, "user_session").map((c) => c.name)).toContain("sid");
+  });
+
   it("keeps its own history separate from the consuming app's migrations", () => {
     // A consumer's migrations folder, shaped like drizzle-kit's output,
     // with a table referencing user.id.

@@ -352,6 +352,33 @@ describe("portal password mode (client-realm accounts)", () => {
     expect((await app.inject({ method: "GET", url: "/p/portal/me?subject=client:4", headers: { "x-client-session": "good" } })).statusCode).toBe(200);
   });
 
+  it("a password caller can submit a form for their own subject (membership default)", async () => {
+    const { app } = await setup({
+      passwordAuth: {
+        caller: async (request) => (request.headers["x-client-session"] === "good" ? { userId: 42, sessionId: "client-session-1" } : undefined),
+        subjectsOf: async () => [{ ref: "client:4", orgId: 1 }],
+        loginPath: "/client-login",
+      },
+    });
+    const submit = await app.inject({
+      method: "POST",
+      url: "/p/portal/forms/submit",
+      headers: { "x-client-session": "good" },
+      payload: { source: "intake", id: "r1", answers: { dog: "Rex" }, subject: "client:4" },
+    });
+    expect(submit.statusCode).toBe(200);
+    expect(received).toMatchObject([{ subject: "client:4", id: "r1" }]);
+    // A form id belonging to another subject never reaches the source as theirs.
+    const foreign = await app.inject({
+      method: "POST",
+      url: "/p/portal/forms/submit",
+      headers: { "x-client-session": "good" },
+      payload: { source: "intake", id: "r1", answers: { dog: "Rex" }, subject: "client:5" },
+    });
+    expect(foreign.statusCode).toBe(404);
+    expect(received).toHaveLength(1);
+  });
+
   it("an explicit subject hint resolves the password caller even with a link session for another subject", async () => {
     const { app, portal, as, sent, redeem, tokenOf, cookieOf } = await setup({
       passwordAuth: {
