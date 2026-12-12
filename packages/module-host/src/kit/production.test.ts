@@ -80,3 +80,37 @@ describe("productionProblems", () => {
     expect(() => mustPassProductionProblems({ ...single, SESSION_SECRET: "short" })).toThrow(/SESSION_SECRET must be 32 bytes/);
   });
 });
+
+describe("assertProductionConfig (constructed config)", () => {
+  const good = {
+    authMode: "single",
+    signup: "closed",
+    mfaConfigured: true,
+    authorizePresent: true,
+    webOrigins: ["https://app.example.cz"],
+    liveOrigins: ["https://app.example.cz"],
+    sessionCookieSecure: true,
+  };
+
+  it("passes a complete single-mode wiring, and the throw variant names problems", async () => {
+    const { assertProductionConfig, productionConfigProblems } = await import("./index.js");
+    expect(productionConfigProblems(good)).toEqual([]);
+    expect(() => assertProductionConfig(good)).not.toThrow();
+    expect(() => assertProductionConfig({ ...good, authMode: "none" })).toThrow(/no login at all/);
+    expect(() => assertProductionConfig({ ...good, signup: "open" })).toThrow(/signup must be 'closed'/);
+    expect(() => assertProductionConfig({ ...good, signup: "open", allowOpenSignup: true })).not.toThrow();
+  });
+
+  it("catches the cross-factory holes env checks cannot see", async () => {
+    const { productionConfigProblems } = await import("./index.js");
+    expect(productionConfigProblems({ ...good, mfaConfigured: false })).toEqual(["single mode without an mfa config: password-only login"]);
+    expect(productionConfigProblems({ ...good, authorizePresent: false })).toEqual(["no authorize wired: every operation allowed for any logged-in caller"]);
+    expect(productionConfigProblems({ ...good, authMode: "oidc", mfaConfigured: undefined, oidcRequireMfa: true, linkByEmail: false })).toEqual([]);
+    expect(productionConfigProblems({ ...good, authMode: "oidc", oidcRequireMfa: true })).toContain(
+      "linkByEmail is unset (defaults to linking by verified email) - set it explicitly",
+    );
+    expect(productionConfigProblems({ ...good, webOrigins: ["http://app.example.cz"] })).toEqual(["web origin must be https: http://app.example.cz"]);
+    expect(productionConfigProblems({ ...good, liveOrigins: undefined })).toEqual(["live sockets need origins (or live: false)"]);
+    expect(productionConfigProblems({ ...good, liveOrigins: false })).toEqual([]);
+  });
+});

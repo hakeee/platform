@@ -214,6 +214,52 @@ export function productionProblems(env: Env, options: ProductionOptions = {}): s
  * mustPassProductionProblems(process.env);
  * ```
  */
+/** The constructed config an app actually wired — what `productionProblems` (env names) cannot see. */
+export interface ProductionConfigActual {
+  authMode: string;
+  signup?: string;
+  allowOpenSignup?: boolean;
+  /** Single mode: an `mfa` config was passed to createAuthRoutes. */
+  mfaConfigured?: boolean;
+  oidcRequireMfa?: boolean;
+  /** As passed to createAuthRoutes: `false`, a predicate, or undefined (the linking default). */
+  linkByEmail?: unknown;
+  authorizePresent: boolean;
+  allowMissingAuthorize?: boolean;
+  webOrigins?: readonly string[];
+  /** `false` when live sockets are disabled; otherwise the origins passed to the host. */
+  liveOrigins?: readonly string[] | false;
+  sessionCookieSecure?: boolean;
+}
+
+/**
+ * Cross-checks the *constructed* production config (the factories' own throws in
+ * vault-service/module-host cover mode/signup/authorize/live; this adds the
+ * cross-factory pieces no single factory can see). Returns the problem list.
+ */
+export function productionConfigProblems(actual: ProductionConfigActual): string[] {
+  const problems: string[] = [];
+  if (actual.authMode === "none") problems.push("auth mode 'none' has no login at all");
+  if (actual.signup !== "closed" && actual.allowOpenSignup !== true) problems.push("signup must be 'closed' (or allowOpenSignup acknowledged)");
+  if (actual.authMode === "single" && !actual.mfaConfigured) problems.push("single mode without an mfa config: password-only login");
+  if (actual.authMode === "oidc" && !actual.oidcRequireMfa) problems.push("oidcRequireMfa must be truthy");
+  if (actual.authMode === "oidc" && actual.linkByEmail === undefined)
+    problems.push("linkByEmail is unset (defaults to linking by verified email) - set it explicitly");
+  if (!actual.authorizePresent && actual.allowMissingAuthorize !== true) problems.push("no authorize wired: every operation allowed for any logged-in caller");
+  if (actual.authMode !== "none" && (!actual.webOrigins || actual.webOrigins.length === 0))
+    problems.push("webOrigins must be set on the auth/vault routes (CSRF guard)");
+  for (const origin of actual.webOrigins ?? []) if (!origin.startsWith("https://")) problems.push(`web origin must be https: ${origin}`);
+  if (actual.liveOrigins !== false && !(actual.liveOrigins && actual.liveOrigins.length > 0)) problems.push("live sockets need origins (or live: false)");
+  if (actual.sessionCookieSecure === false) problems.push("session cookie must be Secure in production");
+  return problems;
+}
+
+/** Throws with every constructed-config problem listed. Call at boot with what you actually wired. */
+export function assertProductionConfig(actual: ProductionConfigActual): void {
+  const problems = productionConfigProblems(actual);
+  if (problems.length > 0) throw new Error(`refusing to start in production:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
+}
+
 export function mustPassProductionProblems(env: Env, options: ProductionOptions = {}): void {
   const problems = productionProblems(env, options);
   if (problems.length > 0) throw new Error(`refusing to start in production:\n${problems.map((p) => `  - ${p}`).join("\n")}`);

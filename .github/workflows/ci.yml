@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # the release, on tags only
+      id-token: write # build provenance attestation, on tags only
+      attestations: write
     steps:
       # Actions pinned by commit SHA (mutable tags can move); bump deliberately.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -60,3 +62,14 @@ jobs:
           (cd "$RUNNER_TEMP/out" && sha256sum --tag *.tgz > SHA256SUMS)
           # A release is never replaced: apps' lockfiles hold each tarball's integrity hash.
           gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/out/*.tgz "$RUNNER_TEMP"/out/SHA256SUMS --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+      - name: Attest build provenance
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: ${{ runner.temp }}/out/*.tgz
+      - name: SBOM (best-effort)
+        if: startsWith(github.ref, 'refs/tags/')
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: pnpm dlx @cyclonedx/cyclonedx-npm@7.0.1 --output-reproducible --output-file "$RUNNER_TEMP/out/sbom.cdx.json" && gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/out/sbom.cdx.json"
