@@ -6,6 +6,7 @@ import {
   useLogin,
   useOidcLoginUrl,
   usePasskeyLogin,
+  useChangeLoginPassword,
   useRememberedAccount,
   useRequestEmailLogin,
   useRequestPasswordReset,
@@ -191,6 +192,72 @@ function ForgotPassword({ initialEmail, onBack }: { initialEmail: string; onBack
         )}
         <Button type="button" variant="link" className="px-0" onClick={onBack}>
           Back to log in
+        </Button>
+      </form>
+    </main>
+  );
+}
+
+/** Forced password change: logged in on an admin-set temporary password (see vault-service AUTH.md). */
+export function ChangePasswordScreen({ onChanged }: { onChanged: () => void }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [repeat, setRepeat] = useState("");
+  const change = useChangeLoginPassword();
+  const error =
+    change.error instanceof ApiError && change.error.status === 401
+      ? "That's not your current password."
+      : change.error instanceof ApiError && change.error.status === 400
+        ? `${change.error.message[0]?.toUpperCase() ?? ""}${change.error.message.slice(1)}.`
+        : change.error instanceof ApiError && change.error.status === 429
+          ? "Too many tries. Wait a few minutes and try again."
+          : change.isError
+            ? "Couldn't change it - try again."
+            : null;
+  return (
+    <main className="flex min-h-dvh flex-col items-center justify-center p-6">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (current && next.length >= 8 && next === repeat) change.mutate({ currentPassword: current, newPassword: next }, { onSuccess: onChanged });
+        }}
+        className="flex w-full max-w-sm flex-col gap-3"
+      >
+        <h1 className="text-2xl font-semibold">Choose a new password</h1>
+        <p className="text-sm text-muted-foreground">You logged in with a temporary password set by an admin. Pick your own before doing anything else.</p>
+        <Input
+          type="password"
+          autoFocus
+          value={current}
+          onChange={(e) => setCurrent(e.target.value)}
+          placeholder="Temporary password"
+          aria-label="Temporary password"
+          autoComplete="current-password"
+        />
+        <Input
+          type="password"
+          value={next}
+          onChange={(e) => setNext(e.target.value)}
+          placeholder="New password (at least 8 characters)"
+          aria-label="New password"
+          autoComplete="new-password"
+        />
+        <Input
+          type="password"
+          value={repeat}
+          onChange={(e) => setRepeat(e.target.value)}
+          placeholder="Repeat it"
+          aria-label="Repeat new password"
+          autoComplete="new-password"
+        />
+        {repeat !== "" && next !== repeat && <p className="text-sm text-destructive">The passwords don't match.</p>}
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        <Button type="submit" disabled={change.isPending || !current || next.length < 8 || next !== repeat}>
+          {change.isPending ? "Changing…" : "Change password"}
         </Button>
       </form>
     </main>

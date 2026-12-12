@@ -1794,6 +1794,8 @@ describe("hardening from the 2026-11 audit", () => {
     const created = await accounts.create({ email: "member@example.com", password: "temporary1", displayName: "M" });
     const member = browser(app);
     await member("POST", "/auth/login", { email: "member@example.com", password: "temporary1" });
+    // Admin-set temporary password: replace it before anything else works.
+    expect((await member("POST", "/auth/password", { currentPassword: "temporary1", newPassword: "member-password" })).statusCode).toBe(200);
     expect((await member("GET", "/whoami")).statusCode).toBe(200);
     const { token } = createInviteStore(db).issue("id" in created ? created.id : 0);
     await new Promise((r) => setTimeout(r, 5));
@@ -2547,5 +2549,57 @@ describe("security notifications: new device and vault changes", () => {
       { userId: 1, kind: "passphrase-changed" },
       { userId: 1, kind: "unlock-method-removed", method: "recovery" },
     ]);
+  });
+});
+
+describe("must-change-password (admin-set temporary passwords)", () => {
+  it("forces a change at first login: everything else is 403 until the password is replaced", async () => {
+    const { app, db } = buildTestApp("single", { signup: "closed" });
+    await app.ready();
+    const accounts = createAccountStore(db);
+    const created = await accounts.create({ email: "temp@example.com", password: "temporary1", displayName: "Temp" });
+    if (!("id" in created)) throw new Error("not created");
+
+    const jar = new Map<string, string>();
+    const call = async (method: "GET" | "POST", url: string, payload?: unknown) => {
+      const res = await app.inject({ method, url, cookies: Object.fromEntries(jar), ...(payload === undefined ? {} : { payload: payload as object }) });
+      for (const c of res.cookies) c.value ? jar.set(c.name, c.value) : jar.delete(c.name);
+      return res;
+    };
+
+    expect((await call("POST", "/auth/login", { email: "temp@example.com", password: "temporary1" })).statusCode).toBe(200);
+    expect((await call("GET", "/auth/status")).json()).toMatchObject({ authenticated: true, mustChangePassword: true });
+    const blocked = await call("GET", "/whoami");
+    expect(blocked.statusCode).toBe(403);
+    expect(blocked.json()).toMatchObject({ code: "password_change_required" });
+
+    expect((await call("POST", "/auth/password", { currentPassword: "temporary1", newPassword: "my-own-password" })).statusCode).toBe(200);
+    expect((await call("GET", "/auth/status")).json()).not.toHaveProperty("mustChangePassword");
+    expect((await call("GET", "/whoami")).statusCode).toBe(200);
+
+    // And it sticks in the DB: a fresh login is not flagged again.
+    const fresh = new Map<string, string>();
+    const loginRes = await app.inject({
+      method: "POST",
+      url: "/auth/login",
+      payload: { email: "temp@example.com", password: "my-own-password" },
+    });
+    for (const c of loginRes.cookies) if (c.value) fresh.set(c.name, c.value);
+    const status = await app.inject({ method: "GET", url: "/auth/status", cookies: Object.fromEntries(fresh) });
+    expect(status.json()).not.toHaveProperty("mustChangePassword");
+  });
+
+  it("an invite-accepted password is the person's own: no forced change", async () => {
+    const { app, db } = buildTestApp("single", { signup: "closed" });
+    await app.ready();
+    const invited = await createAccountStore(db).invite({ email: "jana@example.com", displayName: "Jana" });
+    if (!("token" in invited)) throw new Error("no invite");
+    const res = await app.inject({ method: "POST", url: `/auth/invites/${invited.token}/accept`, payload: { password: "janas-password" } });
+    expect(res.json()).toEqual({ status: "logged_in" });
+    expect(
+      (
+        await app.inject({ method: "GET", url: "/auth/status", cookies: Object.fromEntries(res.cookies.filter((c) => c.value).map((c) => [c.name, c.value])) })
+      ).json(),
+    ).not.toHaveProperty("mustChangePassword");
   });
 });

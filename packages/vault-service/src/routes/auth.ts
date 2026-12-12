@@ -435,6 +435,14 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     if (sessionId) sessions.create({ sessionId, userId, ip: request.ip, userAgent });
     // A returning account on a never-seen device: worth telling them about right away.
     if (!created && history.returning && !history.known) notify({ userId, kind: "new-device", ip: request.ip, userAgent });
+    // Admin-set temporary passwords (accounts.create/resetPassword) must be replaced
+    // before anything else: stamp it on the session; requireAuth blocks the rest.
+    const [identity] = await db
+      .select({ mustChangePassword: userIdentity.mustChangePassword })
+      .from(userIdentity)
+      .where(and(eq(userIdentity.userId, userId), eq(userIdentity.provider, "local")));
+    if (identity?.mustChangePassword) session.set("mustChangePassword", "1");
+    else unsetSessionKeys(session, ["mustChangePassword"]);
     if (provider === "local") devices.issue(request, reply, userId);
     audit(request, "login", "ok", { userId, detail: how });
     await onLogin?.({ userId, created, provider, ...(claims ? { claims } : {}) });
@@ -586,6 +594,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         mode,
         authenticated: status === "ok",
         ...(step ? { mfa: step } : {}),
+        ...(status === "ok" && session.get("mustChangePassword") === "1" ? { mustChangePassword: true } : {}),
         ...(who ? { email: who.email, emailVerified: who.emailVerifiedAt !== null } : {}),
       };
     });
@@ -920,8 +929,9 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       }
       await db
         .update(userIdentity)
-        .set({ passwordHash: await hashPassword(newPassword) })
+        .set({ passwordHash: await hashPassword(newPassword), mustChangePassword: false })
         .where(eq(userIdentity.id, identity.id));
+      unsetSessionKeys(session, ["mustChangePassword"]);
       // Whoever else is logged in with the old password is out; this session carries on. Tokens minted
       // under the old password die with it — a token is a login, and this login just rotated.
       endOtherSessions(db, session, userId);
@@ -998,7 +1008,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       if (!emailTokens.consume(found.id)) return reply.code(404).send({ error: "this link has expired or was already used - ask for a new one" });
       await db
         .update(userIdentity)
-        .set({ passwordHash: await hashPassword(password) })
+        .set({ passwordHash: await hashPassword(password), mustChangePassword: false })
         .where(eq(userIdentity.id, identity.id));
       // Whoever was logged in with the old password is out, vaults locking too.
       db.update(user).set({ sessionsValidAfter: new Date() }).where(eq(user.id, found.userId)).run();
@@ -1266,7 +1276,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       const passwordHash = await hashPassword(password);
       const updated = db
         .update(userIdentity)
-        .set({ passwordHash })
+        .set({ passwordHash, mustChangePassword: false })
         .where(and(eq(userIdentity.userId, invite.userId), eq(userIdentity.provider, "local")))
         .returning({ id: userIdentity.id })
         .all();

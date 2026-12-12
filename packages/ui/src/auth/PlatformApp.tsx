@@ -10,7 +10,7 @@ import { EmailChangeScreen, EmailLoginScreen, ResetPasswordScreen, VerifyEmailSc
 import { emailChangeTokenFrom, emailLoginTokenFrom, emailVerificationTokenFrom, passwordResetTokenFrom } from "./emailLink.js";
 import { InviteScreen } from "./Invite.js";
 import { inviteTokenFrom } from "./inviteLink.js";
-import { LoginScreen } from "./Login.js";
+import { ChangePasswordScreen, LoginScreen } from "./Login.js";
 import { MfaSetupScreen, MfaVerifyScreen } from "./TwoStep.js";
 import { UnlockProvider, useUnlock, type VaultInfo } from "./Unlock.js";
 
@@ -63,6 +63,7 @@ export function PlatformApp({
   askForPassphrase = true,
 }: PlatformAppProps) {
   const gate = useVaultGate();
+  const queryClient = useQueryClient();
   // An invite link (`/invite/<token>`) shows its own screen until it's accepted or left.
   const [inviteToken, setInviteToken] = useState(() => inviteTokenFrom(window.location.pathname));
   const leaveInvite = () => {
@@ -106,6 +107,8 @@ export function PlatformApp({
       if (gate.mfa === "verify") return <MfaVerifyScreen />;
       if (gate.mfa === "setup") return <MfaSetupScreen />;
       return <LoginScreen mode={gate.mode} oidcProvider={oidcProvider} />;
+    case "password-change-required":
+      return <ChangePasswordScreen onChanged={() => void queryClient.invalidateQueries({ queryKey: ["vaultService"] })} />;
     case "vault-locked":
     case "unlocked": {
       const vault: VaultInfo =

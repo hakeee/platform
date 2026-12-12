@@ -63,6 +63,8 @@ export const userIdentity = sqliteTable(
     issuer: text("issuer"),
     subject: text("subject"),
     passwordHash: text("password_hash"),
+    /** Admin-set temporary passwords must be replaced at first login (accounts.create / resetPassword). */
+    mustChangePassword: integer("must_change_password", { mode: "boolean" }).notNull().default(false),
   },
   (t) => [
     index("user_identity_user_provider_idx").on(t.userId, t.provider),

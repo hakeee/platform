@@ -192,7 +192,7 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
       const passwordHash = await hashPassword(password);
       const updated = db
         .update(userIdentity)
-        .set({ passwordHash })
+        .set({ passwordHash, mustChangePassword: true })
         .where(and(eq(userIdentity.userId, userId), eq(userIdentity.provider, "local")))
         .returning({ id: userIdentity.id })
         .all();
@@ -518,7 +518,7 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
       const passwordHash = await hashPassword(input.password);
       const [created] = await db.insert(user).values({ email, displayName: input.displayName, createdAt: new Date() }).returning();
       if (!created) throw new Error("user insert returned no row");
-      await db.insert(userIdentity).values({ userId: created.id, provider: "local", passwordHash });
+      await db.insert(userIdentity).values({ userId: created.id, provider: "local", passwordHash, mustChangePassword: true });
       return { id: created.id };
     },
 

@@ -9,6 +9,8 @@ export interface AuthStatus {
   mode: AuthMode;
   authenticated: boolean;
   mfa?: MfaStage;
+  /** Logged in on an admin-set temporary password: must change it before anything else. */
+  mustChangePassword?: boolean;
   /** Once logged in: the account's email, and whether its ownership was proved. */
   email?: string;
   emailVerified?: boolean;

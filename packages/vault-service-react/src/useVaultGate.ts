@@ -7,6 +7,8 @@ export type VaultGateState =
   | { status: "offline" }
   /** `mfa`: the password is done; the second step is due (or a factor must be set up first). */
   | { status: "login-required"; mode: AuthMode; mfa?: MfaStage }
+  /** Logged in on an admin-set temporary password: change it before the vault or anything else. */
+  | { status: "password-change-required" }
   | { status: "vault-locked"; hasVault: boolean; hasPasskey: boolean; hasRecoveryKey: boolean }
   | { status: "unlocked" };
 
@@ -30,6 +32,8 @@ export function useVaultGate(): VaultGateState {
   if (authStatus.data.mode !== "none" && !authStatus.data.authenticated) {
     return { status: "login-required", mode: authStatus.data.mode, ...(authStatus.data.mfa ? { mfa: authStatus.data.mfa } : {}) };
   }
+
+  if (authStatus.data.mustChangePassword) return { status: "password-change-required" };
 
   if (vaultStatus.isPending) return { status: "pending" };
   if (vaultStatus.isError) return { status: "offline" };

@@ -46,6 +46,18 @@ export function createRequireAuth(mode: AuthMode, options: { db?: BetterSQLite3D
       reply.code(401).send({ error: "login required" });
       return;
     }
+    // A login on an admin-set temporary password must change it before anything
+    // else: only the change itself, logout and status pass. (The auth routes
+    // stamp `mustChangePassword` on the session at login; /auth/status surfaces
+    // it so the UI can force the change screen.)
+    if (session.get("mustChangePassword") === "1") {
+      const path = new URL(request.url, "http://localhost").pathname;
+      const allowed = path.endsWith("/auth/password") || path.endsWith("/auth/logout") || path.endsWith("/auth/status");
+      if (!allowed) {
+        reply.code(403).send({ error: "password change required", code: "password_change_required" });
+        return;
+      }
+    }
     // With the db, disabled accounts and sessions from before "log out
     // everywhere" end here, even though their cookie is still valid.
     if (options.db && mode !== "none" && sessionStatus(options.db, session) === "ended") {
