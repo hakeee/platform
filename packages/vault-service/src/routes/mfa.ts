@@ -139,11 +139,14 @@ export function createMfaRoutes(deps: MfaRoutesDeps) {
     if (!userId || (stage !== "verify" && stage !== "setup")) return undefined;
     if (Date.now() - Number(session.get("mfaAt") ?? 0) > PENDING_MS) return undefined;
     const row = db
-      .select({ disabledAt: user.disabledAt })
+      .select({ disabledAt: user.disabledAt, sessionsValidAfter: user.sessionsValidAfter })
       .from(user)
       .where(eq(user.id, Number(userId)))
       .get();
     if (!row || row.disabledAt) return undefined;
+    // A password change / "log out everywhere" since the password step began ends
+    // this half-login too: it was proved with the password that no longer counts.
+    if (row.sessionsValidAfter && Number(session.get("mfaAt") ?? 0) < row.sessionsValidAfter.getTime()) return undefined;
     return { userId: Number(userId), stage, created: session.get("mfaCreated") === "1" };
   }
 

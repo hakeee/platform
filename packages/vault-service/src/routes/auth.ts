@@ -359,37 +359,39 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     await verifyPasswordHash(await dummyHash, password);
   };
 
-  // Discovery hits the issuer over the network - cached per provider for the
-  // process lifetime, same idea as the DEK cache avoiding redoing expensive setup
-  // per request.
-  const oidcClients = new Map<string, ReturnType<typeof createOidcClient>>();
-  function getOidcClient(provider: OidcConfig) {
-    const id = oidcProviderId(provider);
-    let promise = oidcClients.get(id);
-    if (!promise) {
-      promise = createOidcClient(provider);
-      oidcClients.set(id, promise);
-    }
+  // Discovery hits the issuer over the network - cached per provider with a TTL
+  // (10 minutes: IdP key rotation is picked up without a restart, and a transient
+  // outage's rejected promise is evicted immediately instead of poisoning logins
+  // until restart).
+  const OIDC_CACHE_MS = 10 * 60_000;
+  function ttlCached<T>(cache: Map<string, { promise: Promise<T>; expiresAt: number }>, key: string, make: () => Promise<T>): Promise<T> {
+    const hit = cache.get(key);
+    if (hit && hit.expiresAt > Date.now()) return hit.promise;
+    const promise = make();
+    const entry = { promise, expiresAt: Date.now() + OIDC_CACHE_MS };
+    cache.set(key, entry);
+    promise.catch(() => {
+      if (cache.get(key) === entry) cache.delete(key);
+    });
     return promise;
   }
-  /** JWKS documents by issuer, for back-channel logout verification (cached like discovery). */
-  const jwksByIssuer = new Map<string, Promise<unknown>>();
+  const oidcClients = new Map<string, { promise: ReturnType<typeof createOidcClient>; expiresAt: number }>();
+  function getOidcClient(provider: OidcConfig) {
+    return ttlCached(oidcClients, oidcProviderId(provider), () => createOidcClient(provider));
+  }
+  /** JWKS documents by issuer, for back-channel logout verification (TTL-cached like discovery). */
+  const jwksByIssuer = new Map<string, { promise: Promise<unknown>; expiresAt: number }>();
   function jwksFor(issuer: string): Promise<unknown> {
-    let promise = jwksByIssuer.get(issuer);
-    if (!promise) {
-      promise = (async () => {
-        const provider = oidcConfigs.find((c) => c.issuerUrl.replace(/\/+$/, "") === issuer.replace(/\/+$/, ""));
-        if (!provider) throw new Error("unknown issuer");
-        const client = await getOidcClient(provider);
-        const jwksUri = client.serverMetadata().jwks_uri;
-        if (!jwksUri) throw new Error("issuer has no jwks_uri");
-        const response = await fetch(jwksUri);
-        if (!response.ok) throw new Error("jwks fetch failed");
-        return response.json();
-      })();
-      jwksByIssuer.set(issuer, promise);
-    }
-    return promise;
+    return ttlCached(jwksByIssuer, issuer, async () => {
+      const provider = oidcConfigs.find((c) => c.issuerUrl.replace(/\/+$/, "") === issuer.replace(/\/+$/, ""));
+      if (!provider) throw new Error("unknown issuer");
+      const client = await getOidcClient(provider);
+      const jwksUri = client.serverMetadata().jwks_uri;
+      if (!jwksUri) throw new Error("issuer has no jwks_uri");
+      const response = await fetch(jwksUri, { signal: AbortSignal.timeout(10_000) });
+      if (!response.ok) throw new Error("jwks fetch failed");
+      return response.json();
+    });
   }
 
   /**
@@ -1166,6 +1168,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       session.set("oidcNonce", nonce);
       session.set("oidcCodeVerifier", codeVerifier);
       session.set("oidcProvider", oidcProviderId(provider));
+      session.set("oidcAt", String(Date.now()));
       return reply.redirect(url);
     }
 
@@ -1291,12 +1294,19 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       const expectedState = session.get("oidcState");
       const expectedNonce = session.get("oidcNonce");
       const codeVerifier = session.get("oidcCodeVerifier");
+      const startedAt = Number(session.get("oidcAt") ?? 0);
+      const providerId = session.get("oidcProvider");
+      // Consumed on entry, success or failure: a callback URL can't be replayed, and a
+      // failed exchange doesn't leave the state reusable. The success path re-stamps
+      // oidcProvider for RP logout below.
+      unsetSessionKeys(session, ["oidcState", "oidcNonce", "oidcCodeVerifier", "oidcAt"]);
 
-      if (!expectedState || !expectedNonce || !codeVerifier) {
+      if (!expectedState || !expectedNonce || !codeVerifier || Date.now() - startedAt > 10 * 60_000) {
         return refuseOidc(request, reply, 400, "failed", "no pending oidc login for this session");
       }
 
-      const provider = oidcProvider(session.get("oidcProvider")) ?? oidcConfigs[0]!;
+      const provider = providerId !== undefined ? oidcProvider(providerId) : undefined;
+      if (!provider) return refuseOidc(request, reply, 400, "failed", "unknown identity provider for this login");
       const oidcClient = await getOidcClient(provider);
       const currentUrl = new URL(request.url, new URL(provider.redirectUrl).origin);
 
