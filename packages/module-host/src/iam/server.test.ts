@@ -62,6 +62,7 @@ function setup(options: Partial<Parameters<typeof createIam>[0]> = {}) {
     },
     async enable(userId: number) {
       accountCalls.push(`enable ${userId}`);
+      return { ok: true } as const;
     },
     async revokeSessions(userId: number) {
       accountCalls.push(`revoke ${userId}`);

@@ -5,7 +5,7 @@ import { normalizeEmail, user, userIdentity, userInvite, userMfaFactor, vaultUnl
 import type { SessionCache } from "./sessionCache.js";
 import { createInviteStore, type InviteState } from "./invites.js";
 import { createEmailTokenStore, type EmailTokenKind } from "./emailTokens.js";
-import { userApiToken, userEmailToken, userSession } from "./schema.js";
+import { authAttemptBucket, revokedSession, userApiToken, userEmailToken, userSession } from "./schema.js";
 import { createSessionStore } from "./sessions.js";
 import { passwordPolicyProblem, type PasswordPolicy } from "./auth/passwordPolicy.js";
 import { createApiTokenStore } from "./apiTokens.js";
@@ -53,6 +53,10 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
     // Tokens are logins too: every forced sign-out (disable, password/MFA reset,
     // revoke everywhere) ends them, so re-enabling can't resurrect a minted token.
     apiTokens.revokeAll(userId);
+    // Open email links and invites die too — otherwise re-enabling the account
+    // revives a reset/sign-in link issued before the sign-out.
+    emailTokens.revokeAll(userId);
+    invites.revoke(userId);
     options.sessionCache?.dropUser(userId);
   };
 
@@ -70,6 +74,8 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
         /** A machine account: token login only, no password, no vault. */
         service: boolean;
         disabled: boolean;
+        /** Erasure is terminal (erased_at set): enable/reinvite refuse these. */
+        erased: boolean;
         mfa: boolean;
         login: boolean;
         /** The person proved they own `email` (verification link, or a verified OIDC claim). */
@@ -83,6 +89,7 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
           email: user.email,
           displayName: user.displayName,
           disabledAt: user.disabledAt,
+          erasedAt: user.erasedAt,
           emailVerifiedAt: user.emailVerifiedAt,
           isServiceAccount: user.isServiceAccount,
         })
@@ -103,10 +110,11 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
           .all()
           .map((r) => r.userId),
       );
-      return rows.map(({ disabledAt, emailVerifiedAt, isServiceAccount, ...rest }) => ({
+      return rows.map(({ disabledAt, erasedAt, emailVerifiedAt, isServiceAccount, ...rest }) => ({
         ...rest,
         service: isServiceAccount,
         disabled: disabledAt !== null,
+        erased: erasedAt !== null,
         emailVerified: emailVerifiedAt !== null,
         mfa: withMfa.has(rest.id),
         login: withLogin.has(rest.id),
@@ -129,8 +137,12 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
       endSessions(userId, { disabledAt: new Date() });
     },
 
-    async enable(userId: number): Promise<void> {
+    async enable(userId: number): Promise<{ ok: true } | { error: "not-found" | "erased" }> {
+      const [row] = await db.select({ erasedAt: user.erasedAt }).from(user).where(eq(user.id, userId));
+      if (!row) return { error: "not-found" };
+      if (row.erasedAt) return { error: "erased" };
       db.update(user).set({ disabledAt: null }).where(eq(user.id, userId)).run();
+      return { ok: true };
     },
 
     /** "Log out everywhere". */
@@ -186,7 +198,7 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
       userId: number,
       options: { displayName?: string } = {},
     ): Promise<{ ok: true; idp?: "removed" | "failed" } | { error: "not-found" | "not-disabled" }> {
-      const [row] = await db.select({ disabledAt: user.disabledAt }).from(user).where(eq(user.id, userId));
+      const [row] = await db.select({ disabledAt: user.disabledAt, email: user.email }).from(user).where(eq(user.id, userId));
       if (!row) return { error: "not-found" };
       if (!row.disabledAt) return { error: "not-disabled" };
       // The IdP holds their name and email too. Best effort: erasure here goes ahead either way, and says if it didn't work there.
@@ -203,10 +215,33 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
         tx.delete(userMfaFactor).where(eq(userMfaFactor.userId, userId)).run();
         tx.delete(userInvite).where(eq(userInvite.userId, userId)).run();
         tx.delete(userEmailToken).where(eq(userEmailToken.userId, userId)).run();
+        // Raw revoked-session ids of this person's logins go too (they'd otherwise
+        // outlive the rows they name, joining nothing but still identifying them).
+        const sessionIds = tx
+          .select({ sessionId: userSession.sessionId })
+          .from(userSession)
+          .where(eq(userSession.userId, userId))
+          .all()
+          .map((r) => r.sessionId);
         tx.delete(userSession).where(eq(userSession.userId, userId)).run();
+        for (const sessionId of sessionIds) tx.delete(revokedSession).where(eq(revokedSession.sessionId, sessionId)).run();
         tx.delete(userApiToken).where(eq(userApiToken.userId, userId)).run();
+        // Throttle buckets keyed by their email / ip pair or user id hold the erased
+        // address verbatim — and a re-registration with it would inherit the blocks.
+        const likePrefix = `${row.email.replace(/[\\%_]/g, (c) => `\\${c}`)} %`;
+        tx.delete(authAttemptBucket)
+          .where(
+            sql`${authAttemptBucket.key} = ${row.email} OR ${authAttemptBucket.key} LIKE ${likePrefix} ESCAPE '\' OR ${authAttemptBucket.key} = ${String(userId)} OR ${authAttemptBucket.key} LIKE ${`${userId}:%`}`,
+          )
+          .run();
         tx.update(user)
-          .set({ displayName: options.displayName ?? `Erased user #${userId}`, email: `erased-${userId}@erased.invalid`, sessionsValidAfter: new Date() })
+          .set({
+            displayName: options.displayName ?? `Erased user #${userId}`,
+            email: `erased-${userId}@erased.invalid`,
+            emailVerifiedAt: null,
+            erasedAt: new Date(),
+            sessionsValidAfter: new Date(),
+          })
           .where(eq(user.id, userId))
           .run();
       });
@@ -259,9 +294,10 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
     async reinvite(
       userId: number,
       opts: { idpInvite?: boolean } = {},
-    ): Promise<{ token: string; expiresAt: Date } | { error: "not-found" | "accepted" } | { error: "idp"; message: string }> {
-      const [row] = await db.select({ id: user.id }).from(user).where(eq(user.id, userId));
+    ): Promise<{ token: string; expiresAt: Date } | { error: "not-found" | "accepted" | "erased" } | { error: "idp"; message: string }> {
+      const [row] = await db.select({ id: user.id, erasedAt: user.erasedAt }).from(user).where(eq(user.id, userId));
       if (!row) return { error: "not-found" };
+      if (row.erasedAt) return { error: "erased" };
       if (invites.state(userId)?.state === "accepted") return { error: "accepted" };
       const subject = idpSubject(userId);
       if (subject && opts.idpInvite) {

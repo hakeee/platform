@@ -40,5 +40,9 @@ describe("account erasure", () => {
     expect(dropped).toContain(id); // unlocked vaults are dropped from memory
     // The email is free again for a new account.
     expect(await accounts.create({ email: "t@example.com", password: "pw123456", displayName: "New" })).toHaveProperty("id");
+    // Erasure is terminal: the erased id can't be brought back by enable or a fresh invite.
+    expect(await accounts.enable(id)).toEqual({ error: "erased" });
+    expect(await accounts.reinvite(id)).toEqual({ error: "erased" });
+    expect((await accounts.list()).find((u) => u.id === id)).toMatchObject({ erased: true, emailVerified: false });
   });
 });

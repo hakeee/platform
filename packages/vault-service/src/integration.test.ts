@@ -1354,14 +1354,15 @@ describe("invites and OIDC hardening", () => {
     const third = await accounts.reinvite(first.id);
     if (!("token" in third)) throw new Error("no reinvite");
     await accounts.disable(first.id);
-    expect((await browser(app)("POST", `/auth/invites/${third.token}/accept`, { password: "janas-password" })).statusCode).toBe(403);
+    // Disabling burns open links outright (they don't revive on re-enable).
+    expect((await browser(app)("POST", `/auth/invites/${third.token}/accept`, { password: "janas-password" })).statusCode).toBe(404);
     await accounts.enable(first.id);
 
     const now = Date.now();
     vi.spyOn(Date, "now").mockReturnValue(now + 8 * 86_400_000);
     try {
       expect((await browser(app)("GET", `/auth/invites/${third.token}`)).statusCode).toBe(404);
-      expect((await accounts.list())[0]!.invite?.state).toBe("expired");
+      expect((await accounts.list())[0]!.invite?.state).toBe("revoked");
     } finally {
       vi.restoreAllMocks();
     }

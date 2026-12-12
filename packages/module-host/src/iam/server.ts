@@ -29,7 +29,7 @@ export interface IamAccount {
   invite?: { state: "pending" | "expired" | "accepted" | "revoked"; expiresAt: string } | null;
 }
 
-type InviteResult = { token: string; expiresAt: Date } | { error: "not-found" | "accepted" } | { error: "idp"; message: string };
+type InviteResult = { token: string; expiresAt: Date } | { error: "not-found" | "accepted" | "erased" } | { error: "idp"; message: string };
 
 /**
  * Where accounts live - IAM only attaches roles to them. With vault-service:
@@ -44,7 +44,7 @@ export interface IamAccounts {
     displayName: string;
   }): Promise<{ id: number } | { error: "email-taken" } | { error: "weak-password"; reason: string }>;
   disable?(userId: number): Promise<void>;
-  enable?(userId: number): Promise<void>;
+  enable?(userId: number): Promise<{ ok: true } | { error: "not-found" | "erased" }>;
   revokeSessions?(userId: number): Promise<void>;
   resetPassword?(userId: number, password: string): Promise<{ ok: true } | { error: "no-local-login" } | { error: "weak-password"; reason: string }>;
   /** An account with no login yet, plus a one-time invite token (vault-service's `accounts.invite`). */
@@ -579,6 +579,7 @@ export function createIam(options: IamOptions) {
             if ("error" in result) {
               if (result.error === "idp") throw new OperationError(502, `the identity provider refused: ${result.message}`);
               if (result.error === "accepted") throw new OperationError(409, "they already accepted their invite");
+              if (result.error === "erased") throw new OperationError(400, "this account was erased and can't be invited again");
               throw new OperationError(404, "no such account");
             }
             return deliver(call, { userId, email: account!.email, displayName: account!.displayName }, result.token, result.expiresAt, true);
@@ -599,8 +600,11 @@ export function createIam(options: IamOptions) {
             await need("disable")(userId);
             return {};
           },
-          enableUser: async (_call, { userId }) => {
-            await need("enable")(userId);
+          enableUser: async (call, { userId }) => {
+            assertTarget(call.userId, userId, "enabled");
+            const result = await need("enable")(userId);
+            if ("error" in result)
+              throw new OperationError(400, result.error === "erased" ? "this account was erased and can't be brought back" : "no such account");
             return {};
           },
           revokeSessions: async (call, { userId }) => {

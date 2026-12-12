@@ -32,6 +32,12 @@ export const user = sqliteTable(
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     /** Set when an admin disables the account: no logins, existing sessions end. */
     disabledAt: integer("disabled_at", { mode: "timestamp_ms" }),
+    /**
+     * Set by erasure: terminal. An erased account can't be enabled or re-invited —
+     * without this marker, enable+reinvite resurrects the erased id (and its whole
+     * app-side history) for whoever holds the new link.
+     */
+    erasedAt: integer("erased_at", { mode: "timestamp_ms" }),
     /** Sessions that logged in before this are no longer valid ("log out everywhere"). */
     sessionsValidAfter: integer("sessions_valid_after", { mode: "timestamp_ms" }),
     /** Set when the person proved they own `email` (verification link, or a verified OIDC claim). */
