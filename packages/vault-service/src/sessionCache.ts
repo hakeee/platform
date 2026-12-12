@@ -144,6 +144,15 @@ export function createSessionCache(idleTimeoutMs: number) {
     },
 
     /**
+     * Locks every unlocked vault in this process — the incident-response lever
+     * (suspected key/session compromise): every open tab locks at once, logins
+     * themselves survive (people unlock again with their passphrase/passkey).
+     */
+    dropAll(): void {
+      for (const [id] of sessions) remove(id);
+    },
+
+    /**
      * Locks every session of a user - e.g. when an admin disables the account
      * or logs them out everywhere. `exceptSessionId` keeps the caller's own
      * (after changing their password).

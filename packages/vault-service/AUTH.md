@@ -158,7 +158,8 @@ Very — one-way and app-wired, in both directions of travel:
    into `createRequireAuth({ origins })` and the auth/vault routes' `webOrigins`
    option: non-safe requests with a foreign `Origin` are refused before anything
    runs, so the login endpoints are covered even when the app forgets the kit.
-   (`productionProblems` already forces `WEB_ORIGIN` knowledge in production.)
+   Caveat recorded 2026-12-12: "opt-in" still applies per route factory — an app
+   that passes no `webOrigins` gets no guard (round-2 audit tracked item 11).
 
 ## P1 — breadth
 

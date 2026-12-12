@@ -32,8 +32,8 @@ out per-feature encryption scopes instead of the raw key. See `ROADMAP.md`.
 Not on npm. Each `v*` tag builds release tarballs on GitHub; depend on the release URL:
 
 ```json
-"@hakeee/vault-service": "https://github.com/hakeee/vault-service/releases/download/v0.2.0/hakeee-vault-service-0.2.0.tgz",
-"@hakeee/vault-service-react": "https://github.com/hakeee/vault-service/releases/download/v0.2.0/hakeee-vault-service-react-0.2.0.tgz"
+"@hakeee/vault-service": "https://github.com/hakeee/platform/releases/download/vault-service-v0.3.0/hakeee-vault-service-0.3.0.tgz",
+"@hakeee/vault-service-react": "https://github.com/hakeee/platform/releases/download/vault-service-react-v0.3.0/hakeee-vault-service-react-0.3.0.tgz"
 ```
 
 Apps that work on this repo alongside install it from a sibling checkout instead (`link:`). The
@@ -187,8 +187,8 @@ login and the rest after unlock:
   session cookie can be `SameSite=Lax`. Requests without an `Origin`
   (non-browser clients) pass. Configure it, or mount module-host's kit
   `hardenApp` app-wide (same check, plus response headers); in production
-  `productionProblems` already requires knowing `WEB_ORIGIN`, so there's no
-  excuse to leave the auth routes unguarded.
+  `productionProblems` requires knowing `WEB_ORIGIN` — but only if your app
+  calls it and aborts on problems, so pass the origins here explicitly.
 - Passkey login (`passkeyLogin: { webauthn }`, `single` mode): a browser
   with a valid `known_device` cookie (a password or passkey login renews
   it) is greeted by name on the login page, and one passkey tap logs in.
@@ -405,8 +405,10 @@ For `single` mode. Pass `mfa` to `createAuthRoutes`:
 
 - **`none` mode is development-only.** One implicit user, no login at all —
   fine on a laptop, a hole on the internet. module-host's kit
-  `productionProblems` refuses `AUTH_MODE=none` in production; don't expose a
-  `none`-mode server beyond your own machine.
+  `productionProblems` lists `AUTH_MODE=none` among production problems —
+  call it at boot and abort on any problem (it only returns the list; it
+  does not enforce by itself, and it reads env names, not your constructed
+  config). Don't expose a `none`-mode server beyond your own machine.
 - **Vault-unlock throttling is per account, not per IP** (10 failures per
   15 minutes, shared by passphrase, passkey and recovery-key attempts).
   Unlocking first needs a live login, and logins are already throttled per

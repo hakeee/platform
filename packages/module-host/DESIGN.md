@@ -611,7 +611,9 @@ nosniff, no referrer, no framing, a deny-all CSP, HSTS on https),
 `sessionCookie` (`__Host-session` on https, Lax), `trustProxy` / `webOrigins` /
 `cookieSecure` / `listenHost` from the environment, `requestLogger` (secret
 links masked), `logUserIds`, `closeOnSignals` (PID 1 in a container), and
-`productionProblems` (refuses a production start with unsafe settings).
+`productionProblems` (returns the list of unsafe production settings —
+call it at boot and abort on a non-empty list; it does not enforce by
+itself, and it checks env names, not constructed config).
 
 ## Audit trail
 

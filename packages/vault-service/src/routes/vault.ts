@@ -316,7 +316,10 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
     // the login.
     app.post("/lock", async (request) => {
       const sessionId = typedSession(request).get("id");
-      if (sessionId !== undefined) sessionCache.dropSession(sessionId);
+      if (sessionId !== undefined) {
+        audit(request, "vault.lock", "ok", getSession(sessionId)?.userId);
+        sessionCache.dropSession(sessionId);
+      }
       return { status: "locked" };
     });
 

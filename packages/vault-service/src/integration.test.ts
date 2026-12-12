@@ -1751,6 +1751,7 @@ describe("hardening from the 2026-11 audit", () => {
       ["login", "ok", 1, "local"],
       ["mfa.factor-added", "ok", 1, "totp"],
       ["vault.unlock", "ok", 1, "passphrase"],
+      ["vault.lock", "ok", 1, null],
       ["vault.unlock", "failed", 1, "passphrase"],
       ["logout", "ok", 1, null],
       ["login.password", "failed", 1, "wrong password"],
@@ -1758,8 +1759,8 @@ describe("hardening from the 2026-11 audit", () => {
       ["login.password", "failed", 1, "wrong password"],
       ["login.password", "blocked", 1, null],
     ]);
-    expect(events[6]).toMatchObject({ email: "me@example.com", ip: "10.6.6.6" });
-    expect(events[7]!.email).toBe("nobody@example.com");
+    expect(events[7]).toMatchObject({ email: "me@example.com", ip: "10.6.6.6" });
+    expect(events[8]!.email).toBe("nobody@example.com");
     // The stranger never got past the password, so there was no second step to fail.
     expect(events.some((e) => e.action === "login.mfa")).toBe(false);
   });

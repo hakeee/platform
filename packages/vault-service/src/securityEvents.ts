@@ -73,6 +73,7 @@ export interface AuthAuditEvent {
     | "invite.accept"
     | "oidc.refused" // detail: the refusal code
     | "vault.unlock" // detail: passphrase / recovery / passkey
+    | "vault.lock"
     | "vault.passphrase-change"
     | "vault.method-added"
     | "vault.method-removed"

@@ -159,6 +159,22 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
     },
 
     /**
+     * Incident response: ends every login, token, open email link and invite of
+     * EVERY account (and locks their vaults in this process). Logins must be
+     * remade afterwards; vault passphrases are untouched. Returns how many
+     * account rows it touched.
+     */
+    async revokeEverywhere(): Promise<{ users: number }> {
+      const ids = db
+        .select({ id: user.id })
+        .from(user)
+        .all()
+        .map((r) => r.id);
+      for (const id of ids) endSessions(id);
+      return { users: ids.length };
+    },
+
+    /**
      * A new login password (e.g. temporary, set by an admin). Never touches
      * the vault: its passphrase can't be reset, only recovered with the
      * person's own recovery key. Accounts without a local login (OIDC) can't.

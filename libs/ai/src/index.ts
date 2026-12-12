@@ -252,6 +252,74 @@ export function limitProvider(
   return limited;
 }
 
+// --- Speech to text -----------------------------------------------------------
+
+/** Turns speech into text: a local model (`llama serve` with LFM3-Omni, a Whisper server) or a cloud one. */
+export interface Transcriber {
+  readonly id: string;
+  /** Cloud transcribers send the voice off the machine and need consent. */
+  readonly kind: "local" | "cloud";
+  readonly model: string;
+  /** One utterance: raw PCM, 16-bit little-endian, mono, at `sampleRate`. */
+  transcribe(audio: { pcm16: Uint8Array; sampleRate: number }, options?: { language?: string; prompt?: string; signal?: AbortSignal }): Promise<string>;
+}
+
+/** A WAV file of 16-bit mono PCM (a 44-byte header in front), what transcription endpoints take. */
+export function wavOf(pcm16: Uint8Array, sampleRate: number): Uint8Array {
+  const out = new Uint8Array(44 + pcm16.length);
+  const view = new DataView(out.buffer);
+  const text = (at: number, s: string) => [...s].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF");
+  view.setUint32(4, 36 + pcm16.length, true);
+  text(8, "WAVE");
+  text(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  text(36, "data");
+  view.setUint32(40, pcm16.length, true);
+  out.set(pcm16, 44);
+  return out;
+}
+
+/**
+ * A server with the OpenAI `POST /v1/audio/transcriptions`: `llama serve` (`model: "omni"` in router mode),
+ * a Whisper server, or OpenAI itself (`kind: "cloud"`).
+ */
+export function openAiCompatibleTranscriber(options: { id?: string; baseUrl: string; model: string; apiKey?: string; kind: "local" | "cloud"; fetch?: Fetch }): Transcriber {
+  const f = options.fetch ?? fetch;
+  const id = options.id ?? "openai-compatible";
+  return {
+    id,
+    kind: options.kind,
+    model: options.model,
+    async transcribe(audio, call = {}) {
+      const form = new FormData();
+      form.append("file", new Blob([wavOf(audio.pcm16, audio.sampleRate) as BlobPart], { type: "audio/wav" }), "speech.wav");
+      form.append("model", options.model);
+      if (call.language) form.append("language", call.language);
+      if (call.prompt) form.append("prompt", call.prompt);
+      const res = await f(`${options.baseUrl.replace(/\/+$/, "")}/v1/audio/transcriptions`, {
+        method: "POST",
+        body: form,
+        ...(options.apiKey ? { headers: { authorization: `Bearer ${options.apiKey}` } } : {}),
+        ...(call.signal ? { signal: call.signal } : {}),
+      });
+      if (!res.ok) throw await failure(res, `${id} transcription`);
+      return (((await res.json()) as { text?: string }).text ?? "").trim();
+    },
+  };
+}
+
+/** A transcriber that answers with a function: for tests and development without a speech model. */
+export function fakeTranscriber(answer: (audio: { pcm16: Uint8Array; sampleRate: number }, language?: string) => string, options: { kind?: "local" | "cloud" } = {}): Transcriber {
+  return { id: "fake", kind: options.kind ?? "local", model: "fake", transcribe: async (audio, call) => answer(audio, call?.language) };
+}
+
 /** A provider that answers with a function: for tests, demos without a model, and offline development. */
 export function fakeProvider(
   answer: (request: GenerateRequest) => string | Promise<string>,

@@ -41,9 +41,8 @@
   },
   "files": [
     "dist",
-    "src",
     "migrations",
-    "!src/**/*.test.ts"
+    "!dist/**/*.map"
   ],
   "publishConfig": {
     "exports": {
@@ -59,5 +58,8 @@
     "url": "git+https://github.com/hakeee/platform.git",
     "directory": "packages/vault-service"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  }
 }

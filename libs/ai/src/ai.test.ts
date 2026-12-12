@@ -7,6 +7,8 @@ import {
   createAssistant,
   fakeEmbedder,
   fakeProvider,
+  openAiCompatibleTranscriber,
+  wavOf,
   limitProvider,
   ollamaEmbedder,
   ollamaProvider,
@@ -295,5 +297,27 @@ describe("limitProvider", () => {
     expect(p.waiting).toBe(1);
     while (!(await first.next()).done);
     expect((await second).text).toBe("two");
+  });
+});
+
+describe("speech to text", () => {
+  it("sends an utterance as a WAV to the transcription endpoint, with the language", async () => {
+    let sent: { url: string; form: FormData } | undefined;
+    const t = openAiCompatibleTranscriber({
+      baseUrl: "http://127.0.0.1:9931/",
+      model: "omni",
+      kind: "local",
+      fetch: (async (url: string, init: { body: FormData }) => ((sent = { url, form: init.body }), new Response(JSON.stringify({ text: " Rex přišel. " })))) as never,
+    });
+    const pcm = new Uint8Array(3200);
+    expect(await t.transcribe({ pcm16: pcm, sampleRate: 16000 }, { language: "cs" })).toBe("Rex přišel.");
+    expect(sent!.url).toBe("http://127.0.0.1:9931/v1/audio/transcriptions");
+    expect(sent!.form.get("model")).toBe("omni");
+    expect(sent!.form.get("language")).toBe("cs");
+    const wav = new Uint8Array(await (sent!.form.get("file") as Blob).arrayBuffer());
+    expect(new TextDecoder().decode(wav.slice(0, 4))).toBe("RIFF");
+    expect(wav.length).toBe(44 + 3200);
+    expect(new DataView(wav.buffer).getUint32(24, true)).toBe(16000);
+    expect(wavOf(new Uint8Array(2), 8000).length).toBe(46);
   });
 });
