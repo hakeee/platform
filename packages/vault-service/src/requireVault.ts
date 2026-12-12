@@ -2,7 +2,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { typedSession } from "./session.js";
 import type { SessionCache, VaultHandle } from "./sessionCache.js";
-import { authFactsOf, sessionStatus, type AuthFacts } from "./accountStatus.js";
+import { authFactsOf, passwordChangeRequired, sessionStatus, type AuthFacts } from "./accountStatus.js";
 
 export interface UnlockedVaultRequest {
   /** The vault session id - e.g. to enqueue background work a worker can later run against this session. */
@@ -59,6 +59,10 @@ export function createRequireVault(sessionCache: SessionCache, options: RequireV
       return undefined;
     }
 
+    if (passwordChangeRequired(session)) {
+      reply.code(403).send({ error: "password change required", code: "password_change_required" });
+      return undefined;
+    }
     const authUserId = session.get("authUserId");
     // The cached vault must belong to the cookie's login — a session id carrying
     // someone else's unlocked vault (fixation, cache overwrite) must not serve it.

@@ -14,6 +14,9 @@ export { MAX_SESSION_AGE_MS };
  * with `sessions_valid_after` (and `disabled_at`), plus the `revoked_session`
  * list logout writes. A couple of indexed reads per request either way.
  */
+/** Whether this session logged in on an admin-set temporary password and must replace it before anything else. */
+export const passwordChangeRequired = (session: TypedSession): boolean => session.get("mustChangePassword") === "1";
+
 export function sessionStatus(db: BetterSQLite3Database<any>, session: TypedSession): "ok" | "ended" | "anonymous" {
   const authUserId = session.get("authUserId");
   if (authUserId === undefined) return "anonymous";

@@ -1,7 +1,7 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { isAuthorized, type AuthMode } from "./auth/mode.js";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import { sessionStatus } from "./accountStatus.js";
+import { passwordChangeRequired, sessionStatus } from "./accountStatus.js";
 import { typedSession } from "./session.js";
 
 /**
@@ -50,7 +50,7 @@ export function createRequireAuth(mode: AuthMode, options: { db?: BetterSQLite3D
     // else: only the change itself, logout and status pass. (The auth routes
     // stamp `mustChangePassword` on the session at login; /auth/status surfaces
     // it so the UI can force the change screen.)
-    if (session.get("mustChangePassword") === "1") {
+    if (passwordChangeRequired(session)) {
       const path = new URL(request.url, "http://localhost").pathname;
       const allowed = path.endsWith("/auth/password") || path.endsWith("/auth/logout") || path.endsWith("/auth/status");
       if (!allowed) {

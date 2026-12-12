@@ -5,7 +5,7 @@ import { generateAuthenticationOptions, generateRegistrationOptions } from "@sim
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { createDbAttemptLimiter, type AttemptLimiter } from "../attemptLimiter.js";
-import { sessionStatus } from "../accountStatus.js";
+import { passwordChangeRequired, sessionStatus } from "../accountStatus.js";
 import type { DeviceCookies } from "../auth/device.js";
 import { createMfaStore, type MfaStore } from "../auth/mfa.js";
 import { verifyPasswordHash } from "../auth/password.js";
@@ -122,13 +122,22 @@ export function createMfaRoutes(deps: MfaRoutesDeps) {
   });
 
   /** Puts the session in the second-factor step: any earlier login on it ends here. */
-  function begin(session: TypedSession, userId: number, stage: MfaStage, created: boolean, dropSession: (id: string) => void): void {
+  function begin(
+    session: TypedSession,
+    userId: number,
+    stage: MfaStage,
+    created: boolean,
+    dropSession: (id: string) => void,
+    provedAt: number = Date.now(),
+  ): void {
     const oldId = session.get("id");
     if (oldId) dropSession(oldId);
     unsetSessionKeys(session, ["id", "authUserId", "loginAt", ...MFA_SESSION_KEYS]);
     session.set("mfaUserId", String(userId));
     session.set("mfaStage", stage);
-    session.set("mfaAt", String(Date.now()));
+    // Stamped with when the first step *proved itself*, not when this runs: a password
+    // reset landing in between must kill the half-login (pending() compares it).
+    session.set("mfaAt", String(provedAt));
     if (created) session.set("mfaCreated", "1");
   }
 
@@ -157,6 +166,10 @@ export function createMfaRoutes(deps: MfaRoutesDeps) {
       authUserId !== undefined && sessionStatus(db, session) === "ok" ? { userId: Number(authUserId), stage: "full", created: false } : pending(session);
     if (!found) {
       reply.code(401).send({ error: "login required" });
+      return undefined;
+    }
+    if (found.stage === "full" && passwordChangeRequired(session)) {
+      reply.code(403).send({ error: "password change required", code: "password_change_required" });
       return undefined;
     }
     if (!allowed.includes(found.stage)) {
@@ -201,12 +214,15 @@ export function createMfaRoutes(deps: MfaRoutesDeps) {
       .from(userIdentity)
       .where(and(eq(userIdentity.userId, who.userId), eq(userIdentity.provider, "local")))
       .get();
+    // Reserve before verifying (cleared on success): counting only failures
+    // afterwards lets parallel guesses all pass the check during the Argon2 window.
+    reauthFailures.fail(String(who.userId));
     if (!identity?.hash || !given || !(await verifyPasswordHash(identity.hash, given))) {
-      reauthFailures.fail(String(who.userId));
       audit(request, "reauth", "failed", { userId: who.userId });
       reply.code(401).send({ error: "wrong password" });
       return false;
     }
+    reauthFailures.clear(String(who.userId));
     return true;
   }
 

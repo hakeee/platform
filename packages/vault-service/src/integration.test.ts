@@ -2589,6 +2589,30 @@ describe("must-change-password (admin-set temporary passwords)", () => {
     expect(status.json()).not.toHaveProperty("mustChangePassword");
   });
 
+  it("the fence covers factor enrollment and token minting, not just app routes", async () => {
+    const webauthn = { rpID: "localhost", rpName: "Test App", origin: "http://localhost:5173" };
+    const { app, db } = buildTestApp("single", {
+      signup: "closed",
+      mfa: { key: randomBytes(32), issuer: "Test App", webauthn },
+      emailTokens: { deliver: () => {} },
+    });
+    await app.ready();
+    await createAccountStore(db).create({ email: "temp@example.com", password: "temporary1", displayName: "Temp" });
+    const jar = new Map<string, string>();
+    const call = async (method: "GET" | "POST", url: string, payload?: unknown) => {
+      const res = await app.inject({ method, url, cookies: Object.fromEntries(jar), ...(payload === undefined ? {} : { payload: payload as object }) });
+      for (const c of res.cookies) c.value ? jar.set(c.name, c.value) : jar.delete(c.name);
+      return res;
+    };
+    await call("POST", "/auth/login", { email: "temp@example.com", password: "temporary1" });
+    expect((await call("POST", "/auth/api-tokens", { name: "x", password: "temporary1" })).json()).toMatchObject({ code: "password_change_required" });
+    expect((await call("POST", "/auth/mfa/totp/setup")).statusCode).toBe(403);
+    expect((await call("POST", "/auth/email/change/request", { newEmail: "evil@example.com", currentPassword: "temporary1" })).statusCode).toBe(403);
+    // Changing the password lifts the fence everywhere at once.
+    await call("POST", "/auth/password", { currentPassword: "temporary1", newPassword: "my-own-password" });
+    expect((await call("POST", "/auth/api-tokens", { name: "x", password: "my-own-password" })).statusCode).toBe(200);
+  });
+
   it("an invite-accepted password is the person's own: no forced change", async () => {
     const { app, db } = buildTestApp("single", { signup: "closed" });
     await app.ready();

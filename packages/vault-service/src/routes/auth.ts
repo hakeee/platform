@@ -23,7 +23,7 @@ import { sessionCacheInternals } from "../sessionCache.js";
 import { typedSession, unsetSessionKeys, type TypedSession } from "../session.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { SessionCache } from "../sessionCache.js";
-import { endOtherSessions, revokeSession, sessionStatus, type SelfServiceAuthorizer } from "../accountStatus.js";
+import { endOtherSessions, passwordChangeRequired, revokeSession, sessionStatus, type SelfServiceAuthorizer } from "../accountStatus.js";
 import { crossSiteGuard } from "../requireAuth.js";
 import { routeErrorHandler } from "./errors.js";
 import { createMfaRoutes, MFA_SESSION_KEYS, type MfaConfig } from "./mfa.js";
@@ -339,6 +339,10 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       reply.code(401).send({ error: "login required" });
       return undefined;
     }
+    if (passwordChangeRequired(session)) {
+      reply.code(403).send({ error: "password change required", code: "password_change_required" });
+      return undefined;
+    }
     return Number(authUserId);
   }
 
@@ -399,7 +403,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
    * a vault left unlocked under the old id (another login in this browser)
    * can't carry over to the new one.
    */
-  function startLogin(session: TypedSession, userId: number, secondFactor = false): void {
+  function startLogin(session: TypedSession, userId: number, secondFactor = false, provedAt: number = Date.now()): void {
     const oldId = session.get("id");
     if (oldId) {
       sessionCache?.dropSession(oldId);
@@ -407,8 +411,10 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     }
     session.set("id", randomUUID());
     session.set("authUserId", String(userId));
-    // Compared with the user's sessions_valid_after ("log out everywhere").
-    session.set("loginAt", String(Date.now()));
+    // Compared with the user's sessions_valid_after ("log out everywhere"). Stamped
+    // with when the credential proved itself, not now: a reset landing between
+    // proof and completion must end this login, not be outrun by its stamp.
+    session.set("loginAt", String(provedAt));
     // Stamped for policy step-up conditions (`authFactsOf`): this login completed a second factor.
     unsetSessionKeys(session, ["authMfa"]);
     if (secondFactor) session.set("authMfa", "1");
@@ -424,10 +430,11 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     claims?: Record<string, unknown>,
     how: string = provider,
     secondFactor = false,
+    provedAt?: number,
   ) {
     const session = typedSession(request);
     unsetSessionKeys(session, [...MFA_SESSION_KEYS, ...PASSKEY_LOGIN_KEYS, ...PASSKEY_DISCOVER_KEYS]);
-    startLogin(session, userId, secondFactor);
+    startLogin(session, userId, secondFactor, provedAt ?? Date.now());
     const sessionId = session.get("id");
     const userAgent = request.headers["user-agent"] ?? null;
     // Before recording: is this a device (ip + browser) this account has logged in from before?
@@ -484,20 +491,43 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
    * to the second step when the person has (or must have) one. `how` names the
    * first step in the login audit ("local", or "email-link" from a magic link).
    */
-  async function passwordAccepted(request: FastifyRequest, reply: FastifyReply, userId: number, created: boolean, how = "local") {
+  async function passwordAccepted(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    userId: number,
+    created: boolean,
+    how = "local",
+    provedAt: number = Date.now(),
+  ) {
     const session = typedSession(request);
+    // The world may have moved since the proof (admin reset/disable during the awaits):
+    // a completion stamped after such a cutoff would otherwise survive it.
+    if (!created) {
+      const [row] = await db.select({ disabledAt: user.disabledAt, sessionsValidAfter: user.sessionsValidAfter }).from(user).where(eq(user.id, userId));
+      if (row?.disabledAt || (row?.sessionsValidAfter && row.sessionsValidAfter.getTime() > provedAt)) {
+        audit(request, "login.password", "refused", { userId, detail: "changed during login" });
+        return reply.code(403).send({ error: "session ended - log in again" });
+      }
+    }
     if (mfa) {
       const kinds = mfa.store.primaryKinds(userId);
       if (kinds.length > 0 || (await mfa.requiredFor(mfaRequiredContext(request, userId, created)))) {
-        mfa.begin(session, userId, kinds.length > 0 ? "verify" : "setup", created, (id) => {
-          sessionCache?.dropSession(id);
-          sessions.revokeBySessionId(id);
-        });
+        mfa.begin(
+          session,
+          userId,
+          kinds.length > 0 ? "verify" : "setup",
+          created,
+          (id) => {
+            sessionCache?.dropSession(id);
+            sessions.revokeBySessionId(id);
+          },
+          provedAt,
+        );
         audit(request, "login.password", "ok", { userId, detail: kinds.length > 0 ? "second step" : "second step setup" });
         return kinds.length > 0 ? { status: "mfa_required", factors: kinds } : { status: "mfa_setup_required" };
       }
     }
-    await completeLogin(request, reply, userId, created, "local", undefined, how);
+    await completeLogin(request, reply, userId, created, "local", undefined, how, false, provedAt);
     return { status: "logged_in" };
   }
 
@@ -867,6 +897,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         return failed("no password login");
       }
       if (!(await verifyPasswordHash(identity.passwordHash, password))) return failed("wrong password");
+      const provedAt = Date.now();
       // A hash made below today's parameters is upgraded now that the password proved itself.
       if (needsRehash(identity.passwordHash)) {
         await db
@@ -883,7 +914,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         reply.code(403).send({ error: "account disabled" });
         return;
       }
-      return passwordAccepted(request, reply, existingUser.id, false);
+      return passwordAccepted(request, reply, existingUser.id, false, "local", provedAt);
     });
 
     /** Changes the caller's own login password (single mode). Not the vault passphrase - that's `PUT /vault/methods/password`. */
@@ -917,12 +948,14 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         .select()
         .from(userIdentity)
         .where(and(eq(userIdentity.userId, userId), eq(userIdentity.provider, "local")));
+      // Reserve before verifying (cleared on success below), as at login.
+      reauthFailures.fail(String(userId));
       if (!identity?.passwordHash || !(await verifyPasswordHash(identity.passwordHash, currentPassword))) {
-        reauthFailures.fail(String(userId));
         audit(request, "password.change", "failed", { userId, detail: "wrong current password" });
         reply.code(401).send({ error: "wrong password" });
         return;
       }
+      reauthFailures.clear(String(userId));
       const problem = await passwordPolicyProblem(newPassword, config.passwordPolicy, "password");
       if (problem) {
         reply.code(400).send({ error: problem });
@@ -937,6 +970,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       // under the old password die with it — a token is a login, and this login just rotated.
       endOtherSessions(db, session, userId);
       apiTokens.revokeAll(userId);
+      emailTokens.revokeAll(userId);
       sessionCache?.dropUser(userId, sessionId);
       notify({ userId, kind: "password-changed" });
       audit(request, "password.change", "ok", { userId });
@@ -1082,7 +1116,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       // Used up first, atomically: two requests racing with the same link can't both log in.
       if (!emailTokens.consume(found.id)) return reply.code(404).send({ error: "this link has expired or was already used - ask for a new one" });
       audit(request, "email.login", "ok", { userId: found.userId });
-      return passwordAccepted(request, reply, found.userId, false, "email-link");
+      return passwordAccepted(request, reply, found.userId, false, "email-link", Date.now());
     });
 
     /** Sends a verification link to the logged-in person's own address. */
@@ -1136,11 +1170,12 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         .select()
         .from(userIdentity)
         .where(and(eq(userIdentity.userId, userId), eq(userIdentity.provider, "local")));
+      reauthFailures.fail(String(userId));
       if (!identity?.passwordHash || !(await verifyPasswordHash(identity.passwordHash, currentPassword))) {
-        reauthFailures.fail(String(userId));
         audit(request, "reauth", "failed", { userId, detail: "wrong current password" });
         return reply.code(401).send({ error: "wrong password" });
       }
+      reauthFailures.clear(String(userId));
       const [row] = await db.select().from(user).where(eq(user.id, userId));
       const newKey = newEmail.toLowerCase();
       if (row && newKey === row.email.toLowerCase()) return reply.code(400).send({ error: "that's your current email" });
@@ -1284,9 +1319,11 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       if (updated.length === 0) db.insert(userIdentity).values({ userId: invite.userId, provider: "local", passwordHash }).run();
       // A new password (a re-invite works as a reset): any login from before ends.
       db.update(user).set({ sessionsValidAfter: new Date() }).where(eq(user.id, invite.userId)).run();
+      emailTokens.revokeAll(invite.userId);
+      apiTokens.revokeAll(invite.userId);
       sessionCache?.dropUser(invite.userId);
       audit(request, "invite.accept", "ok", { userId: invite.userId });
-      return passwordAccepted(request, reply, invite.userId, false);
+      return passwordAccepted(request, reply, invite.userId, false, "local", Date.now());
     });
 
     /** OIDC: remembers the invite and sends the person to the IdP; the callback ties their login to the invited account. */
@@ -1534,8 +1571,8 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
           audit(request, "api-token.create", "blocked", { userId });
           return reply.code(429).header("retry-after", wait).send({ error: "too many failed attempts; try again later" });
         }
+        reauthFailures.fail(String(userId));
         if (!password || !(await verifyPasswordHash(identity.passwordHash, password))) {
-          reauthFailures.fail(String(userId));
           audit(request, "api-token.create", "failed", { userId, detail: "wrong password" });
           return reply.code(401).send({ error: "wrong password" });
         }

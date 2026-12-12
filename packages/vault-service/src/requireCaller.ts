@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { AuthMode } from "./auth/mode.js";
 import { user } from "./schema.js";
-import { authFactsOf, sessionStatus, type AuthFacts } from "./accountStatus.js";
+import { authFactsOf, passwordChangeRequired, sessionStatus, type AuthFacts } from "./accountStatus.js";
 import { ensureSessionId, typedSession } from "./session.js";
 
 export interface LoggedInCaller {
@@ -51,6 +51,10 @@ export function createRequireCaller(config: RequireCallerConfig) {
     const authUserId = session.get("authUserId");
     if (authUserId === undefined || sessionStatus(config.db, session) === "ended") {
       reply.code(401).send({ error: "login required" });
+      return undefined;
+    }
+    if (passwordChangeRequired(session)) {
+      reply.code(403).send({ error: "password change required", code: "password_change_required" });
       return undefined;
     }
     return { userId: Number(authUserId), sessionId: ensureSessionId(session), auth: authFactsOf(config.db, session) };
