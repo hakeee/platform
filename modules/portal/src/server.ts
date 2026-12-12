@@ -82,15 +82,26 @@ export interface PortalOptions extends ModuleOptions {
    * closed, accounts staff-provisioned — see OPERATIONS.md "Client accounts").
    * When set, the portal also accepts that realm's session cookie: the caller is
    * resolved per request, the client picks (or defaults to) one of `subjectsOf`'s
-   * refs, and the subject's `access` rule arbitrates as the ownership check with
-   * the client caller (`sessionId: "portal-password:…"`) — encode "own records
-   * only" there. Magic links keep working alongside.
+   * refs. Membership in `subjectsOf` *is* the ownership check by default; give
+   * `access` to arbitrate further (it sees the client caller,
+   * `sessionId: "portal-password:…"`), e.g. "own records only, and writes only
+   * to one's own". Derivation must key on the account id (or a mapping made at
+   * provisioning), never on the account's current email. Magic links keep
+   * working alongside.
    */
   passwordAuth?: {
     caller(request: FastifyRequest): Promise<{ userId: number; sessionId: string } | undefined>;
     subjectsOf(caller: { userId: number; sessionId: string }): Promise<readonly { ref: string; orgId: number }[]>;
+    /** Extra ownership arbitration for password callers (default: subjectsOf membership alone). False answers 404. */
+    access?: RefAccess;
     /** Where signed-out clients log in (the client realm's login page). */
     loginPath: string;
+    /**
+     * The client realm's logout endpoint (POST, JSON, credentials sent): the
+     * portal's own `/logout` can only end a magic-link session, so the web
+     * parts call this too when signed in by password. Same-origin (or CORS-enabled).
+     */
+    logoutPath?: string;
   };
 }
 
@@ -210,25 +221,69 @@ export function createPortalServer(options: PortalOptions) {
       /**
        * Who is in the portal and for which subject: a magic-link session (bound to
        * one subject), or a password session from the client realm resolved against
-       * the caller's subjects (an explicit ?subject= wins; a single subject is the
-       * default; anything else is a 404 that reveals nothing).
+       * the caller's subjects. An explicit subject hint is password-mode intent
+       * (the web part sends it only then): it resolves against the password
+       * caller first, so a leftover link session for a *different* subject never
+       * silently shadows the pick; a hint that matches neither caller is a 404.
+       * Without a hint a link session wins, else a single password subject is
+       * the default. For `/me` (`forMe`), several password subjects and no hint
+       * answer `needsSubject` instead of 404, so the client can pick one.
        */
-      type ClientAccess = { subject: string; orgId: number; via: "link" | "password"; subjects?: readonly { ref: string; orgId: number }[] };
-      const resolveClient = async (request: FastifyRequest, subjectHint?: string): Promise<ClientAccess> => {
-        const s = sessionOf(request);
-        if (s) return { subject: s.subject, orgId: s.orgId, via: "link" };
-        if (options.passwordAuth) {
-          const caller = await options.passwordAuth.caller(request);
+      type ClientAccess =
+        | { subject: string; orgId: number; via: "link" | "password"; subjects?: readonly { ref: string; orgId: number }[] }
+        | { needsSubject: true; subjects: readonly { ref: string; orgId: number }[] };
+      const passwordClient = async (
+        request: FastifyRequest,
+        hint: string | undefined,
+        mode: "read" | "write",
+      ): Promise<ClientAccess | "denied" | undefined> => {
+        const pw = options.passwordAuth;
+        if (!pw) return undefined;
+        const caller = await pw.caller(request);
+        if (!caller) return undefined;
+        const mine = await pw.subjectsOf(caller);
+        const wanted = hint ?? (mine.length === 1 ? mine[0]!.ref : undefined);
+        if (wanted === undefined) return "denied";
+        const hit = mine.find((m) => m.ref === wanted);
+        const ref = hit ? parseRef(hit.ref) : undefined;
+        if (!hit || !ref || !options.subjects[ref.type]) return "denied";
+        if (pw.access && !(await pw.access({ userId: caller.userId, sessionId: `portal-password:${caller.sessionId}`, orgId: hit.orgId }, ref, mode)))
+          return "denied";
+        return { subject: hit.ref, orgId: hit.orgId, via: "password", subjects: mine };
+      };
+      const resolveClient = async (request: FastifyRequest, subjectHint?: string, mode: "read" | "write" = "read", forMe = false): Promise<ClientAccess> => {
+        const link = sessionOf(request);
+        if (subjectHint !== undefined) {
+          const resolved = await passwordClient(request, subjectHint, mode);
+          if (resolved && resolved !== "denied") return resolved;
+          if (link && link.subject === subjectHint) return { subject: link.subject, orgId: link.orgId, via: "link" };
+          // A password caller asking for a subject that isn't theirs (or a link
+          // session contradicted by the hint): reveal nothing.
+          if (resolved === "denied" || link) throw new OperationError(404, "no such record");
+          throw new OperationError(401, "not signed in");
+        }
+        if (link) return { subject: link.subject, orgId: link.orgId, via: "link" };
+        const pw = options.passwordAuth;
+        if (pw) {
+          const caller = await pw.caller(request);
           if (caller) {
-            const mine = await options.passwordAuth.subjectsOf(caller);
-            const wanted = subjectHint ?? (mine.length === 1 ? mine[0]!.ref : undefined);
-            const hit = mine.find((m) => m.ref === wanted);
-            if (!hit || !parseRef(hit.ref)) throw new OperationError(404, "no such record");
-            await subjectFor({ userId: caller.userId, sessionId: `portal-password:${caller.sessionId}`, orgId: hit.orgId }, hit.ref, "read");
+            const mine = await pw.subjectsOf(caller);
+            if (forMe && mine.length !== 1) return { needsSubject: true, subjects: mine };
+            const hit = mine.length === 1 ? mine[0]! : undefined;
+            const ref = hit ? parseRef(hit.ref) : undefined;
+            if (!hit || !ref || !options.subjects[ref.type]) throw new OperationError(404, "no such record");
+            if (pw.access && !(await pw.access({ userId: caller.userId, sessionId: `portal-password:${caller.sessionId}`, orgId: hit.orgId }, ref, mode)))
+              throw new OperationError(404, "no such record");
             return { subject: hit.ref, orgId: hit.orgId, via: "password", subjects: mine };
           }
         }
         throw new OperationError(401, "not signed in");
+      };
+      /** resolveClient for routes that need a subject, never the picker answer. */
+      const resolveSubject = async (request: FastifyRequest, subjectHint?: string, mode: "read" | "write" = "read") => {
+        const access = await resolveClient(request, subjectHint, mode);
+        if ("needsSubject" in access) throw new OperationError(404, "no such record");
+        return access;
       };
       const actor = async (orgId: number) => {
         const a = await options.actorOf(orgId);
@@ -286,7 +341,19 @@ export function createPortalServer(options: PortalOptions) {
         });
 
         app.get<{ Querystring: { language?: string; subject?: string } }>("/me", async (request) => {
-          const access = await resolveClient(request, request.query.subject);
+          const access = await resolveClient(request, request.query.subject, "read", true);
+          if ("needsSubject" in access) {
+            return {
+              needsSubject: true as const,
+              passwordLogin: true as const,
+              subjects: await Promise.all(
+                access.subjects.map(async (m) => {
+                  const r = parseRef(m.ref)!;
+                  return { ref: m.ref, name: (await options.subjects[r.type]?.contact(r, m.orgId))?.name ?? "" };
+                }),
+              ),
+            };
+          }
           const ref = parseRef(access.subject)!;
           const language = /^[a-z]{2,3}$/.test(request.query.language ?? "") ? request.query.language! : languageOf(access.orgId);
           const contact = await options.subjects[ref.type]?.contact(ref, access.orgId);
@@ -299,6 +366,7 @@ export function createPortalServer(options: PortalOptions) {
             ...(access.via === "password"
               ? {
                   passwordLogin: true as const,
+                  ...(options.passwordAuth?.logoutPath ? { logoutPath: options.passwordAuth.logoutPath } : {}),
                   subject: access.subject,
                   subjects: await Promise.all(
                     (access.subjects ?? []).map(async (m) => {
@@ -314,11 +382,13 @@ export function createPortalServer(options: PortalOptions) {
         /** What sign-in the signed-out page can offer (checked before /me answers 401). */
         app.get("/auth-mode", async () => ({
           passwordLogin: options.passwordAuth !== undefined,
-          ...(options.passwordAuth ? { loginPath: options.passwordAuth.loginPath } : {}),
+          ...(options.passwordAuth
+            ? { loginPath: options.passwordAuth.loginPath, ...(options.passwordAuth.logoutPath ? { logoutPath: options.passwordAuth.logoutPath } : {}) }
+            : {}),
         }));
 
         app.get<{ Querystring: { language?: string; subject?: string } }>("/items", async (request) => {
-          const access = await resolveClient(request, request.query.subject);
+          const access = await resolveSubject(request, request.query.subject);
           const ref = parseRef(access.subject)!;
           const language = /^[a-z]{2,3}$/.test(request.query.language ?? "") ? request.query.language! : languageOf(access.orgId);
           const call = await actor(access.orgId);
@@ -351,7 +421,7 @@ export function createPortalServer(options: PortalOptions) {
         });
 
         app.get<{ Querystring: { source?: string; id?: string; subject?: string } }>("/file", async (request, reply) => {
-          const access = await resolveClient(request, request.query.subject);
+          const access = await resolveSubject(request, request.query.subject);
           const c = sources.find((x) => x.id === request.query.source);
           if (!c || !("portalFile" in ((c as { queries?: object }).queries ?? {})) || !request.query.id) throw new OperationError(404, "no such file");
           const file = await source(c).queries.portalFile(await actor(access.orgId), { subject: access.subject, id: request.query.id });
@@ -365,7 +435,7 @@ export function createPortalServer(options: PortalOptions) {
 
         // Forms the client was asked to fill in, from the sources that have them.
         app.get<{ Querystring: { language?: string; subject?: string } }>("/forms", async (request) => {
-          const access = await resolveClient(request, request.query.subject);
+          const access = await resolveSubject(request, request.query.subject);
           const ref = parseRef(access.subject)!;
           const language = /^[a-z]{2,3}$/.test(request.query.language ?? "") ? request.query.language! : languageOf(access.orgId);
           const call = await actor(access.orgId);
@@ -387,7 +457,8 @@ export function createPortalServer(options: PortalOptions) {
 
         app.post<{ Body: { source?: unknown; id?: unknown; answers?: unknown; language?: unknown; subject?: unknown } }>("/forms/submit", async (request) => {
           requireJson(request);
-          const access = await resolveClient(request, typeof request.body?.subject === "string" ? request.body.subject : undefined);
+          // A submit is a write: password access rules see mode "write" here.
+          const access = await resolveSubject(request, typeof request.body?.subject === "string" ? request.body.subject : undefined, "write");
           const c = sources.find((x) => x.id === request.body?.source && has(x, "commands", "portalSubmit"));
           const id = request.body?.id;
           const answers = request.body?.answers;

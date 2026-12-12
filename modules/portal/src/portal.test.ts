@@ -289,8 +289,17 @@ describe("portal password mode (client-realm accounts)", () => {
     expect((await app.inject({ method: "GET", url: "/p/portal/auth-mode" })).json()).toEqual({ passwordLogin: true, loginPath: "/client-login" });
     expect((await app.inject({ method: "GET", url: "/p/portal/me" })).statusCode).toBe(401);
 
-    // Two subjects and no hint: no default (the client must pick), nothing leaks.
-    expect((await app.inject({ method: "GET", url: "/p/portal/me", headers: good })).statusCode).toBe(404);
+    // Two subjects and no hint: /me answers needsSubject so the client can pick (no default, nothing served yet).
+    const pick = await app.inject({ method: "GET", url: "/p/portal/me", headers: good });
+    expect(pick.statusCode).toBe(200);
+    expect(pick.json()).toMatchObject({
+      needsSubject: true,
+      passwordLogin: true,
+      subjects: [
+        { ref: "client:4", name: "Anna" },
+        { ref: "client:5", name: "" },
+      ],
+    });
     const me = await app.inject({ method: "GET", url: "/p/portal/me?subject=client:4", headers: good });
     expect(me.statusCode).toBe(200);
     expect(me.json()).toMatchObject({
@@ -307,5 +316,57 @@ describe("portal password mode (client-realm accounts)", () => {
     const items = await app.inject({ method: "GET", url: "/p/portal/items?subject=client:4", headers: good });
     expect(items.statusCode).toBe(200);
     expect((await items.json()).sections.flatMap((s: { items: unknown[] }) => s.items)).toHaveLength(3);
+  });
+
+  it("passwordAuth.access arbitrates beyond membership, and submits are checked as writes", async () => {
+    const { app } = await setup({
+      passwordAuth: {
+        caller: async (request) => (request.headers["x-client-session"] === "good" ? { userId: 42, sessionId: "client-session-1" } : undefined),
+        subjectsOf: async () => [{ ref: "client:4", orgId: 1 }],
+        loginPath: "/client-login",
+        // Reads of one's own subject pass; writes never do.
+        access: (_call, ref, mode) => ref.id === "4" && mode === "read",
+      },
+    });
+    const good = { "x-client-session": "good" };
+    expect((await app.inject({ method: "GET", url: "/p/portal/me?subject=client:4", headers: good })).statusCode).toBe(200);
+    const submit = await app.inject({
+      method: "POST",
+      url: "/p/portal/forms/submit",
+      headers: good,
+      payload: { source: "intake", id: "r1", answers: { dog: "Rex" }, subject: "client:4" },
+    });
+    expect(submit.statusCode).toBe(404);
+    expect(received).toEqual([]);
+  });
+
+  it("without passwordAuth.access, subjectsOf membership alone decides (the staff subject rule is not consulted)", async () => {
+    const { app } = await setup({
+      passwordAuth: {
+        // UserId 3 is exactly who the subjects.client access rule refuses for staff.
+        caller: async (request) => (request.headers["x-client-session"] === "good" ? { userId: 3, sessionId: "client-session-1" } : undefined),
+        subjectsOf: async () => [{ ref: "client:4", orgId: 1 }],
+        loginPath: "/client-login",
+      },
+    });
+    expect((await app.inject({ method: "GET", url: "/p/portal/me?subject=client:4", headers: { "x-client-session": "good" } })).statusCode).toBe(200);
+  });
+
+  it("an explicit subject hint resolves the password caller even with a link session for another subject", async () => {
+    const { app, portal, as, sent, redeem, tokenOf, cookieOf } = await setup({
+      passwordAuth: {
+        caller: async (request) => (request.headers["x-client-session"] === "good" ? { userId: 42, sessionId: "client-session-1" } : undefined),
+        subjectsOf: async () => [{ ref: "client:5", orgId: 1 }],
+        loginPath: "/client-login",
+      },
+    });
+    await portal.commands.invite(as(1, 1), { subject: "client:4" });
+    const linkCookie = cookieOf(await redeem(tokenOf(sent[0]!)));
+    const headers = { cookie: linkCookie, "x-client-session": "good" };
+    // No hint: the link session (client:4) wins, as before.
+    expect((await app.inject({ method: "GET", url: "/p/portal/me", headers })).json()).toMatchObject({ name: "Anna" });
+    // Hint for the password subject: the password caller wins over the leftover link session.
+    const hinted = await app.inject({ method: "GET", url: "/p/portal/me?subject=client:5", headers });
+    expect(hinted.json()).toMatchObject({ passwordLogin: true, subject: "client:5" });
   });
 });

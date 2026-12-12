@@ -194,12 +194,16 @@ type PortalMe = {
   title: string;
   subject?: string;
   passwordLogin?: boolean;
+  logoutPath?: string;
   subjects?: { ref: string; name: string }[];
 };
+/** `/me` answering that a password login has several subjects and none was picked yet. */
+type PortalNeedsSubject = { needsSubject: true; passwordLogin: true; subjects: { ref: string; name: string }[] };
 type State =
   | { kind: "loading" }
   | { kind: "expired" }
   | { kind: "signedOut"; loginPath?: string }
+  | { kind: "pickSubject"; subjects: { ref: string; name: string }[] }
   | { kind: "error" }
   | { kind: "in"; me: PortalMe; sections: PortalSectionData[]; forms: PortalFormData[] };
 
@@ -306,22 +310,27 @@ export function PortalApp({ baseUrl }: { baseUrl: string }) {
         }
       }
       const subjectQuery = subject ? `&subject=${encodeURIComponent(subject)}` : "";
-      const [me, items, forms] = await Promise.all([
-        fetch(`${baseUrl}/me?language=${language}${subjectQuery}`, { credentials: "same-origin" }),
-        fetch(`${baseUrl}/items?language=${language}${subjectQuery}`, { credentials: "same-origin" }),
-        fetch(`${baseUrl}/forms?language=${language}${subjectQuery}`, { credentials: "same-origin" }),
-      ]);
+      const meRes = await fetch(`${baseUrl}/me?language=${language}${subjectQuery}`, { credentials: "same-origin" });
       if (!live) return;
-      if (me.status === 401) {
+      if (meRes.status === 401) {
         const mode = await fetch(`${baseUrl}/auth-mode`, { credentials: "same-origin" })
           .then((r) => (r.ok ? (r.json() as Promise<{ passwordLogin?: boolean; loginPath?: string }>) : null))
           .catch(() => null);
         return setState({ kind: "signedOut", ...(mode?.passwordLogin && mode.loginPath ? { loginPath: mode.loginPath } : {}) });
       }
-      if (!me.ok || !items.ok) return setState({ kind: "error" });
+      if (!meRes.ok) return setState({ kind: "error" });
+      const me = (await meRes.json()) as PortalMe | PortalNeedsSubject;
+      // Several password subjects and none picked: show the picker, don't error.
+      if ("needsSubject" in me) return setState({ kind: "pickSubject", subjects: me.subjects ?? [] });
+      const [items, forms] = await Promise.all([
+        fetch(`${baseUrl}/items?language=${language}${subjectQuery}`, { credentials: "same-origin" }),
+        fetch(`${baseUrl}/forms?language=${language}${subjectQuery}`, { credentials: "same-origin" }),
+      ]);
+      if (!live) return;
+      if (!items.ok) return setState({ kind: "error" });
       setState({
         kind: "in",
-        me: await me.json(),
+        me,
         sections: ((await items.json()) as { sections: PortalSectionData[] }).sections,
         // A portal without form sources still works.
         forms: forms.ok ? ((await forms.json()) as { forms: PortalFormData[] }).forms : [],
@@ -333,10 +342,20 @@ export function PortalApp({ baseUrl }: { baseUrl: string }) {
   }, [baseUrl, language, reload, subject]);
 
   const signOut = async () => {
+    // A password login lives in the client realm: end that session too,
+    // or the next visit silently signs straight back in.
+    if (state.kind === "in" && state.me.passwordLogin && state.me.logoutPath) {
+      await fetch(state.me.logoutPath, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", credentials: "same-origin" }).catch(
+        () => undefined,
+      );
+    }
     await fetch(`${baseUrl}/logout`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", credentials: "same-origin" }).catch(
       () => undefined,
     );
-    setState({ kind: "signedOut" });
+    const mode = await fetch(`${baseUrl}/auth-mode`, { credentials: "same-origin" })
+      .then((r) => (r.ok ? (r.json() as Promise<{ passwordLogin?: boolean; loginPath?: string }>) : null))
+      .catch(() => null);
+    setState({ kind: "signedOut", ...(mode?.passwordLogin && mode.loginPath ? { loginPath: mode.loginPath } : {}) });
   };
 
   const message = (title: string, text?: string) => (
@@ -362,6 +381,19 @@ export function PortalApp({ baseUrl }: { baseUrl: string }) {
       message(t("signedOut"), t("askForLink"))
     );
   if (state.kind === "error") return message(t("portalError"));
+  if (state.kind === "pickSubject")
+    return (
+      <div className="mx-auto max-w-md space-y-3 p-8 text-center" role="status">
+        <p className="text-lg font-medium">{t("pickSubject")}</p>
+        <div className="flex flex-wrap justify-center gap-2">
+          {state.subjects.map((sub) => (
+            <Button key={sub.ref} type="button" onClick={() => setSubject(sub.ref)}>
+              {sub.name || sub.ref}
+            </Button>
+          ))}
+        </div>
+      </div>
+    );
 
   return (
     <main className="mx-auto max-w-2xl space-y-6 p-6">
