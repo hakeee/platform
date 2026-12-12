@@ -41,6 +41,7 @@ import {
   QrCode,
 } from "../index.js";
 import { deviceLabel } from "./AddPasskey.js";
+import { copySecretThenClear } from "./clipboard.js";
 
 /** The server's message for a refused step, or something readable for the rest. */
 function stepError(error: unknown, fallback = "Something went wrong - try again."): string | null {
@@ -86,7 +87,7 @@ export function RecoveryCodes({ codes, onDone, doneLabel = "Done" }: { codes: st
         ))}
       </ul>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="secondary" size="sm" onClick={() => void navigator.clipboard?.writeText(text).catch(() => {})}>
+        <Button type="button" variant="secondary" size="sm" onClick={() => void copySecretThenClear(text)}>
           Copy
         </Button>
         <Button type="button" variant="secondary" size="sm" onClick={download}>
@@ -284,12 +285,13 @@ function VerifyRecovery() {
       className="flex flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault();
-        verify.mutate(code);
+        verify.mutate(code, { onSuccess: () => setCode(""), onError: () => setCode("") });
       }}
     >
       <p className="text-sm text-muted-foreground">Each recovery code works once. Afterwards, check your two-step login on the Security page.</p>
       <Input
         autoFocus
+        type="password"
         autoComplete="off"
         placeholder="xxxxx-xxxxx"
         className="font-mono"

@@ -4,7 +4,7 @@ import type { PageRef } from "@hakeee/module-host";
 import { useLockVault, useLogout, useRefreshVaultState, useVaultGate, vaultServiceQueryKey } from "@hakeee/vault-service-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Ellipsis, Lock, LockOpen, LogOut } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button, ConfirmProvider, PaletteSelect, Sheet, SheetContent, SheetHeader, SheetTitle, ThemeToggle, cn, type PaletteOption } from "../index.js";
 import { EmailChangeScreen, EmailLoginScreen, ResetPasswordScreen, VerifyEmailScreen } from "./EmailLink.js";
 import { emailChangeTokenFrom, emailLoginTokenFrom, emailVerificationTokenFrom, passwordResetTokenFrom } from "./emailLink.js";
@@ -74,6 +74,16 @@ export function PlatformApp({
   const [verifyToken, setVerifyToken] = useState(() => emailVerificationTokenFrom(window.location.pathname));
   const [changeToken, setChangeToken] = useState(() => emailChangeTokenFrom(window.location.pathname));
   const [loginToken, setLoginToken] = useState(() => emailLoginTokenFrom(window.location.pathname));
+  // The token lives in state from here on; scrub it from the URL right away so the
+  // address bar / browser history doesn't keep a live reset or sign-in link until
+  // the person taps through (the same reason login_error is deleted on sight).
+  useEffect(() => {
+    if (inviteToken || resetToken || verifyToken || changeToken || loginToken) {
+      window.history.replaceState(null, "", window.location.pathname.replace(/\/(invite|reset-password|verify-email|change-email|email-login)\/[^/]+\/?$/, ""));
+    }
+    // Mount only: the token states are mount-time captures from the URL.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const leaveEmailLink = () => {
     window.history.replaceState(null, "", window.location.pathname.replace(/\/(reset-password|verify-email|change-email|email-login)\/[^/]+\/?$/, ""));
     setResetToken(null);

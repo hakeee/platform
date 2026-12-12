@@ -41,6 +41,7 @@ import {
 import { WhenUnlocked, useAccessState } from "@hakeee/module-host/web";
 import type { ReactNode } from "react";
 import { useState, type FormEvent } from "react";
+import { copySecretThenClear } from "./clipboard.js";
 import { clearRecovered, wasRecovered } from "./recovered.js";
 import { AddPasskey } from "./AddPasskey.js";
 import { TwoStepLoginCard } from "./TwoStep.js";
@@ -240,12 +241,8 @@ export function RecoveryKeyCard({ existing, loading }: { existing: VaultMethod |
 
   async function copy() {
     if (!key) return;
-    try {
-      await navigator.clipboard.writeText(key);
-      setCopied(true);
-    } catch {
-      // Clipboard needs a secure context; the key is still selectable.
-    }
+    // Copies, then best-effort clears the clipboard again after 30s (see clipboard.ts).
+    if (await copySecretThenClear(key)) setCopied(true);
   }
 
   return (

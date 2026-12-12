@@ -160,9 +160,11 @@ function RecoveryUnlock({ onBack, onRecovered }: { onBack: () => void; onRecover
     // Straight to setting a new passphrase: the old one is presumably forgotten.
     unlock.mutate(key.trim(), {
       onSuccess: () => {
+        setKey("");
         markRecovered();
         onRecovered?.();
       },
+      onError: () => setKey(""),
     });
   }
 
@@ -183,6 +185,7 @@ function RecoveryUnlock({ onBack, onRecovered }: { onBack: () => void; onRecover
       </DialogHeader>
       <Input
         autoFocus
+        type="password"
         value={key}
         onChange={(e) => setKey(e.target.value)}
         placeholder="xxxx-xxxx-xxxx-…"

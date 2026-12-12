@@ -44,10 +44,14 @@ export function useAuthStatus(): UseQueryResult<AuthStatus> {
   });
 }
 
+// Secret-bearing mutations/queries set gcTime: 0 below: TanStack otherwise keeps
+// mutation variables/results (passwords, recovery keys/codes, TOTP secrets, minted
+// tokens) in its cache for minutes after the screen clears its own fields.
 export function useLogin(): UseMutationResult<LoginResult, Error, { email: string; password: string }> {
   const client = useVaultServiceClient();
   const queryClient = useQueryClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: ({ email, password }) => client.request("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["vaultService", "authStatus"] });
@@ -111,6 +115,7 @@ export function useLogout(): UseMutationResult<{ status: string; logoutUrl?: str
 export function useChangeLoginPassword(): UseMutationResult<{ status: string }, Error, { currentPassword: string; newPassword: string }> {
   const client = useVaultServiceClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: (body) => client.request("/auth/password", { method: "POST", body: JSON.stringify(body) }),
   });
 }
@@ -233,6 +238,7 @@ export function useCreateApiToken(): UseMutationResult<
   const client = useVaultServiceClient();
   const queryClient = useQueryClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: (body) => client.request("/auth/api-tokens", { method: "POST", body: JSON.stringify(body) }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["vaultService", "apiTokens"] }),
   });
@@ -273,6 +279,7 @@ export function useUnlockWithPassword(): UseMutationResult<{ status: string }, E
   const client = useVaultServiceClient();
   const invalidate = useInvalidateVaultStatus();
   return useMutation({
+    gcTime: 0,
     mutationFn: (password: string) => client.request("/vault/unlock", { method: "POST", body: JSON.stringify({ password }) }),
     onSuccess: invalidate,
   });
@@ -301,6 +308,7 @@ export function useUnlockWithRecoveryKey(): UseMutationResult<{ status: string }
   const client = useVaultServiceClient();
   const invalidate = useInvalidateVaultStatus();
   return useMutation({
+    gcTime: 0,
     mutationFn: (recoveryKey: string) => client.request("/vault/unlock-with-recovery", { method: "POST", body: JSON.stringify({ recoveryKey }) }),
     onSuccess: invalidate,
   });
@@ -321,6 +329,7 @@ export function useRegisterRecoveryKey(): UseMutationResult<{ status: string }, 
   const client = useVaultServiceClient();
   const queryClient = useQueryClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: (recoveryKey: string) => client.request("/vault/methods/recovery", { method: "POST", body: JSON.stringify({ recoveryKey }) }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["vaultService"] });
@@ -353,6 +362,7 @@ export function useRevokeVaultMethod(): UseMutationResult<{ status: string }, Er
 export function useChangePassword(): UseMutationResult<{ status: string }, Error, string> {
   const client = useVaultServiceClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: (newPassword: string) => client.request("/vault/methods/password", { method: "PUT", body: JSON.stringify({ newPassword }) }),
   });
 }
@@ -389,6 +399,7 @@ export function useVerifyRecoveryCode(): UseMutationResult<{ status: string; rec
   const client = useVaultServiceClient();
   const done = useAfterMfaStep();
   return useMutation({
+    gcTime: 0,
     mutationFn: (code) => client.request("/auth/mfa/verify/recovery", { method: "POST", body: JSON.stringify({ code }) }),
     onSuccess: done,
   });
@@ -404,7 +415,7 @@ export function useVerifyLoginPasskey(): UseMutationResult<void, Error, void> {
 /** Starts adding an authenticator app: the secret and the `otpauth://` link for a QR code. */
 export function useStartTotpSetup(): UseMutationResult<{ secret: string; uri: string }, Error, void> {
   const client = useVaultServiceClient();
-  return useMutation({ mutationFn: () => client.request("/auth/mfa/totp/setup", { method: "POST" }) });
+  return useMutation({ gcTime: 0, mutationFn: () => client.request("/auth/mfa/totp/setup", { method: "POST" }) });
 }
 
 /**
@@ -422,14 +433,18 @@ function useAfterEnrolment() {
 export function useConfirmTotp(): UseMutationResult<MfaEnrolled, Error, { code: string; label?: string; password?: string }> {
   const client = useVaultServiceClient();
   const enrolled = useAfterEnrolment();
-  return useMutation({ mutationFn: (body) => client.request("/auth/mfa/totp/confirm", { method: "POST", body: JSON.stringify(body) }), onSuccess: enrolled });
+  return useMutation({
+    gcTime: 0,
+    mutationFn: (body) => client.request("/auth/mfa/totp/confirm", { method: "POST", body: JSON.stringify(body) }),
+    onSuccess: enrolled,
+  });
 }
 
 /** Adds a login passkey (Bitwarden and other managers work: no PRF needed). Once logged in, `password` is required too. */
 export function useRegisterLoginPasskey(): UseMutationResult<MfaEnrolled, Error, { label?: string; password?: string }> {
   const client = useVaultServiceClient();
   const enrolled = useAfterEnrolment();
-  return useMutation({ mutationFn: (body) => registerLoginPasskey(client, body), onSuccess: enrolled });
+  return useMutation({ gcTime: 0, mutationFn: (body) => registerLoginPasskey(client, body), onSuccess: enrolled });
 }
 
 /** A fresh set of recovery codes (the old ones stop working). Show them once. */
@@ -437,6 +452,7 @@ export function useNewRecoveryCodes(): UseMutationResult<{ recoveryCodes: string
   const client = useVaultServiceClient();
   const queryClient = useQueryClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: (body) => client.request("/auth/mfa/recovery", { method: "POST", body: JSON.stringify(body) }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: mfaKey }),
   });
@@ -445,7 +461,7 @@ export function useNewRecoveryCodes(): UseMutationResult<{ recoveryCodes: string
 export function useRemoveMfaFactor(): UseMutationResult<{ status: string }, Error, { id: number; password: string }> {
   const client = useVaultServiceClient();
   const done = useAfterMfaStep();
-  return useMutation({ mutationFn: (body) => client.request("/auth/mfa/remove", { method: "POST", body: JSON.stringify(body) }), onSuccess: done });
+  return useMutation({ gcTime: 0, mutationFn: (body) => client.request("/auth/mfa/remove", { method: "POST", body: JSON.stringify(body) }), onSuccess: done });
 }
 
 // --- invites -----------------------------------------------------------------
@@ -454,6 +470,8 @@ export function useRemoveMfaFactor(): UseMutationResult<{ status: string }, Erro
 export function useInvite(token: string): UseQueryResult<InviteInfo> {
   const client = useVaultServiceClient();
   return useQuery({
+    // The token rides in the key only to fetch this invite; gcTime 0 keeps it out of the cache after leaving.
+    gcTime: 0,
     queryKey: ["vaultService", "invite", token],
     queryFn: () => client.request<InviteInfo>(`/auth/invites/${encodeURIComponent(token)}`),
     retry: false,

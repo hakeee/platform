@@ -113,7 +113,9 @@ async function evaluatePrf(rpId: string, credentialId: string, prfSalt: string):
       challenge: bufferToBase64URLString(challenge.buffer),
       rpId,
       allowCredentials: [{ id: credentialId, type: "public-key" }],
-      userVerification: "preferred",
+      // Required, like every server-verified assertion: a credential registered on a
+      // PRF output obtained without user verification could fail (or differ) at unlock.
+      userVerification: "required",
       extensions: { prf: { eval: { first: base64URLStringToBuffer(prfSalt) } } },
     },
   });
@@ -134,7 +136,9 @@ export async function unlockWithPasskey(client: VaultServiceClient): Promise<voi
     evalByCredential[credentialId] = { first: base64URLStringToBuffer(saltBase64Url) };
   }
 
-  const optionsWithPrf = { ...options, extensions: { ...options.extensions, prf: { evalByCredential } } };
+  // An empty evalByCredential is an error in some browsers (see loginWithPasskey):
+  // only ask for PRF when a vault passkey can answer; the missing output then fails closed below.
+  const optionsWithPrf = Object.keys(evalByCredential).length > 0 ? { ...options, extensions: { ...options.extensions, prf: { evalByCredential } } } : options;
 
   const response = await startAuthentication({ optionsJSON: optionsWithPrf });
 
