@@ -425,7 +425,7 @@ export function SessionsCard() {
           <div key={session.id} className="flex items-center justify-between gap-3 border-b border-border pb-3 last:border-0 last:pb-0">
             <div className="min-w-0">
               <span className="text-sm font-medium">{deviceLabel(session)}</span>
-              <span className="block truncate text-xs text-muted-foreground">
+              <span className="block text-xs text-muted-foreground line-clamp-2 sm:truncate">
                 Signed in {formatDate(session.authAt)} · last seen {formatDate(session.lastSeenAt)}
                 {session.ip ? ` · ${session.ip}` : ""}
                 {session.current ? " · this device" : ""}
@@ -535,10 +535,17 @@ export function ApiTokensCard() {
           </>
         ) : (
           <PolicyGate action="auth:createApiToken">
-            <form onSubmit={submit} className="flex gap-2">
-              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Token name (e.g. laptop script)" aria-label="Token name" />
+            <form onSubmit={submit} className="flex flex-col gap-2 sm:flex-row">
+              <Input
+                className="min-w-0 flex-1"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Token name (e.g. laptop script)"
+                aria-label="Token name"
+              />
               <Input
                 type="password"
+                className="min-w-0 flex-1"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Login password"
@@ -562,7 +569,7 @@ export function ApiTokensCard() {
           <div key={token.id} className="flex items-center justify-between gap-3 border-b border-border pb-3 last:border-0 last:pb-0">
             <div className="min-w-0">
               <span className="text-sm font-medium">{token.name}</span>
-              <span className="block truncate text-xs text-muted-foreground">
+              <span className="block text-xs text-muted-foreground line-clamp-2 sm:truncate">
                 Created {formatDate(token.createdAt)}
                 {token.lastUsedAt ? ` · last used ${formatDate(token.lastUsedAt)}` : " · never used"}
                 {token.expiresAt ? ` · expires ${formatDate(token.expiresAt)}` : ""}

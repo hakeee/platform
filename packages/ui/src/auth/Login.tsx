@@ -26,12 +26,12 @@ import { useState, type FormEvent, type ReactNode } from "react";
  * has `passkeyLogin` and the account has a passkey (the password form stays
  * one click away).
  */
-export function LoginScreen({ mode, oidcProvider = "Zitadel" }: { mode: AuthMode; oidcProvider?: string }) {
+export function LoginScreen({ mode, oidcProvider = "Zitadel", footer }: { mode: AuthMode; oidcProvider?: string; footer?: ReactNode }) {
   return mode === "oidc" ? (
-    <OidcLogin provider={oidcProvider} />
+    <OidcLogin provider={oidcProvider} footer={footer} />
   ) : (
     <RememberedLogin>
-      <PasswordLogin />
+      <PasswordLogin footer={footer} />
     </RememberedLogin>
   );
 }
@@ -58,8 +58,8 @@ function PasskeyLogin({ name, onUsePassword }: { name: string; onUsePassword: ()
   const forget = useForgetAccount();
   const error = passkeyLoginError(login.error);
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center p-6">
-      <div className="flex w-full max-w-sm flex-col gap-3">
+    <main className="flex min-h-dvh flex-col items-center p-6 py-10">
+      <div className="flex my-auto w-full max-w-sm flex-col gap-3">
         <h1 className="text-2xl font-semibold">Welcome back, {name}</h1>
         {error && (
           <Alert variant="destructive">
@@ -121,14 +121,14 @@ function takeLoginError(provider: string): string | null {
   return messages[code] ?? messages.failed;
 }
 
-function OidcLogin({ provider }: { provider: string }) {
+function OidcLogin({ provider, footer }: { provider: string; footer?: ReactNode }) {
   const baseUrl = useOidcLoginUrl();
   const urlFor = (id?: string) => (id ? `${baseUrl}?provider=${encodeURIComponent(id)}` : baseUrl);
   const providers = useOidcProviders().data?.providers ?? [];
   const [error] = useState(() => takeLoginError(provider));
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center p-6">
-      <div className="flex w-full max-w-sm flex-col gap-3">
+    <main className="flex min-h-dvh flex-col items-center p-6 py-10">
+      <div className="flex my-auto w-full max-w-sm flex-col gap-3">
         <h1 className="text-2xl font-semibold">Log in</h1>
         {error && (
           <Alert variant="destructive">
@@ -156,6 +156,7 @@ function OidcLogin({ provider }: { provider: string }) {
             </Button>
           </form>
         )}
+        {footer}
       </div>
     </main>
   );
@@ -184,8 +185,8 @@ function ForgotPassword({ initialEmail, onBack }: { initialEmail: string; onBack
   const sent = reset.isSuccess ? "reset" : signInLink.isSuccess ? "login" : null;
 
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center p-6">
-      <form onSubmit={submit} className="flex w-full max-w-sm flex-col gap-3">
+    <main className="flex min-h-dvh flex-col items-center p-6 py-10">
+      <form onSubmit={submit} className="flex my-auto w-full max-w-sm flex-col gap-3">
         <h1 className="text-2xl font-semibold">Reset your password</h1>
         {sent === "reset" ? (
           <p className="text-sm text-muted-foreground">
@@ -246,13 +247,13 @@ export function ChangePasswordScreen({ onChanged }: { onChanged: () => void }) {
             ? "Couldn't change it - try again."
             : null;
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center p-6">
+    <main className="flex min-h-dvh flex-col items-center p-6 py-10">
       <form
         onSubmit={(e) => {
           e.preventDefault();
           if (current && next.length >= minLength && next === repeat) change.mutate({ currentPassword: current, newPassword: next }, { onSuccess: onChanged });
         }}
-        className="flex w-full max-w-sm flex-col gap-3"
+        className="flex my-auto w-full max-w-sm flex-col gap-3"
       >
         <h1 className="text-2xl font-semibold">Choose a new password</h1>
         <p className="text-sm text-muted-foreground">You logged in with a temporary password set by an admin. Pick your own before doing anything else.</p>
@@ -295,7 +296,7 @@ export function ChangePasswordScreen({ onChanged }: { onChanged: () => void }) {
   );
 }
 
-function PasswordLogin() {
+function PasswordLogin({ footer }: { footer?: ReactNode }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [forgot, setForgot] = useState(false);
@@ -322,8 +323,8 @@ function PasswordLogin() {
   const error = loginError ?? passkeyLoginError(discoverable.error);
 
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center p-6">
-      <form onSubmit={submit} className="flex w-full max-w-sm flex-col gap-3">
+    <main className="flex min-h-dvh flex-col items-center p-6 py-10">
+      <form onSubmit={submit} className="flex my-auto w-full max-w-sm flex-col gap-3">
         <h1 className="text-2xl font-semibold">Log in</h1>
         <Input type="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" autoComplete="email" />
         <Input
@@ -349,6 +350,7 @@ function PasswordLogin() {
         <Button type="button" variant="link" className="px-0" onClick={() => setForgot(true)}>
           Forgot your password?
         </Button>
+        {footer}
       </form>
     </main>
   );

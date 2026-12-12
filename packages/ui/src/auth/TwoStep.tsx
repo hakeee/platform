@@ -185,8 +185,8 @@ function PasskeyEnrol({ password, onEnrolled }: { password?: string; onEnrolled:
 function LoginStepFrame({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
   const logout = useLogout();
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center p-6">
-      <div className="flex w-full max-w-sm flex-col gap-4">
+    <main className="flex min-h-dvh flex-col items-center p-6 py-10">
+      <div className="flex my-auto w-full max-w-sm flex-col gap-4">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold">{title}</h1>
           {description && <p className="text-sm text-muted-foreground">{description}</p>}

@@ -70,8 +70,8 @@ export function InviteScreen({
 
 function Frame({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center p-6">
-      <div className="flex w-full max-w-sm flex-col gap-3">
+    <main className="flex min-h-dvh flex-col items-center p-6 py-10">
+      <div className="flex my-auto w-full max-w-sm flex-col gap-3">
         <h1 className="text-2xl font-semibold">{title}</h1>
         {children}
       </div>

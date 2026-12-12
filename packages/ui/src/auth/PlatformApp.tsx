@@ -15,6 +15,12 @@ import { MfaSetupScreen, MfaVerifyScreen } from "./TwoStep.js";
 import { UnlockProvider, useUnlock, type VaultInfo } from "./Unlock.js";
 
 export interface PlatformAppProps {
+  /**
+   * Shown under the login screen (e.g. demo accounts, an SSO notice). Renders
+   * only while logged out; apps use it for pre-login guidance a first-time
+   * visitor needs before they can sign in at all.
+   */
+  loginHint?: ReactNode;
   /** From module-host's `createWebHost`. */
   host: WebHost;
   /** Shown in the header. */
@@ -57,9 +63,12 @@ export function PlatformApp({
   iam = false,
   securityPage,
   oidcProvider,
+  loginHint,
   themeToggle = false,
   palettes,
-  mobileNav = false,
+  // On by default: below md the shell is a bottom tab bar (touch targets,
+  // safe-area), never the wrapped desktop header. `mobileNav={false}` opts out.
+  mobileNav = true,
   askForPassphrase = true,
 }: PlatformAppProps) {
   const gate = useVaultGate();
@@ -115,7 +124,7 @@ export function PlatformApp({
       // After the password: the second step, or setting one up when it's required and missing.
       if (gate.mfa === "verify") return <MfaVerifyScreen />;
       if (gate.mfa === "setup") return <MfaSetupScreen />;
-      return <LoginScreen mode={gate.mode} oidcProvider={oidcProvider} />;
+      return <LoginScreen mode={gate.mode} oidcProvider={oidcProvider} footer={loginHint} />;
     case "password-change-required":
       return <ChangePasswordScreen onChanged={() => void queryClient.invalidateQueries({ queryKey: ["vaultService"] })} />;
     case "vault-locked":
@@ -206,7 +215,12 @@ function Shell({
       {/* Also reports locks from elsewhere (another tab, the idle timeout) right away. */}
       <LiveConnection onVaultChange={(nowUnlocked) => nowUnlocked !== unlocked && refresh()} />
       {/* Wraps instead of overflowing when an app has more nav entries than fit on one line. */}
-      <header className={cn("flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-border px-6 py-3", mobile && "hidden md:flex")}>
+      <header
+        className={cn(
+          "sticky top-0 z-30 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-border bg-background/95 px-6 py-3 backdrop-blur",
+          mobile && "hidden md:flex",
+        )}
+      >
         <nav className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span className="font-semibold">{title}</span>
           {nav.map((item) => (

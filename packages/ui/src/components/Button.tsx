@@ -37,7 +37,7 @@ export const buttonVariants = cva(
         // vertical button padding goes untouched by any utility class
         // and wins outright, same bug as the icon size had, just
         // survivable instead of invisible for a button with text.
-        sm: "h-9 rounded-md px-3 py-2",
+        sm: "h-9 rounded-md px-3 py-2 [@media(pointer:coarse)]:min-h-10",
         lg: "h-11 rounded-md px-8 py-2",
         // Square, content-less - for an icon-only button (pair with an
         // aria-label, since there's no visible text for it to replace).
@@ -48,7 +48,7 @@ export const buttonVariants = cva(
         // "no padding", it's "whatever the consumer's own button
         // styling says", which can be wide enough on its own to squeeze
         // a fixed h-9 w-9 box's content area to nothing and hide the icon.
-        icon: "h-9 w-9 p-0",
+        icon: "h-9 w-9 p-0 [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10",
       },
     },
     defaultVariants: {

@@ -27,7 +27,7 @@ export const DropdownMenuContent = forwardRef<ComponentRef<typeof MenuPrimitive.
 DropdownMenuContent.displayName = "DropdownMenuContent";
 
 const item =
-  "relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0";
+  "relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [@media(pointer:coarse)]:min-h-10 [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0";
 
 export const DropdownMenuItem = forwardRef<
   ComponentRef<typeof MenuPrimitive.Item>,

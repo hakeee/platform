@@ -175,7 +175,7 @@ function FieldControl({
       ) : f.kind === "choice" ? (
         <select
           {...common}
-          className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+          className="h-10 rounded-md border border-input bg-background px-3 text-base sm:text-sm"
           value={text}
           onChange={(e) => set(e.target.value || undefined)}
         >
