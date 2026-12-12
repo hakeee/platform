@@ -24,9 +24,10 @@ pnpm --filter @hakeee/auth-demo dev
    get forced to change it before anything else works.
 3. **Clients page**: send Anna a magic link and open it (the demo prints links
    in the server console and shows them on the page — never in a real app).
-   Create her a password account too, then sign in at `/client-login` with
-   `anna@example.com` / `client-temp-1` (seeded): forced password change, then
-   the portal opens with her records.
+   Her password account is already seeded — sign in at `/client-login` with
+   `anna@example.com` / `client-temp-1`: forced password change, then the
+   portal opens with her records. The create form below the client cards
+   provisions more accounts the same way.
 4. **Timers page**: sessions, API tokens, open invites and the portal link you
    just sent, counting down live.
 

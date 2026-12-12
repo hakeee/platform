@@ -27,7 +27,31 @@ function App() {
     <LanguageProvider language="en" fallbacks={["cs"]}>
       <QueryClientProvider client={queryClient}>
         <VaultServiceProvider baseUrl="">
-          <PlatformApp host={host} title="Auth demo" iam securityPage={appContract.pages.security} themeToggle mobileNav />
+          <PlatformApp
+            host={host}
+            title="Auth demo"
+            iam
+            securityPage={appContract.pages.security}
+            themeToggle
+            mobileNav
+            loginHint={
+              <div className="w-full rounded-lg border bg-card p-4 text-sm">
+                <p className="font-medium">Demo accounts</p>
+                <p className="mt-1 text-muted-foreground">
+                  <span className="font-mono text-foreground">owner@example.com</span> — first login creates it (any password ≥ 8 chars).
+                </p>
+                <p className="text-muted-foreground">
+                  Temp staff (forced change): <span className="font-mono text-foreground">temp@example.com / temporary1</span>
+                </p>
+                <p className="text-muted-foreground">
+                  Client: <span className="font-mono text-foreground">anna@example.com / client-temp-1</span> at{" "}
+                  <a className="font-medium underline" href="/client-login">
+                    /client-login
+                  </a>
+                </p>
+              </div>
+            }
+          />
         </VaultServiceProvider>
       </QueryClientProvider>
     </LanguageProvider>

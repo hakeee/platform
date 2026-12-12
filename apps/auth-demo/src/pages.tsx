@@ -2,14 +2,18 @@
  * The auth demo's own pages. Everything here is copy-paste material: each page
  * is a plain component using @hakeee/ui + vault-service-react hooks and (for
  * staff-only data) the demo API routes in server/main.ts, which sit behind
- * the staff session exactly like a real app's own routes would.
+ * the staff session like a real app's routes — a real app adds an IAM action
+ * check on top of that authentication. The copy here is English-only by
+ * design (the lib screens around it are localized); treat these pages as
+ * layout/wiring examples, not string-catalog examples.
  */
 import { iamContract } from "@hakeee/module-host/iam";
 import { Link, webModule } from "@hakeee/module-host/web";
 import { portalContract } from "@hakeee/module-portal/contract";
 import { SecurityPage } from "@hakeee/ui/auth";
-import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label } from "@hakeee/ui";
+import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, CopyField, Input, Label } from "@hakeee/ui";
 import { useApiTokens, useSessions } from "@hakeee/vault-service-react";
+import { Compass, ShieldCheck, Timer, Users } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { DEMO_CLIENTS } from "./clients.js";
 import { appContract } from "./contract.js";
@@ -46,7 +50,7 @@ export function Countdown({ to, label }: { to: string; label: string }) {
         })();
   return (
     <span className="text-sm text-muted-foreground">
-      {label}: <span className={left <= 0 ? "font-medium text-destructive" : "font-medium text-foreground"}>{text}</span>
+      {label}: <span className={`text-base font-semibold tabular-nums ${left <= 0 ? "text-destructive" : "text-foreground"}`}>{text}</span>
     </span>
   );
 }
@@ -54,33 +58,97 @@ export function Countdown({ to, label }: { to: string; label: string }) {
 // --- tour ----------------------------------------------------------------------------------
 
 function TourPage() {
+  const steps = [
+    {
+      to: appContract.pages.security,
+      title: "Become the owner, unlock, enroll a factor",
+      text: "owner@example.com: the first login creates the account (any password \u2265 8 chars) and makes it root. Then set a vault passphrase and enroll a passkey or authenticator under Security.",
+    },
+    {
+      to: appContract.pages.clients,
+      title: "Send a portal link, sign a client in",
+      text: "On Clients, send Anna a magic link and open it; then sign in at /client-login with her seeded password account and watch the forced password change.",
+    },
+    {
+      to: appContract.pages.timers,
+      title: "Watch temporary things expire",
+      text: "Sessions, API tokens, open invites and the portal link you just sent, counting down live.",
+    },
+  ];
   return (
-    <main className="mx-auto max-w-3xl space-y-6 p-6">
+    <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
       <div>
         <h1 className="text-2xl font-semibold">Auth, end to end</h1>
         <p className="mt-1 text-muted-foreground">
-          Two realms, one process: staff sign in on the left, clients on the right. Everything below is live — credentials, timers, links and all. Restarting
-          the server resets the demo to a fresh database.
+          Two realms, one process: staff first, then clients. Everything here is live — credentials, timers, links and all. Restarting the server resets the
+          demo to a fresh database.
         </p>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Start here</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {steps.map((step, i) => (
+            <div key={step.title} className="flex flex-wrap items-center gap-3">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold">{i + 1}</span>
+              <p className="min-w-52 flex-1 text-sm">
+                <span className="font-medium">{step.title}.</span> {step.text}
+              </p>
+              <Button asChild variant="secondary" size="sm">
+                <Link to={step.to}>Open</Link>
+              </Button>
+            </div>
+          ))}
+          <p className="text-sm">
+            Client sign-in lives at{" "}
+            <a className="font-medium underline" href="/client-login">
+              /client-login
+            </a>
+            ; the portal itself is at{" "}
+            <a className="font-medium underline" href="/portal">
+              /portal
+            </a>
+            .
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Demo accounts</CardTitle>
+          <CardDescription>Tap a field to copy. Staff passwords are temporary until changed (forced at first login).</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          <div className="space-y-1">
+            <p className="font-medium">Owner (staff)</p>
+            <CopyField value="owner@example.com" label="Copy email" />
+            <p className="text-muted-foreground">First login creates the account — choose any password ≥ 8 chars; it becomes root.</p>
+          </div>
+          <div className="space-y-1">
+            <p className="font-medium">Temp staff (temporary password)</p>
+            <CopyField value="temp@example.com" label="Copy email" />
+            <CopyField value="temporary1" label="Copy password" />
+          </div>
+          <div className="space-y-1">
+            <p className="font-medium">Anna (client)</p>
+            <CopyField value="anna@example.com" label="Copy email" />
+            <CopyField value="client-temp-1" label="Copy password" />
+          </div>
+        </CardContent>
+      </Card>
 
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Staff realm</CardTitle>
             <CardDescription>
-              vault-service #1 + module-host IAM, closed signup. The owner account is created by its first login; everyone else is invited or created by an
-              admin (Access → Users) with a temporary password they must change.
+              vault-service #1 + module-host IAM, closed signup. Everyone else is invited or created by an admin (Access → Users) with a temporary password they
+              must change.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
-            <p>
-              <span className="font-medium">owner@example.com</span> — first login creates the account (choose any password ≥ 8 chars); becomes root.
-            </p>
-            <p>
-              <span className="font-medium">temp@example.com / temporary1</span> — seeded staff account on a temporary password: log in and watch the forced
-              change.
-            </p>
             <p>Then unlock the vault, enroll a passkey or authenticator, and mint an API token under Security.</p>
           </CardContent>
         </Card>
@@ -93,10 +161,6 @@ function TourPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
-            <p>
-              <span className="font-medium">anna@example.com / client-temp-1</span> — seeded client account (temporary password, forced change at first login).
-              Try it via the Clients page.
-            </p>
             <p>Magic links: sent from the Clients page; the demo prints them in the server console instead of emailing.</p>
           </CardContent>
         </Card>
@@ -104,24 +168,11 @@ function TourPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Try it in order</CardTitle>
+          <CardTitle>One more thing to try</CardTitle>
         </CardHeader>
-        <CardContent>
-          <ol className="list-decimal space-y-2 pl-5 text-sm">
-            <li>
-              Log in as the owner (above), unlock the vault with a passphrase you choose, then visit <Link to={appContract.pages.security}>Security</Link> and
-              enroll a second factor.
-            </li>
-            <li>
-              On <Link to={appContract.pages.clients}>Clients</Link>, send Anna a portal link and open it; then create her a password account (or use the seeded
-              one) and watch the forced password change at <span className="font-medium">/client-login</span>.
-            </li>
-            <li>
-              On <Link to={appContract.pages.timers}>Timers</Link>, watch every temporary thing count down: your session, API tokens, open invites and the
-              portal link you just sent.
-            </li>
-            <li>In Access → Users, disable temp@example.com and try logging in as them; then revoke your own other session under Security.</li>
-          </ol>
+        <CardContent className="text-sm">
+          In Access → Users, disable temp@example.com and try logging in as them; then revoke your own other session under Security and watch the other browser
+          lose its vault.
         </CardContent>
       </Card>
     </main>
@@ -135,27 +186,37 @@ type SentLink = { sentTo: string; expiresAt: string; url?: string };
 
 function ClientsPage() {
   const [sent, setSent] = useState<Record<number, SentLink>>({});
+  const [sendingId, setSendingId] = useState<number | null>(null);
   const [accounts, setAccounts] = useState<ClientAccount[]>([]);
+  const [accountsLoading, setAccountsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [formOk, setFormOk] = useState<string | null>(null);
 
   const loadAccounts = () =>
     fetch("/demo/client-accounts", { credentials: "same-origin" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((d: { accounts: ClientAccount[] }) => setAccounts(d.accounts))
-      .catch(() => setError("Couldn't load client accounts."));
+      .catch(() => setError("Couldn't load client accounts."))
+      .finally(() => setAccountsLoading(false));
   useEffect(() => void loadAccounts(), []);
 
   const sendLink = async (clientId: number) => {
     setError(null);
-    const r = await fetch("/demo/invite", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      credentials: "same-origin",
-      body: JSON.stringify({ subject: `client:${clientId}` }),
-    });
-    const body = (await r.json().catch(() => ({}))) as SentLink & { error?: string };
-    if (!r.ok) return setError(body.error ?? "Couldn't send the link.");
-    setSent((s) => ({ ...s, [clientId]: body }));
+    setSendingId(clientId);
+    try {
+      const r = await fetch("/demo/invite", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ subject: `client:${clientId}` }),
+      });
+      const body = (await r.json().catch(() => ({}))) as SentLink & { error?: string };
+      if (!r.ok) return setError(body.error ?? "Couldn't send the link.");
+      setSent((s) => ({ ...s, [clientId]: body }));
+    } finally {
+      setSendingId(null);
+    }
   };
 
   const [newEmail, setNewEmail] = useState("");
@@ -163,22 +224,24 @@ function ClientsPage() {
   const [newName, setNewName] = useState("");
   const createAccount = async (e: FormEvent) => {
     e.preventDefault();
-    setError(null);
+    setFormError(null);
+    setFormOk(null);
     const r = await fetch("/demo/client-accounts", {
       method: "POST",
       headers: { "content-type": "application/json" },
       credentials: "same-origin",
       body: JSON.stringify({ email: newEmail, password: newPassword, displayName: newName }),
     });
-    if (!r.ok) return setError(((await r.json().catch(() => ({}))) as { error?: string }).error ?? "Couldn't create the account.");
+    if (!r.ok) return setFormError(((await r.json().catch(() => ({}))) as { error?: string }).error ?? "Couldn't create the account.");
     setNewEmail("");
     setNewPassword("");
     setNewName("");
+    setFormOk("Account created — they sign in at /client-login with that temporary password and must change it.");
     void loadAccounts();
   };
 
   return (
-    <main className="mx-auto max-w-3xl space-y-6 p-6">
+    <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
       <div>
         <h1 className="text-2xl font-semibold">Clients</h1>
         <p className="mt-1 text-muted-foreground">
@@ -203,20 +266,25 @@ function ClientsPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            <mod.Component of={portalContract.components.PortalAccess} subject={`client:${c.id}`} />
-            <div className="flex flex-wrap items-center gap-3">
-              <Button type="button" variant="secondary" size="sm" onClick={() => void sendLink(c.id)}>
-                Send link (demo shows it)
-              </Button>
+            <mod.Component of={portalContract.components.PortalAccess} subject={`client:${c.id}`} title={c.name} />
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <Button type="button" variant="secondary" size="sm" disabled={sendingId === c.id} onClick={() => void sendLink(c.id)}>
+                  {sendingId === c.id ? "Sending…" : "Send link (demo shows it)"}
+                </Button>
+              </div>
               {sent[c.id] && (
-                <>
-                  <Countdown to={sent[c.id]!.expiresAt} label={`link to ${sent[c.id]!.sentTo}`} />
+                <div className="space-y-2">
+                  <Countdown to={sent[c.id]!.expiresAt} label={`link to ${sent[c.id]!.sentTo} expires`} />
                   {sent[c.id]!.url && (
-                    <a className="font-medium underline" href={sent[c.id]!.url}>
-                      Open the portal link
-                    </a>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button asChild size="sm">
+                        <a href={sent[c.id]!.url}>Open the portal link</a>
+                      </Button>
+                      <CopyField value={sent[c.id]!.url!} label="Copy link" className="min-w-52 flex-1" />
+                    </div>
                   )}
-                </>
+                </div>
               )}
             </div>
           </CardContent>
@@ -232,23 +300,36 @@ function ClientsPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          {accounts.length === 0 && <p className="text-sm text-muted-foreground">None yet.</p>}
+          {accountsLoading && accounts.length === 0 && <p className="text-sm text-muted-foreground">Loading…</p>}
+          {!accountsLoading && accounts.length === 0 && <p className="text-sm text-muted-foreground">None yet.</p>}
           {accounts.map((a) => (
             <div key={a.id} className="flex flex-wrap items-baseline gap-x-3 text-sm">
               <span className="font-medium">{a.email}</span>
               {a.disabled && <Badge variant="destructive">disabled</Badge>}
               {a.erased && <Badge variant="destructive">erased</Badge>}
-              <span className="text-muted-foreground">
+              <span className="min-w-0 break-all text-muted-foreground">
                 created {new Date(a.createdAt).toLocaleDateString()} · last login {a.lastLoginAt ? new Date(a.lastLoginAt).toLocaleString() : "never"}
               </span>
             </div>
           ))}
+          {formError && (
+            <Alert variant="destructive">
+              <AlertDescription>{formError}</AlertDescription>
+            </Alert>
+          )}
+          {formOk && (
+            <Alert variant="success">
+              <AlertDescription>{formOk}</AlertDescription>
+            </Alert>
+          )}
           <form onSubmit={createAccount} className="flex flex-wrap items-end gap-2 pt-2">
             <div className="min-w-52 flex-1 space-y-1">
               <Label htmlFor="demo-client-email">Email</Label>
               <Input
                 id="demo-client-email"
                 type="email"
+                inputMode="email"
+                autoComplete="email"
                 required
                 value={newEmail}
                 onChange={(e) => setNewEmail(e.target.value)}
@@ -257,7 +338,7 @@ function ClientsPage() {
             </div>
             <div className="min-w-52 flex-1 space-y-1">
               <Label htmlFor="demo-client-name">Display name</Label>
-              <Input id="demo-client-name" required value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Anna Novak" />
+              <Input id="demo-client-name" required value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Anna Novak" autoComplete="name" />
             </div>
             <div className="min-w-52 flex-1 space-y-1">
               <Label htmlFor="demo-client-password">Temporary password</Label>
@@ -283,16 +364,38 @@ function ClientsPage() {
 // --- timers ---------------------------------------------------------------------------------
 
 function TimersPage() {
-  const sessions = useSessions().data?.sessions ?? [];
-  const tokens = useApiTokens().data?.tokens ?? [];
+  const sessionsQuery = useSessions();
+  const tokensQuery = useApiTokens();
+  const sessions = sessionsQuery.data?.sessions ?? [];
+  const tokens = tokensQuery.data?.tokens ?? [];
   const users = mod.useModule(iamContract).queries.users.useQuery({});
   const pendingInvites = (users.data ?? []).filter((u) => u.invite?.state === "pending");
 
+  // Portal links sent from this page (the demo route returns the link so you can open it).
+  const [sentLinks, setSentLinks] = useState<{ subject: string; sentTo: string; expiresAt: string; url?: string }[]>([]);
+  const [sendingTo, setSendingTo] = useState<number | null>(null);
+  const sendPortalLink = async (clientId: number) => {
+    setSendingTo(clientId);
+    try {
+      const r = await fetch("/demo/invite", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ subject: `client:${clientId}` }),
+      });
+      const body = (await r.json().catch(() => ({}))) as { sentTo?: string; expiresAt?: string; url?: string };
+      if (r.ok && body.expiresAt)
+        setSentLinks((l) => [{ subject: `client:${clientId}`, sentTo: body.sentTo ?? "", expiresAt: body.expiresAt!, url: body.url }, ...l]);
+    } finally {
+      setSendingTo(null);
+    }
+  };
+
   return (
-    <main className="mx-auto max-w-3xl space-y-6 p-6">
+    <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
       <div>
         <h1 className="text-2xl font-semibold">Temporary things</h1>
-        <p className="mt-1 text-muted-foreground">Everything with an expiry, counting down live: sessions, API tokens and open invites.</p>
+        <p className="mt-1 text-muted-foreground">Everything with an expiry, counting down live: your sessions, API tokens, open invites and portal links.</p>
       </div>
 
       <Card>
@@ -302,15 +405,17 @@ function TimersPage() {
             Logins on all devices (Security page manages them). The 7-day cap is the cookie's; the vault idle-locks much sooner.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-2">
-          {sessions.length === 0 && <p className="text-sm text-muted-foreground">None listed.</p>}
+        <CardContent className="space-y-3">
+          {sessionsQuery.isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
+          {!sessionsQuery.isPending && sessions.length === 0 && <p className="text-sm text-muted-foreground">None listed.</p>}
           {sessions.map((s) => (
-            <div key={s.id} className="flex flex-wrap items-baseline gap-x-3 text-sm">
-              {s.current ? <Badge>this browser</Badge> : null}
-              <span className="text-muted-foreground">
-                {s.ip ?? "?"} · {s.userAgent ?? "unknown browser"}
-              </span>
-              <Countdown to={s.expiresAt} label="session ends" />
+            <div key={s.id} className="space-y-0.5 text-sm">
+              <div className="flex flex-wrap items-baseline gap-x-3">
+                {s.current ? <Badge>this browser</Badge> : null}
+                <span className="text-muted-foreground">{s.ip ?? "?"}</span>
+                <Countdown to={s.expiresAt} label="session ends" />
+              </div>
+              <p className="break-all text-xs text-muted-foreground line-clamp-2">{s.userAgent ?? "unknown browser"}</p>
             </div>
           ))}
         </CardContent>
@@ -322,10 +427,15 @@ function TimersPage() {
           <CardDescription>Minted under Security; they die instantly on password change.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-2">
-          {tokens.length === 0 && <p className="text-sm text-muted-foreground">No tokens yet — mint one under Security.</p>}
+          {tokensQuery.isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
+          {!tokensQuery.isPending && tokens.length === 0 && (
+            <p className="text-sm text-muted-foreground">
+              No tokens yet — mint one under <Link to={appContract.pages.security}>Security</Link>.
+            </p>
+          )}
           {tokens.map((t) => (
             <div key={t.id} className="flex flex-wrap items-baseline gap-x-3 text-sm">
-              <span className="font-medium">{t.name}</span>
+              <span className="min-w-0 break-all font-medium">{t.name}</span>
               {t.expiresAt ? <Countdown to={t.expiresAt} label="expires" /> : <Badge variant="secondary">never expires</Badge>}
               <span className="text-muted-foreground">{t.lastUsedAt ? `last used ${new Date(t.lastUsedAt).toLocaleString()}` : "never used"}</span>
             </div>
@@ -339,10 +449,11 @@ function TimersPage() {
           <CardDescription>Staff invites from Access → Users count down here until accepted or expired (7 days).</CardDescription>
         </CardHeader>
         <CardContent className="space-y-2">
-          {pendingInvites.length === 0 && <p className="text-sm text-muted-foreground">No open invites.</p>}
+          {users.isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
+          {!users.isPending && pendingInvites.length === 0 && <p className="text-sm text-muted-foreground">No open invites.</p>}
           {pendingInvites.map((u) => (
             <div key={u.id} className="flex flex-wrap items-baseline gap-x-3 text-sm">
-              <span className="font-medium">{u.email}</span>
+              <span className="min-w-0 break-all font-medium">{u.email}</span>
               <Countdown to={u.invite!.expiresAt} label="invite expires" />
             </div>
           ))}
@@ -352,12 +463,28 @@ function TimersPage() {
       <Card>
         <CardHeader>
           <CardTitle>Portal links</CardTitle>
-          <CardDescription>Sent from the Clients page — they work once, for 15 minutes. Open one there and watch it count.</CardDescription>
+          <CardDescription>Magic links work once, for 15 minutes. Send one here and watch it count (or from the Clients page).</CardDescription>
         </CardHeader>
-        <CardContent>
-          <Link to={appContract.pages.clients} className="font-medium underline">
-            Go to Clients to send one
-          </Link>
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            {DEMO_CLIENTS.map((c) => (
+              <Button key={c.id} type="button" variant="secondary" size="sm" disabled={sendingTo === c.id} onClick={() => void sendPortalLink(c.id)}>
+                {sendingTo === c.id ? "Sending…" : `Send to ${c.name.split(" ")[0]}`}
+              </Button>
+            ))}
+          </div>
+          {sentLinks.length === 0 && <p className="text-sm text-muted-foreground">Nothing sent yet this visit.</p>}
+          {sentLinks.map((l, i) => (
+            <div key={`${l.subject}:${i}`} className="flex flex-wrap items-baseline gap-x-3 text-sm">
+              <span className="min-w-0 break-all font-medium">{l.sentTo}</span>
+              <Countdown to={l.expiresAt} label="link expires" />
+              {l.url && (
+                <a className="font-medium underline" href={l.url}>
+                  Open
+                </a>
+              )}
+            </div>
+          ))}
         </CardContent>
       </Card>
     </main>
@@ -367,9 +494,9 @@ function TimersPage() {
 export const appWeb = mod.define({
   pages: { tour: TourPage, clients: ClientsPage, timers: TimersPage, security: SecurityPage },
   nav: [
-    { label: () => "Auth tour", to: appContract.pages.tour, order: 1 },
-    { label: () => "Clients", to: appContract.pages.clients, order: 2 },
-    { label: () => "Timers", to: appContract.pages.timers, order: 3 },
-    { label: () => "Security", to: appContract.pages.security, order: 4 },
+    { label: () => "Auth tour", to: appContract.pages.tour, order: 1, icon: Compass },
+    { label: () => "Clients", to: appContract.pages.clients, order: 2, icon: Users },
+    { label: () => "Timers", to: appContract.pages.timers, order: 3, icon: Timer },
+    { label: () => "Security", to: appContract.pages.security, order: 4, icon: ShieldCheck },
   ],
 });

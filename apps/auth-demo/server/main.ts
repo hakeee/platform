@@ -50,7 +50,7 @@ const CLIENT_PORT = Number(process.env.AUTH_DEMO_CLIENT_PORT ?? 5182);
 const WEB_ORIGIN = process.env.AUTH_DEMO_WEB_ORIGIN ?? "http://localhost:5191";
 const OWNER_EMAIL = "owner@example.com";
 
-/** A dev secret: from the environment when set, ephemeral (with a warning) when not. */
+/** A dev secret as hex (openssl rand -hex 32): from the environment when set, ephemeral (with a warning) when not. */
 function secretBytes(envName: string): Buffer {
   const fromEnv = process.env[envName];
   if (fromEnv) return Buffer.from(fromEnv, "hex");
@@ -188,7 +188,7 @@ const staffApp = Fastify({ logger: false });
 await staffApp.register(websocket);
 await staffApp.register(secureSession, {
   key: secretBytes("SESSION_SECRET"),
-  cookie: { path: "/", httpOnly: true, sameSite: "lax", secure: false },
+  cookie: { path: "/", httpOnly: true, sameSite: "lax", secure: false }, // demo: http://localhost only — secure: true behind https
 });
 await staffApp.register(
   createAuthRoutes({
@@ -278,7 +278,7 @@ const clientApp = Fastify({ logger: false });
 await clientApp.register(secureSession, {
   key: secretBytes("CLIENT_SESSION_SECRET"),
   cookieName: "client_session",
-  cookie: { path: "/", httpOnly: true, sameSite: "lax", secure: false },
+  cookie: { path: "/", httpOnly: true, sameSite: "lax", secure: false }, // demo: http://localhost only — secure: true behind https
 });
 await clientApp.register(
   createAuthRoutes({
