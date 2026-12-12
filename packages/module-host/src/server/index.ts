@@ -351,6 +351,12 @@ export interface ServerHostOptions {
    * provides one.
    */
   authorize?(caller: Caller, action: string, resource?: ResourceCheck): boolean | Promise<boolean>;
+  /**
+   * Production acknowledgement for running without `authorize` (everything
+   * allowed): with `NODE_ENV=production`, `createServerHost` refuses to start
+   * unless an authorizer is wired or this is `true`.
+   */
+  allowMissingAuthorize?: boolean;
   /** Actions checked outside the modules (e.g. vault-service's self-service ones), so `actions()` and policy editors list them. */
   extraActions?: readonly ActionInfo[];
   /** Tables outside any module that modules may reference, e.g. `["user"]`. */
@@ -532,6 +538,16 @@ export function migrateModules(db: ModuleDb, modules: readonly AnyServerModule[]
 }
 
 export function createServerHost(options: ServerHostOptions): ServerHost {
+  // Production posture enforced at construction: fail-closed authorization and
+  // origin-checked live sockets are not optional on the internet.
+  if (process.env.NODE_ENV === "production") {
+    if (!options.authorize && options.allowMissingAuthorize !== true)
+      throw new Error(
+        "no authorize wired: every operation would be allowed for any logged-in caller (wire IAM's authorize, or set allowMissingAuthorize: true to acknowledge)",
+      );
+    if (options.live !== false && !(options.live?.origins && options.live.origins.length > 0))
+      throw new Error("live sockets need origins in production (or live: false): cookies ride the WebSocket handshake");
+  }
   const remoteContracts = (options.remotes ?? []).flatMap((r) => r.contracts);
   const modules = resolveModules(options.modules, "server", { requireProviders: true, externalContracts: remoteContracts });
   const sharedTables = options.sharedTables ?? [];

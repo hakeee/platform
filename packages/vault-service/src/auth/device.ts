@@ -30,6 +30,7 @@ type CookieRequest = FastifyRequest & { cookies?: Record<string, string | undefi
 type CookieReply = FastifyReply & { setCookie?: (name: string, value: string, options: Record<string, unknown>) => unknown };
 
 export function createDeviceCookies(options: DeviceCookieOptions) {
+  if (options.key.length < 16) throw new Error("device cookie key must be at least 16 bytes (openssl rand -hex 32)");
   const mac = (payload: string) => createHmac("sha256", options.key).update(payload).digest("base64url");
 
   /**

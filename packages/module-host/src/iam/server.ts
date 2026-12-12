@@ -233,7 +233,7 @@ export function createIam(options: IamOptions) {
     if (row) return (rootId = row.id);
     const candidate = (
       options.rootEmail
-        ? sql.prepare("SELECT id FROM user WHERE email = ?").get(options.rootEmail)
+        ? sql.prepare("SELECT id FROM user WHERE lower(email) = lower(?)").get(options.rootEmail)
         : sql.prepare("SELECT id FROM user ORDER BY id LIMIT 1").get()
     ) as { id: number } | undefined;
     if (!candidate) return undefined;

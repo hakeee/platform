@@ -91,6 +91,8 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
         erased: boolean;
         /** Last completed login, ISO, or null if never (dormant-account reviews). */
         lastLoginAt: string | null;
+        /** Account creation time, ISO (dormant reviews: never-logged-in vs long-dormant). */
+        createdAt: string;
         mfa: boolean;
         login: boolean;
         /** The person proved they own `email` (verification link, or a verified OIDC claim). */
@@ -106,6 +108,7 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
           disabledAt: user.disabledAt,
           erasedAt: user.erasedAt,
           lastLoginAt: user.lastLoginAt,
+          createdAt: user.createdAt,
           emailVerifiedAt: user.emailVerifiedAt,
           isServiceAccount: user.isServiceAccount,
         })
@@ -126,12 +129,13 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
           .all()
           .map((r) => r.userId),
       );
-      return rows.map(({ disabledAt, erasedAt, lastLoginAt, emailVerifiedAt, isServiceAccount, ...rest }) => ({
+      return rows.map(({ disabledAt, erasedAt, lastLoginAt, createdAt, emailVerifiedAt, isServiceAccount, ...rest }) => ({
         ...rest,
         service: isServiceAccount,
         disabled: disabledAt !== null,
         erased: erasedAt !== null,
         lastLoginAt: lastLoginAt?.toISOString() ?? null,
+        createdAt: createdAt.toISOString(),
         emailVerified: emailVerifiedAt !== null,
         mfa: withMfa.has(rest.id),
         login: withLogin.has(rest.id),

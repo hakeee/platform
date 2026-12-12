@@ -122,6 +122,13 @@ export interface AuthRoutesConfig {
    */
   signup?: "open" | "closed";
   /**
+   * Production acknowledgement for open signup: with `NODE_ENV=production`,
+   * `createAuthRoutes` refuses to start unless signup is `"closed"` or this is
+   * `true` — open registration on the internet is how first-visitor account
+   * (and root, via IAM) claims happen.
+   */
+  allowOpenSignup?: boolean;
+  /**
    * With closed signup: the only email allowed to create the very first
    * account (case-insensitive). OIDC logins also need the IdP to say the
    * email is verified. Without it, whoever logs in first on an empty
@@ -239,6 +246,13 @@ export function amrShowsMfa(claims: Record<string, unknown>): boolean {
  * set).
  */
 export function createAuthRoutes(config: AuthRoutesConfig) {
+  // Production posture enforced at construction (NODE_ENV=production): the two
+  // configs that must never silently ship — no login at all, and open signup.
+  if (process.env.NODE_ENV === "production") {
+    if (config.mode === "none") throw new Error("auth mode 'none' has no login at all - refusing to start in production");
+    if (config.signup !== "closed" && config.allowOpenSignup !== true)
+      throw new Error("signup must be 'closed' in production (or set allowOpenSignup: true to acknowledge open registration)");
+  }
   const { db, mode, postLoginRedirectUrl, sessionCache, onLogin } = config;
   const oidcConfigs: readonly OidcConfig[] = config.oidc ? (Array.isArray(config.oidc) ? config.oidc : [config.oidc]) : [];
   /** The provider config for an id (the first configured when none is named). */

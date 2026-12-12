@@ -60,6 +60,10 @@ function sameSecret(provided: unknown, expected: string): boolean {
  * domain logic it has no business knowing about.
  */
 export function createInternalRoutes(config: InternalRoutesConfig) {
+  if (config.workerSecret.length < 16) throw new Error("workerSecret must be at least 16 characters (openssl rand -hex 32)");
+  for (const [scope, secret] of Object.entries(config.scopeSecrets ?? {})) {
+    if (secret.length < 16) throw new Error(`scope secret for "${scope}" must be at least 16 characters (openssl rand -hex 32)`);
+  }
   const { workerSecret, sessionCache, scopeSecrets = {} } = config;
   const { getSession } = sessionCacheInternals(sessionCache);
   const isWorker = (provided: unknown) => sameSecret(provided, workerSecret);
