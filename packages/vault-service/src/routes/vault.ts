@@ -27,7 +27,7 @@ import type { AuthMode } from "../auth/mode.js";
 import { user, vaultUnlockMethod } from "../schema.js";
 import { ensureSessionId, typedSession } from "../session.js";
 import { sessionCacheInternals, type SessionCache } from "../sessionCache.js";
-import type { SelfServiceAction, SelfServiceAuthorizer } from "../accountStatus.js";
+import { sessionStatus, type SelfServiceAction, type SelfServiceAuthorizer } from "../accountStatus.js";
 import { auditor, securityNotifier, type AuditHandler, type AuthAuditEvent, type SecurityEventHandler } from "../securityEvents.js";
 import { routeErrorHandler } from "./errors.js";
 import { crossSiteGuard } from "../requireAuth.js";
@@ -143,11 +143,22 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
     return ok;
   }
 
+  /**
+   * The login behind this request must still be live (not disabled, revoked, or
+   * ended by "log out everywhere") — checked inside the factory, not only by an
+   * optionally-mounted requireAuth hook. `none` mode has no login to check.
+   */
+  function sessionLive(request: FastifyRequest): boolean {
+    if (mode === "none") return true;
+    const session = typedSession(request);
+    return session.get("authUserId") === undefined || sessionStatus(config.db, session) === "ok";
+  }
+
   /** The vault must already be unlocked to register a passkey - it wraps *this session's* DEK. */
   function getSessionOrReject(request: FastifyRequest, reply: FastifyReply) {
     const sessionId = typedSession(request).get("id");
     const session = sessionId !== undefined ? getSession(sessionId) : undefined;
-    if (!session) {
+    if (!session || !sessionLive(request)) {
       reply.code(404).send({ error: "vault locked" });
       return undefined;
     }
@@ -161,7 +172,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
       return existingUser?.id;
     }
     const authUserId = typedSession(request).get("authUserId");
-    return authUserId !== undefined ? Number(authUserId) : undefined;
+    return authUserId !== undefined && sessionLive(request) ? Number(authUserId) : undefined;
   }
 
   /**
@@ -216,18 +227,27 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
     return methodRow !== undefined;
   }
 
-  /** First unlock for this user: creates their password unlock method. */
-  async function bootstrapFirstVaultForUser(userId: number, password: string): Promise<UnlockedVault> {
+  /**
+   * First unlock for this user: creates their password unlock method. Null when
+   * the login ended during the (slow) wrap, or a concurrent first unlock won the
+   * partial unique index — the losing DEK must never be cached or returned.
+   */
+  async function bootstrapFirstVaultForUser(userId: number, password: string, request: FastifyRequest): Promise<UnlockedVault | null> {
     const { dek, method } = await createPasswordUnlockMethod(password);
+    if (!sessionLive(request)) return null;
 
-    await db.insert(vaultUnlockMethod).values({
-      userId,
-      method: "password",
-      wrappedDek: method.wrappedDek,
-      kdfSalt: method.kdfSalt,
-      kdfParams: JSON.stringify(method.kdfParams),
-      createdAt: new Date(),
-    });
+    try {
+      await db.insert(vaultUnlockMethod).values({
+        userId,
+        method: "password",
+        wrappedDek: method.wrappedDek,
+        kdfSalt: method.kdfSalt,
+        kdfParams: JSON.stringify(method.kdfParams),
+        createdAt: new Date(),
+      });
+    } catch {
+      return null;
+    }
 
     return { userId, dek };
   }
@@ -245,7 +265,12 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
         reply.code(400).send({ error: problem });
         return undefined;
       }
-      return bootstrapFirstVaultForUser(userId, password);
+      const bootstrapped = await bootstrapFirstVaultForUser(userId, password, request);
+      if (!bootstrapped) {
+        reply.code(401).send({ error: sessionLive(request) ? "couldn't unlock - try again" : "session ended" });
+        return undefined;
+      }
+      return bootstrapped;
     }
 
     if (!methodRow.kdfSalt || !methodRow.kdfParams) {

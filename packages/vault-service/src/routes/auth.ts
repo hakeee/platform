@@ -868,17 +868,38 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         signupCreations.fail(ipBucket(request.ip));
         const problem = await passwordPolicyProblem(password, config.passwordPolicy, "password");
         if (problem) {
+          // Same work and counting as a wrong password, so the 400-vs-401 shape is
+          // the only oracle left (rate-limited by the creation cap above).
+          await burnPasswordCheck(password);
+          if (!device) {
+            perAccount.fail(accountKey);
+            perIp.fail(ipKey);
+          }
           reply.code(400).send({ error: problem });
           return;
         }
         const passwordHash = await hashPassword(password);
-        const [createdUser] = await db
-          .insert(user)
-          .values({ displayName: nameFromEmail(email), email: normalizeEmail(email), createdAt: new Date() })
-          .returning();
-        if (!createdUser) throw new Error("user insert returned no row");
-
-        await db.insert(userIdentity).values({ userId: createdUser.id, provider: "local", passwordHash });
+        // Transactional recheck: signupOpen ran before the slow hash, so a concurrent
+        // first login could otherwise also create (two "first" accounts under closed signup).
+        let createdUser: typeof user.$inferSelect;
+        try {
+          createdUser = db.transaction((tx) => {
+            if (config.signup === "closed") {
+              const anyUser = tx.select({ id: user.id }).from(user).limit(1).all().length > 0;
+              if (anyUser || (bootstrapEmail !== undefined && normalizeEmail(email) !== bootstrapEmail)) throw new Error("signup race lost");
+            }
+            const [created] = tx
+              .insert(user)
+              .values({ displayName: nameFromEmail(email), email: normalizeEmail(email), createdAt: new Date() })
+              .returning()
+              .all();
+            if (!created) throw new Error("user insert returned no row");
+            tx.insert(userIdentity).values({ userId: created.id, provider: "local", passwordHash }).run();
+            return created;
+          });
+        } catch {
+          return failed("no such account");
+        }
         perAccountIp.clear(pairKey); // the reserved attempt succeeded (as a signup)
 
         // The address is only what the person typed; offer to prove it owns it.
@@ -1041,10 +1062,11 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       }
       // Used up first, atomically: two requests racing with the same link can't both set a password.
       if (!emailTokens.consume(found.id)) return reply.code(404).send({ error: "this link has expired or was already used - ask for a new one" });
-      await db
-        .update(userIdentity)
-        .set({ passwordHash: await hashPassword(password), mustChangePassword: false })
-        .where(eq(userIdentity.id, identity.id));
+      const newHash = await hashPassword(password);
+      // The account may have been disabled during the hash: recheck before applying.
+      const [stillOwner] = await db.select({ disabledAt: user.disabledAt }).from(user).where(eq(user.id, found.userId));
+      if (!stillOwner || stillOwner.disabledAt) return reply.code(404).send({ error: "this link has expired or was already used - ask for a new one" });
+      await db.update(userIdentity).set({ passwordHash: newHash, mustChangePassword: false }).where(eq(userIdentity.id, identity.id));
       // Whoever was logged in with the old password is out, vaults locking too.
       db.update(user).set({ sessionsValidAfter: new Date() }).where(eq(user.id, found.userId)).run();
       sessionCache?.dropUser(found.userId);
@@ -1310,6 +1332,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       // buys one Argon2 run, not one per racing request.
       if (!invites.accept(invite.id)) return reply.code(404).send({ error: "this invite link has expired or was already used - ask for a new one" });
       const passwordHash = await hashPassword(password);
+      if (await isDisabled(invite.userId)) return reply.code(403).send({ error: "account disabled" });
       const updated = db
         .update(userIdentity)
         .set({ passwordHash, mustChangePassword: false })
@@ -1451,12 +1474,17 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
           .where(and(eq(userIdentity.userId, resolution.userId), eq(userIdentity.provider, "oidc"), eq(userIdentity.issuer, claims.issuer)))
           .get();
         if (taken) return refuseOidc(request, reply, 409, "identity-taken", "this account already has a different login at this identity provider");
-        await db.insert(userIdentity).values({
-          userId: resolution.userId,
-          provider: "oidc",
-          issuer: claims.issuer,
-          subject: claims.subject,
-        });
+        try {
+          await db.insert(userIdentity).values({
+            userId: resolution.userId,
+            provider: "oidc",
+            issuer: claims.issuer,
+            subject: claims.subject,
+          });
+        } catch {
+          // Lost a race to the unique index: same answer as the pre-check above.
+          return refuseOidc(request, reply, 409, "identity-taken", "this account already has a different login at this identity provider");
+        }
         authUserId = resolution.userId;
       } else {
         if (!(await signupOpen(claims.email, claims.emailVerified))) {
@@ -1467,24 +1495,30 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         }
         signupCreations.fail(ipBucket(request.ip));
         const email = normalizeEmail(claims.email ?? `${claims.subject}@${claims.issuer}`);
-        const [createdUser] = await db
-          .insert(user)
-          .values({
-            displayName: claimedName(claims.raw) ?? (claims.email ? nameFromEmail(claims.email) : "New user"),
-            email,
-            createdAt: new Date(),
-            ...(claims.emailVerified ? { emailVerifiedAt: new Date() } : {}),
-          })
-          .returning();
-        if (!createdUser) throw new Error("user insert returned no row");
-
-        await db.insert(userIdentity).values({
-          userId: createdUser.id,
-          provider: "oidc",
-          issuer: claims.issuer,
-          subject: claims.subject,
-        });
-        authUserId = createdUser.id;
+        try {
+          authUserId = db.transaction((tx) => {
+            if (config.signup === "closed") {
+              const anyUser = tx.select({ id: user.id }).from(user).limit(1).all().length > 0;
+              const bootstrapOk = bootstrapEmail === undefined || (claims.emailVerified && normalizeEmail(claims.email ?? "") === bootstrapEmail);
+              if (anyUser || !bootstrapOk) throw new Error("signup race lost");
+            }
+            const [created] = tx
+              .insert(user)
+              .values({
+                displayName: claimedName(claims.raw) ?? (claims.email ? nameFromEmail(claims.email) : "New user"),
+                email,
+                createdAt: new Date(),
+                ...(claims.emailVerified ? { emailVerifiedAt: new Date() } : {}),
+              })
+              .returning()
+              .all();
+            if (!created) throw new Error("user insert returned no row");
+            tx.insert(userIdentity).values({ userId: created.id, provider: "oidc", issuer: claims.issuer, subject: claims.subject }).run();
+            return created.id;
+          });
+        } catch {
+          return refuseOidc(request, reply, 403, "signup-closed", "signup is closed - ask for an account");
+        }
       }
 
       if (await isDisabled(authUserId)) {

@@ -93,7 +93,15 @@ export const vaultUnlockMethod = sqliteTable(
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" }),
   },
-  (t) => [index("vault_unlock_method_user_method_idx").on(t.userId, t.method), uniqueIndex("vault_unlock_method_credential_unique").on(t.credentialId)],
+  (t) => [
+    index("vault_unlock_method_user_method_idx").on(t.userId, t.method),
+    uniqueIndex("vault_unlock_method_credential_unique").on(t.credentialId),
+    // Exactly one password slot per user: concurrent first unlocks race to bootstrap, and
+    // the loser must fail rather than cache a second DEK nobody else can unlock with.
+    uniqueIndex("vault_unlock_method_one_password_unique")
+      .on(t.userId)
+      .where(sql`${t.method} = 'password'`),
+  ],
 );
 
 /**

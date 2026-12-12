@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX `vault_unlock_method_one_password_unique` ON `vault_unlock_method` (`user_id`) WHERE "vault_unlock_method"."method" = 'password';
