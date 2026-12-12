@@ -150,19 +150,36 @@ export interface ProductionOptions {
 /**
  * What stops a production start (`NODE_ENV=production`): settings that are
  * fine on a laptop but a hole on the internet. An empty list means go.
+ * This only *lists* problems (from env names — it cannot see constructed
+ * config); call `mustPassProductionProblems` at boot to enforce it.
  */
 export function productionProblems(env: Env, options: ProductionOptions = {}): string[] {
   const problems: string[] = [];
   const set = (name: string) => Boolean(env[name]?.trim());
-  if (!/^[0-9a-f]{64}$/i.test(env.SESSION_SECRET?.trim() ?? "")) problems.push("SESSION_SECRET must be 32 bytes as hex (openssl rand -hex 32)");
+  const hexSecret = (name: string): string | undefined => {
+    const value = env[name]?.trim() ?? "";
+    if (!/^[0-9a-f]{64}$/i.test(value)) {
+      problems.push(`${name} must be 32 bytes as hex (openssl rand -hex 32)`);
+      return undefined;
+    }
+    // One byte repeated 32 times ("abab…", "0000…") is hex-shaped but has no entropy.
+    if (/^([0-9a-f]{2})\1+$/i.test(value)) problems.push(`${name} looks like a repeated byte, not a generated secret`);
+    return value.toLowerCase();
+  };
+  const sessionSecret = hexSecret("SESSION_SECRET");
   if (!set("IAM_ROOT_EMAIL")) problems.push(`IAM_ROOT_EMAIL must be set: the root account's email${options.rootHint ? ` (${options.rootHint})` : ""}`);
 
   const mode = env.AUTH_MODE ?? "single";
   if (mode === "single") {
-    if (!/^[0-9a-f]{64}$/i.test(env.MFA_KEY?.trim() ?? "")) problems.push("MFA_KEY must be 32 bytes as hex (openssl rand -hex 32)");
+    const mfaKey = hexSecret("MFA_KEY");
+    if (mfaKey && sessionSecret && mfaKey === sessionSecret)
+      problems.push("SESSION_SECRET and MFA_KEY must be different secrets: one leak must not unwrap both");
     if ((env.MFA_REQUIRED?.trim() || "all") !== "all") problems.push("MFA_REQUIRED must be all: two-step login is required for everyone");
   } else if (mode === "oidc") {
-    for (const name of ["OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_REDIRECT_URL"]) if (!set(name)) problems.push(`${name} must be set for AUTH_MODE=oidc`);
+    for (const name of ["OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_REDIRECT_URL"])
+      if (!set(name)) problems.push(`${name} must be set for AUTH_MODE=oidc`);
+    if (set("OIDC_ISSUER_URL") && !env.OIDC_ISSUER_URL!.trim().startsWith("https://"))
+      problems.push("OIDC_ISSUER_URL must be https: discovery/JWKS over plaintext lets a MITM mint tokens");
     if (set("OIDC_REDIRECT_URL") && !env.OIDC_REDIRECT_URL!.trim().startsWith("https://")) problems.push("OIDC_REDIRECT_URL must be https");
     if (!set("OIDC_ROLES_CLAIM")) problems.push("OIDC_ROLES_CLAIM must be set: without it anyone the IdP accepts may log in");
     if (!set("IAM_OIDC_ROLE_MAP")) problems.push("IAM_OIDC_ROLE_MAP must be set: OIDC accounts get their roles only from it");
@@ -175,12 +192,29 @@ export function productionProblems(env: Env, options: ProductionOptions = {}): s
   const origins = list(env.WEB_ORIGIN);
   if (!origins.length) problems.push("WEB_ORIGIN must be set: the https address people open");
   for (const origin of origins) if (!origin.startsWith("https://")) problems.push(`WEB_ORIGIN must be https only, not ${origin}`);
-  if (env.COOKIE_SECURE === "false") problems.push("COOKIE_SECURE must not be false: the session cookie goes over https only");
+  // Any set-but-not-"true" value ("false", "0", "FALSE", "no") reads as insecure by the cookie helper.
+  if (set("COOKIE_SECURE") && env.COOKIE_SECURE!.trim() !== "true") problems.push("COOKIE_SECURE must be true: the session cookie goes over https only");
 
   const proxy = env.TRUST_PROXY?.trim();
   if (!proxy || proxy === "false")
     problems.push("TRUST_PROXY must be set (a hop count like 1, or the proxy's address): otherwise every client shares the proxy's rate limits");
   else if (proxy === "true")
     problems.push("TRUST_PROXY must be a hop count or the proxy's address, not true: true lets clients fake their address in X-Forwarded-For");
+  else if (proxy === "*" || /(^|,)\s*(0\.0\.0\.0\/0|::\/0)\s*(,|$)/.test(proxy))
+    problems.push("TRUST_PROXY must not trust every address (*, 0.0.0.0/0): clients could fake X-Forwarded-For and defeat per-address rate limits");
+  else if (/^\d+$/.test(proxy) && Number(proxy) > 10) problems.push("TRUST_PROXY hop count is implausibly large: name the proxy address instead");
   return [...problems, ...(options.extra?.(env) ?? [])];
+}
+
+/**
+ * The boot gate: throws with every production problem listed, so a misconfigured
+ * deploy fails at startup instead of serving insecurely. Call it before listen:
+ *
+ * ```ts
+ * mustPassProductionProblems(process.env);
+ * ```
+ */
+export function mustPassProductionProblems(env: Env, options: ProductionOptions = {}): void {
+  const problems = productionProblems(env, options);
+  if (problems.length > 0) throw new Error(`refusing to start in production:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
 }
