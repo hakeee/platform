@@ -29,7 +29,7 @@ import { ensureSessionId, typedSession } from "../session.js";
 import { randomUUID } from "node:crypto";
 import { createSessionStore } from "../sessions.js";
 import { sessionCacheInternals, type SessionCache } from "../sessionCache.js";
-import { authFactsOf, sessionStatus, type SelfServiceAction, type SelfServiceAuthorizer } from "../accountStatus.js";
+import { authFactsOf, passwordChangeRequired, revokeSession, sessionStatus, type SelfServiceAction, type SelfServiceAuthorizer } from "../accountStatus.js";
 import { auditor, securityNotifier, type AuditHandler, type AuthAuditEvent, type SecurityEventHandler } from "../securityEvents.js";
 import { routeErrorHandler } from "./errors.js";
 import { crossSiteGuard } from "../requireAuth.js";
@@ -152,7 +152,22 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
     const newId = randomUUID();
     if (oldId) {
       sessionCache.dropSession(oldId);
-      userSessions.rotateId(oldId, newId);
+      const rotated = userSessions.rotateId(oldId, newId);
+      // The old id stops counting as a login too (a copied pre-unlock cookie
+      // would otherwise pass the stateless fallback in sessionStatus).
+      revokeSession(db, oldId);
+      if (!rotated && mode !== "none" && typed.get("authUserId") === String(unlocked.userId)) {
+        // No row to move (legacy cookie, row pruned): record this login under
+        // the new id, keeping its original auth time for step-up facts.
+        const loginAt = Number(typed.get("loginAt") ?? 0);
+        userSessions.create({
+          sessionId: newId,
+          userId: unlocked.userId,
+          ip: request.ip,
+          userAgent: request.headers["user-agent"] ?? null,
+          ...(loginAt ? { authAt: new Date(loginAt) } : {}),
+        });
+      }
     }
     typed.set("id", newId);
     cacheSession(newId, unlocked.userId, unlocked.dek);
@@ -171,7 +186,11 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
     if (stepUpMinutes > 0 && STEP_UP_ACTIONS.has(action)) {
       const facts = authFactsOf(config.db, typedSession(request));
       const freshUnlock = session.unlockedAt !== undefined && Date.now() - session.unlockedAt <= stepUpMinutes * 60_000;
-      if (!freshUnlock && !facts?.mfa) {
+      // The MFA leg is time-boxed too: it proves this *login* recently completed
+      // a second factor, not one completed days ago (authMfa has no stamp of its
+      // own, so the login's authenticatedAt is the bound).
+      const freshMfa = facts?.mfa === true && facts.authenticatedAt !== undefined && Date.now() - facts.authenticatedAt <= stepUpMinutes * 60_000;
+      if (!freshUnlock && !freshMfa) {
         reply.code(403).send({ error: "fresh authentication required", code: "step_up_required" });
         return false;
       }
@@ -193,6 +212,10 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
   function sessionLive(request: FastifyRequest): boolean {
     if (mode === "none") return true;
     const session = typedSession(request);
+    // Not only requireAuth's hook may be mounted in front of these routes:
+    // a login on an admin-set temporary password must change it before the
+    // vault opens to it at all (the change screen needs no vault).
+    if (passwordChangeRequired(session)) return false;
     return session.get("authUserId") === undefined || sessionStatus(config.db, session) === "ok";
   }
 
@@ -381,6 +404,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
     app.post("/unlock", async (request, reply) => {
       const { password } = unlockBodySchema.parse(request.body);
       const userId = await resolveOrCreateUserIdForUnlock(request);
+      if (!sessionLive(request)) return reply.code(403).send({ error: "session ended - log in again" });
       if (tooManyUnlocks(request, userId, reply)) return;
       // Reserve before the expensive derivation (cleared on success below): counting
       // only failures afterwards lets a parallel burst pass the check first.
@@ -409,8 +433,8 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
     app.post("/unlock-with-recovery", async (request, reply) => {
       const { recoveryKey } = recoveryKeyBodySchema.parse(request.body);
       const userId = await resolveOrCreateUserIdForUnlock(request);
+      if (!sessionLive(request)) return reply.code(403).send({ error: "session ended - log in again" });
       if (tooManyUnlocks(request, userId, reply)) return;
-      unlockFailures.fail(String(userId));
 
       const [methodRow] = await db
         .select()
@@ -420,6 +444,9 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
         reply.code(404).send({ error: "no recovery key registered" });
         return;
       }
+      // Reserve after the (cheap) method lookup, before the derivation: a 404
+      // above must not burn the account's unlock budget needlessly.
+      unlockFailures.fail(String(userId));
 
       let dek: Buffer;
       try {

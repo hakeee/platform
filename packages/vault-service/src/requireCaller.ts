@@ -4,6 +4,8 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import type { AuthMode } from "./auth/mode.js";
 import { user } from "./schema.js";
 import { authFactsOf, passwordChangeRequired, sessionStatus, type AuthFacts } from "./accountStatus.js";
+import { createSessionStore } from "./sessions.js";
+import { ensureSessionId, typedSession } from "./session.js";
 
 /**
  * The logged-in caller for a request, or undefined — the non-replying probe
@@ -11,14 +13,24 @@ import { authFactsOf, passwordChangeRequired, sessionStatus, type AuthFacts } fr
  * the portal module's password mode, where this instance is the *client*
  * realm and the caller is resolved per subject). A session on an admin-set
  * temporary password that must still be changed does not count as signed in.
+ *
+ * Stricter than `sessionStatus` on purpose: a live DB session row for this
+ * exact session id is required. The stateless fallback there exists for
+ * pre-row cookies on a realm's own routes; across a realm seam (staff
+ * cookie presented to the client realm) it would accept any fresh cookie
+ * naming an existing user id — and both realms count ids from 1. With the
+ * row required, cross-realm acceptance needs the other realm's key *and* a
+ * login row under the same session id there. No row, no caller — and no
+ * session id is minted on unauthenticated probes.
  */
 export function callerOfSession(db: BetterSQLite3Database<any>, request: FastifyRequest): { userId: number; sessionId: string } | undefined {
   const session = typedSession(request);
   const authUserId = session.get("authUserId");
-  if (authUserId === undefined || sessionStatus(db, session) !== "ok" || passwordChangeRequired(session)) return undefined;
-  return { userId: Number(authUserId), sessionId: ensureSessionId(session) };
+  const sessionId = session.get("id");
+  if (authUserId === undefined || sessionId === undefined || sessionStatus(db, session) !== "ok" || passwordChangeRequired(session)) return undefined;
+  if (!createSessionStore(db).live(sessionId, Number(authUserId))) return undefined;
+  return { userId: Number(authUserId), sessionId };
 }
-import { ensureSessionId, typedSession } from "./session.js";
 
 export interface LoggedInCaller {
   userId: number;

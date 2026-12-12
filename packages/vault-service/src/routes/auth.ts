@@ -461,6 +461,8 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         userAgent,
         sid: provider === "oidc" ? (session.get("oidcSid") ?? null) : null,
       });
+    // The sid now lives on the session row only; the cookie must not carry a stale copy into a later login.
+    if (provider === "oidc") unsetSessionKeys(session, ["oidcSid"]);
     // A returning account on a never-seen device: worth telling them about right away.
     if (!created && history.returning && !history.known) notify({ userId, kind: "new-device", ip: request.ip, userAgent });
     // Admin-set temporary passwords (accounts.create/resetPassword) must be replaced
@@ -478,6 +480,22 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
   }
 
   const devicesEpochOf = (userId: number): number => db.select({ epoch: user.devicesEpoch }).from(user).where(eq(user.id, userId)).get()?.epoch ?? 0;
+
+  /**
+   * Did the world move since a password proof began? The proof is stamped
+   * (`provedAt`) *before* the slow Argon2 verify, because a rotation landing
+   * during verification produces a fresh `sessionsValidAfter` that a stamp
+   * taken afterwards would outrun. Re-reading the hash (and the cut-off)
+   * after the verify makes rotation-during-login lose instead of win.
+   */
+  const passwordStillCurrent = (userId: number, identityId: number, hash: string, provedAt: number, checkDisabled = true): boolean => {
+    const current = db.select({ passwordHash: userIdentity.passwordHash }).from(userIdentity).where(eq(userIdentity.id, identityId)).get();
+    if (!current || current.passwordHash !== hash) return false;
+    const row = db.select({ disabledAt: user.disabledAt, sessionsValidAfter: user.sessionsValidAfter }).from(user).where(eq(user.id, userId)).get();
+    if (!row || (checkDisabled && row.disabledAt)) return false;
+    if (row.sessionsValidAfter && row.sessionsValidAfter.getTime() > provedAt) return false;
+    return true;
+  };
 
   /** The risk context `requiredWhen` judges a password login by: device cookie + session history. */
   const mfaRequiredContext = (request: FastifyRequest, userId: number, created: boolean) => {
@@ -946,14 +964,32 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         await burnPasswordCheck(password);
         return failed("no password login");
       }
-      if (!(await verifyPasswordHash(identity.passwordHash, password))) return failed("wrong password");
+      // Stamped before the verify: a rotation during the Argon2 window sets
+      // sessionsValidAfter after this instant (and swaps the hash) — both are
+      // rechecked below, so the in-flight login loses instead of outrunning it.
       const provedAt = Date.now();
+      if (!(await verifyPasswordHash(identity.passwordHash, password))) return failed("wrong password");
+      // Disabled is not reported here: the isDisabled branch below answers it by name.
+      if (!passwordStillCurrent(existingUser.id, identity.id, identity.passwordHash, provedAt, false)) {
+        audit(request, "login.password", "refused", { email: accountKey, userId: existingUser.id, detail: "changed during login" });
+        reply.code(403).send({ error: "session ended - log in again" });
+        return;
+      }
       // A hash made below today's parameters is upgraded now that the password proved itself.
+      // Conditional on the hash just verified: never overwrite a rotation that landed since.
       if (needsRehash(identity.passwordHash)) {
-        await db
+        const upgraded = await hashPassword(password);
+        const changed = db
           .update(userIdentity)
-          .set({ passwordHash: await hashPassword(password) })
-          .where(eq(userIdentity.id, identity.id));
+          .set({ passwordHash: upgraded })
+          .where(and(eq(userIdentity.id, identity.id), eq(userIdentity.passwordHash, identity.passwordHash)))
+          .returning({ id: userIdentity.id })
+          .all();
+        if (changed.length === 0) {
+          audit(request, "login.password", "refused", { email: accountKey, userId: existingUser.id, detail: "changed during login" });
+          reply.code(403).send({ error: "session ended - log in again" });
+          return;
+        }
       }
       // Only this address's (or browser's) count: guessing from elsewhere keeps counting against the account.
       if (device) perDevice.clear(device);
@@ -1000,9 +1036,16 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         .where(and(eq(userIdentity.userId, userId), eq(userIdentity.provider, "local")));
       // Reserve before verifying (cleared on success below), as at login.
       reauthFailures.fail(String(userId));
+      const provedAt = Date.now();
       if (!identity?.passwordHash || !(await verifyPasswordHash(identity.passwordHash, currentPassword))) {
         audit(request, "password.change", "failed", { userId, detail: "wrong current password" });
         reply.code(401).send({ error: "wrong password" });
+        return;
+      }
+      // A rotation landing during the verify wins: proving the old password must not set the next one.
+      if (!passwordStillCurrent(userId, identity.id, identity.passwordHash, provedAt) || sessionStatus(db, session) !== "ok") {
+        audit(request, "password.change", "refused", { userId, detail: "changed during change" });
+        reply.code(403).send({ error: "session ended - log in again" });
         return;
       }
       reauthFailures.clear(String(userId));
@@ -1229,9 +1272,15 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         .from(userIdentity)
         .where(and(eq(userIdentity.userId, userId), eq(userIdentity.provider, "local")));
       reauthFailures.fail(String(userId));
+      const provedAt = Date.now();
       if (!identity?.passwordHash || !(await verifyPasswordHash(identity.passwordHash, currentPassword))) {
         audit(request, "reauth", "failed", { userId, detail: "wrong current password" });
         return reply.code(401).send({ error: "wrong password" });
+      }
+      if (!passwordStillCurrent(userId, identity.id, identity.passwordHash, provedAt) || sessionStatus(db, session) !== "ok") {
+        audit(request, "reauth", "refused", { userId, detail: "changed during reauth" });
+        reply.code(403).send({ error: "session ended - log in again" });
+        return;
       }
       reauthFailures.clear(String(userId));
       const [row] = await db.select().from(user).where(eq(user.id, userId));
@@ -1387,8 +1436,12 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         .returning({ id: userIdentity.id })
         .all();
       if (updated.length === 0) db.insert(userIdentity).values({ userId: invite.userId, provider: "local", passwordHash }).run();
-      // A new password (a re-invite works as a reset): any login from before ends.
-      db.update(user).set({ sessionsValidAfter: new Date() }).where(eq(user.id, invite.userId)).run();
+      // A new password (a re-invite works as a reset): any login from before ends,
+      // and remembered devices forget this browser (epoch bump, as on every rotation).
+      db.update(user)
+        .set({ sessionsValidAfter: new Date(), devicesEpoch: sql`${user.devicesEpoch} + 1` })
+        .where(eq(user.id, invite.userId))
+        .run();
       emailTokens.revokeAll(invite.userId);
       apiTokens.revokeAll(invite.userId);
       sessionCache?.dropUser(invite.userId);
@@ -1572,7 +1625,11 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         return refuseOidc(request, reply, 403, "disabled", "account disabled");
       }
       if (invite && invite.userId === authUserId && invites.accept(invite.id)) audit(request, "invite.accept", "ok", { userId: authUserId });
-      if (typeof claims.raw?.sid === "string") session.set("oidcSid", claims.raw.sid);
+      // Stored issuer-scoped and overwritten unconditionally: a stale sid from an
+      // earlier login in this browser must not attach to this one, and two
+      // providers' identical sid strings must never collide at back-channel time.
+      if (typeof claims.raw?.sid === "string" && claims.raw.sid) session.set("oidcSid", `${claims.issuer}|${claims.raw.sid}`);
+      else unsetSessionKeys(session, ["oidcSid"]);
       await completeLogin(request, reply, authUserId, resolution.action === "create", "oidc", claims.raw, "oidc", amrShowsMfa(claims.raw ?? {}));
       session.set("oidcState", "");
       session.set("oidcNonce", "");
@@ -1613,8 +1670,9 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
             .where(and(eq(userIdentity.provider, "oidc"), eq(userIdentity.issuer, claims.iss), eq(userIdentity.subject, claims.sub)))
         : [];
       if (claims.sid) {
-        // Sid-scoped (or sid-only) logout: end exactly the logins recorded under it.
-        for (const userId of sessions.revokeBySid(claims.sid, identity?.userId)) {
+        // Sid-scoped (or sid-only) logout: end exactly the logins recorded under it,
+        // matched issuer-scoped as stored at login (a bare sid could collide across providers).
+        for (const userId of sessions.revokeBySid(`${claims.iss}|${claims.sid}`, identity?.userId)) {
           sessionCache?.dropUser(userId);
           audit(request, "logout", "ok", { userId, detail: "oidc-backchannel-sid" });
         }
@@ -1663,9 +1721,14 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
           return reply.code(429).header("retry-after", wait).send({ error: "too many failed attempts; try again later" });
         }
         reauthFailures.fail(String(userId));
+        const provedAt = Date.now();
         if (!password || !(await verifyPasswordHash(identity.passwordHash, password))) {
           audit(request, "api-token.create", "failed", { userId, detail: "wrong password" });
           return reply.code(401).send({ error: "wrong password" });
+        }
+        if (!passwordStillCurrent(userId, identity.id, identity.passwordHash, provedAt)) {
+          audit(request, "api-token.create", "refused", { userId, detail: "changed during reauth" });
+          return reply.code(403).send({ error: "session ended - log in again" });
         }
         reauthFailures.clear(String(userId));
       }

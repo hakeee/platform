@@ -50,8 +50,9 @@ export function createSessionStore(db: BetterSQLite3Database<any>) {
     },
 
     /** Records a fresh login. Any earlier row for the same session id is replaced. */
-    create(input: { sessionId: string; userId: number; ip?: string | null; userAgent?: string | null; sid?: string | null }): void {
+    create(input: { sessionId: string; userId: number; ip?: string | null; userAgent?: string | null; sid?: string | null; authAt?: Date }): void {
       const now = new Date();
+      const authAt = input.authAt ?? now;
       db.delete(userSession)
         .where(lt(userSession.expiresAt, new Date(now.getTime() - MAX_SESSION_AGE_MS)))
         .run();
@@ -61,9 +62,9 @@ export function createSessionStore(db: BetterSQLite3Database<any>) {
           sid: input.sid ?? null,
           userId: input.userId,
           createdAt: now,
-          authAt: now,
+          authAt,
           lastSeenAt: now,
-          expiresAt: new Date(now.getTime() + MAX_SESSION_AGE_MS),
+          expiresAt: new Date(authAt.getTime() + MAX_SESSION_AGE_MS),
           ip: input.ip ?? null,
           userAgent: input.userAgent ?? null,
         })
@@ -72,9 +73,9 @@ export function createSessionStore(db: BetterSQLite3Database<any>) {
           set: {
             userId: input.userId,
             sid: input.sid ?? null,
-            authAt: now,
+            authAt,
             lastSeenAt: now,
-            expiresAt: new Date(now.getTime() + MAX_SESSION_AGE_MS),
+            expiresAt: new Date(authAt.getTime() + MAX_SESSION_AGE_MS),
             revokedAt: null,
           },
         })
@@ -118,11 +119,15 @@ export function createSessionStore(db: BetterSQLite3Database<any>) {
     },
 
     /** Moves a login's row to a new session id (rotation at unlock): the old id's hash stops resolving. */
-    rotateId(oldId: string, newId: string): void {
-      db.update(userSession)
-        .set({ sessionIdHash: hashSessionId(newId) })
-        .where(eq(userSession.sessionIdHash, hashSessionId(oldId)))
-        .run();
+    /** True when a row moved; false when there was none (legacy cookie or a pruned row). */
+    rotateId(oldId: string, newId: string): boolean {
+      return (
+        db
+          .update(userSession)
+          .set({ sessionIdHash: hashSessionId(newId) })
+          .where(eq(userSession.sessionIdHash, hashSessionId(oldId)))
+          .run().changes === 1
+      );
     },
 
     /**

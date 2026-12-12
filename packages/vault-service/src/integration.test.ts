@@ -321,7 +321,15 @@ describe("mode: single - guessing and weak secrets", () => {
     await app.ready();
     expect((await login(app, "me@example.com", "pw")).statusCode).toBe(400);
     const cookie = (await login(app, "me@example.com", "correct-password")).cookies.find((c: { name: string }) => c.name === "session")!;
-    const unlock = (password: string) => app.inject({ method: "POST", url: "/vault/unlock", cookies: { [cookie.name]: cookie.value }, payload: { password } });
+    // Follow the cookie jar like a browser: unlock rotates the session id (and
+    // kills the copied pre-unlock one), so each reply's cookie replaces the last.
+    let current = cookie.value;
+    const unlock = async (password: string) => {
+      const res = await app.inject({ method: "POST", url: "/vault/unlock", cookies: { [cookie.name]: current }, payload: { password } });
+      const next = res.cookies.find((c: { name: string }) => c.name === cookie.name);
+      if (next) current = next.value;
+      return res;
+    };
     expect((await unlock("pass")).statusCode).toBe(400);
     expect((await unlock("passphrase")).statusCode).toBe(200);
   });
@@ -340,7 +348,15 @@ describe("mode: single - guessing and weak secrets", () => {
     const { app } = buildTestApp("single");
     await app.ready();
     const cookie = (await login(app, "me@example.com", "correct-password")).cookies.find((c: { name: string }) => c.name === "session")!;
-    const unlock = (password: string) => app.inject({ method: "POST", url: "/vault/unlock", cookies: { [cookie.name]: cookie.value }, payload: { password } });
+    // Follow the cookie jar like a browser: unlock rotates the session id (and
+    // kills the copied pre-unlock one), so each reply's cookie replaces the last.
+    let current = cookie.value;
+    const unlock = async (password: string) => {
+      const res = await app.inject({ method: "POST", url: "/vault/unlock", cookies: { [cookie.name]: current }, payload: { password } });
+      const next = res.cookies.find((c: { name: string }) => c.name === cookie.name);
+      if (next) current = next.value;
+      return res;
+    };
     expect((await unlock("passphrase")).statusCode).toBe(200);
     for (let i = 0; i < 10; i++) expect((await unlock("wrong-guess")).statusCode).toBe(401);
     expect((await unlock("passphrase")).statusCode).toBe(429);

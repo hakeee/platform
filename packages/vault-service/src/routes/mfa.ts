@@ -230,16 +230,25 @@ export function createMfaRoutes(deps: MfaRoutesDeps) {
       return false;
     }
     const identity = db
-      .select({ hash: userIdentity.passwordHash })
+      .select({ id: userIdentity.id, hash: userIdentity.passwordHash })
       .from(userIdentity)
       .where(and(eq(userIdentity.userId, who.userId), eq(userIdentity.provider, "local")))
       .get();
     // Reserve before verifying (cleared on success): counting only failures
     // afterwards lets parallel guesses all pass the check during the Argon2 window.
     reauthFailures.fail(String(who.userId));
+    const provedAt = Date.now();
     if (!identity?.hash || !given || !(await verifyPasswordHash(identity.hash, given))) {
       audit(request, "reauth", "failed", { userId: who.userId });
       reply.code(401).send({ error: "wrong password" });
+      return false;
+    }
+    // A rotation during the verify wins, as at login: the proof was of the old password.
+    const still = db.select({ hash: userIdentity.passwordHash }).from(userIdentity).where(eq(userIdentity.id, identity.id)).get();
+    const owner = db.select({ disabledAt: user.disabledAt, sessionsValidAfter: user.sessionsValidAfter }).from(user).where(eq(user.id, who.userId)).get();
+    if (!still || still.hash !== identity.hash || !owner || owner.disabledAt || (owner.sessionsValidAfter && owner.sessionsValidAfter.getTime() > provedAt)) {
+      audit(request, "reauth", "refused", { userId: who.userId, detail: "changed during reauth" });
+      reply.code(403).send({ error: "session ended - log in again" });
       return false;
     }
     reauthFailures.clear(String(who.userId));
