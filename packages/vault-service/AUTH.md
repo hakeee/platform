@@ -290,17 +290,22 @@ exploitable surface was defaults and seams. Fixed in that pass, one commit each:
 Still open, tracked here rather than half-fixed (each wants a design decision,
 not a patch):
 
-1. **Unlocked-session persistence.** Adding unlock methods, changing the
+1. **Unlocked-session persistence.** — *Step-up defaults landed round 4*
+   (`stepUpMinutes`, 0 disables deliberately; authorizer caller now carries
+   auth facts). Residual: apps may still widen via their own authorize. Adding unlock methods, changing the
    passphrase, and (password-only) factor changes need no fresh
    re-authentication at the vault layer: a stolen unlocked cookie becomes
    persistent access. Needs step-up defaults (recent-factor or password proof)
    and auth facts in the self-service authorizer caller.
-2. **DEK capability lifetime.** — *Handles revoked + zeroized round 3:*
+2. **DEK capability lifetime.** — *Handles revoked + zeroized round 3;*
+   *peek reads, absolute cap and unlock rotation landed round 4:*
    (lock/drop/overwrite kill outstanding handles and captured scopes'
    decrypts via revoked-checks + buffer zeroization). Still open: idle
    expiry slides on mere reads (status polls, live-socket heartbeats) with
    no absolute unlock cap, and session id is not rotated at unlock, so a
    cookie copied while locked becomes vault-capable when the victim unlocks.
+   (Round 4: absolute cap + non-extending peeks + rotation at unlock landed;
+   captured-scope encrypt-after-revoke remains a documented residual.)
 3. **Module-host internal channel trusts the caller.** Body-supplied
    `userId`/`orgId`/`auth` facts are believed, so the single internal secret is
    root-equivalent for `vault:false` ops and defeats `when` step-up. Needs
@@ -327,17 +332,20 @@ not a patch):
    expiry, MFA-pending honors `sessionsValidAfter` (with proved-at stamps).
    Still open: sid-only logout tokens rejected (needs sid stored per session).
 8. **Known-device cookie** is irrevocable for 180 days and survives password
-   rotation; needs a server-side device epoch.
+   rotation; needs a server-side device epoch. — *Done round 4: epoch in the
+   cookie, bumped on every forced sign-out and password rotation.*
 9. **Mail endpoints** need per-account global caps (per-IP-only today):
    link-churn mail-bombing, unthrottled verification requests, email-change
    enumeration via 409. — *Caps landed in round 2 (per-account budget, verify
    counted, target cap); the 409 enumeration remains open.*
-10. **Plaintext session ids at rest** (`user_session.session_id`) beside their
-    hashes — key the cache/internal routes by hash and drop the column.
+10. **Plaintext session ids at rest** — *Done round 4 (migration 0016):
+    column dropped, lookups by hash, cache drops by hash; `sid` column added
+    for back-channel logout in the same migration.*
 11. **Assorted hardening:** — *KDF bounds, atomic counters, account-store
     audit hook landed (rounds 3–4).* Still open: vault rehash-on-unlock;
-    internal routes unaudited (secret floors landed, audit hook didn't);
-    GET-initiated OIDC login is login-CSRF-able; CSRF guard still opt-in
+    internal routes now emit via onEvent (round 4); GET-initiated OIDC login
+    gained a POST form path in the UI (GET remains for API clients);
+    CSRF guard still opt-in
     for standalone use (production factory throws don't cover webOrigins —
     tracked under item 4's cross-factory consistency).
 
@@ -378,24 +386,21 @@ grade, on top of items 1–11 above where not already covered:
     and internal routes; health/metrics endpoints; audit export to SIEM.
     — *Account-store hook landed (`onAccountEvent`, round 3); internal-route
     audit and health/metrics remain open.*
-15. **Release integrity:** — *Partially landed:* SHA-pinned actions,
-    signature+audit gates, SHA256SUMS in CI, dependabot. Still open:
-    signed/attested tarballs + SBOM (first fetch is still trust-on-first-use
-    via lockfile hashes), exact-pinned or matrix-tested auth-critical deps
-    (caret ranges drift past tested versions), packed-artifact smoke test.
-16. **Retention that exists:** prune sweeps for email tokens/invites/api
-    tokens/sessions/buckets (only audit has one today), `__module_jobs`
-    payload scrubbing + terminal-row deletion, audit rows keyed by typed
-    email escaping DSAR/erasure, `secure_delete` for SQLite freelist residue.
-    — *Partially landed round 3: per-user pruning on issue/mint for the three
-    token stores, job payloads scrubbed at terminal states, audit hooks match
-    typed-email rows via privacy terms, limiter prune sampled+indexed.
-    Terminal-row deletion, `secure_delete`, and guaranteed global sweeps
-    (vs opportunistic) remain open.*
-17. **Secret rotation runbooks** for everything except the MFA key (which has
-    overlap): session secret (kills all cookies/MFA-pending), worker/internal
-    secrets (coordinated restart today), DEK itself (no re-wrap-to-new-DEK;
-    a leaked DEK is forever short of erasure), scope secrets with TTL ceilings.
+15. **Release integrity:** — *Mostly landed:* SHA-pinned actions,
+    signature+audit gates, SHA256SUMS, SLSA build provenance attestation
+    and a best-effort CycloneDX SBOM attached to releases, dependabot.
+    Still open: exact-pinned or matrix-tested auth-critical deps (caret
+    ranges drift past tested versions), packed-artifact smoke test.
+16. **Retention that exists:** — *Landed rounds 3–4:* per-user pruning on
+    issue/mint, job payloads scrubbed at terminal states + terminal rows
+    pruned after 30 days (sampled, indexed), audit hooks match typed-email
+    rows, `secure_delete=ON` in migrateVaultService. Remaining: guaranteed
+    global sweeps vs opportunistic pruning (idle installs retain longer).
+17. **Secret rotation runbooks** — *Written round 4 in OPERATIONS.md*
+    (per-secret rotation procedure + blast radius, incident sequences,
+    backup/key custody). Code-side overlaps still missing for session/
+    worker/internal secrets (coordinated restart), and DEK rotation
+    (re-wrap to a new DEK) does not exist — both documented as such.
 
 ## Deliberately kept absent
 
