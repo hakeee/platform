@@ -171,6 +171,26 @@ first.
 A browser demo of all of it is still in the old `../ai-kit/demo`; it
 hasn't moved into the platform repo yet.
 
+## Speech to text for apps: the Whisper server
+
+`whisper/server.py` (`pnpm whisper`, its own `whisper/shell.nix`) serves faster-whisper (Whisper
+large-v3-turbo) on `http://127.0.0.1:9932` with the OpenAI `POST /v1/audio/transcriptions`, which libs/ai's
+`openAiCompatibleTranscriber` and the ai module's dictation (`DictateButton`) speak. Uploads are decoded from
+memory, nothing is kept or logged, one clip at a time, silence cut first (Whisper invents sentences for quiet
+clips otherwise), localhost only. `WHISPER_THREADS`, `WHISPER_BEAM` (1), `WHISPER_MODEL`, `WHISPER_DEVICE`.
+
+Measured 2026-12-12 on the host (28 cores, load ~30 from other work, colibri on the GPU), a short spoken sentence:
+
+| | Czech | English | time |
+| --- | --- | --- | --- |
+| LFM3-Omni (`llama serve`) | unusable (garbled words) | right | fast |
+| Whisper large-v3-turbo, faster-whisper, CPU, int8 | nearly perfect | right | 13–18 s |
+| the same, whisper.cpp q5, CPU, `-ac 512` (a shorter window: cuts off long turns) | good | | ~6 s |
+
+Whisper pads every clip to 30 s, so a sentence costs the same as half a minute: on a busy CPU, ~13 s each.
+Omni can't do Czech. Faster options: Whisper on the GPU (whisper.cpp with CUDA, about 1 GB of VRAM; it's
+compiled once by nix), or a shorter window (`-ac`), which cuts off longer turns.
+
 ## What's next
 
 See `ROADMAP.md`.
