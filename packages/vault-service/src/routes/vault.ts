@@ -22,12 +22,12 @@ import {
   wrapDekForPassword,
   wrapDekForRecovery,
 } from "../crypto/vault.js";
-import type { KdfParams } from "../crypto/kek.js";
+import { DEFAULT_PASSWORD_KDF_PARAMS, type KdfParams } from "../crypto/kek.js";
 import type { AuthMode } from "../auth/mode.js";
 import { user, vaultUnlockMethod } from "../schema.js";
 import { ensureSessionId, typedSession } from "../session.js";
 import { sessionCacheInternals, type SessionCache } from "../sessionCache.js";
-import { sessionStatus, type SelfServiceAction, type SelfServiceAuthorizer } from "../accountStatus.js";
+import { authFactsOf, sessionStatus, type SelfServiceAction, type SelfServiceAuthorizer } from "../accountStatus.js";
 import { auditor, securityNotifier, type AuditHandler, type AuthAuditEvent, type SecurityEventHandler } from "../securityEvents.js";
 import { routeErrorHandler } from "./errors.js";
 import { crossSiteGuard } from "../requireAuth.js";
@@ -82,6 +82,14 @@ export interface VaultRoutesConfig {
   passwordPolicy?: PasswordPolicy;
   /** The web app's origins: cross-site state-changing requests are refused (see `crossSiteGuard`); as on the auth routes. */
   webOrigins?: readonly string[];
+  /**
+   * Step-up window (minutes) for credential changes (register passkey, set recovery
+   * key, change passphrase, remove method): the unlock must be this fresh, or the
+   * login must carry a completed second factor — a long-unlocked stolen cookie
+   * can't persist itself. Default 15; 0 disables (deliberate weakening for
+   * single-user deployments that accept that risk).
+   */
+  stepUpMinutes?: number;
   /** Unlocks (and failed ones), passphrase changes, unlock methods added or removed: for an audit trail. */
   onAudit?: AuditHandler;
   /** An unlock method was added/removed or the passphrase changed, for the app to tell the person about (see securityEvents.ts). */
@@ -135,10 +143,29 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
     cacheSession(ensureSessionId(typedSession(request)), unlocked.userId, unlocked.dek);
   }
 
+  const STEP_UP_ACTIONS: ReadonlySet<SelfServiceAction> = new Set([
+    "vault:registerPasskey",
+    "vault:setRecoveryKey",
+    "vault:changePassphrase",
+    "vault:removeMethod",
+  ]);
+
   /** Replies 403 and returns false when the app's authorizer refuses `action` for this unlocked session. */
-  async function allowed(session: { userId: number }, request: FastifyRequest, reply: FastifyReply, action: SelfServiceAction) {
+  async function allowed(session: { userId: number; unlockedAt?: number }, request: FastifyRequest, reply: FastifyReply, action: SelfServiceAction) {
+    const stepUpMinutes = config.stepUpMinutes ?? 15;
+    if (stepUpMinutes > 0 && STEP_UP_ACTIONS.has(action)) {
+      const facts = authFactsOf(config.db, typedSession(request));
+      const freshUnlock = session.unlockedAt !== undefined && Date.now() - session.unlockedAt <= stepUpMinutes * 60_000;
+      if (!freshUnlock && !facts?.mfa) {
+        reply.code(403).send({ error: "fresh authentication required", code: "step_up_required" });
+        return false;
+      }
+    }
     if (!config.authorize) return true;
-    const ok = await config.authorize({ userId: session.userId, sessionId: typedSession(request).get("id") ?? "" }, action);
+    const ok = await config.authorize(
+      { userId: session.userId, sessionId: typedSession(request).get("id") ?? "", auth: authFactsOf(config.db, typedSession(request)) },
+      action,
+    );
     if (!ok) reply.code(403).send({ error: `not allowed: ${action}` });
     return ok;
   }
@@ -279,11 +306,25 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
     }
 
     try {
+      const storedParams = JSON.parse(methodRow.kdfParams) as KdfParams;
       const dek = await unlockWithPassword(password, {
         wrappedDek: methodRow.wrappedDek,
         kdfSalt: methodRow.kdfSalt,
-        kdfParams: JSON.parse(methodRow.kdfParams) as KdfParams,
+        kdfParams: storedParams,
       });
+      // Rehash-on-unlock: the password just proved itself, so a slot made below
+      // today's parameters is re-wrapped at full strength right now.
+      if (
+        storedParams.memoryCost < DEFAULT_PASSWORD_KDF_PARAMS.memoryCost ||
+        storedParams.timeCost < DEFAULT_PASSWORD_KDF_PARAMS.timeCost ||
+        storedParams.parallelism < DEFAULT_PASSWORD_KDF_PARAMS.parallelism
+      ) {
+        const upgraded = await wrapDekForPassword(dek, password);
+        await db
+          .update(vaultUnlockMethod)
+          .set({ wrappedDek: upgraded.wrappedDek, kdfSalt: upgraded.kdfSalt, kdfParams: JSON.stringify(upgraded.kdfParams) })
+          .where(eq(vaultUnlockMethod.id, methodRow.id));
+      }
       return { userId, dek };
     } catch {
       audit(request, "vault.unlock", "failed", userId, "passphrase");

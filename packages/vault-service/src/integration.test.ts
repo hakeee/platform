@@ -57,7 +57,9 @@ import { createInternalRoutes } from "./routes/internal.js";
 import { createVaultRoutes } from "./routes/vault.js";
 import { migrateVaultService } from "./migrate.js";
 import * as schema from "./schema.js";
-import { createSessionCache } from "./sessionCache.js";
+import { generateDek } from "./crypto/dek.js";
+import { wrapDekForPassword } from "./crypto/vault.js";
+import { createSessionCache, sessionCacheInternals } from "./sessionCache.js";
 import { base32Decode, totpCode, totpStep } from "./auth/totp.js";
 import type { AuthMode } from "./auth/mode.js";
 
@@ -1064,7 +1066,7 @@ describe("mode: single - two-step login (MFA)", () => {
     const b = browser(app);
 
     expect((await b("POST", "/auth/login", { email: "me@example.com", password: "correct-password" })).json()).toEqual({ status: "mfa_setup_required" });
-    expect((await b("GET", "/auth/status")).json()).toEqual({ mode: "single", authenticated: false, mfa: "setup" });
+    expect((await b("GET", "/auth/status")).json()).toEqual({ mode: "single", authenticated: false, mfa: "setup", passwordMinLength: 8 });
     // Half logged in is nobody to the rest of the app.
     expect((await b("GET", "/whoami")).statusCode).toBe(401);
     expect((await b("POST", "/vault/unlock", { password: "passphrase" })).statusCode).toBe(401);
@@ -1171,7 +1173,7 @@ describe("mode: single - two-step login (MFA)", () => {
     const now = Date.now();
     vi.spyOn(Date, "now").mockReturnValue(now + 11 * 60_000);
     try {
-      expect((await d("GET", "/auth/status")).json()).toEqual({ mode: "single", authenticated: false });
+      expect((await d("GET", "/auth/status")).json()).toEqual({ mode: "single", authenticated: false, passwordMinLength: 8 });
       expect((await d("POST", "/auth/mfa/verify/recovery", { code: "x" })).statusCode).toBe(401);
     } finally {
       vi.restoreAllMocks();
@@ -2625,5 +2627,46 @@ describe("must-change-password (admin-set temporary passwords)", () => {
         await app.inject({ method: "GET", url: "/auth/status", cookies: Object.fromEntries(res.cookies.filter((c) => c.value).map((c) => [c.name, c.value])) })
       ).json(),
     ).not.toHaveProperty("mustChangePassword");
+  });
+});
+
+describe("vault rehash-on-unlock and step-up freshness", () => {
+  it("upgrades a weak-parameter password slot at unlock, and fences stale credential changes", async () => {
+    const { app, db, sessionCache } = buildTestApp("single");
+    await app.ready();
+    const jar = new Map<string, string>();
+    const call = async (method: "GET" | "POST" | "PUT", url: string, payload?: unknown) => {
+      const res = await app.inject({ method, url, cookies: Object.fromEntries(jar), ...(payload === undefined ? {} : { payload: payload as object }) });
+      for (const c of res.cookies) c.value ? jar.set(c.name, c.value) : jar.delete(c.name);
+      return res;
+    };
+    await call("POST", "/auth/login", { email: "me@example.com", password: "correct-password" });
+
+    // A slot made when parameters were weak (as before a defaults raise).
+    const weak = { memoryCost: 1024, timeCost: 1, parallelism: 1, outputLen: 32 };
+    const wrapped = await wrapDekForPassword(generateDek(), "a correct passphrase", weak);
+    await db.insert(schema.vaultUnlockMethod).values({
+      userId: 1,
+      method: "password",
+      wrappedDek: wrapped.wrappedDek,
+      kdfSalt: wrapped.kdfSalt,
+      kdfParams: JSON.stringify(weak),
+      createdAt: new Date(),
+    });
+
+    expect((await call("POST", "/vault/unlock", { password: "a correct passphrase" })).statusCode).toBe(200);
+    const [row] = await db.select().from(schema.vaultUnlockMethod).where(eq(schema.vaultUnlockMethod.userId, 1));
+    expect(JSON.parse(row!.kdfParams!)).toMatchObject({ memoryCost: 65536, timeCost: 3 });
+
+    // Fresh unlock: credential changes pass the step-up check.
+    expect((await call("POST", "/vault/methods/recovery", { recoveryKey: "Ab3x-K9fZ-Qp7w-Tz1m-Lk5j-Nc8h-Rv2d-Xg4y" })).statusCode).toBe(200);
+    // Backdate the unlock by an hour: the same change is now fenced.
+    const live = sessionCache.unlockedSessions().find((s) => s.userId === 1);
+    expect(live).toBeDefined();
+    const cached = sessionCacheInternals(sessionCache).getSession(live!.sessionId);
+    cached!.unlockedAt = Date.now() - 60 * 60_000;
+    const fenced = await call("PUT", "/vault/methods/password", { newPassword: "another fine passphrase" });
+    expect(fenced.statusCode).toBe(403);
+    expect(fenced.json()).toMatchObject({ code: "step_up_required" });
   });
 });

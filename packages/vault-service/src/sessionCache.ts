@@ -24,6 +24,8 @@ export interface CachedVaultSession {
   legacy?: LegacyVaultScope;
   /** Set on lock/drop: outstanding handles refuse, and the key buffers are zeroized. */
   revoked: boolean;
+  /** When this session unlocked (step-up freshness for credential changes). */
+  unlockedAt: number;
 }
 
 /** @internal - raw session access for this package's own routes. */
@@ -117,7 +119,7 @@ export function createSessionCache(idleTimeoutMs: number) {
     // Overwriting an id revokes the previous entry first: its handles must not
     // keep serving the old user's vault under the recycled id.
     if (sessions.has(sessionId)) remove(sessionId);
-    sessions.set(sessionId, { userId, dek, expiresAt: Date.now() + idleTimeoutMs, scopeKeys: new Map(), revoked: false });
+    sessions.set(sessionId, { userId, dek, expiresAt: Date.now() + idleTimeoutMs, scopeKeys: new Map(), revoked: false, unlockedAt: Date.now() });
     notify({ sessionId, userId, unlocked: true });
   }
 

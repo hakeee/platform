@@ -122,4 +122,4 @@ export const SELF_SERVICE_ACTIONS = [
 export type SelfServiceAction = (typeof SELF_SERVICE_ACTIONS)[number];
 
 /** Optional hook on the auth/vault routes: return false to refuse a self-service action (403). */
-export type SelfServiceAuthorizer = (caller: { userId: number; sessionId: string }, action: SelfServiceAction) => boolean | Promise<boolean>;
+export type SelfServiceAuthorizer = (caller: { userId: number; sessionId: string; auth?: AuthFacts }, action: SelfServiceAction) => boolean | Promise<boolean>;
