@@ -202,7 +202,7 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
         .select()
         .from(authAttemptBucket)
         .where(
-          sql`${authAttemptBucket.key} = ${row.email} OR ${authAttemptBucket.key} LIKE ${`${row.email.replace(/[\\%_]/g, (c) => `\\${c}`)} %`} ESCAPE '\' OR ${authAttemptBucket.key} = ${String(userId)} OR ${authAttemptBucket.key} LIKE ${`${userId}:%`}`,
+          sql`${authAttemptBucket.key} = ${row.email} OR ${authAttemptBucket.key} LIKE ${`${row.email.replace(/[\\%_]/g, (c) => `\\${c}`)} %`} ESCAPE '\\' OR ${authAttemptBucket.key} = ${String(userId)} OR ${authAttemptBucket.key} LIKE ${`${userId}:%`}`,
         )
         .all();
       return {
@@ -368,7 +368,7 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
         const likePrefix = `${row.email.replace(/[\\%_]/g, (c) => `\\${c}`)} %`;
         tx.delete(authAttemptBucket)
           .where(
-            sql`${authAttemptBucket.key} = ${row.email} OR ${authAttemptBucket.key} LIKE ${likePrefix} ESCAPE '\' OR ${authAttemptBucket.key} = ${String(userId)} OR ${authAttemptBucket.key} LIKE ${`${userId}:%`}`,
+            sql`${authAttemptBucket.key} = ${row.email} OR ${authAttemptBucket.key} LIKE ${likePrefix} ESCAPE '\\' OR ${authAttemptBucket.key} = ${String(userId)} OR ${authAttemptBucket.key} LIKE ${`${userId}:%`}`,
           )
           .run();
         tx.update(user)

@@ -26,8 +26,35 @@ export function generateSalt(): Buffer {
   return randomBytes(16);
 }
 
+/**
+ * Bounds for KDF parameters read back from a stored row: generous headroom
+ * over the defaults (64 MiB / t=3 / p=1), but a tampered row must not be able
+ * to demand gigabytes per unlock attempt. Out-of-bounds throws, which the
+ * unlock path surfaces as a failed unlock.
+ */
+export function assertKdfParamsWithinBounds(params: KdfParams, saltLength: number): void {
+  const { memoryCost, timeCost, parallelism, outputLen } = params;
+  if (
+    !Number.isInteger(memoryCost) ||
+    memoryCost < 1024 ||
+    memoryCost > 262_144 ||
+    !Number.isInteger(timeCost) ||
+    timeCost < 1 ||
+    timeCost > 10 ||
+    !Number.isInteger(parallelism) ||
+    parallelism < 1 ||
+    parallelism > 4 ||
+    outputLen !== 32 ||
+    saltLength < 8 ||
+    saltLength > 64
+  ) {
+    throw new Error("stored KDF parameters are out of bounds");
+  }
+}
+
 /** Derives a Key Encryption Key from a password via Argon2id. */
 export async function derivePasswordKek(password: string, salt: Buffer, params: KdfParams = DEFAULT_PASSWORD_KDF_PARAMS): Promise<Buffer> {
+  assertKdfParamsWithinBounds(params, salt.length);
   return hashRaw(password, {
     salt,
     memoryCost: params.memoryCost,

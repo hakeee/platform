@@ -36,7 +36,7 @@ const unlockBodySchema = z.object({ password: z.string().min(1).max(1024) });
 const registerPasskeyBodySchema = z.object({
   response: z.custom<RegistrationResponseJSON>(),
   prfOutput: z.string().min(1).max(64), // base64url, 32 bytes
-  label: z.string().min(1),
+  label: z.string().min(1).max(60),
 });
 const authVerifyPasskeyBodySchema = z.object({
   response: z.custom<AuthenticationResponseJSON>(),

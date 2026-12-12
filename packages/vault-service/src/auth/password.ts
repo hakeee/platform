@@ -20,7 +20,17 @@ export async function hashPassword(password: string): Promise<string> {
   return hash(password, { ...PASSWORD_HASH_PARAMS });
 }
 
+/** The parameters embedded in a PHC hash string, or undefined when it isn't one. */
+function phcParams(passwordHash: string): { algorithm: string; memory: number; time: number; parallelism: number } | undefined {
+  const match = /^\$(argon2id|argon2i|argon2d)\$v=\d+\$m=(\d+),t=(\d+),p=(\d+)\$/.exec(passwordHash);
+  if (!match) return undefined;
+  return { algorithm: match[1]!, memory: Number(match[2]), time: Number(match[3]), parallelism: Number(match[4]) };
+}
+
 export async function verifyPasswordHash(passwordHash: string, password: string): Promise<boolean> {
+  // A tampered row must not be able to demand unbounded memory per login attempt.
+  const params = phcParams(passwordHash);
+  if (params && (params.memory > 262_144 || params.time > 10 || params.parallelism > 4)) return false;
   return verify(passwordHash, password);
 }
 
@@ -31,11 +41,10 @@ export async function verifyPasswordHash(passwordHash: string, password: string)
  * is left alone — verifying it already worked, rehashing blindly could break it.
  */
 export function needsRehash(passwordHash: string): boolean {
-  const match = /^\$(argon2id|argon2i|argon2d)\$v=\d+\$m=(\d+),t=(\d+),p=(\d+)\$/.exec(passwordHash);
-  if (!match) return false;
-  if (match[1] !== "argon2id") return true;
-  const [, , memory, time, parallelism] = match;
+  const params = phcParams(passwordHash);
+  if (!params) return false;
+  if (params.algorithm !== "argon2id") return true;
   return (
-    Number(memory) < PASSWORD_HASH_PARAMS.memoryCost || Number(time) < PASSWORD_HASH_PARAMS.timeCost || Number(parallelism) < PASSWORD_HASH_PARAMS.parallelism
+    params.memory < PASSWORD_HASH_PARAMS.memoryCost || params.time < PASSWORD_HASH_PARAMS.timeCost || params.parallelism < PASSWORD_HASH_PARAMS.parallelism
   );
 }

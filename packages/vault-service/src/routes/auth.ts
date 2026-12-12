@@ -252,6 +252,13 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
   const emailTokenMisses = createDbAttemptLimiter(db, "email-token-misses", { max: 20, windowMs: 15 * 60_000 });
   const resetRequests = createDbAttemptLimiter(db, "reset-requests", { max: 5, windowMs: 15 * 60_000 });
   const loginLinkRequests = createDbAttemptLimiter(db, "login-link-requests", { max: 5, windowMs: 15 * 60_000 });
+  // Account creations per address: failed-logins limiting never sees successes, so open
+  // signup otherwise mints unlimited accounts (and verification mails) from one IP.
+  const signupCreations = createDbAttemptLimiter(db, "signup-creations", { max: 10, windowMs: 15 * 60_000 });
+  // Mail issued per account across all source IPs (the per-(email,IP) caps above rotate away):
+  // reset + sign-in + verify + change links share one hourly budget per account.
+  const accountMail = createDbAttemptLimiter(db, "mail-account", { max: 5, windowMs: 60 * 60_000 });
+  const targetMail = createDbAttemptLimiter(db, "mail-target", { max: 5, windowMs: 60 * 60_000 });
   const mayLinkByEmail = async (userId: number) => (typeof config.linkByEmail === "function" ? await config.linkByEmail(userId) : config.linkByEmail !== false);
   const oidcMfaOk = (claims: Record<string, unknown>) =>
     !config.oidcRequireMfa || (typeof config.oidcRequireMfa === "function" ? config.oidcRequireMfa(claims) : amrShowsMfa(claims));
@@ -792,6 +799,11 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
           await burnPasswordCheck(password);
           return failed("no such account");
         }
+        if (signupCreations.blockedFor(ipBucket(request.ip)) > 0) {
+          await burnPasswordCheck(password);
+          return failed("no such account");
+        }
+        signupCreations.fail(ipBucket(request.ip));
         const problem = await passwordPolicyProblem(password, config.passwordPolicy, "password");
         if (problem) {
           reply.code(400).send({ error: problem });
@@ -926,8 +938,13 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
           .from(userIdentity)
           .where(and(eq(userIdentity.userId, existingUser.id), eq(userIdentity.provider, "local")));
         if (identity?.passwordHash) {
-          userId = existingUser.id;
-          await issueAndDeliver(request, "reset", existingUser.id, existingUser.email);
+          if (accountMail.blockedFor(String(existingUser.id)) > 0) {
+            audit(request, "password.reset", "blocked", { email: accountKey, userId: existingUser.id, detail: "mail cap" });
+          } else {
+            accountMail.fail(String(existingUser.id));
+            userId = existingUser.id;
+            await issueAndDeliver(request, "reset", existingUser.id, existingUser.email);
+          }
         }
       }
       audit(request, "password.reset", "ok", { email: accountKey, ...(userId !== undefined ? { userId } : {}), detail: "requested" });
@@ -1001,8 +1018,13 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
           .from(userIdentity)
           .where(and(eq(userIdentity.userId, existingUser.id), eq(userIdentity.provider, "local")));
         if (identity?.passwordHash) {
-          userId = existingUser.id;
-          await issueAndDeliver(request, "login", existingUser.id, existingUser.email);
+          if (accountMail.blockedFor(String(existingUser.id)) > 0) {
+            audit(request, "email.login", "blocked", { email: accountKey, userId: existingUser.id, detail: "mail cap" });
+          } else {
+            accountMail.fail(String(existingUser.id));
+            userId = existingUser.id;
+            await issueAndDeliver(request, "login", existingUser.id, existingUser.email);
+          }
         }
       }
       audit(request, "email.login", "ok", { email: accountKey, ...(userId !== undefined ? { userId } : {}), detail: "requested" });
@@ -1035,7 +1057,14 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       const userId = requireLoggedIn(request, reply);
       if (userId === undefined) return;
       const [row] = await db.select({ email: user.email }).from(user).where(eq(user.id, userId));
-      if (row) await issueAndDeliver(request, "verify", userId, row.email);
+      if (row && accountMail.blockedFor(String(userId)) > 0) {
+        audit(request, "email.verify", "blocked", { userId, detail: "mail cap" });
+        return reply.code(429).header("retry-after", 3600).send({ error: "too many emails; try again later" });
+      }
+      if (row) {
+        accountMail.fail(String(userId));
+        await issueAndDeliver(request, "verify", userId, row.email);
+      }
       audit(request, "email.verify", "ok", { userId, detail: "requested" });
       return { status: "ok" };
     });
@@ -1087,6 +1116,12 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         .where(sql`lower(${user.email}) = ${newKey}`)
         .limit(1);
       if (taken && taken.id !== userId) return reply.code(409).send({ error: "an account with that email already exists" });
+      if (accountMail.blockedFor(String(userId)) > 0 || targetMail.blockedFor(normalizeEmail(newEmail)) > 0) {
+        audit(request, "email.change", "blocked", { userId, detail: "mail cap" });
+        return { status: "ok" };
+      }
+      accountMail.fail(String(userId));
+      targetMail.fail(normalizeEmail(newEmail));
       await issueAndDeliver(request, "change-email", userId, normalizeEmail(newEmail), normalizeEmail(newEmail));
       audit(request, "email.change", "ok", { userId, detail: "requested" });
       return { status: "ok" };
@@ -1201,9 +1236,10 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       // Before consuming the invite: a refused password leaves the link usable for a better one.
       const problem = await passwordPolicyProblem(password, config.passwordPolicy, "password");
       if (problem) return reply.code(400).send({ error: problem });
-      const passwordHash = await hashPassword(password);
-      // Used up first, atomically: two requests racing with the same link can't both set a password.
+      // Used up first, atomically — before the expensive hash, so a leaked link
+      // buys one Argon2 run, not one per racing request.
       if (!invites.accept(invite.id)) return reply.code(404).send({ error: "this invite link has expired or was already used - ask for a new one" });
+      const passwordHash = await hashPassword(password);
       const updated = db
         .update(userIdentity)
         .set({ passwordHash })
@@ -1347,6 +1383,10 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         if (!(await signupOpen(claims.email, claims.emailVerified))) {
           return refuseOidc(request, reply, 403, "signup-closed", "signup is closed - ask for an account");
         }
+        if (signupCreations.blockedFor(ipBucket(request.ip)) > 0) {
+          return refuseOidc(request, reply, 403, "signup-closed", "too many new accounts from this address - try again later");
+        }
+        signupCreations.fail(ipBucket(request.ip));
         const email = normalizeEmail(claims.email ?? `${claims.subject}@${claims.issuer}`);
         const [createdUser] = await db
           .insert(user)
