@@ -46,7 +46,26 @@ Call `migrateVaultService(db)` on boot, before your own migrations (see
 "Database" below), then mount the routes:
 
 ```ts
-import { migrateVaultService, createAuthRoutes, createVaultRoutes, createInternalRoutes, createRequireAuth } from "@hakeee/vault-service";
+import Fastify from "fastify";
+import secureSession from "@fastify/secure-session";
+import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import {
+  migrateVaultService,
+  createAuthRoutes,
+  createVaultRoutes,
+  createInternalRoutes,
+  createRequireAuth,
+  createSessionCache,
+} from "@hakeee/vault-service";
+
+const app = Fastify();
+// The encrypted session cookie these routes read/write (typedSession casts request.session).
+app.register(secureSession, {
+  key: Buffer.from(process.env.SESSION_SECRET!, "hex"), // 32 bytes: openssl rand -hex 32
+  cookie: { path: "/", httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" },
+});
+const sessionCache = createSessionCache(30 * 60 * 1000); // idle-lock after 30 min
+sessionCache.startSweep(); // notice idle timeouts promptly (lock events) instead of on next read
 
 migrateVaultService(db);
 migrate(db, { migrationsFolder: "./migrations" }); // your app's own
@@ -59,9 +78,30 @@ app.register(
 app.register(createInternalRoutes({ workerSecret: process.env.WORKER_SECRET!, sessionCache }), { prefix: "/internal" });
 app.register(async (protected_) => {
   protected_.addHook("onRequest", requireAuth);
-  protected_.register(createVaultRoutes({ db, mode: "single", webauthn, noneMode, sessionCache, webOrigins: ["https://your-app"] }), { prefix: "/vault" });
+  protected_.register(
+    createVaultRoutes({
+      db,
+      mode: "single",
+      webauthn: { rpID: "your-app", rpName: "Your App", origin: "https://your-app" },
+      noneMode: { placeholderEmail: "local@test.internal", placeholderDisplayName: "Me" },
+      sessionCache,
+      webOrigins: ["https://your-app"],
+    }),
+    { prefix: "/vault" },
+  );
 });
+await app.listen({ port: 3000 });
 ```
+
+Notes on the wiring that bite if skipped: the session plugin must be
+registered before the routes (first request 500s otherwise, with no
+boot-time diagnostic); `sessionCache` must be the *same instance* passed
+to auth, vault and internal routes (logout only drops the DEK from the
+cache it can see); `db` on `createRequireAuth` is what makes disabled
+accounts and ended sessions stop working on your own routes; and
+`/internal` must not be reachable from the public internet (worker
+secret only). In production (`NODE_ENV=production`) `createAuthRoutes`
+refuses `mode: "none"` and open signup outright — see `signup` above.
 
 ## Encrypting your own data
 

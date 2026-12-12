@@ -295,31 +295,37 @@ not a patch):
    re-authentication at the vault layer: a stolen unlocked cookie becomes
    persistent access. Needs step-up defaults (recent-factor or password proof)
    and auth facts in the self-service authorizer caller.
-2. **DEK capability lifetime.** `VaultHandle`/`VaultScope` objects survive
-   lock/logout/idle-expiry; nothing is zeroized; idle expiry slides on mere
-   reads (status polls, live-socket heartbeats) with no absolute unlock cap.
-   Also: session id is not rotated at unlock, so a cookie copied while locked
-   becomes vault-capable when the victim unlocks.
+2. **DEK capability lifetime.** — *Handles revoked + zeroized round 3:*
+   (lock/drop/overwrite kill outstanding handles and captured scopes'
+   decrypts via revoked-checks + buffer zeroization). Still open: idle
+   expiry slides on mere reads (status polls, live-socket heartbeats) with
+   no absolute unlock cap, and session id is not rotated at unlock, so a
+   cookie copied while locked becomes vault-capable when the victim unlocks.
 3. **Module-host internal channel trusts the caller.** Body-supplied
    `userId`/`orgId`/`auth` facts are believed, so the single internal secret is
    root-equivalent for `vault:false` ops and defeats `when` step-up. Needs
    server-side re-derivation and per-contract secrets.
-4. **`productionProblems` is an advisory env lint.** Docs say it "refuses"
-   starts; nothing calls it, and it checks env names, not the config actually
-   constructed (open signup + first-visitor root claim is the sharp edge).
-   Enforce at boot from real config; tighten `COOKIE_SECURE`/`TRUST_PROXY`/
-   secret-reuse/OIDC-issuer checks.
-5. **Limiter TOCTOU.** Login/unlock/reauth check before the async verify and
-   count after — parallel bursts get concurrency-sized budgets; the DB
-   limiter's increments aren't atomic across processes. Reserve-before-verify
-   plus single-statement upserts.
-6. **Creation races and missing unicity.** Closed-signup double-first-account
-   race, open signup has no creation throttle, no DB uniqueness on
-   `(provider, issuer, subject)` or passkey `credential_id`.
-7. **OIDC lifecycle edges.** Discovery/JWKS cached for process life (poisoned
-   on transient failure, key rotation never picked up), sid-only logout tokens
-   rejected, pending state never expires or clears on failure, MFA-pending
-   snapshots ignore `sessionsValidAfter`.
+4. **`productionProblems` is an advisory env lint.** — *Partially enforced
+   round 3/4:* the env checks were tightened (distinct/non-weak secrets,
+   cookie/trust-proxy edges, OIDC issuer+secret) and `mustPassProductionProblems`
+   throws them at boot; factories now also refuse in production
+   (`NODE_ENV=production`): auth mode `none`, open signup without
+   `allowOpenSignup`, host without `authorize` (or `allowMissingAuthorize`),
+   live sockets without origins. Still open: cross-factory consistency
+   (same sessionCache instance, origins alignment, secret distinctness
+   beyond SESSION≠MFA), which only the assembled config can prove.
+5. **Limiter TOCTOU.** — *Done round 3/4:* DB increments are a single atomic
+   upsert; login/unlock/reauth reserve before verifying (clear on success).
+   Remaining: a global Argon2 concurrency semaphore (CPU/memory ceiling
+   under legitimate-traffic floods is deployment sizing, not per-key limits).
+6. **Creation races and missing unicity.** — *Done round 3/4:* creation
+   throttle, unique indexes on identity triples and credential ids (409
+   pre-checks), transactional signup recheck, one-password-method partial
+   unique index for first-unlock races.
+7. **OIDC lifecycle edges.** — *Mostly done round 3:* discovery/JWKS TTL
+   cache with rejection eviction, pending state consumed on entry + 10-min
+   expiry, MFA-pending honors `sessionsValidAfter` (with proved-at stamps).
+   Still open: sid-only logout tokens rejected (needs sid stored per session).
 8. **Known-device cookie** is irrevocable for 180 days and survives password
    rotation; needs a server-side device epoch.
 9. **Mail endpoints** need per-account global caps (per-IP-only today):
@@ -328,11 +334,12 @@ not a patch):
    counted, target cap); the 409 enumeration remains open.*
 10. **Plaintext session ids at rest** (`user_session.session_id`) beside their
     hashes — key the cache/internal routes by hash and drop the column.
-11. **Assorted hardening:** KDF params from DB unbounded (DoS via tampered
-    row) and no vault rehash-on-unlock; passkey counter update not atomic;
-    account-store privileged ops unaudited and silent on nonexistent users;
-    internal routes unaudited with no secret-strength floor; GET-initiated
-    OIDC login is login-CSRF-able; CSRF guard still opt-in for standalone use.
+11. **Assorted hardening:** — *KDF bounds, atomic counters, account-store
+    audit hook landed (rounds 3–4).* Still open: vault rehash-on-unlock;
+    internal routes unaudited (secret floors landed, audit hook didn't);
+    GET-initiated OIDC login is login-CSRF-able; CSRF guard still opt-in
+    for standalone use (production factory throws don't cover webOrigins —
+    tracked under item 4's cross-factory consistency).
 
 **Round 2 (same day, five more audits: client/browser, privacy & lifecycle,
 abuse/DoS, enterprise ops, supply chain).** Fixed since: indexes on every
@@ -352,22 +359,30 @@ grade, on top of items 1–11 above where not already covered:
 12. **Boot-time production enforcement** from constructed config (not env
     names): none-mode, open signup/bootstrap, MFA/requires, linkByEmail,
     authorize presence, cookie/trustProxy values, secret entropy+distinctness,
-    OIDC URL/secret checks — `productionProblems` as-is is advisory only.
+    OIDC URL/secret checks. — *Factories now throw in production for mode
+    `none`, open signup (without acknowledgement), missing host authorize,
+    and origin-less live sockets; `mustPassProductionProblems` covers the
+    env side. Cross-factory consistency (same sessionCache, aligned
+    origins, secret distinctness beyond SESSION≠MFA) remains open.*
 13. **Must-change-password** for admin-set temporary passwords, and a
     dormant/last-login lifecycle. — *done 2026-12-12 (round 3):*
     `must_change_password` on the identity (set by accounts.create/resetPassword,
     cleared by change/reset/invite-accept), stamped on the session at login,
-    enforced as a 403 fence in `requireAuth`, forced-change screen in the UI
-    gate; `user.last_login_at` stamped per login and exposed via list/export
+    enforced as a 403 fence at every gate (`requireAuth`, `requireCaller`,
+    `requireVault`, `requireLoggedIn`, MFA caller — round 4, after a review
+    showed the hook-only fence was bypassable via factor enrollment/token
+    minting from a flagged session), forced-change screen in the UI gate;
+    `user.last_login_at` stamped per login and exposed via list/export
     for dormant reviews (auto-disable policy remains the app's call).
 14. **Actor-attributed audit** for account-store operations (disable/erase/…)
     and internal routes; health/metrics endpoints; audit export to SIEM.
     — *Account-store hook landed (`onAccountEvent`, round 3); internal-route
     audit and health/metrics remain open.*
-15. **Release integrity:** signed/attested tarballs + SBOM + published hashes
-    (today: trust-on-first-fetch via lockfile), exact-pinned or matrix-tested
-    auth-critical deps (caret ranges drift past tested versions), CI SHA-pinned
-    actions + audit gates, packed-artifact smoke test in the release job.
+15. **Release integrity:** — *Partially landed:* SHA-pinned actions,
+    signature+audit gates, SHA256SUMS in CI, dependabot. Still open:
+    signed/attested tarballs + SBOM (first fetch is still trust-on-first-use
+    via lockfile hashes), exact-pinned or matrix-tested auth-critical deps
+    (caret ranges drift past tested versions), packed-artifact smoke test.
 16. **Retention that exists:** prune sweeps for email tokens/invites/api
     tokens/sessions/buckets (only audit has one today), `__module_jobs`
     payload scrubbing + terminal-row deletion, audit rows keyed by typed
