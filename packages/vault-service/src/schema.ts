@@ -42,6 +42,8 @@ export const user = sqliteTable(
     sessionsValidAfter: integer("sessions_valid_after", { mode: "timestamp_ms" }),
     /** Last completed login (dormant-account reviews; survives session pruning). */
     lastLoginAt: integer("last_login_at", { mode: "timestamp_ms" }),
+    /** Known-device epoch: bumped on password rotation/disable so old device cookies stop counting. */
+    devicesEpoch: integer("devices_epoch").notNull().default(0),
     /** Set when the person proved they own `email` (verification link, or a verified OIDC claim). */
     emailVerifiedAt: integer("email_verified_at", { mode: "timestamp_ms" }),
     /**

@@ -59,7 +59,7 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
   /** Ends every session of the user: cookies from before now stop counting, and unlocked vaults lock. */
   const endSessions = (userId: number, extra: Partial<typeof user.$inferInsert> = {}) => {
     db.update(user)
-      .set({ sessionsValidAfter: new Date(), ...extra })
+      .set({ sessionsValidAfter: new Date(), devicesEpoch: sql`${user.devicesEpoch} + 1`, ...extra })
       .where(eq(user.id, userId))
       .run();
     createSessionStore(db).revokeAllForUser(userId);

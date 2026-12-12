@@ -1911,7 +1911,8 @@ describe("mode: single - one-tap passkey login of a remembered browser", () => {
     await createAccountStore(db).disable(1);
     expect((await b("GET", "/auth/remembered")).json()).toEqual({ remembered: false });
     await start(b, ["cred-jana"]);
-    expect((await b("POST", "/auth/passkey", { response: { id: "cred-jana" }, prfOutput: PRF_OUT })).statusCode).toBe(403);
+    // Disabling bumps the device epoch: this browser is forgotten before the disabled check matters.
+    expect((await b("POST", "/auth/passkey", { response: { id: "cred-jana" }, prfOutput: PRF_OUT })).statusCode).toBe(400);
     vi.mocked(verifyPasskeyAuthentication).mockReset();
   });
 

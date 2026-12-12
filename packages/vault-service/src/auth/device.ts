@@ -38,26 +38,27 @@ export function createDeviceCookies(options: DeviceCookieOptions) {
    * valid: what the login page offers a passkey for. Only a hint, like the
    * cookie itself; the passkey proves who it is.
    */
-  const remembered = (request: FastifyRequest): { userId: number; deviceId: string } | undefined => {
+  const remembered = (request: FastifyRequest): { userId: number; deviceId: string; epoch: number } | undefined => {
     const value = (request as CookieRequest).cookies?.[DEVICE_COOKIE];
     if (!value) return undefined;
     const parts = value.split(".");
-    if (parts.length !== 4) return undefined;
-    const [user, issuedAt, id, signature] = parts as [string, string, string, string];
-    const expected = Buffer.from(mac(`${user}.${issuedAt}.${id}`));
+    if (parts.length !== 5) return undefined;
+    const [user, epoch, issuedAt, id, signature] = parts as [string, string, string, string, string];
+    const expected = Buffer.from(mac(`${user}.${epoch}.${issuedAt}.${id}`));
     const given = Buffer.from(signature);
     if (given.length !== expected.length || !timingSafeEqual(given, expected)) return undefined;
     const userId = Number(user);
-    if (!Number.isInteger(userId) || !(Date.now() - Number(issuedAt) < MAX_AGE_MS)) return undefined;
-    return { userId, deviceId: id };
+    const epochNum = Number(epoch);
+    if (!Number.isInteger(userId) || !Number.isInteger(epochNum) || !(Date.now() - Number(issuedAt) < MAX_AGE_MS)) return undefined;
+    return { userId, deviceId: id, epoch: epochNum };
   };
 
   return {
-    /** Marks this browser as a known device of the account (after a full login). */
-    issue(request: FastifyRequest, reply: FastifyReply, userId: number): void {
+    /** Marks this browser as a known device of the account (after a full login), stamped with the account's current device epoch. */
+    issue(request: FastifyRequest, reply: FastifyReply, userId: number, epoch: number): void {
       const setCookie = (reply as CookieReply).setCookie;
       if (!setCookie) return;
-      const payload = `${userId}.${Date.now()}.${randomBytes(16).toString("base64url")}`;
+      const payload = `${userId}.${epoch}.${Date.now()}.${randomBytes(16).toString("base64url")}`;
       setCookie.call(reply, DEVICE_COOKIE, `${payload}.${mac(payload)}`, {
         path: "/",
         httpOnly: true,
@@ -67,10 +68,10 @@ export function createDeviceCookies(options: DeviceCookieOptions) {
       });
     },
 
-    /** This browser's device id, if it brings a valid cookie for `userId`. */
-    read(request: FastifyRequest, userId: number): string | undefined {
+    /** This browser's device id, if it brings a valid cookie for `userId` at the account's current epoch. */
+    read(request: FastifyRequest, userId: number, epoch?: number): string | undefined {
       const found = remembered(request);
-      return found?.userId === userId ? found.deviceId : undefined;
+      return found?.userId === userId && (epoch === undefined || found.epoch === epoch) ? found.deviceId : undefined;
     },
 
     remembered,

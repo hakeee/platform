@@ -197,7 +197,10 @@ export function createMfaRoutes(deps: MfaRoutesDeps) {
   }
 
   /** Wrong codes count per account and browser: a known browser of the owner has its own count. */
-  const codeKey = (request: FastifyRequest, userId: number) => `${userId}:${devices.read(request, userId) ?? "-"}`;
+  const codeKey = (request: FastifyRequest, userId: number) => {
+    const epoch = db.select({ epoch: user.devicesEpoch }).from(user).where(eq(user.id, userId)).get()?.epoch;
+    return `${userId}:${devices.read(request, userId, epoch) ?? "-"}`;
+  };
   const tooMany = (limiter: AttemptLimiter, key: string, reply: FastifyReply) => {
     const wait = limiter.blockedFor(key);
     if (wait > 0) reply.code(429).header("retry-after", wait).send({ error: "too many failed attempts; try again later" });

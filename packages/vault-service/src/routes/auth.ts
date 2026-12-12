@@ -471,11 +471,13 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       .where(and(eq(userIdentity.userId, userId), eq(userIdentity.provider, "local")));
     if (identity?.mustChangePassword) session.set("mustChangePassword", "1");
     else unsetSessionKeys(session, ["mustChangePassword"]);
-    if (provider === "local") devices.issue(request, reply, userId);
+    if (provider === "local") devices.issue(request, reply, userId, devicesEpochOf(userId));
     db.update(user).set({ lastLoginAt: new Date() }).where(eq(user.id, userId)).run();
     audit(request, "login", "ok", { userId, detail: how });
     await onLogin?.({ userId, created, provider, ...(claims ? { claims } : {}) });
   }
+
+  const devicesEpochOf = (userId: number): number => db.select({ epoch: user.devicesEpoch }).from(user).where(eq(user.id, userId)).get()?.epoch ?? 0;
 
   /** The risk context `requiredWhen` judges a password login by: device cookie + session history. */
   const mfaRequiredContext = (request: FastifyRequest, userId: number, created: boolean) => {
@@ -485,7 +487,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       userId,
       ip: request.ip,
       userAgent,
-      knownDevice: devices.read(request, userId) !== undefined,
+      knownDevice: devices.read(request, userId, devicesEpochOf(userId)) !== undefined,
       seenBefore: history.known,
       previousLoginAt: history.previousLoginAt,
       created,
@@ -661,8 +663,11 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       if (mode !== "single" || !config.passkeyLogin) return { remembered: false };
       const found = devices.remembered(request);
       if (!found) return { remembered: false };
-      const [row] = await db.select({ displayName: user.displayName, disabledAt: user.disabledAt }).from(user).where(eq(user.id, found.userId));
-      if (!row || row.disabledAt) return { remembered: false };
+      const [row] = await db
+        .select({ displayName: user.displayName, disabledAt: user.disabledAt, devicesEpoch: user.devicesEpoch })
+        .from(user)
+        .where(eq(user.id, found.userId));
+      if (!row || row.disabledAt || row.devicesEpoch !== found.epoch) return { remembered: false };
       return { remembered: true, name: row.displayName, passkey: (await loginPasskeys(found.userId)).length > 0 };
     });
 
@@ -677,7 +682,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
     app.post("/passkey/options", async (request, reply) => {
       if (mode !== "single" || !config.passkeyLogin) return reply.code(404).send({ error: "passkey login is not enabled" });
       const found = devices.remembered(request);
-      if (!found) return reply.code(404).send({ error: "no remembered account" });
+      if (!found || found.epoch !== devicesEpochOf(found.userId)) return reply.code(404).send({ error: "no remembered account" });
       const wait = perDevice.blockedFor(found.deviceId);
       if (wait > 0) {
         audit(request, "login.passkey", "blocked", { userId: found.userId });
@@ -707,8 +712,10 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       const fresh = Date.now() - Number(session.get("passkeyLoginAt") ?? 0) < PASSKEY_LOGIN_MS;
       unsetSessionKeys(session, PASSKEY_LOGIN_KEYS); // one try per challenge
       const found = devices.remembered(request);
-      // The cookie must still name the account the challenge was made for ("Not you?" in another tab).
-      if (!challenge || !fresh || !found || found.userId !== userId) return reply.code(400).send({ error: "start the passkey login again" });
+      // The cookie must still name the account the challenge was made for ("Not you?" in another tab),
+      // at its current device epoch (a password rotation since issuance forgets this browser).
+      if (!challenge || !fresh || !found || found.userId !== userId || found.epoch !== devicesEpochOf(userId))
+        return reply.code(400).send({ error: "start the passkey login again" });
       const wait = perDevice.blockedFor(found.deviceId);
       if (wait > 0) {
         audit(request, "login.passkey", "blocked", { userId });
@@ -850,7 +857,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         .where(sql`lower(${user.email}) = ${accountKey}`)
         .limit(1);
       // A browser this account logged in from before has its own count, untouched by guessing elsewhere.
-      const device = existingUser ? devices.read(request, existingUser.id) : undefined;
+      const device = existingUser ? devices.read(request, existingUser.id, existingUser.devicesEpoch) : undefined;
       const wait = device
         ? perDevice.blockedFor(device)
         : Math.max(perAccountIp.blockedFor(pairKey), perAccount.blockedFor(accountKey), perIp.blockedFor(ipKey));
@@ -1012,6 +1019,10 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       // Whoever else is logged in with the old password is out; this session carries on. Tokens minted
       // under the old password die with it — a token is a login, and this login just rotated.
       endOtherSessions(db, session, userId);
+      db.update(user)
+        .set({ devicesEpoch: sql`${user.devicesEpoch} + 1` })
+        .where(eq(user.id, userId))
+        .run();
       apiTokens.revokeAll(userId);
       emailTokens.revokeAll(userId);
       sessionCache?.dropUser(userId, sessionId);
@@ -1090,7 +1101,10 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       if (!stillOwner || stillOwner.disabledAt) return reply.code(404).send({ error: "this link has expired or was already used - ask for a new one" });
       await db.update(userIdentity).set({ passwordHash: newHash, mustChangePassword: false }).where(eq(userIdentity.id, identity.id));
       // Whoever was logged in with the old password is out, vaults locking too.
-      db.update(user).set({ sessionsValidAfter: new Date() }).where(eq(user.id, found.userId)).run();
+      db.update(user)
+        .set({ sessionsValidAfter: new Date(), devicesEpoch: sql`${user.devicesEpoch} + 1` })
+        .where(eq(user.id, found.userId))
+        .run();
       sessionCache?.dropUser(found.userId);
       emailTokens.revokeAll(found.userId);
       apiTokens.revokeAll(found.userId);
