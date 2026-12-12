@@ -287,12 +287,37 @@ exploitable surface was defaults and seams. Fixed in that pass, one commit each:
   work; secret inputs were uncapped (Argon2 amplification). Both fixed.
 - README example now wires `db` + `webOrigins` (it previously showed neither).
 
+**Round 5 (four-agent hole hunt on the newest code).** Fixed since: proofs are
+stamped (`provedAt`) *before* the Argon2 verify at login, password change,
+email-change reauth, PAT minting and MFA reauth, with the hash and
+`sessionsValidAfter` rechecked after — a rotation landing during verification
+ends the in-flight attempt instead of being outrun by its stamp, and the
+login rehash is conditional on the verified hash so it can never overwrite a
+rotation; the vault factory fences must-change logins itself (`sessionLive`,
+not only via an optionally mounted `requireAuth` hook) and unlock handlers
+refuse ended sessions before reserving an attempt; step-up's MFA leg is
+time-boxed by the login's `authenticatedAt`; unlock rotation also revokes the
+old session id at the login gate (a copied pre-unlock cookie dies everywhere,
+not only at the vault cache) and recreates a session row when none moved;
+invite-accept bumps the device epoch; the OIDC `sid` is stored issuer-scoped,
+overwritten/cleared unconditionally at callback and cleared from the cookie
+after recording, and back-channel matches the scoped form; `callerOfSession`
+requires a live DB session row for the exact session id (no stateless
+fallback, no id minting on probes) so the portal's client-realm seam cannot
+accept a staff cookie naming a colliding user id; module-host jobs cap
+deferrals (terminal failure scrubs the payload). Regression tests pin each
+of these (epoch rotation incl. invite-accept, sid end-to-end across two
+issuers, rotated-cookie death, step-up MFA freshness + `stepUpMinutes: 0`
+escape, rehash second-unlock, populated legacy migration, alternating
+limiter instances).
+
 Still open, tracked here rather than half-fixed (each wants a design decision,
 not a patch):
 
 1. **Unlocked-session persistence.** — *Step-up defaults landed round 4*
    (`stepUpMinutes`, 0 disables deliberately; authorizer caller now carries
-   auth facts). Residual: apps may still widen via their own authorize. Adding unlock methods, changing the
+   auth facts); *round 5 time-boxed the MFA leg by `authenticatedAt` — a
+   days-old second-factor fact no longer satisfies step-up by itself.* Residual: apps may still widen via their own authorize. Adding unlock methods, changing the
    passphrase, and (password-only) factor changes need no fresh
    re-authentication at the vault layer: a stolen unlocked cookie becomes
    persistent access. Needs step-up defaults (recent-factor or password proof)
@@ -330,10 +355,13 @@ not a patch):
 7. **OIDC lifecycle edges.** — *Mostly done round 3:* discovery/JWKS TTL
    cache with rejection eviction, pending state consumed on entry + 10-min
    expiry, MFA-pending honors `sessionsValidAfter` (with proved-at stamps).
-   Still open: sid-only logout tokens rejected (needs sid stored per session).
+   Sid stored per session since round 4 and issuer-scoped since round 5;
+   sid-only tokens end exactly the logins recorded under that issuer+sid
+   (pinned end-to-end).
 8. **Known-device cookie** is irrevocable for 180 days and survives password
    rotation; needs a server-side device epoch. — *Done round 4: epoch in the
-   cookie, bumped on every forced sign-out and password rotation.*
+   cookie, bumped on every forced sign-out and password rotation (round 5:
+   invite-accept included, with a regression test).*
 9. **Mail endpoints** need per-account global caps (per-IP-only today):
    link-churn mail-bombing, unthrottled verification requests, email-change
    enumeration via 409. — *Caps landed in round 2 (per-account budget, verify
@@ -379,7 +407,9 @@ grade, on top of items 1–11 above where not already covered:
     enforced as a 403 fence at every gate (`requireAuth`, `requireCaller`,
     `requireVault`, `requireLoggedIn`, MFA caller — round 4, after a review
     showed the hook-only fence was bypassable via factor enrollment/token
-    minting from a flagged session), forced-change screen in the UI gate;
+    minting from a flagged session; round 5 also fenced the vault factory
+    itself, whose unlock handlers previously trusted the hook), forced-change
+    screen in the UI gate;
     `user.last_login_at` stamped per login and exposed via list/export
     for dormant reviews (auto-disable policy remains the app's call).
 14. **Actor-attributed audit** for account-store operations (disable/erase/…)
