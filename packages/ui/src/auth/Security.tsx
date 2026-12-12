@@ -368,11 +368,7 @@ export function EmailCard() {
                 {change.isError && (
                   <Alert variant="destructive">
                     <AlertDescription>
-                      {change.error instanceof ApiError && change.error.status === 401
-                        ? "That's not your current password."
-                        : change.error instanceof ApiError && change.error.status === 409
-                          ? "An account with that email already exists."
-                          : "Couldn't send it — try again."}
+                      {change.error instanceof ApiError && change.error.status === 401 ? "That's not your current password." : "Couldn't send it — try again."}
                     </AlertDescription>
                   </Alert>
                 )}

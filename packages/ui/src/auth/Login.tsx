@@ -137,18 +137,24 @@ function OidcLogin({ provider }: { provider: string }) {
         )}
         {providers.length > 1 ? (
           providers.map((p) => (
-            <Button key={p.id} type="button" onClick={() => window.location.assign(urlFor(p.id))}>
-              Log in with {p.label}
-            </Button>
+            <form key={p.id} method="post" action={urlFor(p.id)}>
+              <Button type="submit" className="w-full">
+                Log in with {p.label}
+              </Button>
+            </form>
           ))
         ) : providers.length === 1 ? (
-          <Button type="button" onClick={() => window.location.assign(urlFor(providers[0]!.id))}>
-            Log in with {providers[0]!.label}
-          </Button>
+          <form method="post" action={urlFor(providers[0]!.id)}>
+            <Button type="submit" className="w-full">
+              Log in with {providers[0]!.label}
+            </Button>
+          </form>
         ) : (
-          <Button type="button" onClick={() => window.location.assign(urlFor())}>
-            Log in with {provider}
-          </Button>
+          <form method="post" action={urlFor()}>
+            <Button type="submit" className="w-full">
+              Log in with {provider}
+            </Button>
+          </form>
         )}
       </div>
     </main>
