@@ -261,7 +261,6 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
       });
       return { userId, dek };
     } catch {
-      unlockFailures.fail(String(userId));
       audit(request, "vault.unlock", "failed", userId, "passphrase");
       reply.code(401).send({ error: "wrong password" });
       return undefined;
@@ -302,6 +301,9 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
       const { password } = unlockBodySchema.parse(request.body);
       const userId = await resolveOrCreateUserIdForUnlock(request);
       if (tooManyUnlocks(request, userId, reply)) return;
+      // Reserve before the expensive derivation (cleared on success below): counting
+      // only failures afterwards lets a parallel burst pass the check first.
+      unlockFailures.fail(String(userId));
 
       const unlocked = await unlockOrBootstrapVault(userId, password, request, reply);
       if (unlocked === undefined) return; // reply already sent (wrong password / no method)
@@ -327,6 +329,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
       const { recoveryKey } = recoveryKeyBodySchema.parse(request.body);
       const userId = await resolveOrCreateUserIdForUnlock(request);
       if (tooManyUnlocks(request, userId, reply)) return;
+      unlockFailures.fail(String(userId));
 
       const [methodRow] = await db
         .select()
@@ -341,7 +344,6 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
       try {
         dek = unlockWithRecovery(decodeRecoveryKey(recoveryKey), methodRow.wrappedDek);
       } catch {
-        unlockFailures.fail(String(userId));
         audit(request, "vault.unlock", "failed", userId, "recovery");
         reply.code(401).send({ error: "wrong recovery key" });
         return;
@@ -482,8 +484,9 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
         return;
       }
       // Every failed attempt counts against the same unlock limiter as passphrase guesses.
-      const failPasskeyUnlock = (userId: number | undefined) => {
-        unlockFailures.fail(userId !== undefined ? String(userId) : ipBucket(request.ip));
+      // After the reserve point below, failures pass alreadyCounted so they audit without double-counting.
+      const failPasskeyUnlock = (userId: number | undefined, alreadyCounted = false) => {
+        if (!alreadyCounted) unlockFailures.fail(userId !== undefined ? String(userId) : ipBucket(request.ip));
         audit(request, "vault.unlock", "failed", userId, "passkey");
       };
 
@@ -509,6 +512,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
         return;
       }
       if (tooManyUnlocks(request, methodRow.userId, reply)) return;
+      unlockFailures.fail(String(methodRow.userId));
       const storedCounter = methodRow.counter ?? 0;
 
       let verified: { newCounter: number };
@@ -519,7 +523,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
           counter: storedCounter,
         });
       } catch {
-        failPasskeyUnlock(methodRow.userId);
+        failPasskeyUnlock(methodRow.userId, true);
         reply.code(401).send({ error: "passkey verification failed" });
         return;
       }
@@ -532,7 +536,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
       // backwards.
       const isCounterlessAuthenticator = storedCounter === 0 && verified.newCounter === 0;
       if (!isCounterlessAuthenticator && verified.newCounter <= storedCounter) {
-        failPasskeyUnlock(methodRow.userId);
+        failPasskeyUnlock(methodRow.userId, true);
         reply.code(401).send({ error: "passkey counter did not increase - possible cloned authenticator" });
         return;
       }
@@ -541,7 +545,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
       try {
         dek = unlockWithPasskey(decodePrfOutput(prfOutput), methodRow.wrappedDek);
       } catch {
-        failPasskeyUnlock(methodRow.userId);
+        failPasskeyUnlock(methodRow.userId, true);
         reply.code(401).send({ error: "wrong passkey" });
         return;
       }
@@ -554,7 +558,7 @@ export function createVaultRoutes(config: VaultRoutesConfig) {
         .returning({ id: vaultUnlockMethod.id })
         .all();
       if (claimed.length === 0) {
-        failPasskeyUnlock(methodRow.userId);
+        failPasskeyUnlock(methodRow.userId, true);
         reply.code(401).send({ error: "passkey counter did not increase - possible cloned authenticator" });
         return;
       }

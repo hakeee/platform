@@ -797,11 +797,16 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         reply.code(429).header("retry-after", wait).send({ error: "too many failed attempts; try again later" });
         return;
       }
+      // Reserve the attempt *before* the expensive verify: counting only failures
+      // afterwards lets a parallel burst of guesses all pass blockedFor before the
+      // first failure lands (budget = concurrency, not the cap). The reserved
+      // bucket is the one success clears (pair/device), so sequential semantics
+      // are unchanged; the global buckets still count failures only, below.
+      if (device) perDevice.fail(device);
+      else perAccountIp.fail(pairKey);
       const failed = (why: string) => {
         audit(request, "login.password", "failed", { email: accountKey, userId: existingUser?.id, detail: why });
-        if (device) perDevice.fail(device);
-        else {
-          perAccountIp.fail(pairKey);
+        if (!device) {
           perAccount.fail(accountKey);
           perIp.fail(ipKey);
         }
@@ -834,6 +839,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         if (!createdUser) throw new Error("user insert returned no row");
 
         await db.insert(userIdentity).values({ userId: createdUser.id, provider: "local", passwordHash });
+        perAccountIp.clear(pairKey); // the reserved attempt succeeded (as a signup)
 
         // The address is only what the person typed; offer to prove it owns it.
         await issueAndDeliver(request, "verify", createdUser.id, normalizeEmail(email));

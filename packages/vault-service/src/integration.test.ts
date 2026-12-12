@@ -391,6 +391,16 @@ describe("mode: single - guessing and weak secrets", () => {
     expect(unknown).toBeGreaterThan(known / 3);
   });
 
+  it("counts attempts before verifying: a parallel burst gets the budget, not concurrency-many extra guesses", async () => {
+    const { app } = buildTestApp("single", { signup: "closed" });
+    await app.ready();
+    await app.inject({ method: "POST", url: "/auth/login", payload: { email: "me@example.com", password: "correct-password" } });
+    const results = await Promise.all(
+      Array.from({ length: 15 }, () => app.inject({ method: "POST", url: "/auth/login", payload: { email: "me@example.com", password: "wrong-guess" } })),
+    );
+    expect(results.map((r) => r.statusCode).sort()).toEqual([401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 429, 429, 429, 429, 429]);
+  });
+
   it("hides unexpected errors behind a bare 500", async () => {
     const { app } = buildTestApp("single", {
       onLogin: () => {
