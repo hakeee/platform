@@ -8,19 +8,7 @@ import { iamContract } from "@hakeee/module-host/iam";
 import { Link, webModule } from "@hakeee/module-host/web";
 import { portalContract } from "@hakeee/module-portal/contract";
 import { SecurityPage } from "@hakeee/ui/auth";
-import {
-  Alert,
-  AlertDescription,
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  Input,
-  Label,
-} from "@hakeee/ui";
+import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label } from "@hakeee/ui";
 import { useApiTokens, useSessions } from "@hakeee/vault-service-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { DEMO_CLIENTS } from "./clients.js";
@@ -71,8 +59,8 @@ function TourPage() {
       <div>
         <h1 className="text-2xl font-semibold">Auth, end to end</h1>
         <p className="mt-1 text-muted-foreground">
-          Two realms, one process: staff sign in on the left, clients on the right. Everything below is live — credentials, timers, links
-          and all. Restarting the server resets the demo to a fresh database.
+          Two realms, one process: staff sign in on the left, clients on the right. Everything below is live — credentials, timers, links and all. Restarting
+          the server resets the demo to a fresh database.
         </p>
       </div>
 
@@ -81,18 +69,17 @@ function TourPage() {
           <CardHeader>
             <CardTitle>Staff realm</CardTitle>
             <CardDescription>
-              vault-service #1 + module-host IAM, closed signup. The owner account is created by its first login; everyone else is
-              invited or created by an admin (Access → Users) with a temporary password they must change.
+              vault-service #1 + module-host IAM, closed signup. The owner account is created by its first login; everyone else is invited or created by an
+              admin (Access → Users) with a temporary password they must change.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             <p>
-              <span className="font-medium">owner@example.com</span> — first login creates the account (choose any password ≥ 8 chars);
-              becomes root.
+              <span className="font-medium">owner@example.com</span> — first login creates the account (choose any password ≥ 8 chars); becomes root.
             </p>
             <p>
-              <span className="font-medium">temp@example.com / temporary1</span> — seeded staff account on a temporary password: log in
-              and watch the forced change.
+              <span className="font-medium">temp@example.com / temporary1</span> — seeded staff account on a temporary password: log in and watch the forced
+              change.
             </p>
             <p>Then unlock the vault, enroll a passkey or authenticator, and mint an API token under Security.</p>
           </CardContent>
@@ -101,14 +88,14 @@ function TourPage() {
           <CardHeader>
             <CardTitle>Client realm</CardTitle>
             <CardDescription>
-              vault-service #2 — its own database and secrets. Clients are not staff users: they either open a magic link per record, or
-              sign in with a staff-provisioned password account in the portal.
+              vault-service #2 — its own database and secrets. Clients are not staff users: they either open a magic link per record, or sign in with a
+              staff-provisioned password account in the portal.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             <p>
-              <span className="font-medium">anna@example.com / client-temp-1</span> — seeded client account (temporary password, forced
-              change at first login). Try it via the Clients page.
+              <span className="font-medium">anna@example.com / client-temp-1</span> — seeded client account (temporary password, forced change at first login).
+              Try it via the Clients page.
             </p>
             <p>Magic links: sent from the Clients page; the demo prints them in the server console instead of emailing.</p>
           </CardContent>
@@ -122,20 +109,18 @@ function TourPage() {
         <CardContent>
           <ol className="list-decimal space-y-2 pl-5 text-sm">
             <li>
-              Log in as the owner (above), unlock the vault with a passphrase you choose, then visit <Link to={appContract.pages.security}>Security</Link>{" "}
-              and enroll a second factor.
+              Log in as the owner (above), unlock the vault with a passphrase you choose, then visit <Link to={appContract.pages.security}>Security</Link> and
+              enroll a second factor.
             </li>
             <li>
-              On <Link to={appContract.pages.clients}>Clients</Link>, send Anna a portal link and open it; then create her a password account
-              (or use the seeded one) and watch the forced password change at <span className="font-medium">/client-login</span>.
+              On <Link to={appContract.pages.clients}>Clients</Link>, send Anna a portal link and open it; then create her a password account (or use the seeded
+              one) and watch the forced password change at <span className="font-medium">/client-login</span>.
             </li>
             <li>
-              On <Link to={appContract.pages.timers}>Timers</Link>, watch every temporary thing count down: your session, API tokens, open
-              invites and the portal link you just sent.
+              On <Link to={appContract.pages.timers}>Timers</Link>, watch every temporary thing count down: your session, API tokens, open invites and the
+              portal link you just sent.
             </li>
-            <li>
-              In Access → Users, disable temp@example.com and try logging in as them; then revoke your own other session under Security.
-            </li>
+            <li>In Access → Users, disable temp@example.com and try logging in as them; then revoke your own other session under Security.</li>
           </ol>
         </CardContent>
       </Card>
@@ -197,8 +182,8 @@ function ClientsPage() {
       <div>
         <h1 className="text-2xl font-semibold">Clients</h1>
         <p className="mt-1 text-muted-foreground">
-          The app's own records. Each has a portal: staff send a magic link (the panel below, from the portal module), and clients with a
-          password account sign in at the client realm instead.
+          The app's own records. Each has a portal: staff send a magic link (the panel below, from the portal module), and clients with a password account sign
+          in at the client realm instead.
         </p>
       </div>
       {error && (
@@ -242,8 +227,8 @@ function ClientsPage() {
         <CardHeader>
           <CardTitle>Client password accounts</CardTitle>
           <CardDescription>
-            Provisioned by staff on the client realm (separate database). The person logs in at <code>/client-login</code> with this
-            temporary password and must change it immediately.
+            Provisioned by staff on the client realm (separate database). The person logs in at <code>/client-login</code> with this temporary password and must
+            change it immediately.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -259,17 +244,33 @@ function ClientsPage() {
             </div>
           ))}
           <form onSubmit={createAccount} className="flex flex-wrap items-end gap-2 pt-2">
-            <div className="space-y-1">
+            <div className="min-w-52 flex-1 space-y-1">
               <Label htmlFor="demo-client-email">Email</Label>
-              <Input id="demo-client-email" type="email" required value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="client@example.com" />
+              <Input
+                id="demo-client-email"
+                type="email"
+                required
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                placeholder="client@example.com"
+              />
             </div>
-            <div className="space-y-1">
+            <div className="min-w-52 flex-1 space-y-1">
               <Label htmlFor="demo-client-name">Display name</Label>
               <Input id="demo-client-name" required value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Anna Novak" />
             </div>
-            <div className="space-y-1">
+            <div className="min-w-52 flex-1 space-y-1">
               <Label htmlFor="demo-client-password">Temporary password</Label>
-              <Input id="demo-client-password" type="password" required minLength={8} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="at least 8 characters" autoComplete="new-password" />
+              <Input
+                id="demo-client-password"
+                type="password"
+                required
+                minLength={8}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="at least 8 characters"
+                autoComplete="new-password"
+              />
             </div>
             <Button type="submit">Create account</Button>
           </form>
@@ -297,7 +298,9 @@ function TimersPage() {
       <Card>
         <CardHeader>
           <CardTitle>Your sessions</CardTitle>
-          <CardDescription>Logins on all devices (Security page manages them). The 7-day cap is the cookie's; the vault idle-locks much sooner.</CardDescription>
+          <CardDescription>
+            Logins on all devices (Security page manages them). The 7-day cap is the cookie's; the vault idle-locks much sooner.
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2">
           {sessions.length === 0 && <p className="text-sm text-muted-foreground">None listed.</p>}

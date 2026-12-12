@@ -73,11 +73,9 @@ const clientAccounts = createAccountStore(clientDb);
 
 // Seed one client account (Anna). Staff-provisioned, temporary password:
 // her first login must change it (mustChangePassword, set by accounts.create).
-void clientAccounts
-  .create({ email: "anna@example.com", password: "client-temp-1", displayName: "Anna Novak" })
-  .then((r) => {
-    if ("id" in r) console.log("[auth-demo] seeded client account anna@example.com (temporary password: client-temp-1)");
-  });
+void clientAccounts.create({ email: "anna@example.com", password: "client-temp-1", displayName: "Anna Novak" }).then((r) => {
+  if ("id" in r) console.log("[auth-demo] seeded client account anna@example.com (temporary password: client-temp-1)");
+});
 
 // --- staff realm (vault-service #1 + module-host): its own database ------------------------
 
@@ -222,25 +220,22 @@ await staffApp.register(
 );
 
 const requireStaff = createRequireAuth("single", { db: staffDb, origins: [WEB_ORIGIN] });
-await staffApp.register(
-  async (protected_) => {
-    protected_.addHook("onRequest", requireStaff);
-    await protected_.register(
-      createVaultRoutes({
-        db: staffDb,
-        mode: "single",
-        webauthn,
-        noneMode: { placeholderEmail: "local@test.internal", placeholderDisplayName: "Local" },
-        sessionCache: staffSessionCache,
-        webOrigins: [WEB_ORIGIN],
-        onAudit: auditLog("vault"),
-        onSecurityEvent: (e) => console.log("[security:vault]", e.kind, e.userId),
-      }),
-      { prefix: "/vault" },
-    );
-  },
-  {},
-);
+await staffApp.register(async (protected_) => {
+  protected_.addHook("onRequest", requireStaff);
+  await protected_.register(
+    createVaultRoutes({
+      db: staffDb,
+      mode: "single",
+      webauthn,
+      noneMode: { placeholderEmail: "local@test.internal", placeholderDisplayName: "Local" },
+      sessionCache: staffSessionCache,
+      webOrigins: [WEB_ORIGIN],
+      onAudit: auditLog("vault"),
+      onSecurityEvent: (e) => console.log("[security:vault]", e.kind, e.userId),
+    }),
+    { prefix: "/vault" },
+  );
+}, {});
 await staffApp.register(host.routes, { prefix: "/m" });
 
 // Demo-only management routes (staff session required): the portal link sender and client accounts.
@@ -269,7 +264,8 @@ await staffApp.register(
     demo.post<{ Body: { email: string; password: string; displayName: string } }>("/client-accounts", async (request, reply) => {
       const body = z.object({ email: z.email(), password: z.string().min(8), displayName: z.string().min(1) }).parse(request.body);
       const created = await clientAccounts.create(body);
-      if ("error" in created) return reply.code(409).send({ error: created.error === "email-taken" ? "that email already has a client account" : created.reason });
+      if ("error" in created)
+        return reply.code(409).send({ error: created.error === "email-taken" ? "that email already has a client account" : created.reason });
       return { id: created.id };
     });
   },
@@ -294,7 +290,9 @@ await clientApp.register(
     webOrigins: [WEB_ORIGIN],
     onAudit: auditLog("client"),
   }),
-  { prefix: "/client-auth" },
+  // Mounted at /auth on this app; the web dev proxy exposes it as /client-auth
+  // on the shared origin (see vite.config.ts), keeping the realms apart.
+  { prefix: "/auth" },
 );
 // The portal's public (client-facing) routes live on the client realm's origin,
 // so its session cookie and the password login share one browser context.

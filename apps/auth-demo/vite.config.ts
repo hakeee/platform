@@ -18,8 +18,10 @@ export default defineConfig({
       "/auth/": staffApi,
       "/vault/": staffApi,
       "/demo/": staffApi,
-      // Client realm (vault-service #2 + the portal's client routes).
-      "/client-auth/": clientApi,
+      // Client realm (vault-service #2 + the portal's client routes). The realm
+      // mounts its auth routes at /auth on its own app; the prefix strip here is
+      // what lets the browser treat it as a separate realm on this origin.
+      "/client-auth/": { target: clientApi, rewrite: (path) => path.replace(/^\/client-auth/, "/auth") },
       "/portal/": clientApi,
     },
   },

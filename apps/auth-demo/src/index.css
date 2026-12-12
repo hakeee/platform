@@ -10,3 +10,24 @@
 @source "../../../modules";
 @source "../../../packages/ui/src";
 @source "../../../packages/module-host/src";
+
+/*
+ * Phone basics (Pixel-class screens, ~412 CSS px wide), because a demo of
+ * login flows lives or dies on a phone:
+ * - inputs at 16px on small screens: below that, mobile browsers zoom on
+ *   focus and the layout jumps around the keyboard.
+ * - touch targets at least 40px tall on coarse pointers (the ui's sm
+ *   buttons are 36px — fine with a mouse, fiddly with a thumb).
+ */
+@media (max-width: 640px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+@media (pointer: coarse) {
+  button {
+    min-height: 40px;
+  }
+}

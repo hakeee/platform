@@ -26,8 +26,8 @@ function App() {
   return (
     <LanguageProvider language="en" fallbacks={["cs"]}>
       <QueryClientProvider client={queryClient}>
-        <VaultServiceProvider baseUrl="/auth">
-          <PlatformApp host={host} title="Auth demo" iam securityPage={appContract.pages.security} themeToggle />
+        <VaultServiceProvider baseUrl="">
+          <PlatformApp host={host} title="Auth demo" iam securityPage={appContract.pages.security} themeToggle mobileNav />
         </VaultServiceProvider>
       </QueryClientProvider>
     </LanguageProvider>
