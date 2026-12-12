@@ -26,6 +26,29 @@ describe("session cache", () => {
     expect(Object.keys(cache)).not.toContain("getSession");
   });
 
+  it("revokes handed-out handles on lock: scope() refuses and captured scopes can't decrypt", () => {
+    const cache = createSessionCache(60_000);
+    sessionCacheInternals(cache).cacheSession("s1", 1, generateDek());
+    const vault = cache.getVault("s1")!;
+    const scope = vault.scope("notes");
+    const sealed = scope.encryptString("c", "secret");
+
+    cache.dropSession("s1");
+    expect(() => vault.scope("notes")).toThrow(/locked/);
+    expect(() => vault.legacy).toThrow(/locked/);
+    expect(() => scope.decryptString("c", sealed)).toThrow();
+  });
+
+  it("revokes the previous handle when a session id is overwritten", () => {
+    const cache = createSessionCache(60_000);
+    const { cacheSession } = sessionCacheInternals(cache);
+    cacheSession("s1", 1, generateDek());
+    const first = cache.getVault("s1")!;
+    cacheSession("s1", 2, generateDek());
+    expect(() => first.scope("notes")).toThrow(/locked/);
+    expect(cache.getVault("s1")!.userId).toBe(2);
+  });
+
   it("doesn't export raw session access from the package", () => {
     expect(packageIndex).not.toHaveProperty("sessionCacheInternals");
   });

@@ -22,6 +22,8 @@ export interface CachedVaultSession {
   expiresAt: number;
   scopeKeys: Map<string, ScopeKeys>;
   legacy?: LegacyVaultScope;
+  /** Set on lock/drop: outstanding handles refuse, and the key buffers are zeroized. */
+  revoked: boolean;
 }
 
 /** @internal - raw session access for this package's own routes. */
@@ -50,6 +52,7 @@ export function sessionCacheInternals(cache: SessionCache): SessionCacheInternal
 
 /** @internal - a named scope's keys for a cached session, derived once and kept with it. */
 export function scopeKeysOf(session: CachedVaultSession, name: string): ScopeKeys {
+  if (session.revoked) throw new Error("vault session has been locked");
   let keys = session.scopeKeys.get(name);
   if (!keys) {
     keys = deriveScopeKeys(session.dek, name);
@@ -65,6 +68,7 @@ function toHandle(session: CachedVaultSession): VaultHandle {
       return createVaultScope<Context>(name, scopeKeysOf(session, name));
     },
     get legacy() {
+      if (session.revoked) throw new Error("vault session has been locked");
       session.legacy ??= createLegacyScope(session.dek);
       return session.legacy;
     },
@@ -96,11 +100,24 @@ export function createSessionCache(idleTimeoutMs: number) {
     const session = sessions.get(sessionId);
     if (!session) return;
     sessions.delete(sessionId);
+    // Revoke, don't just forget: handles already handed out close over this object.
+    // Zeroizing the DEK and cached scope keys (same Buffer instances captured scopes
+    // hold) makes their decrypts fail closed instead of serving a locked vault.
+    session.revoked = true;
+    session.dek.fill(0);
+    for (const keys of session.scopeKeys.values()) {
+      keys.encryptionKey.fill(0);
+      keys.indexKey.fill(0);
+    }
+    session.scopeKeys.clear();
     notify({ sessionId, userId: session.userId, unlocked: false });
   }
 
   function cacheSession(sessionId: string, userId: number, dek: Buffer): void {
-    sessions.set(sessionId, { userId, dek, expiresAt: Date.now() + idleTimeoutMs, scopeKeys: new Map() });
+    // Overwriting an id revokes the previous entry first: its handles must not
+    // keep serving the old user's vault under the recycled id.
+    if (sessions.has(sessionId)) remove(sessionId);
+    sessions.set(sessionId, { userId, dek, expiresAt: Date.now() + idleTimeoutMs, scopeKeys: new Map(), revoked: false });
     notify({ sessionId, userId, unlocked: true });
   }
 
