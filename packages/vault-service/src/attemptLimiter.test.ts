@@ -101,3 +101,31 @@ describe("createDbAttemptLimiter", () => {
     expect(restarted.blockedFor("a")).toBe(60); // cleared strikes: back to the base window
   });
 });
+
+describe("createDbAttemptLimiter corners", () => {
+  it("max 1 escalates on the very first failure", async () => {
+    const Database = (await import("better-sqlite3")).default;
+    const { drizzle } = await import("drizzle-orm/better-sqlite3");
+    const { migrateVaultService } = await import("./migrate.js");
+    const db = drizzle(new Database(":memory:"));
+    migrateVaultService(db);
+    const limiter = createDbAttemptLimiter(db, "one-shot", { max: 1, windowMs: 60_000, escalate: { maxBlockMs: 3_600_000 } }, () => 5_000_000);
+    expect(limiter.fail("k")).toBe(true);
+    expect(limiter.blockedFor("k")).toBe(60);
+    expect(limiter.fail("k")).toBe(false); // already at max: not a fresh block
+  });
+
+  it("non-escalating limiter counts and blocks like the escalating one", async () => {
+    const Database = (await import("better-sqlite3")).default;
+    const { drizzle } = await import("drizzle-orm/better-sqlite3");
+    const { migrateVaultService } = await import("./migrate.js");
+    const db = drizzle(new Database(":memory:"));
+    migrateVaultService(db);
+    const limiter = createDbAttemptLimiter(db, "plain", { max: 3, windowMs: 60_000 }, () => 5_000_000);
+    expect(limiter.fail("k")).toBe(false);
+    expect(limiter.fail("k")).toBe(false);
+    expect(limiter.fail("k")).toBe(true);
+    expect(limiter.blockedFor("k")).toBe(60);
+    expect(limiter.fail("k")).toBe(false);
+  });
+});

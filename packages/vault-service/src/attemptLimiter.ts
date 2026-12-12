@@ -1,6 +1,6 @@
 import { isIPv6 } from "node:net";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import { and, eq, lt, or, isNull } from "drizzle-orm";
+import { and, eq, lt, or, isNull, sql } from "drizzle-orm";
 import { authAttemptBucket } from "./schema.js";
 
 /**
@@ -134,30 +134,36 @@ export function createDbAttemptLimiter(
             ),
           )
           .run();
-      let row = rowFor(key);
-      if (!row || row.resetAt.getTime() <= at) {
-        row = {
+      // One atomic upsert: the count/escalation math happens in SQL against the
+      // stored row, so processes sharing the database can't lose increments to a
+      // read-modify-write race (the old JS version could).
+      const expired = sql`${authAttemptBucket.resetAt} <= ${at}`;
+      const newCount = sql`CASE WHEN ${authAttemptBucket.resetAt} <= ${at} THEN 1 ELSE ${authAttemptBucket.count} + 1 END`;
+      const escalates = escalate ? sql`(${newCount} = ${max})` : sql`0`;
+      const newStrikes = sql`CASE WHEN ${escalates} THEN (CASE WHEN ${authAttemptBucket.strikeUntil} > ${at} THEN ${authAttemptBucket.strikes} + 1 ELSE 1 END) WHEN ${expired} THEN (CASE WHEN ${authAttemptBucket.strikeUntil} > ${at} THEN ${authAttemptBucket.strikes} ELSE 0 END) ELSE ${authAttemptBucket.strikes} END`;
+      const newResetAt = sql`CASE WHEN ${escalates} THEN ${at} + min(${windowMs} * (1 << min((${newStrikes}) - 1, 20)), ${escalate?.maxBlockMs ?? 0}) WHEN ${expired} THEN ${at} + ${windowMs} ELSE ${authAttemptBucket.resetAt} END`;
+      const newStrikeUntil = sql`CASE WHEN ${escalates} THEN (${newResetAt}) + ${STRIKE_MEMORY_MS} ELSE ${authAttemptBucket.strikeUntil} END`;
+      // Insert defaults for a brand-new key (no row to conflict with): count 1 in a fresh
+      // window — escalated immediately only in the max === 1 corner.
+      const insertEscalates = Boolean(escalate) && max === 1;
+      const insertResetAt = new Date(at + (insertEscalates ? Math.min(windowMs, escalate!.maxBlockMs) : windowMs));
+      const rows = db
+        .insert(authAttemptBucket)
+        .values({
           bucket: name,
           key,
-          count: 0,
-          resetAt: new Date(at + windowMs),
-          strikes: row && row.strikeUntil && row.strikeUntil.getTime() > at ? row.strikes : 0,
-          strikeUntil: row?.strikeUntil ?? null,
-        };
-      }
-      const count = row.count + 1;
-      const blocked = count === max;
-      let { resetAt, strikes, strikeUntil } = row;
-      if (blocked && escalate) {
-        strikes = strikeUntil && strikeUntil.getTime() > at ? strikes + 1 : 1;
-        resetAt = new Date(at + Math.min(windowMs * 2 ** (strikes - 1), escalate.maxBlockMs));
-        strikeUntil = new Date(resetAt.getTime() + STRIKE_MEMORY_MS);
-      }
-      db.insert(authAttemptBucket)
-        .values({ bucket: name, key, count, resetAt, strikes, strikeUntil })
-        .onConflictDoUpdate({ target: [authAttemptBucket.bucket, authAttemptBucket.key], set: { count, resetAt, strikes, strikeUntil } })
-        .run();
-      return blocked;
+          count: 1,
+          resetAt: insertResetAt,
+          strikes: insertEscalates ? 1 : 0,
+          strikeUntil: insertEscalates ? new Date(insertResetAt.getTime() + STRIKE_MEMORY_MS) : null,
+        })
+        .onConflictDoUpdate({
+          target: [authAttemptBucket.bucket, authAttemptBucket.key],
+          set: { count: newCount, resetAt: newResetAt, strikes: newStrikes, strikeUntil: newStrikeUntil },
+        })
+        .returning({ count: authAttemptBucket.count })
+        .all();
+      return rows[0]!.count === max;
     },
     clear(key) {
       db.delete(authAttemptBucket)
