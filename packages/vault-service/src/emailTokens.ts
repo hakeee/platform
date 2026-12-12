@@ -1,5 +1,5 @@
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull, lt } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 import { userEmailToken } from "./schema.js";
 
@@ -22,6 +22,12 @@ export function createEmailTokenStore(db: BetterSQLite3Database<any>) {
       const now = new Date();
       const expiresAt = new Date(now.getTime() + (options.minutes ?? EMAIL_TOKEN_MINUTES[kind]) * 60_000);
       db.transaction((tx) => {
+        // Retention: this person's links older than a month past expiry are deleted
+        // (they carry a plaintext new address on change-email rows); opportunistic,
+        // on issue, indexed by user.
+        tx.delete(userEmailToken)
+          .where(and(eq(userEmailToken.userId, userId), lt(userEmailToken.expiresAt, new Date(Date.now() - 30 * 86_400_000))))
+          .run();
         tx.update(userEmailToken)
           .set({ revokedAt: now })
           .where(and(eq(userEmailToken.userId, userId), eq(userEmailToken.kind, kind), isNull(userEmailToken.usedAt), isNull(userEmailToken.revokedAt)))

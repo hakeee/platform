@@ -26,12 +26,25 @@ export interface AccountStoreOptions {
   inviteDays?: number;
   /** The password policy for `create`/`resetPassword` (minimum length + breached check, as on the auth routes). */
   passwordPolicy?: PasswordPolicy;
+  /**
+   * Privileged account operations, for an audit trail: disable/enable/resetPassword/
+   * resetMfa/revokeSessions/erase with target and outcome. No actor (the store
+   * doesn't know who called — wire your IAM/CLI layer's actor alongside, e.g. via
+   * module-host's audit module onOperation). Failures are logged, never thrown.
+   */
+  onAccountEvent?: (event: { action: string; targetUserId: number; outcome: "ok" | "failed" }) => void | Promise<void>;
 }
 
 export function createAccountStore(db: BetterSQLite3Database<any>, options: AccountStoreOptions = {}) {
   const invites = createInviteStore(db, { days: options.inviteDays });
   const emailTokens = createEmailTokenStore(db);
   const apiTokens = createApiTokenStore(db);
+  const accountEvent = (action: string, targetUserId: number, outcome: "ok" | "failed") => {
+    if (!options.onAccountEvent) return;
+    void Promise.resolve()
+      .then(() => options.onAccountEvent!({ action, targetUserId, outcome }))
+      .catch((error) => console.error("vault-service: onAccountEvent failed", error));
+  };
   const provisioner = options.provisioner;
   /** The person's subject at the provisioning IdP, if they have one there. */
   const idpSubject = (userId: number) =>
@@ -134,18 +147,27 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
     async resetMfa(userId: number): Promise<void> {
       db.delete(userMfaFactor).where(eq(userMfaFactor.userId, userId)).run();
       endSessions(userId);
+      accountEvent("resetMfa", userId, "ok");
     },
 
     /** No logins, and current sessions end (pass `sessionCache` so unlocked vaults lock right away too). */
     async disable(userId: number): Promise<void> {
       endSessions(userId, { disabledAt: new Date() });
+      accountEvent("disable", userId, "ok");
     },
 
     async enable(userId: number): Promise<{ ok: true } | { error: "not-found" | "erased" }> {
       const [row] = await db.select({ erasedAt: user.erasedAt }).from(user).where(eq(user.id, userId));
-      if (!row) return { error: "not-found" };
-      if (row.erasedAt) return { error: "erased" };
+      if (!row) {
+        accountEvent("enable", userId, "failed");
+        return { error: "not-found" };
+      }
+      if (row.erasedAt) {
+        accountEvent("enable", userId, "failed");
+        return { error: "erased" };
+      }
       db.update(user).set({ disabledAt: null }).where(eq(user.id, userId)).run();
+      accountEvent("enable", userId, "ok");
       return { ok: true };
     },
 
@@ -160,6 +182,7 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
 
     async revokeSessions(userId: number): Promise<void> {
       endSessions(userId);
+      accountEvent("revokeSessions", userId, "ok");
     },
 
     /**
@@ -190,7 +213,10 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
         .select({ id: userIdentity.id })
         .from(userIdentity)
         .where(and(eq(userIdentity.userId, userId), eq(userIdentity.provider, "local")));
-      if (!identity) return { error: "no-local-login" };
+      if (!identity) {
+        accountEvent("resetPassword", userId, "failed");
+        return { error: "no-local-login" };
+      }
       const problem = await passwordPolicyProblem(password, options.passwordPolicy, "password");
       if (problem) return { error: "weak-password", reason: problem };
       const passwordHash = await hashPassword(password);
@@ -203,6 +229,7 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
       if (updated.length === 0) return { error: "no-local-login" };
       // A reset password means whoever was logged in with the old one is out.
       endSessions(userId);
+      accountEvent("resetPassword", userId, "ok");
       return { ok: true };
     },
 
@@ -357,8 +384,14 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
       options: { displayName?: string } = {},
     ): Promise<{ ok: true; idp?: "removed" | "failed" } | { error: "not-found" | "not-disabled" }> {
       const [row] = await db.select({ disabledAt: user.disabledAt, email: user.email }).from(user).where(eq(user.id, userId));
-      if (!row) return { error: "not-found" };
-      if (!row.disabledAt) return { error: "not-disabled" };
+      if (!row) {
+        accountEvent("erase", userId, "failed");
+        return { error: "not-found" };
+      }
+      if (!row.disabledAt) {
+        accountEvent("erase", userId, "failed");
+        return { error: "not-disabled" };
+      }
       // The IdP holds their name and email too. Best effort: erasure here goes ahead either way, and says if it didn't work there.
       const subject = idpSubject(userId);
       let idp: "removed" | "failed" | undefined;
@@ -404,6 +437,7 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
           .run();
       });
       endSessions(userId);
+      accountEvent("erase", userId, "ok");
       return idp ? { ok: true, idp } : { ok: true };
     },
 

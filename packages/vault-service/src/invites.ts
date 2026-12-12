@@ -1,5 +1,5 @@
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import { and, desc, eq, gt, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lt } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 import { userInvite } from "./schema.js";
 
@@ -17,6 +17,9 @@ export function createInviteStore(db: BetterSQLite3Database<any>, options: { day
       const now = new Date();
       const expiresAt = new Date(now.getTime() + days * 86_400_000);
       db.transaction((tx) => {
+        tx.delete(userInvite)
+          .where(and(eq(userInvite.userId, userId), lt(userInvite.expiresAt, new Date(Date.now() - 30 * 86_400_000))))
+          .run();
         tx.update(userInvite)
           .set({ revokedAt: now })
           .where(and(eq(userInvite.userId, userId), isNull(userInvite.acceptedAt), isNull(userInvite.revokedAt)))

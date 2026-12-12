@@ -1,5 +1,5 @@
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, lt, or } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { user, userApiToken } from "./schema.js";
@@ -30,6 +30,12 @@ export function createApiTokenStore(db: BetterSQLite3Database<any>) {
       const token = TOKEN_PREFIX + randomBytes(32).toString("base64url");
       const now = new Date();
       const expiresAt = input.expiresDays ? new Date(now.getTime() + input.expiresDays * 86_400_000) : null;
+      // Retention: this person's tokens that are already dead (revoked, or expired
+      // over a month ago) are deleted on mint. Live tokens are never pruned.
+      const cutoff = new Date(Date.now() - 30 * 86_400_000);
+      db.delete(userApiToken)
+        .where(and(eq(userApiToken.userId, userId), or(lt(userApiToken.revokedAt, cutoff), lt(userApiToken.expiresAt, cutoff))))
+        .run();
       const row = db
         .insert(userApiToken)
         .values({ userId, name: input.name, tokenHash: hashToken(token), createdAt: now, expiresAt })
