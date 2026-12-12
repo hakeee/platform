@@ -8,6 +8,9 @@
 
 export const JOBS_TABLE = "__module_jobs";
 
+/** Deferrals (vault-locked waits and handler-requested postpones) before a job fails for good (payload scrubbed). */
+export const MAX_JOB_DEFERRALS = 100;
+
 export const JOBS_DDL = `
 CREATE TABLE IF NOT EXISTS ${JOBS_TABLE} (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -22,6 +25,7 @@ CREATE TABLE IF NOT EXISTS ${JOBS_TABLE} (
   payload BLOB NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'done', 'failed')),
   attempts INTEGER NOT NULL DEFAULT 0,
+  deferrals INTEGER NOT NULL DEFAULT 0,
   max_attempts INTEGER NOT NULL,
   run_at INTEGER NOT NULL,
   error TEXT,
@@ -45,6 +49,8 @@ export interface JobRow {
   payload: Buffer;
   status: "queued" | "running" | "done" | "failed";
   attempts: number;
+  /** Times deferred without running (see MAX_JOB_DEFERRALS); null on rows made before the column existed. */
+  deferrals: number | null;
   max_attempts: number;
   run_at: number;
   error: string | null;
@@ -72,6 +78,7 @@ export function createJobStore(sqlite: RawSqlite) {
       for (const column of ["auth_at", "auth_mfa", "email_verified"]) {
         if (!columns.some((c) => c.name === column)) sqlite.exec(`ALTER TABLE ${JOBS_TABLE} ADD COLUMN ${column} INTEGER`);
       }
+      if (!columns.some((c) => c.name === "deferrals")) sqlite.exec(`ALTER TABLE ${JOBS_TABLE} ADD COLUMN deferrals INTEGER NOT NULL DEFAULT 0`);
     },
 
     insert(row: {
@@ -91,8 +98,8 @@ export function createJobStore(sqlite: RawSqlite) {
       if (Math.random() < 1 / 32) sqlite.prepare(`DELETE FROM ${JOBS_TABLE} WHERE status IN ('done', 'failed') AND updated_at < ?`).run(now - 30 * 86_400_000);
       const result = sqlite
         .prepare(
-          `INSERT INTO ${JOBS_TABLE} (module, name, user_id, session_id, org_id, auth_at, auth_mfa, email_verified, payload, status, attempts, max_attempts, run_at, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?)`,
+          `INSERT INTO ${JOBS_TABLE} (module, name, user_id, session_id, org_id, auth_at, auth_mfa, email_verified, payload, status, attempts, deferrals, max_attempts, run_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, 0, ?, ?, ?, ?)`,
         )
         .run(
           row.module,
@@ -129,9 +136,26 @@ export function createJobStore(sqlite: RawSqlite) {
       }
     },
 
-    /** Back to the queue without counting an attempt (the vault was locked, nothing ran). */
-    defer(id: number, runAt: number): void {
-      sqlite.prepare(`UPDATE ${JOBS_TABLE} SET status = 'queued', run_at = ?, updated_at = ? WHERE id = ?`).run(runAt, Date.now(), id);
+    /**
+     * Back to the queue without counting an attempt (the vault was locked, nothing ran) —
+     * but capped: a job whose vault never unlocks (or a handler that always defers)
+     * must not loop forever holding its encrypted payload. Past the cap the job
+     * fails for good and the payload is scrubbed, like any terminal row.
+     */
+    defer(id: number, runAt: number, maxDeferrals: number = MAX_JOB_DEFERRALS): "deferred" | "failed" {
+      const row = sqlite.prepare(`SELECT deferrals FROM ${JOBS_TABLE} WHERE id = ?`).get(id) as { deferrals: number | null } | undefined;
+      if (!row) return "failed";
+      const next = (row.deferrals ?? 0) + 1;
+      if (next > maxDeferrals) {
+        sqlite
+          .prepare(
+            `UPDATE ${JOBS_TABLE} SET status = 'failed', deferrals = ?, error = 'too-many-deferrals', payload = zeroblob(0), updated_at = ? WHERE id = ?`,
+          )
+          .run(next, Date.now(), id);
+        return "failed";
+      }
+      sqlite.prepare(`UPDATE ${JOBS_TABLE} SET status = 'queued', deferrals = ?, run_at = ?, updated_at = ? WHERE id = ?`).run(next, runAt, Date.now(), id);
+      return "deferred";
     },
 
     done(id: number): void {

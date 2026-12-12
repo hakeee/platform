@@ -6,7 +6,15 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { OperationError, defineContract } from "../contract.js";
-import { JobDeferredError, ModuleRemoteError, ModuleVaultLockedError, createServerHost, defineServerModule, type AnyServerModule } from "./index.js";
+import {
+  JobDeferredError,
+  MAX_JOB_DEFERRALS,
+  ModuleRemoteError,
+  ModuleVaultLockedError,
+  createServerHost,
+  defineServerModule,
+  type AnyServerModule,
+} from "./index.js";
 
 // Both "processes" share one vault here (in real life the worker's comes from createRemoteVault).
 const sessions = new Map<string, { userId: number; dek: Buffer }>();
@@ -325,5 +333,33 @@ describe("deferred jobs", () => {
     await host.jobs.runDue({ now: t0 + 11 * 61_000 });
     expect(db.$client.prepare("SELECT status FROM __module_jobs").get()).toEqual({ status: "done" });
     expect(events.filter((e) => e === "deferred")).toHaveLength(10);
+  });
+
+  it("fails for good (payload scrubbed) once deferrals run out, instead of looping forever", async () => {
+    let ctxRef: any;
+    const stuck = defineServerModule({
+      id: "stuck",
+      jobs: { call: z.object({}) },
+      setup(ctx) {
+        ctxRef = ctx;
+        ctx.jobs.handle("call", () => {
+          throw new JobDeferredError(60_000, "never ready");
+        });
+      },
+    });
+    const events: string[] = [];
+    const db = memoryDb();
+    const host = createServerHost({ modules: [stuck] as AnyServerModule[], db, vaultFor, requireVault, live: false, onJob: (e) => void events.push(e.type) });
+    host.migrate();
+    await ctxRef.jobs.enqueue(unlock("d1", 9), "call", {});
+    const t0 = Date.now();
+    for (let i = 0; i < MAX_JOB_DEFERRALS + 5; i++) await host.jobs.runDue({ now: t0 + i * 61_000 });
+    const row = db.$client.prepare("SELECT status, attempts, deferrals, error, length(payload) AS payload_bytes FROM __module_jobs").get() as Record<
+      string,
+      unknown
+    >;
+    expect(row).toMatchObject({ status: "failed", attempts: 0, error: "too-many-deferrals", payload_bytes: 0 });
+    expect(Number(row.deferrals)).toBeGreaterThan(MAX_JOB_DEFERRALS);
+    expect(events.at(-1)).toBe("failed");
   });
 });

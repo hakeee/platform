@@ -22,7 +22,7 @@ import { ModuleCompositionError, resolveModules, visibleContracts } from "../res
 import { callerOf, type Caller, type CallerAuthFacts, type Client } from "../client.js";
 import { ContractInputError, ContractValidationError, validate, type Input, type Output, type Schema } from "../standardSchema.js";
 import { createRemoteInvoker, registerInternalRoutes, relayLive, type RemoteDef } from "./internal.js";
-import { JOBS_TABLE, createJobStore, retryDelayMs, type JobRow, type JobStore, type RawSqlite } from "./jobs.js";
+import { JOBS_TABLE, MAX_JOB_DEFERRALS, createJobStore, retryDelayMs, type JobRow, type JobStore, type RawSqlite } from "./jobs.js";
 import { createLiveHub, type LiveHub, type LiveMessage, type VaultChange } from "./live.js";
 import { checkTables } from "./tables.js";
 import { ipBucket } from "./ipBucket.js";
@@ -30,7 +30,7 @@ import { ipBucket } from "./ipBucket.js";
 export { checkTables, tablesOf } from "./tables.js";
 export { callerOf } from "../client.js";
 export type { Caller, CallerAuthFacts, Client } from "../client.js";
-export { JOBS_TABLE, retryDelayMs } from "./jobs.js";
+export { JOBS_TABLE, MAX_JOB_DEFERRALS, retryDelayMs } from "./jobs.js";
 export { LIVE_CLOSE_VAULT_LOCKED, type LiveMessage, type VaultChange } from "./live.js";
 export { ModuleRemoteError, type RemoteDef } from "./internal.js";
 
@@ -922,9 +922,18 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
       call = callFor(runtime, caller);
     } catch (error) {
       if (!(error instanceof ModuleVaultLockedError)) throw error;
-      // Nothing ran, so this isn't an attempt - wait for the next unlock.
-      jobs().defer(row.id, now + LOCKED_RETRY_MS);
-      options.onJob?.({ ...event, type: "waiting-for-vault" });
+      // Nothing ran, so this isn't an attempt - wait for the next unlock (capped: a
+      // session that never unlocks again must not hold the job forever).
+      if (jobs().defer(row.id, now + LOCKED_RETRY_MS) === "failed") {
+        options.onJob?.({ ...event, type: "failed", error: "too-many-deferrals" });
+        publishLive(row.user_id, { type: "jobs", module: row.module });
+        logError(
+          new Error(`job ${row.module}.${row.name} #${row.id} deferred too many times waiting for its vault`),
+          `job ${row.module}.${row.name} #${row.id} failed for good`,
+        );
+      } else {
+        options.onJob?.({ ...event, type: "waiting-for-vault" });
+      }
       return;
     }
     try {
@@ -939,8 +948,12 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
       publishLive(row.user_id, { type: "jobs", module: row.module });
     } catch (error) {
       if (error instanceof JobDeferredError) {
-        jobs().defer(row.id, now + Math.max(1000, error.retryInMs));
-        options.onJob?.({ ...event, type: "deferred" });
+        if (jobs().defer(row.id, now + Math.max(1000, error.retryInMs)) === "failed") {
+          options.onJob?.({ ...event, type: "failed", error: "too-many-deferrals" });
+          logError(error, `job ${row.module}.${row.name} #${row.id} failed for good`);
+        } else {
+          options.onJob?.({ ...event, type: "deferred" });
+        }
         publishLive(row.user_id, { type: "jobs", module: row.module });
         return;
       }
