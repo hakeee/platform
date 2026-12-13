@@ -57,6 +57,13 @@ export function createCollectionsServer(options: CollectionsOptions = {}) {
         if (!row) throw new OperationError(404, "no such collection");
         return row;
       };
+      /** The caller's collection, if they may do `op` on that one (a session may be granted some lists only). */
+      const allowed = async (call: Caller, op: string, id: number) => {
+        const row = collectionFor(call, id);
+        if (!(await ctx.can(call, `collections:${op}`, collectionsContract.resources.collection.of(id))))
+          throw new OperationError(403, `not allowed: collections:${op} on this collection`);
+        return row;
+      };
       const entryFor = (call: Caller, id: number) => {
         const row = db
           .select()
@@ -180,9 +187,9 @@ export function createCollectionsServer(options: CollectionsOptions = {}) {
       return {
         queries: {
           list: (call) => rowsOf(call).map(toDto),
-          get: (call, { id }) => toDto(collectionFor(call, id)),
-          entries: (call, { collectionId, limit = 200 }) => {
-            collectionFor(call, collectionId);
+          get: async (call, { id }) => toDto(await allowed(call, "get", id)),
+          entries: async (call, { collectionId, limit = 200 }) => {
+            await allowed(call, "entries", collectionId);
             return db
               .select()
               .from(collectionsEntry)
@@ -229,8 +236,8 @@ export function createCollectionsServer(options: CollectionsOptions = {}) {
             changed(call);
             return toDto(row);
           },
-          update: (call, { id, name, fields }) => {
-            collectionFor(call, id);
+          update: async (call, { id, name, fields }) => {
+            await allowed(call, "update", id);
             db.update(collectionsCollection)
               .set({ ...(name !== undefined ? { name } : {}), ...(fields !== undefined ? { fields: JSON.stringify(fields) } : {}), updatedAt: now() })
               .where(eq(collectionsCollection.id, id))
@@ -238,15 +245,15 @@ export function createCollectionsServer(options: CollectionsOptions = {}) {
             changed(call);
             return toDto(collectionFor(call, id));
           },
-          remove: (call, { id }) => {
-            collectionFor(call, id);
+          remove: async (call, { id }) => {
+            await allowed(call, "remove", id);
             const entries = db.delete(collectionsEntry).where(eq(collectionsEntry.collectionId, id)).run().changes;
             db.delete(collectionsCollection).where(eq(collectionsCollection.id, id)).run();
             changed(call);
             return { removed: entries + 1 };
           },
-          add: (call, { collectionId, values }) => {
-            const collection = collectionFor(call, collectionId);
+          add: async (call, { collectionId, values }) => {
+            const collection = await allowed(call, "add", collectionId);
             const answers = checked(fieldsOf(collection), values);
             const t = now();
             const row = db
@@ -264,9 +271,9 @@ export function createCollectionsServer(options: CollectionsOptions = {}) {
             changed(call);
             return entryDto(call, row);
           },
-          edit: (call, { id, values }) => {
+          edit: async (call, { id, values }) => {
             const entry = entryFor(call, id);
-            const answers = checked(fieldsOf(collectionFor(call, entry.collectionId)), values);
+            const answers = checked(fieldsOf(await allowed(call, "edit", entry.collectionId)), values);
             db.update(collectionsEntry)
               .set({ values: call.vault.encryptString(VALUES, JSON.stringify(answers)), updatedAt: now() })
               .where(eq(collectionsEntry.id, id))
@@ -274,7 +281,13 @@ export function createCollectionsServer(options: CollectionsOptions = {}) {
             changed(call);
             return entryDto(call, entryFor(call, id));
           },
-          removeEntry: (call, { id }) => {
+          removeEntry: async (call, { id }) => {
+            const entry = db
+              .select()
+              .from(collectionsEntry)
+              .where(and(eq(collectionsEntry.orgId, orgOf(call)), eq(collectionsEntry.ownerId, call.userId), eq(collectionsEntry.id, id)))
+              .get();
+            if (entry) await allowed(call, "removeEntry", entry.collectionId);
             const removed = db
               .delete(collectionsEntry)
               .where(and(eq(collectionsEntry.orgId, orgOf(call)), eq(collectionsEntry.ownerId, call.userId), eq(collectionsEntry.id, id)))

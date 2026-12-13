@@ -20,6 +20,7 @@ import {
 } from "../contract.js";
 import { ModuleCompositionError, resolveModules, visibleContracts } from "../resolve.js";
 import { callerOf, type Caller, type CallerAuthFacts, type Client } from "../client.js";
+import { evaluate, type ActionMeta } from "../iam/policy.js";
 import { ContractInputError, ContractValidationError, validate, type Input, type Output, type Schema } from "../standardSchema.js";
 import { createRemoteInvoker, registerInternalRoutes, relayLive, type RemoteDef } from "./internal.js";
 import { JOBS_TABLE, MAX_JOB_DEFERRALS, createJobStore, retryDelayMs, type JobRow, type JobStore, type RawSqlite } from "./jobs.js";
@@ -29,7 +30,7 @@ import { ipBucket } from "./ipBucket.js";
 
 export { checkTables, tablesOf } from "./tables.js";
 export { callerOf } from "../client.js";
-export type { Caller, CallerAuthFacts, Client } from "../client.js";
+export type { Caller, CallerAuthFacts, CallerSession, Client } from "../client.js";
 export { JOBS_TABLE, MAX_JOB_DEFERRALS, retryDelayMs } from "./jobs.js";
 export { LIVE_CLOSE_VAULT_LOCKED, type LiveMessage, type VaultChange } from "./live.js";
 export { ModuleRemoteError, type RemoteDef } from "./internal.js";
@@ -406,8 +407,9 @@ export interface ServerHostOptions {
   /**
    * Called after every operation a browser calls (`/rpc`), with how it
    * ended: for an audit trail. Not called for in-process calls between
-   * modules, nor for calls refused before they reached the operation (no
-   * login: 401, locked vault: 423). `input` is the raw body, unvalidated:
+   * modules (unless they carry a caller `session`: something acting for the
+   * person, reported with `via`), nor for calls refused before they reached
+   * the operation (no login: 401, locked vault: 423). `input` is the raw body, unvalidated:
    * pick out ids, never store it whole (it can hold passwords). A throwing
    * hook is logged and doesn't change the response.
    */
@@ -424,8 +426,13 @@ export interface OperationEvent {
   /** ok (2xx), denied (403), invalid (400), not-found (404), or error (any other status). */
   outcome: "ok" | "denied" | "invalid" | "not-found" | "error";
   status: number;
-  /** The client's address (Fastify's `request.ip`, so it honours `trustProxy`). */
+  /** The client's address (Fastify's `request.ip`, so it honours `trustProxy`); empty for in-process calls. */
   ip: string;
+  /**
+   * Who acted for the person, when it wasn't the person (the caller's `session`): "Hakan via prototype Climbing
+   * coach". Calls carrying a session are reported even in-process, since that's how they're made.
+   */
+  via?: { id: string; label: string };
 }
 
 export interface JobEvent {
@@ -643,8 +650,18 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
     }
   };
 
+  const actionMeta = new Map<string, ActionMeta>();
+  /** A session (something acting for the person) may do only what its statements allow, records included. */
+  const sessionAllows = (caller: Caller, action: string, resource?: ResourceCheck) =>
+    !caller.session ||
+    evaluate(caller.session.statements, action, (a) => actionMeta.get(a.toLowerCase()), {
+      ...(resource ? { resource } : {}),
+      userId: caller.userId,
+      ...(caller.orgId === undefined ? {} : { orgId: caller.orgId }),
+      ...(caller.auth ? { auth: caller.auth } : {}),
+    });
   const can = async (caller: Caller, action: string, resource?: ResourceCheck) =>
-    options.authorize ? await options.authorize(caller, action, resource) : true;
+    sessionAllows(caller, action, resource) && (options.authorize ? await options.authorize(caller, action, resource) : true);
   const filter = async <T>(caller: Caller, action: string, items: readonly T[], toResource: (item: T) => ResourceCheck) => {
     const allowed = await Promise.all(items.map((item) => can(caller, action, toResource(item))));
     return items.filter((_, i) => allowed[i]);
@@ -654,6 +671,36 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
   };
 
   const invoke = async (provider: Runtime, op: OperationRef, call: CallContext, rawInput: unknown) => {
+    if (!call.session) return invokeChecked(provider, op, call, rawInput);
+    // Something acting for the person: every call it makes is on the record, refusals included.
+    let status = 200;
+    try {
+      return await invokeChecked(provider, op, call, rawInput);
+    } catch (error) {
+      status = error instanceof ContractInputError ? 400 : error instanceof OperationError ? error.status : error instanceof ModuleVaultLockedError ? 423 : 500;
+      throw error;
+    } finally {
+      if (options.onOperation) {
+        const outcome = status < 300 ? "ok" : status === 403 ? "denied" : status === 400 ? "invalid" : status === 404 ? "not-found" : "error";
+        try {
+          options.onOperation({
+            caller: callerOf(call),
+            action: actionOf(op),
+            kind: op.name in ((providerContract(provider)?.commands as object | undefined) ?? {}) ? "command" : "query",
+            input: rawInput,
+            outcome,
+            status,
+            ip: "",
+            via: { id: call.session.id, label: call.session.label },
+          });
+        } catch (error) {
+          logError(error, "module-host: onOperation failed");
+        }
+      }
+    }
+  };
+  const providerContract = (runtime: Runtime) => runtime.module.contract;
+  const invokeChecked = async (provider: Runtime, op: OperationRef, call: CallContext, rawInput: unknown) => {
     const where = `${op.contractId}.${op.name}`;
     await assertAllowed(call, actionOf(op));
     let input: unknown;
@@ -712,6 +759,8 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
     const { module } = runtime;
     const schema = (module.def.jobs ?? {})[name];
     if (!schema) throw new Error(`"${module.id}" has no job "${name}"`);
+    // A job runs later as the person alone, so a session (something acting for them with less) can't queue one.
+    if (caller.session) throw new OperationError(403, `not allowed: ${module.id}:${name} (a job can't be queued for ${caller.session.label})`);
     const valid = await validate(schema, payload, `${module.id} job ${name}`);
     const call = callFor(runtime, caller);
     const jobId = jobs().insert({
@@ -745,6 +794,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
     ])
     .concat(options.extraActions ?? []);
   const allResources: ResourceInfo[] = modules.flatMap((m) => (m.contract ? resourcesOf(m.contract) : []));
+  for (const a of allActions) actionMeta.set(a.action.toLowerCase(), { kind: a.kind, ...(a.resource ? { resource: a.resource } : {}) });
 
   for (const module of modules) {
     const runtime: Runtime = {

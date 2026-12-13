@@ -54,7 +54,9 @@ libs/       pure libraries, no database
               `checkAnswers` (ui's `FormFields` renders them); ./metrics: the `metrics` and `measure` queries a metrics
               source declares (points summed by day, week or month, or a value for now, as the caller), `defineMetrics`;
               ./knobs: the `knobs` query a module with per-person defaults declares (`defineKnobs`: choices and a
-              default), read in its web part with module-host's `useKnob` (the module's default without a provider)
+              default), read in its web part with module-host's `useKnob` (the module's default without a provider);
+              ./suggestions: the `suggestions` query a source declares for attune (its proposals worded by it, with
+              `applySuggestion`/`revertSuggestion` commands attune calls back)
 modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; migrations/ from drizzle-kit;
             web parts in src/web.tsx + strings.ts (./web), shown through contract components
   each with a web part (./web); pages and the components other modules show:
@@ -122,9 +124,17 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   online only. CaptureBox, CaptureInbox with an `entry.actions` slot), collections (each person's own lists with fields as data, entries
   encrypted with their vault; lookup, labels and metrics sources; a context source giving the assistant a list's
   shape and size, never its entries; not an automation source: rules run as the org's account, which can't open a
-  person's vault; QuickAdd). attune and capture are neither context nor automation sources: what they hold is the
-  person's own. Every operation of the three acts on the caller's own data only: apps grant them to everyone, read-only
-  roles included (the demo's `PersonalSpace` policy: `attune:*`, `capture:*`, `collections:*`)
+  person's vault; QuickAdd), prototypes (small features a model sketches from the person's ideas and habits:
+  a bundle of data pieces - a collection, quick add, chart, prompt, note, reminder, pin - installed and undone
+  as one unit through the other modules' commands as the person, or one app piece of generated code in a sandboxed
+  frame with no network, reaching data only through granted capabilities checked again as a session policy
+  (module-host); code pinned by hash; a person's own provider and key in their vault with a monthly budget; sharing
+  by description only (never data) to the app owner, who publishes a template or graduates it with a brief for a
+  coding agent; a suggestions source for attune; SketchButton, DueReminders; PROTOTYPES.md). attune, capture and
+  prototypes are neither context nor automation sources: what they hold is the person's own. Every operation of the
+  four acts on the caller's own data only (prototypes' owner operations excepted): apps grant them to everyone,
+  read-only roles included (the demo's `PersonalSpace` policy: `attune:*`, `capture:*`, `collections:*`,
+  `prototypes:*` minus the owner operations)
 apps/demo   every ui component and module web part against a real server with seeded data (`pnpm demo`, http://localhost:5190);
             documentation and inspiration for real pages. Add new components and module parts to it (private)
 tools/testing   createTestHost: in-memory SQLite, migrations, users with unlockable vaults; ./web (mountWeb; `refresh()` stands in for
@@ -227,6 +237,8 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
   drained. No module declares knobs yet (tasks' default view would be the first). Collections are personal only;
   shared ones would be org data, readable by the assistant and rules. No personal automations yet: rules belong to
   the org and run as its account, so they can't see or act on a person's own (vault) data.
-  AI-built prototypes on top of these are designed, not built: PROTOTYPES.md.
+  AI-built prototypes on top of these are built (2026-12-13): the `prototypes` module, session policies in
+  module-host, attune's suggestion sources, and Ebba wired with them; PROTOTYPES.md has the design. Ebba's
+  single-person variant offers a proven prototype as "make it a lasting part of the app?" instead of sharing.
 - HodyPesTracker doesn't use any of this yet: its own messaging, notes, calendar and reminders modules move over in
   UNIFIED.md step S4, with a data migration each.

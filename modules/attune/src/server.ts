@@ -3,6 +3,7 @@ import { defineServerModule, type CallContext, type Caller } from "@hakeee/modul
 import { iso, isoOrNull, resolveOptions, type ModuleOptions } from "@hakeee/module-kit";
 import type { Label } from "@hakeee/module-kit/automation";
 import type { KnobInfo } from "@hakeee/module-kit/knobs";
+import type { SuggestionInfo } from "@hakeee/module-kit/suggestions";
 import { defineMetrics } from "@hakeee/module-kit/metrics";
 import { and, desc, eq, gte, inArray, isNotNull, lte, ne } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
@@ -33,6 +34,11 @@ export interface AttuneOptions extends ModuleOptions {
   surfaces?: readonly string[];
   /** Modules with knobs (`queries: { knobs: knobsQuery }`, `@hakeee/module-kit/knobs`): their defaults may be set per person. */
   knobs?: readonly AnyContract[];
+  /**
+   * Suggestion sources (`@hakeee/module-kit/suggestions`): modules with their own changes to propose, shown with
+   * the same limits, after attune's own. Accepting and undoing call the source back.
+   */
+  sources?: readonly AnyContract[];
   limits?: {
     /** New suggestions per person in any 7 days. Default 3. */
     perWeek?: number;
@@ -52,11 +58,17 @@ export function createAttuneServer(options: AttuneOptions = {}) {
   const home = surfaces[0]!;
   const knobSources = options.knobs ?? [];
   for (const c of knobSources) if (!("knobs" in ((c as { queries?: object }).queries ?? {}))) throw new Error(`knob source "${c.id}" has no knobs query`);
+  const sources = options.sources ?? [];
+  for (const c of sources) {
+    const ops = { ...((c as { queries?: object }).queries ?? {}), ...((c as { commands?: object }).commands ?? {}) };
+    for (const op of ["suggestions", "applySuggestion", "revertSuggestion"])
+      if (!(op in ops)) throw new Error(`suggestion source "${c.id}" has no ${op} operation (@hakeee/module-kit/suggestions)`);
+  }
   const limits = { perWeek: 3, learnDays: 7, laterDays: 7, undoneDays: 90, ...options.limits };
 
   return defineServerModule({
     contract: attuneContract,
-    requires: [...new Set(knobSources)],
+    requires: [...new Set([...knobSources, ...sources])],
     schema,
     migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)),
     implement: (ctx) => {
@@ -128,8 +140,34 @@ export function createAttuneServer(options: AttuneOptions = {}) {
         return out;
       };
 
+      type SourceOps = {
+        queries: { suggestions(call: Caller, input: { language?: string }): Promise<SuggestionInfo[]> };
+        commands: {
+          applySuggestion(call: Caller, input: { key: string }): Promise<{ href?: string }>;
+          revertSuggestion(call: Caller, input: { key: string }): Promise<{ reverted: boolean }>;
+        };
+      };
+      const source = (contractId: string) => {
+        const c = sources.find((x) => x.id === contractId);
+        if (!c) throw new OperationError(409, `"${contractId}" isn't a suggestion source here`);
+        return use(c) as unknown as SourceOps;
+      };
+      /** What the sources would propose now, after attune's own; a source that fails just offers nothing. */
+      const sourceCandidates = async (call: Caller, language: string) => {
+        const out: { subject: string; target: Target }[] = [];
+        for (const c of sources) {
+          try {
+            for (const s of await (use(c) as unknown as SourceOps).queries.suggestions(call, { language }))
+              out.push({ subject: `source:${c.id}:${s.key}`, target: { kind: "source", contractId: c.id, ...s } });
+          } catch {
+            // Locked, refused or broken: nothing from it this time.
+          }
+        }
+        return out;
+      };
+
       /** Suggests the best habit there's evidence for, within the limits. At most one per call. */
-      const suggest = async (call: CallContext, signals: Signals, nav: readonly string[], today: string): Promise<boolean> => {
+      const suggest = async (call: CallContext, signals: Signals, nav: readonly string[], today: string, language = "en"): Promise<boolean> => {
         const days = [...activeDays(signals)].sort();
         if (!days.length || days[0]! > addDays(today, -limits.learnDays)) return false;
         const t = now();
@@ -153,7 +191,9 @@ export function createAttuneServer(options: AttuneOptions = {}) {
         }));
         const bySubject = new Map(items.map((i) => [i.payload.subject, i]));
 
-        for (const c of detect(signals, { today, nav, knobs })) {
+        const own = detect(signals, { today, nav, knobs });
+        const candidates = [...own, ...(sources.length ? (await sourceCandidates(call, language)).map((c) => ({ ...c, when: null, reason: null })) : [])];
+        for (const c of candidates) {
           if (c.target.kind === "pin" && pinned.has(c.target.place.href)) continue;
           const payload: Payload = { subject: c.subject, target: c.target, when: c.when, reason: c.reason };
           const sealed = v(call).vault.encryptString("attune.item.payload", JSON.stringify(payload));
@@ -333,16 +373,18 @@ export function createAttuneServer(options: AttuneOptions = {}) {
               .set({ data: v(call).vault.encryptString("attune.person.data", JSON.stringify(signals)), firstDay: first, updatedAt: now() })
               .where(eq(attunePerson.id, person.id))
               .run();
-            const suggested = await suggest(call, signals, input.nav, input.today);
+            const suggested = await suggest(call, signals, input.nav, input.today, input.language);
             if (suggested) changed(call);
             return { suggested };
           },
-          decide: (call, { id, decision }) => {
+          decide: async (call, { id, decision }) => {
             const row = itemFor(call, id);
             if (row.status !== "proposed") throw new OperationError(409, "that isn't waiting for a decision");
             const t = now();
             if (decision === "accept") {
               const payload = payloadOf(call, row);
+              // A source's change is made by the source; if it can't, the suggestion stays open.
+              if (payload.target.kind === "source") await source(payload.target.contractId).commands.applySuggestion(call, { key: payload.target.key });
               // A knob has one value: accepting another undoes the one before.
               if (payload.target.kind === "knob") {
                 const target = payload.target;
@@ -364,9 +406,11 @@ export function createAttuneServer(options: AttuneOptions = {}) {
             changed(call);
             return reread(call, id);
           },
-          undo: (call, { id }) => {
+          undo: async (call, { id }) => {
             const row = itemFor(call, id);
             if (row.status !== "accepted") throw new OperationError(409, "only a change in place can be undone");
+            const target = payloadOf(call, row).target;
+            if (target.kind === "source") await source(target.contractId).commands.revertSuggestion(call, { key: target.key });
             db.update(attuneItem).set({ status: "undone", decidedAt: now() }).where(eq(attuneItem.id, id)).run();
             changed(call);
             return reread(call, id);
@@ -379,7 +423,7 @@ export function createAttuneServer(options: AttuneOptions = {}) {
             changed(call);
             return reread(call, id);
           },
-          pin: (call, { surface = home, place }) => {
+          pin: (call, { surface = home, place, when = null }) => {
             if (!surfaces.includes(surface)) throw new OperationError(400, `no surface "${surface}"`);
             const existing = itemsOf(call)
               .filter((r) => r.kind === "pin" && r.surface === surface && r.status === "accepted")
@@ -387,8 +431,18 @@ export function createAttuneServer(options: AttuneOptions = {}) {
                 const t = payloadOf(call, r).target;
                 return t.kind === "pin" && t.place.href === place.href;
               });
-            if (existing) return reread(call, existing.id);
-            const payload: Payload = { subject: `pin:${place.href}`, target: { kind: "pin", place }, when: null, reason: null };
+            if (existing) {
+              if (when === null) return reread(call, existing.id);
+              // Pinned again with a time: it comes first then.
+              const payload: Payload = { ...payloadOf(call, existing), when };
+              db.update(attuneItem)
+                .set({ payload: v(call).vault.encryptString("attune.item.payload", JSON.stringify(payload)) })
+                .where(eq(attuneItem.id, existing.id))
+                .run();
+              changed(call);
+              return reread(call, existing.id);
+            }
+            const payload: Payload = { subject: `pin:${place.href}`, target: { kind: "pin", place }, when, reason: null };
             const t = now();
             const row = db
               .insert(attuneItem)
@@ -408,6 +462,57 @@ export function createAttuneServer(options: AttuneOptions = {}) {
               .get();
             changed(call);
             return toDto(row, payload);
+          },
+          note: (call, { contractId, key, title, why, href }) => {
+            source(contractId);
+            const subject = `source:${contractId}:${key}`;
+            const target: Target = { kind: "source", contractId, key, title, why, ...(href ? { href } : {}) };
+            const payload: Payload = { subject, target, when: null, reason: null };
+            const sealed = v(call).vault.encryptString("attune.item.payload", JSON.stringify(payload));
+            const t = now();
+            const existing = itemsOf(call).find((r) => r.kind === "source" && payloadOf(call, r).subject === subject);
+            if (existing) {
+              db.update(attuneItem)
+                .set({ status: "accepted", payload: sealed, decidedAt: t, acceptedAt: existing.acceptedAt ?? t })
+                .where(eq(attuneItem.id, existing.id))
+                .run();
+              changed(call);
+              return reread(call, existing.id);
+            }
+            const row = db
+              .insert(attuneItem)
+              .values({
+                orgId: orgOf(call),
+                userId: call.userId,
+                kind: "source",
+                surface: home,
+                status: "accepted",
+                origin: "manual",
+                payload: sealed,
+                createdAt: t,
+                decidedAt: t,
+                acceptedAt: t,
+              })
+              .returning()
+              .get();
+            changed(call);
+            return toDto(row, payload);
+          },
+          drop: (call, { contractId, key }) => {
+            const subject = `source:${contractId}:${key}`;
+            const t = now();
+            let dropped = 0;
+            for (const r of itemsOf(call))
+              if (
+                r.kind === "source" &&
+                (r.status === "accepted" || r.status === "proposed" || r.status === "later") &&
+                payloadOf(call, r).subject === subject
+              ) {
+                db.update(attuneItem).set({ status: "undone", decidedAt: t }).where(eq(attuneItem.id, r.id)).run();
+                dropped++;
+              }
+            if (dropped) changed(call);
+            return { dropped };
           },
           setPaused: (call, { paused }) => {
             const person = ensurePerson(call);

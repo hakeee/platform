@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { timingSafeEqual } from "node:crypto";
 import { OperationError, type AnyContract, type OperationRef } from "../contract.js";
-import { callerOf, type Caller, type CallerAuthFacts } from "../client.js";
+import { callerOf, type Caller, type CallerAuthFacts, type CallerSession } from "../client.js";
 import { ModuleCompositionError } from "../resolve.js";
 import type { LiveMessage } from "./live.js";
 
@@ -89,7 +89,7 @@ export function registerInternalRoutes(app: FastifyInstance, handlers: InternalH
 
   app.post<{
     Params: { contract: string; op: string };
-    Body: { caller?: { userId?: unknown; sessionId?: unknown; orgId?: unknown; auth?: unknown }; input?: unknown };
+    Body: { caller?: { userId?: unknown; sessionId?: unknown; orgId?: unknown; auth?: unknown; session?: unknown }; input?: unknown };
   }>("/rpc/:contract/:op", async (request) => {
     const { caller, input } = request.body ?? {};
     if (typeof caller?.userId !== "number" || typeof caller.sessionId !== "string") {
@@ -104,11 +104,21 @@ export function registerInternalRoutes(app: FastifyInstance, handlers: InternalH
       ...(typeof rawAuth.mfa === "boolean" ? { mfa: rawAuth.mfa } : {}),
       ...(typeof rawAuth.emailVerified === "boolean" ? { emailVerified: rawAuth.emailVerified } : {}),
     };
+    // Something acting for the person keeps its limits in the other process too: a session that doesn't parse is refused, never dropped.
+    let session: CallerSession | undefined;
+    if (caller.session !== undefined) {
+      const raw = caller.session as { id?: unknown; label?: unknown; statements?: unknown };
+      if (typeof raw?.id !== "string" || typeof raw.label !== "string" || !Array.isArray(raw.statements)) {
+        throw new OperationError(400, "caller.session must be { id, label, statements }");
+      }
+      session = { id: raw.id, label: raw.label, statements: raw.statements as CallerSession["statements"] };
+    }
     const who: Caller = {
       userId: caller.userId,
       sessionId: caller.sessionId,
       ...(typeof caller.orgId === "number" && { orgId: caller.orgId }),
       ...(Object.keys(auth).length > 0 && { auth }),
+      ...(session && { session }),
     };
     return handlers.invoke(request.params.contract, request.params.op, version, who, input ?? {});
   });

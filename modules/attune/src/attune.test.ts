@@ -1,6 +1,7 @@
 import { defineContract } from "@hakeee/module-host";
 import { defineServerModule, type ServerContext } from "@hakeee/module-host/server";
 import { defineKnobs, knobsQuery } from "@hakeee/module-kit/knobs";
+import { applySuggestionCommand, revertSuggestionCommand, suggestionsQuery } from "@hakeee/module-kit/suggestions";
 import { createTestHost } from "@hakeee/testing";
 import { describe, expect, it } from "vitest";
 import { attuneContract } from "./contract.js";
@@ -239,5 +240,90 @@ describe("attune", () => {
     expect(JSON.stringify(await privacy.run("export", me as never, "user", 1))).toContain("/clients/4");
     await privacy.run("erase", me as never, "user", 1);
     expect(await attune.queries.learned(me, {})).toMatchObject({ activeDays: 0, items: [] });
+  });
+});
+
+// A suggestion source, the way prototypes offers a sketch: attune shows it within its limits and calls back.
+const ideasContract = defineContract({
+  id: "ideas",
+  version: 1,
+  queries: { suggestions: suggestionsQuery },
+  commands: { applySuggestion: applySuggestionCommand, revertSuggestion: revertSuggestionCommand },
+});
+function withSource() {
+  const calls: string[] = [];
+  let offered = [{ key: "draft:1", title: "Sketch a climbing log?", why: "You wrote down 4 ideas about climbing.", action: "Have a look", href: "/ideas/1" }];
+  const ideasServer = defineServerModule({
+    contract: ideasContract,
+    implement: () => ({
+      queries: { suggestions: (_call, { language }) => (language === "cs" ? offered.map((o) => ({ ...o, title: "Načrtnout deník lezení?" })) : offered) },
+      commands: {
+        applySuggestion: (_call, { key }) => (calls.push(`apply ${key}`), { href: "/ideas/1" }),
+        revertSuggestion: (_call, { key }) => (calls.push(`revert ${key}`), { reverted: true }),
+      },
+    }),
+  });
+  const t = createTestHost([ideasServer, createAttuneServer({ sources: [ideasContract] })]);
+  t.unlock(1);
+  const attune = t.host.client(attuneContract);
+  const me = t.as(1, 1);
+  const days = Array.from({ length: 10 }, (_, i) => addDays(TODAY, -i));
+  const report = (language?: string) =>
+    attune.commands.record(me, {
+      counts: days.map((day) => ({ day, part: 2, kind: "command" as const, ref: "tasks.add", count: 1 })),
+      places: [],
+      nav: [],
+      today: TODAY,
+      ...(language ? { language } : {}),
+    });
+  return { attune, me, report, calls, offer: (o: typeof offered) => (offered = o) };
+}
+
+describe("attune with suggestion sources", () => {
+  it("shows a source's suggestion in the person's language, and calls it back on yes and on undo", async () => {
+    const { attune, me, report, calls } = withSource();
+    expect(await report("cs")).toEqual({ suggested: true });
+    const [open] = (await attune.queries.state(me, {})).open;
+    expect(open).toMatchObject({ origin: "suggested", target: { kind: "source", contractId: "ideas", key: "draft:1", title: "Načrtnout deník lezení?" } });
+    // One open at a time: nothing more while it waits.
+    expect(await report()).toEqual({ suggested: false });
+    await attune.commands.decide(me, { id: open!.id, decision: "accept" });
+    expect(calls).toEqual(["apply draft:1"]);
+    await attune.commands.undo(me, { id: open!.id });
+    expect(calls).toEqual(["apply draft:1", "revert draft:1"]);
+    expect((await attune.queries.learned(me, {})).items[0]).toMatchObject({ status: "undone" });
+  });
+
+  it("keeps a source's never, and lists changes made in the source with undo", async () => {
+    const { attune, me, report, calls, offer } = withSource();
+    await report();
+    const [open] = (await attune.queries.state(me, {})).open;
+    await attune.commands.decide(me, { id: open!.id, decision: "never" });
+    expect(await report()).toEqual({ suggested: false });
+
+    // Installed from the module's own page: listed here, undone through the source.
+    offer([]);
+    const noted = await attune.commands.note(me, { contractId: "ideas", key: "proto:7", title: "Reading list", why: "Made from 2 ideas." });
+    expect(noted).toMatchObject({ status: "accepted", origin: "manual", target: { kind: "source", title: "Reading list" } });
+    await attune.commands.undo(me, { id: noted.id });
+    expect(calls).toEqual(["revert proto:7"]);
+    // Noted again, then removed in the module itself: it stops being in place without a call back.
+    await attune.commands.note(me, { contractId: "ideas", key: "proto:7", title: "Reading list", why: "" });
+    expect(await attune.commands.drop(me, { contractId: "ideas", key: "proto:7" })).toEqual({ dropped: 1 });
+    expect(calls).toEqual(["revert proto:7"]);
+    await expect(attune.commands.note(me, { contractId: "nope", key: "x:1", title: "X", why: "" })).rejects.toThrow(/isn't a suggestion source/);
+  });
+
+  it("pins by hand with a time it matters most", async () => {
+    const { attune, me } = withSource();
+    const place = { href: "/prototypes/3", contractId: "prototypes", page: "detail" };
+    const pin = await attune.commands.pin(me, { place, when: { weekday: 2, part: 3 } });
+    expect(pin).toMatchObject({ status: "accepted", when: { weekday: 2, part: 3 } });
+    expect((await attune.commands.pin(me, { place, when: { weekday: 0, part: 3 } })).when).toEqual({ weekday: 0, part: 3 });
+    expect((await attune.queries.state(me, {})).pins).toHaveLength(1);
+  });
+
+  it("refuses a source without the operations", () => {
+    expect(() => createAttuneServer({ sources: [boardContract] })).toThrow(/has no suggestions operation/);
   });
 });

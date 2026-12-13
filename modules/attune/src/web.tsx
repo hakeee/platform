@@ -126,6 +126,7 @@ export function AttuneProvider({ children, flushMs = 60_000 }: AttuneProviderPro
   const unlocked = useVaultUnlocked();
   const allowed = useCan("attune:record");
   const nav = useNav();
+  const language = useLanguage();
   const buffer = useRef(createBuffer()).current;
   const navHrefs = useRef<string[]>([]);
   navHrefs.current = nav.map((n) => n.href);
@@ -139,7 +140,7 @@ export function AttuneProvider({ children, flushMs = 60_000 }: AttuneProviderPro
     sending.current = true;
     const taken = buffer.take();
     try {
-      const { suggested } = await api.commands.record.call({ ...taken, nav: navHrefs.current.slice(0, 100), today: localDay(new Date()) });
+      const { suggested } = await api.commands.record.call({ ...taken, nav: navHrefs.current.slice(0, 100), today: localDay(new Date()), language });
       if (suggested) await api.queries.state.invalidate();
     } catch (error) {
       // Paused elsewhere, locked meanwhile, offline: keep the counts for the next try (bad input is dropped).
@@ -147,7 +148,7 @@ export function AttuneProvider({ children, flushMs = 60_000 }: AttuneProviderPro
     } finally {
       sending.current = false;
     }
-  }, [api, buffer, unlocked, allowed, paused]);
+  }, [api, buffer, unlocked, allowed, paused, language]);
 
   useEffect(() => {
     if (paused) buffer.take();
@@ -220,7 +221,16 @@ function useTargetLabel(target: Target): { label: string; value?: string } {
   const place = target.kind === "pin" ? target.place : target.kind === "hide" ? { href: target.href } : { href: "/" };
   const placeLabel = usePlaceLabel(place);
   const knob = useKnobLabel(target.kind === "knob" ? target : { kind: "knob", contractId: "", key: "", value: "" });
-  return target.kind === "knob" ? knob : { label: placeLabel };
+  return target.kind === "knob" ? knob : target.kind === "source" ? { label: target.title } : { label: placeLabel };
+}
+
+/** What kind of change it is: a source's change is named after its module's nav entry. */
+function useKindLabel(item: Item): string {
+  const t = mod.useT();
+  const nav = useNav();
+  if (item.target.kind !== "source") return t(`kind.${item.target.kind}`);
+  const contractId = item.target.contractId;
+  return nav.find((n) => n.module === contractId)?.label ?? t("kind.source");
 }
 
 function reasonText(t: T, r: Reason): string {
@@ -240,17 +250,26 @@ export function Suggestion({ surface = "home" }: SuggestionProps) {
 function SuggestionCard({ item }: { item: Item }) {
   const t = mod.useT();
   const api = mod.useModule(attuneContract);
+  const host = useWebHost();
   const decide = api.commands.decide.useMutation({ onSettled: () => api.queries.state.invalidate() });
   const { label, value } = useTargetLabel(item.target);
-  const kind = item.target.kind;
+  const target = item.target;
+  const question = target.kind === "source" ? target.title : t(`ask.${target.kind}`, { label, value: value ?? "" });
+  const why = target.kind === "source" ? target.why : item.reason ? reasonText(t, item.reason) : "";
+  const accept = () =>
+    decide.mutate(
+      { id: item.id, decision: "accept" },
+      // A source's suggestion may take the person somewhere: a preview of what it made.
+      { onSuccess: () => target.kind === "source" && target.href && host.history.push(target.href) },
+    );
   return (
-    <Card role="region" aria-label={t(`ask.${kind}`, { label, value: value ?? "" })}>
+    <Card role="region" aria-label={question}>
       <CardContent className="space-y-3 pt-6">
-        <p className="font-medium">{t(`ask.${kind}`, { label, value: value ?? "" })}</p>
-        {item.reason && <p className="text-sm text-muted-foreground">{reasonText(t, item.reason)}</p>}
+        <p className="font-medium">{question}</p>
+        {why && <p className="text-sm text-muted-foreground">{why}</p>}
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" disabled={decide.isPending} onClick={() => decide.mutate({ id: item.id, decision: "accept" })}>
-            {t(`yes.${kind}`)}
+          <Button size="sm" disabled={decide.isPending} onClick={accept}>
+            {target.kind === "source" ? (target.action ?? t("yes.source")) : t(`yes.${target.kind}`)}
           </Button>
           <Button size="sm" variant="secondary" disabled={decide.isPending} onClick={() => decide.mutate({ id: item.id, decision: "later" })}>
             {t("later")}
@@ -341,6 +360,7 @@ export function ResumeCard({ except = [] }: ResumeCardProps) {
 function ItemRow({ item, action }: { item: Item; action?: ReactNode }) {
   const t = mod.useT();
   const { label, value } = useTargetLabel(item.target);
+  const kind = useKindLabel(item);
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 border-b py-2 last:border-0">
       <div className="space-y-0.5">
@@ -349,8 +369,8 @@ function ItemRow({ item, action }: { item: Item; action?: ReactNode }) {
           {value ? `: ${value}` : ""}
         </p>
         <p className="text-xs text-muted-foreground">
-          {t(`kind.${item.target.kind}`)}
-          {item.origin === "manual" ? ` · ${t("manual")}` : ""}
+          {kind}
+          {item.origin === "manual" ? ` · ${t(item.target.kind === "source" ? "manual.source" : "manual")}` : ""}
           {item.status !== "accepted" ? ` · ${t(`status.${item.status}` as never)}` : ""}
           {item.reason ? ` · ${reasonText(t, item.reason)}` : ""}
         </p>

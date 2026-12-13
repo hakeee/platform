@@ -5,7 +5,8 @@
  */
 import { attuneContract } from "@hakeee/module-attune/contract";
 import { captureContract } from "@hakeee/module-capture/contract";
-import { Link, PersonName, useMe, usePeople, webModule, type PageProps } from "@hakeee/module-host/web";
+import { Link, PersonName, contribute, useMe, usePeople, webModule, type PageProps } from "@hakeee/module-host/web";
+import { prototypesContract } from "@hakeee/module-prototypes/contract";
 import { activityContract } from "@hakeee/module-activity/contract";
 import { aiContract } from "@hakeee/module-ai/contract";
 import { billingContract } from "@hakeee/module-billing/contract";
@@ -81,6 +82,7 @@ export const demo = webModule({
     portalContract,
     attuneContract,
     captureContract,
+    prototypesContract,
   ],
 });
 
@@ -117,6 +119,8 @@ function HomePage() {
           <demo.Component of={attuneContract.components.Suggestion} surface="home" />
           <demo.Component of={attuneContract.components.Pinned} surface="home" />
           <demo.Component of={captureContract.components.CaptureBox} kinds={["idea", "feeling", "task"]} />
+          {/* Reminders from the person's prototypes whose time has come. */}
+          <demo.Component of={prototypesContract.components.DueReminders} />
         </section>
       )}
       <Alert variant="info">
@@ -483,7 +487,14 @@ function SettingsPage() {
 }
 
 /** The demo web module: its pages and nav. */
+/** On each idea in the capture inbox: sketch a prototype from it (prototypes' `SketchButton`). */
+function SketchIdea({ entry }: { entry: { id: number; kind: string; text: string } }) {
+  if (entry.kind !== "idea") return null;
+  return <demo.Component of={prototypesContract.components.SketchButton} text={entry.text} ideaIds={[entry.id]} />;
+}
+
 export const demoWeb = demo.define({
+  contributions: [contribute(captureContract.slots["entry.actions"], SketchIdea)],
   pages: { home: HomePage, gallery: GalleryPage, modules: ModulesPage, clients: ClientsPage, client: ClientPage, settings: SettingsPage },
   nav: [
     { label: "Start", to: demoContract.pages.home, order: 1 },

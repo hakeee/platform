@@ -7,6 +7,8 @@ import { aiWeb } from "@hakeee/module-ai/web";
 import { AttuneProvider, attuneWeb } from "@hakeee/module-attune/web";
 import { captureWeb } from "@hakeee/module-capture/web";
 import { collectionsWeb } from "@hakeee/module-collections/web";
+import { collectionsContract } from "@hakeee/module-collections/contract";
+import { createPrototypesWeb } from "@hakeee/module-prototypes/web";
 import { approvalsWeb } from "@hakeee/module-approvals/web";
 import { billingWeb } from "@hakeee/module-billing/web";
 import { bookingsWeb } from "@hakeee/module-bookings/web";
@@ -59,6 +61,7 @@ const host = createWebHost({
     attuneWeb,
     captureWeb,
     collectionsWeb,
+    createPrototypesWeb({ collections: collectionsContract }),
   ],
   baseUrl: "/m",
   publicUrl: "/p",

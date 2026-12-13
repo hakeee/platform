@@ -27,7 +27,13 @@ const testCaller = (headers: Record<string, string | string[] | undefined>) => {
 
 export function createTestHost(
   modules: readonly AnyServerModule[],
-  options: { users?: number; authorize?: Parameters<typeof createServerHost>[0]["authorize"] } = {},
+  options: {
+    users?: number;
+    authorize?: Parameters<typeof createServerHost>[0]["authorize"];
+    /** Who's around, for module `schedules` (`host.jobs.runDue()` enqueues them). */
+    activeCallers?: Parameters<typeof createServerHost>[0]["activeCallers"];
+    onOperation?: Parameters<typeof createServerHost>[0]["onOperation"];
+  } = {},
 ) {
   const sqlite = new Database(":memory:");
   sqlite.exec("CREATE TABLE user (id INTEGER PRIMARY KEY, display_name TEXT NOT NULL, email TEXT NOT NULL, created_at INTEGER NOT NULL)");
@@ -55,6 +61,8 @@ export function createTestHost(
     // Orgs on, so the boot guard checks that every table has org_id (or is declared global).
     orgs: { resolve: (request) => (request.headers["x-test-org"] ? Number(request.headers["x-test-org"]) : undefined) },
     ...(options.authorize ? { authorize: options.authorize } : {}),
+    ...(options.activeCallers ? { activeCallers: options.activeCallers } : {}),
+    ...(options.onOperation ? { onOperation: options.onOperation } : {}),
   });
   host.migrate();
   return {

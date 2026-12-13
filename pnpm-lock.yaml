@@ -213,6 +213,9 @@ importers:
       '@hakeee/module-profile':
         specifier: workspace:*
         version: link:../../modules/profile
+      '@hakeee/module-prototypes':
+        specifier: workspace:*
+        version: link:../../modules/prototypes
       '@hakeee/module-push':
         specifier: workspace:*
         version: link:../../modules/push
@@ -764,6 +767,46 @@ importers:
       '@hakeee/i18n':
         specifier: workspace:*
         version: link:../../libs/i18n
+      '@hakeee/testing':
+        specifier: workspace:*
+        version: link:../../tools/testing
+      '@hakeee/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      '@tanstack/react-query':
+        specifier: ^5.104.2
+        version: 5.108.4(@types/react@19.3.3)(react@19.3.1)
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.3)
+      react-dom:
+        specifier: ^19.3.0
+        version: 19.3.1(react@19.3.1)
+
+  modules/prototypes:
+    dependencies:
+      '@hakeee/ai':
+        specifier: workspace:*
+        version: link:../../libs/ai
+      '@hakeee/module-kit':
+        specifier: workspace:*
+        version: link:../../libs/module-kit
+      '@hakeee/schedule':
+        specifier: workspace:*
+        version: link:../../libs/schedule
+    devDependencies:
+      '@hakeee/i18n':
+        specifier: workspace:*
+        version: link:../../libs/i18n
+      '@hakeee/module-attune':
+        specifier: workspace:*
+        version: link:../attune
+      '@hakeee/module-capture':
+        specifier: workspace:*
+        version: link:../capture
+      '@hakeee/module-collections':
+        specifier: workspace:*
+        version: link:../collections
       '@hakeee/testing':
         specifier: workspace:*
         version: link:../../tools/testing

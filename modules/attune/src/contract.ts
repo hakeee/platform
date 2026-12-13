@@ -1,6 +1,7 @@
 import { component, defineContract } from "@hakeee/module-host";
 import { knobInfo } from "@hakeee/module-kit/knobs";
 import { measureQuery, metricsQuery } from "@hakeee/module-kit/metrics";
+import { suggestionDto, suggestionKey } from "@hakeee/module-kit/suggestions";
 import { z } from "zod";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -31,11 +32,18 @@ export const partOf = (hour: number): number => (hour >= 22 || hour < 5 ? 0 : ho
 export const placeDto = z.object({ href, contractId: name, page: name });
 export type Place = z.infer<typeof placeDto>;
 
-/** What a change is about: a page to pin, a nav entry to hide, or a module's knob to set. */
+/** When a pin matters most (a weekday and part of the day): it comes first then. */
+export const whenDto = z.object({ weekday: z.number().int().min(0).max(6), part });
+
+/**
+ * What a change is about: a page to pin, a nav entry to hide, a module's knob to set, or a suggestion source's
+ * change (`source`: a module's own proposal, worded by it; accepting and undoing call it back).
+ */
 export const targetDto = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("pin"), place: placeDto }),
   z.object({ kind: z.literal("hide"), href }),
   z.object({ kind: z.literal("knob"), contractId: name, key: name, value: z.string().max(60) }),
+  suggestionDto.extend({ kind: z.literal("source"), contractId: name }),
 ]);
 export type Target = z.infer<typeof targetDto>;
 
@@ -68,7 +76,7 @@ export const itemDto = z.object({
   origin: z.enum(["suggested", "manual"]),
   target: targetDto,
   /** Routine pins: when they matter most, so they come first then. */
-  when: z.object({ weekday: z.number().int().min(0).max(6), part }).nullable(),
+  when: whenDto.nullable(),
   reason: reasonDto.nullable(),
   createdAt: z.string(),
   decidedAt: z.string().nullable(),
@@ -127,6 +135,8 @@ export const recordInput = z.object({
   nav: z.array(href).max(100),
   /** The person's local date now, for the detectors' "today". */
   today: isoDate,
+  /** The person's language, for suggestion sources to word theirs in. */
+  language: z.string().max(10).optional(),
 });
 
 /** Props of `Suggestion`: the open suggestion for one surface, with its reason and accept / not now / never. */
@@ -179,8 +189,19 @@ export const attuneContract = defineContract({
     undo: { input: z.object({ id: z.number() }), output: itemDto },
     /** A declined suggestion may be suggested again. */
     reconsider: { input: z.object({ id: z.number() }), output: itemDto },
-    /** Pin a page by hand. */
-    pin: { input: z.object({ surface: surfaceName.optional(), place: placeDto }), output: itemDto },
+    /** Pin a page by hand; with `when`, it comes first on that weekday and part of the day. */
+    pin: { input: z.object({ surface: surfaceName.optional(), place: placeDto, when: whenDto.nullable().optional() }), output: itemDto },
+    /**
+     * A change the person made in another module (a suggestion source), so it's listed with the rest and undone
+     * here too (through the source's `revertSuggestion`). The same key again updates it.
+     */
+    note: {
+      input: suggestionDto.pick({ key: true, title: true, why: true, href: true }).extend({ contractId: name }),
+      output: itemDto,
+      serverOnly: true,
+    },
+    /** A source's change is gone (undone there, or no longer offered): it stops being in place or waiting. */
+    drop: { input: z.object({ contractId: name, key: suggestionKey }), output: z.object({ dropped: z.number() }), serverOnly: true },
     /** Pause or resume learning. While paused nothing is recorded or suggested; changes in place stay. */
     setPaused: { input: z.object({ paused: z.boolean() }), output: z.object({ paused: z.boolean() }), vault: false },
     /** Forget what was learned: usage counts and suggestions go; changes in place stay unless `everything`. */

@@ -116,3 +116,29 @@ describe("collections", () => {
     expect(await c.queries.list(me, {})).toEqual([]);
   });
 });
+
+describe("collections with a session (something acting for the owner)", () => {
+  it("is limited to the collections the session was granted", async () => {
+    const { c, me } = setup();
+    const log = await c.commands.create(me, climbing);
+    const books = await c.commands.create(me, { name: "Books", fields: [{ key: "title", label: "Title", kind: "text" as const }] });
+    await c.commands.add(me, { collectionId: books.id, values: { title: "Dune" } });
+    const proto = {
+      ...me,
+      session: {
+        id: "prototype:1",
+        label: "Climbing coach",
+        statements: [
+          { effect: "allow" as const, actions: ["collections:get", "collections:entries", "collections:add"], resources: [`collections:collection/${log.id}`] },
+        ],
+      },
+    };
+    const added = await c.commands.add(proto, { collectionId: log.id, values: { route: "Arête" } });
+    expect((await c.queries.entries(proto, { collectionId: log.id })).map((e) => e.values.route)).toEqual(["Arête"]);
+    await expect(c.queries.entries(proto, { collectionId: books.id })).rejects.toThrow(/not allowed/);
+    await expect(c.commands.add(proto, { collectionId: books.id, values: { title: "X" } })).rejects.toThrow(/not allowed/);
+    await expect(c.commands.edit(proto, { id: added.id, values: { route: "B" } })).rejects.toMatchObject({ status: 403 });
+    await expect(c.commands.removeEntry(proto, { id: added.id })).rejects.toMatchObject({ status: 403 });
+    await expect(c.queries.list(proto, {})).rejects.toMatchObject({ status: 403 });
+  });
+});

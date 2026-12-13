@@ -46,12 +46,21 @@ export interface QuickAddProps {
 export const collectionsContract = defineContract({
   id: "collections",
   version: 1,
+  /**
+   * A collection, for grants scoped to one (`collections:collection/7`): something acting for the person (a
+   * prototype's session) may be allowed one list and not the others. The owner's own calls are unaffected.
+   */
+  resources: { collection: { description: "One person's list." } },
   queries: {
     /** The caller's collections. */
     list: { input: z.object({}), output: z.array(collectionDto), vault: false },
-    get: { input: z.object({ id: z.number() }), output: collectionDto, vault: false },
+    get: { input: z.object({ id: z.number() }), output: collectionDto, vault: false, resource: "collection" },
     /** A collection's entries, newest first. */
-    entries: { input: z.object({ collectionId: z.number(), limit: z.number().int().min(1).max(1000).optional() }), output: z.array(entryDto) },
+    entries: {
+      input: z.object({ collectionId: z.number(), limit: z.number().int().min(1).max(1000).optional() }),
+      output: z.array(entryDto),
+      resource: "collection",
+    },
     /** Names for links (`<EntityLink>`), the caller's own only. */
     labels: {
       input: z.object({ ids: z.array(z.number()).max(500) }),
@@ -69,13 +78,18 @@ export const collectionsContract = defineContract({
   commands: {
     create: { input: z.object({ name, fields: formFields }), output: collectionDto, vault: false },
     /** Rename, or change the fields (answers to removed fields are kept, hidden). */
-    update: { input: z.object({ id: z.number(), name: name.optional(), fields: formFields.optional() }), output: collectionDto, vault: false },
+    update: {
+      input: z.object({ id: z.number(), name: name.optional(), fields: formFields.optional() }),
+      output: collectionDto,
+      vault: false,
+      resource: "collection",
+    },
     /** The collection and its entries. */
-    remove: { input: z.object({ id: z.number() }), output: z.object({ removed: z.number() }), vault: false },
+    remove: { input: z.object({ id: z.number() }), output: z.object({ removed: z.number() }), vault: false, resource: "collection" },
     /** A new entry, checked against the fields. */
-    add: { input: z.object({ collectionId: z.number(), values: answers }), output: entryDto },
-    edit: { input: z.object({ id: z.number(), values: answers }), output: entryDto },
-    removeEntry: { input: z.object({ id: z.number() }), output: z.object({ removed: z.boolean() }), vault: false },
+    add: { input: z.object({ collectionId: z.number(), values: answers }), output: entryDto, resource: "collection" },
+    edit: { input: z.object({ id: z.number(), values: answers }), output: entryDto, resource: "collection" },
+    removeEntry: { input: z.object({ id: z.number() }), output: z.object({ removed: z.boolean() }), vault: false, resource: "collection" },
   },
   pages: {
     list: { path: "/collections", params: z.object({}) },

@@ -1,8 +1,14 @@
-# Prototypes: features the AI builds for one person (designed, not built)
+# Prototypes: features the AI builds for one person (built)
 
 The idea: a person's ideas (the capture inbox) and their habits (attune) together say what they're missing. The AI can
 build a small feature for them, as a prototype, and they use it. If it keeps being useful, it can be offered to others
 and, eventually, become a real module. They can bring their own AI tokens for it.
+
+Built as the `prototypes` module (`modules/prototypes`), with session policies in module-host, attune suggestion
+sources (`libs/module-kit/./suggestions`), and Ebba as the first app wired to it (its own ai module sketches, one
+person, so a proven prototype is offered as "make it a lasting part of the app?" rather than shared). The demo app
+shows it against a canned model when no real one is configured. The tier 1 table below is corrected to what a bundle
+actually holds; the one piece not built is tier 2's server code in its own process ("if ever needed").
 
 This builds on what exists: capture (ideas), attune (habits, suggestions with limits, undo), collections (data
 defined as data), forms, rules, reports, the ai module (providers, consent, usage), vault-service (scopes, sealed boxes,
@@ -24,12 +30,13 @@ against the contracts' JSON Schemas (`schemas/`), in the person's own space:
 | Piece | Module | Example |
 |---|---|---|
 | A list with fields | collections | "Climbing log": date, route, grade, sent |
-| A form | collections' QuickAdd / forms | log a climb from the home page |
-| A pin and a default | attune | the climbing log pinned on Tuesday evenings |
-| A dashboard tile | reports (collections' metrics) | climbs per week |
-| A rule | rules (with the person's own triggers only) | every Sunday evening, remind me to log the week |
-| A prompt | ai (`scope: "mine"`) | "coach me on my climbing log" |
-| A page | snippets (private pages) | notes and goals |
+| A form | collections' QuickAdd, on the prototype's page | log a climb from the home page |
+| The latest entries | collections, shown on the page | this month's climbs |
+| A chart | collections' entries counted by day, week or month, on the page (reports' dashboards are the org's, so a personal chart lives here instead) | climbs per week |
+| A pin | attune, with `when` (weekday and part of day) | the climbing log pinned on Tuesday evenings |
+| A reminder | prototypes itself: due in the person's time zone, shown in the app (and sent through the app's `notify`, where it has one). Rules run as the org's account and can't touch vault data, so no piece is a rule | every Sunday evening, remind me to log the week |
+| A prompt | prototypes asks the person's model (the app's or their own) when they press it; with a list named, its entries go along | "coach me on my climbing log" |
+| A note | prototypes keeps the text (encrypted, for this prototype) | goals |
 
 - The bundle is one unit: installed together, listed together on attune's learned page, undone together.
 - It needs no strong model: structured output against the schemas, so the local model (Ollama) is enough.
@@ -63,7 +70,8 @@ Build this tier first. If it covers most ideas, the other tiers may never be nee
 1. **It proves itself.** It's still in use after 4 weeks and hasn't been undone (attune's metrics). attune suggests:
    "Share this with others?"
 2. **What's shared is the description, never the data:** the manifest, the bundle or the code, and the idea text if
-   the person chooses. It goes to the app owner as an approval request (the approvals module).
+   the person chooses (their name too, only if they choose it). It goes to the app owner, who decides on the
+   prototypes module's reviews page (not the approvals module, whose requests are about records).
 3. **The owner decides:**
    - **Publish it as a template.** Others install it with their own grants, pinned by hash, from a shared library like
      snippets' shared one.
@@ -83,11 +91,14 @@ Build this tier first. If it covers most ideas, the other tiers may never be nee
 
 ## Bring your own tokens
 
-- **Per-person AI providers in the ai module.** The person's API key is stored in *their* vault (the `ai` scope), so
+- **Per-person AI providers in the prototypes module** (not the ai module: a person's key is for sketching for them,
+  and the ai module's providers are the app's). The key is stored in *their* vault (sealed under `prototypes.key`), so
   it's usable only while they're unlocked. A stolen database or cookie can't spend their tokens. Jobs that need it
-  wait for the unlock, as jobs already do.
-- **A monthly budget per person,** tracked with the ai module's usage events. Tier 1 runs on the local model; tier 2
-  code generation realistically needs a strong hosted model, which is where the person's own key comes in.
+  wait for the unlock, as jobs already do. The person chooses whether it's used for code only (tier 2 generation
+  needs a strong model) or for every sketch and question.
+- **A monthly budget per person,** counted by the prototypes module per person (their own provider's tokens; the app
+  model's are the app's to count). Tier 1 runs on the local model; tier 2 code generation realistically needs a
+  strong hosted model, which is where the person's own key comes in.
 - **What the model sees:** the idea text, the contracts' schemas, and usage counts. The person's records go along only
   when they attach them, under the ai module's existing consent rules.
 
@@ -101,14 +112,21 @@ Build this tier first. If it covers most ideas, the other tiers may never be nee
 - **Engagement creep.** Prototypes are judged like every suggestion: kept and used, not time spent. Unused ones are
   offered for removal.
 
-## Build order (when this starts)
+## Build order (done, 2026-12-13, except where noted)
 
-1. A bundle format (JSON Schema) and an installer that applies it through the modules' commands as the person, with
-   undo as one unit.
-2. The `prototype` suggestion kind in attune, with generation by the local model and a preview.
-3. Per-person AI providers and budgets in the ai module.
-4. IAM session policies; the sandboxed frame and its capability bridge.
-5. Sharing as templates through approvals; graduation by agent PR.
+1. A bundle format (JSON Schema: `bundleDto`, `schemas/prototypes.json`) and an installer that applies it through the
+   modules' commands as the person, with undo as one unit. Done.
+2. Suggestions in attune (a suggestion source, `libs/module-kit/./suggestions`, rather than a new change kind in
+   attune itself), with generation by the local model, a daily scan of ideas, and a preview on sample data. Done.
+3. Per-person AI providers and budgets: in the prototypes module rather than the ai module - the person's own
+   OpenAI-compatible provider, its key sealed in their vault (`prototypes.key`), used for code only or for
+   everything, with a monthly token budget counted per person. Done.
+4. IAM session policies in module-host (a caller's `session`, checked on every call and reported as `via` for
+   audits); the sandboxed frame and its capability bridge, with grants shown at install and hard-to-undo writes
+   confirmed each time. Done. Server code in its own process: not built, and only if ever needed.
+5. Sharing as templates (the app owner decides publish / graduate / decline; graduation is a brief for a coding
+   agent, generated from the shared description) rather than through the approvals module. Done. Ebba, being one
+   person's app, uses the "make it a lasting part of the app?" variant of the share suggestion.
 
 ## Open questions
 

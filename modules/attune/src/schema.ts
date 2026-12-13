@@ -27,7 +27,7 @@ export const attuneItem = sqliteTable(
     id: integer("id").primaryKey({ autoIncrement: true }),
     orgId: integer("org_id").notNull().default(0),
     userId: integer("user_id").notNull(),
-    kind: text("kind", { enum: ["pin", "hide", "knob"] }).notNull(),
+    kind: text("kind", { enum: ["pin", "hide", "knob", "source"] }).notNull(),
     surface: text("surface").notNull(),
     status: text("status", { enum: ["proposed", "accepted", "later", "never", "undone"] }).notNull(),
     origin: text("origin", { enum: ["suggested", "manual"] }).notNull(),

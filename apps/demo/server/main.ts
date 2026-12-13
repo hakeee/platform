@@ -62,6 +62,10 @@ import { tasksContract } from "@hakeee/module-tasks/contract";
 import { filesContract } from "@hakeee/module-files/contract";
 import { messagingContract } from "@hakeee/module-messaging/contract";
 import { pushContract } from "@hakeee/module-push/contract";
+import { prototypesContract } from "@hakeee/module-prototypes/contract";
+import { createPrototypesServer, providerModel, type PrototypeModel } from "@hakeee/module-prototypes/server";
+import { attuneContract } from "@hakeee/module-attune/contract";
+import { captureContract } from "@hakeee/module-capture/contract";
 import { createLegacyScope, createVaultScope, deriveScopeKeys, generateDek, type VaultHandle } from "@hakeee/vault-service";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
@@ -153,8 +157,15 @@ const iam = createIam({
     // A person's own space: what the app learned about them, their inbox, their lists. Every operation acts on the
     // caller's own data only, so everyone gets it, read-only roles included.
     PersonalSpace: {
-      description: "Your own space: suggestions the app makes you, your inbox, your collections.",
-      document: { version: 1, statements: [{ effect: "allow", actions: ["attune:*", "capture:*", "collections:*"] }] },
+      description: "Your own space: suggestions the app makes you, your inbox, your collections, your prototypes.",
+      document: {
+        version: 1,
+        statements: [
+          { effect: "allow", actions: ["attune:*", "capture:*", "collections:*", "prototypes:*"] },
+          // Reviewing what people share is the owner's (admins have it through AdministratorAccess).
+          { effect: "deny", actions: ["prototypes:reviews", "prototypes:decideShare", "prototypes:brief", "prototypes:removeTemplate"] },
+        ],
+      },
     },
   },
   starterRoles: {
@@ -249,6 +260,81 @@ const providers: Provider[] = process.env.LLM_URL
         ),
       ];
 
+/**
+ * The model prototypes sketch with: the demo's real one when there is one, else a canned sketch (a climbing log,
+ * and a small app for it when asked for code), so the whole flow can be tried without a model.
+ */
+const DEMO_BUNDLE = {
+  title: "Climbing log",
+  description: "Log each session, see how often you climb, and ask for a tip.",
+  pieces: [
+    {
+      kind: "collection",
+      key: "log",
+      name: "Climbs",
+      fields: [
+        { key: "route", label: "Route", kind: "text", required: true },
+        { key: "grade", label: "Grade", kind: "choice", choices: ["5a", "5b", "6a", "6b", "7a"] },
+        { key: "sent", label: "Sent it", kind: "yesNo" },
+      ],
+    },
+    { kind: "quickAdd", collection: "$log" },
+    { kind: "chart", collection: "$log", label: "Climbs per week", by: "week", span: 8 },
+    { kind: "list", collection: "$log", label: "Latest climbs", limit: 5 },
+    { kind: "prompt", key: "coach", label: "What should I try next?", text: "Look at my climbs and suggest what to try next.", collection: "$log" },
+    { kind: "note", key: "goals", label: "Goals", text: "Send a 6a this winter." },
+    { kind: "reminder", text: "Log this week's climbs", weekdays: [0], time: "18:00" },
+    { kind: "pin", when: { weekday: 2, part: 3 } },
+  ],
+};
+const DEMO_APP = {
+  ...DEMO_BUNDLE,
+  pieces: [
+    DEMO_BUNDLE.pieces[0],
+    {
+      kind: "app",
+      capabilities: [{ kind: "read", collection: "$log" }, { kind: "add", collection: "$log" }, { kind: "store" }],
+      html: `<style>.row{display:flex;gap:8px;margin:6px 0}.n{font-size:2rem;font-weight:600}</style>
+<p>Sessions this week: <span class="n" id="n">…</span></p>
+<div class="row"><input id="route" placeholder="Route"><button id="add">Log a climb</button></div>
+<ul id="list"></ul>
+<script>
+const show = async () => {
+  const entries = await app.entries("$log", 50);
+  const week = Date.now() - 7 * 864e5;
+  document.getElementById("n").textContent = entries.filter((e) => Date.parse(e.createdAt) > week).length;
+  document.getElementById("list").innerHTML = "";
+  for (const e of entries.slice(0, 5)) { const li = document.createElement("li"); li.textContent = e.values.route; document.getElementById("list").append(li); }
+};
+document.getElementById("add").onclick = async () => {
+  const route = document.getElementById("route").value.trim();
+  if (!route) return;
+  await app.add("$log", { route });
+  document.getElementById("route").value = "";
+  show();
+};
+show();
+</script>`,
+    },
+  ],
+};
+const prototypeModel: PrototypeModel =
+  providers[0] && (process.env.LLM_URL || process.env.OLLAMA_URL)
+    ? providerModel(providers[0])
+    : {
+        name: "demo",
+        kind: "local",
+        generate: async (_call, request) => {
+          if (request.system.includes("find themes")) {
+            const ids = [...request.prompt.matchAll(/^(\d+):/gm)].map((m) => Number(m[1]));
+            return { text: JSON.stringify({ themes: ids.length >= 3 ? [{ title: "Ideas", ideaIds: ids }] : [] }) };
+          }
+          if (request.system.includes("You write small personal apps")) return { text: JSON.stringify(DEMO_APP) };
+          if (request.system.includes("You design small personal features")) return { text: JSON.stringify(DEMO_BUNDLE) };
+          return { text: "(Demo model) Try a route one grade up, and log how it went. Start the demo with LLM_URL or OLLAMA_URL for a real answer." };
+        },
+      };
+
 const push = createPushServer({
   subject: "mailto:demo@example.com",
   // What people choose channels for (Settings → What you're notified about).
@@ -259,6 +345,7 @@ const push = createPushServer({
     invoice: { label: { en: "Unpaid invoices", cs: "Neuhrazené faktury" }, push: false, email: true },
     task: { label: { en: "Tasks", cs: "Úkoly" } },
     approval: { label: { en: "Approvals", cs: "Schvalování" }, email: true },
+    reminder: { label: { en: "Reminders from your prototypes", cs: "Připomínky z vašich prototypů" } },
   },
   // Notifications given per language reach each person in theirs (Settings → Language).
   languageOf: (call, userIds) => host.client(profileContract).queries.languages(call, { userIds }),
@@ -284,7 +371,21 @@ const host = createServerHost({
     // Each person's language, the same in every studio: the app follows it, push writes in it.
     createProfileServer({ languages: ["en", "cs"] }),
     // The app learns each person's habits and proposes pins and defaults on the home page; nothing changes unasked.
-    createAttuneServer({ surfaces: ["home"] }),
+    // Prototypes is a suggestion source: sketches from a person's ideas, "share this?", "remove this?".
+    createAttuneServer({ surfaces: ["home"], sources: [prototypesContract] }),
+    // Small features the AI builds for one person from their ideas: lists, quick adds, charts, prompts, notes,
+    // reminders, pins; or sandboxed code that reaches only what they grant. Reminders go out through push.
+    createPrototypesServer({
+      model: prototypeModel,
+      collections: collectionsContract,
+      attune: attuneContract,
+      ideas: { source: captureContract, kinds: ["idea"] },
+      notify: (call, m) =>
+        host
+          .client(pushContract)
+          .commands.notify(call, { userIds: [call.userId], kind: "reminder", title: m.title, body: m.body, url: m.href })
+          .then(() => undefined),
+    }),
     // A thought inbox that works offline and locked: sealed on the device, opened on unlock.
     createCaptureServer({
       kinds: { idea: { en: "Idea", cs: "Nápad" }, feeling: { en: "Feeling", cs: "Pocit" }, task: { en: "To do", cs: "Úkol" } },

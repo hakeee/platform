@@ -1,4 +1,5 @@
 import type { AnyContract, OperationDef } from "./contract.js";
+import type { PolicyStatement } from "./iam/policy.js";
 import type { Input, Output } from "./standardSchema.js";
 
 /**
@@ -22,6 +23,21 @@ export interface CallerAuthFacts {
   readonly emailVerified?: boolean;
 }
 
+/**
+ * Something acting for the person with less than they may do: an AI-built prototype, say. The host allows a
+ * call carrying a session only when the session's statements allow it **and** the person may (`authorize`), at
+ * every hop: operations it calls in turn are checked the same way (AWS's session policies). Statements are IAM's
+ * (`@hakeee/module-host/iam`), record scopes included; a module grants one when it acts for the person.
+ */
+export interface CallerSession {
+  /** Who acts, for audits: `prototype:12`. */
+  readonly id: string;
+  /** Its name, for people reading an audit: "Climbing coach". */
+  readonly label: string;
+  /** The most it may do. Nothing else is allowed, whatever the person may do. */
+  readonly statements: readonly PolicyStatement[];
+}
+
 /** Who a call is on behalf of. Enough to re-derive any module's own vault scope. */
 export interface Caller {
   readonly userId: number;
@@ -33,6 +49,8 @@ export interface Caller {
   readonly orgId?: number;
   /** Login facts for policy `when` conditions (step-up auth). Absent where the app doesn't stamp them. */
   readonly auth?: CallerAuthFacts;
+  /** Set when something acts for the person with less (a prototype): every call is checked against it too. */
+  readonly session?: CallerSession;
 }
 
 /** Just the caller's identity, without anything else an object carrying it may hold (a vault, a request). */
@@ -42,6 +60,7 @@ export function callerOf(caller: Caller): Caller {
     sessionId: caller.sessionId,
     ...(caller.orgId === undefined ? {} : { orgId: caller.orgId }),
     ...(caller.auth === undefined ? {} : { auth: caller.auth }),
+    ...(caller.session === undefined ? {} : { session: caller.session }),
   };
 }
 
