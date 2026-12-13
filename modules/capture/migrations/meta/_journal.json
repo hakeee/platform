@@ -8,6 +8,13 @@
       "when": 1797124109902,
       "tag": "0000_red_risque",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1797154370525,
+      "tag": "0001_bumpy_photon",
+      "breakpoints": true
     }
   ]
 }

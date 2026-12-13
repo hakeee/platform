@@ -67,4 +67,33 @@ describe("capture web", () => {
     await click(button("Save"));
     expect(localStorage.getItem("capture.queue")).toBeNull();
   });
+
+  it("on a page without HTTPS, has the server seal it and keeps nothing on the device", async () => {
+    const t = setup();
+    const web = mountWeb(t, { serve: [captureContract], modules: [captureWeb], path: "/capture" });
+    await until(() => localStorage.getItem("capture.sealKey") ?? Promise.reject(new Error("no key yet")));
+    Object.defineProperty(globalThis, "isSecureContext", { value: false, configurable: true });
+    try {
+      web.remount({ unlocked: true });
+      await shows("This page isn't on HTTPS");
+      await type(byLabel("Write it down"), "Typed over plain http");
+      await click(button("Save"));
+      await until(() => (document.querySelector("li")?.textContent?.includes("Typed over plain http") ? true : Promise.reject(new Error("not listed"))));
+      expect(localStorage.getItem("capture.queue")).toBeNull();
+    } finally {
+      delete (globalThis as { isSecureContext?: boolean }).isSecureContext;
+    }
+  });
+
+  it("never seals with a key someone else left on a shared device", async () => {
+    const t = setup();
+    // Another person used this browser: their key is remembered here. This person has never unlocked.
+    localStorage.setItem("capture.sealKey", Buffer.alloc(32, 7).toString("base64"));
+    t.lock(1);
+    mountWeb(t, { serve: [captureContract], modules: [captureWeb], path: "/capture", unlocked: false });
+    await shows("Unlock once on this device");
+    await type(byLabel("Write it down"), "not for them");
+    await click(button("Save"));
+    expect(localStorage.getItem("capture.queue")).toBeNull();
+  });
 });

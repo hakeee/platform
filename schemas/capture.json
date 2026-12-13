@@ -281,6 +281,65 @@
         "additionalProperties": false
       }
     },
+    "write": {
+      "kind": "command",
+      "path": "/capture/rpc/write",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,64}$"
+          },
+          "entry": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20000
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              "capturedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "capturedAt"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "entry"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "accepted": {
+            "type": "number"
+          },
+          "waiting": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "accepted",
+          "waiting"
+        ],
+        "additionalProperties": false
+      }
+    },
     "settle": {
       "kind": "command",
       "path": "/capture/rpc/settle",

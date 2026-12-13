@@ -35,6 +35,20 @@ export const captureEntry = sqliteTable(
   (t) => [index("capture_entry_user_idx").on(t.orgId, t.userId, t.status), uniqueIndex("capture_entry_client_idx").on(t.userId, t.clientId)],
 );
 
+/**
+ * The device ids of entries already received, so a resend is skipped even after the entry was opened and then
+ * deleted, or taken by another module (a journal). Ids only, kept for `RECEIVED_DAYS`. The same in every org.
+ */
+export const captureReceived = sqliteTable(
+  "capture_received",
+  {
+    userId: integer("user_id").notNull(),
+    clientId: text("client_id").notNull(),
+    receivedAt: integer("received_at").notNull(),
+  },
+  (t) => [uniqueIndex("capture_received_client_idx").on(t.userId, t.clientId), index("capture_received_at_idx").on(t.receivedAt)],
+);
+
 /** Each person's public sealing key (not secret), so devices can seal while the vault is locked. The same in every org. */
 export const captureKey = sqliteTable("capture_key", {
   userId: integer("user_id").primaryKey(),

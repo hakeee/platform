@@ -115,8 +115,11 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   with undo, pause and forget; metrics: accepted, undone, declined; DESIGN.md has the principles),
   capture (a thought inbox that works offline and locked: `./offline` seals each entry on the device to the person's
   capture scope before it's stored, `drop` takes sealed entries without the vault, `settle` opens them on unlock; the
-  app's `kinds` (idea, feeling, task) and the `captured` event route them on, read with `get`; CaptureBox,
-  CaptureInbox with an `entry.actions` slot), collections (each person's own lists with fields as data, entries
+  app's `kinds` (idea, feeling, task) and the `captured` event route them on: a module that takes a kind reads it
+  with `get`, stores it, then `remove`s it from the inbox (Ebba's journal entries); device ids are remembered 30
+  days, so a resend after a lost reply is skipped even once the entry is gone. Sealing needs WebCrypto, which browsers
+  only give HTTPS and localhost pages: on plain HTTP the box sends with `write` and the server seals on arrival,
+  online only. CaptureBox, CaptureInbox with an `entry.actions` slot), collections (each person's own lists with fields as data, entries
   encrypted with their vault; lookup, labels and metrics sources; a context source giving the assistant a list's
   shape and size, never its entries; not an automation source: rules run as the org's account, which can't open a
   person's vault; QuickAdd). attune and capture are neither context nor automation sources: what they hold is the
@@ -219,9 +222,11 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
 - Publishing (GitHub repo, first releases). web's link mode and Ebba already use `packages/*` (2026-12-02), but
   web's release installs still use the old repos' tarballs until then. Ebba's `modules/ai` still links `../ai-kit`.
   ai-kit's demo is still to move.
-- Attune, capture, collections (2026-12-13): Ebba still has its own capture screen; moving it to `capture` (kind
-  `feeling` into its journal through `captured`) is next. No module declares knobs yet (tasks' default view would be
-  the first). Collections are personal only; shared ones would be org data, readable by the assistant and rules.
+- Attune, capture, collections (2026-12-13): Ebba's capture screen uses `capture` (kinds `journal`, moved into its
+  journal by its app module, and `idea`, kept in an "Ideas" inbox); its old plain-text IndexedDB queue is only
+  drained. No module declares knobs yet (tasks' default view would be the first). Collections are personal only;
+  shared ones would be org data, readable by the assistant and rules. No personal automations yet: rules belong to
+  the org and run as its account, so they can't see or act on a person's own (vault) data.
   AI-built prototypes on top of these are designed, not built: PROTOTYPES.md.
 - HodyPesTracker doesn't use any of this yet: its own messaging, notes, calendar and reminders modules move over in
   UNIFIED.md step S4, with a data migration each.

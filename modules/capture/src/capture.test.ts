@@ -74,6 +74,39 @@ describe("capture", () => {
     expect(await capture.queries.pending(me, {})).toEqual({ waiting: 0 });
     // Opened already: a late resend of the same entry is skipped too.
     expect(await capture.commands.drop(me, { entries: [{ id: "device-a-1", sealed: a }] })).toEqual({ accepted: 0, waiting: 0 });
+    // Also once it's gone from the inbox (deleted, or taken by a journal): it doesn't come back.
+    const feeling = list.find((e) => e.kind === "feeling")!;
+    await capture.commands.remove(me, { id: feeling.id });
+    expect(await capture.commands.drop(me, { entries: [{ id: "device-a-2", sealed: b }] })).toEqual({ accepted: 0, waiting: 0 });
+  });
+
+  it("seals on arrival what a page without WebCrypto sends, once the key exists", async () => {
+    const { capture, me, unlock, lock, sqlite } = setup();
+    const entry = { text: "written over plain http", kind: "idea", capturedAt: "2026-12-12T20:00:00.000Z" };
+    await expect(capture.commands.write(me, { id: "plain-page-1", entry })).rejects.toThrow(/unlock once/);
+    unlock(1);
+    await capture.commands.settle(me, {});
+    lock(1);
+    expect(await capture.commands.write(me, { id: "plain-page-1", entry })).toEqual({ accepted: 1, waiting: 1 });
+    expect(await capture.commands.write(me, { id: "plain-page-1", entry })).toEqual({ accepted: 0, waiting: 1 });
+    expect(JSON.stringify(sqlite.prepare("SELECT * FROM capture_sealed").all())).not.toContain("plain http");
+    unlock(1);
+    await capture.commands.settle(me, {});
+    expect((await capture.queries.list(me, {})).map((e) => [e.kind, e.text, e.capturedAt])).toEqual([
+      ["idea", "written over plain http", "2026-12-12T20:00:00.000Z"],
+    ]);
+  });
+
+  it("forgets received ids after 30 days", async () => {
+    let clock = Date.parse("2026-12-12T22:00:00Z");
+    const { capture, me, sealed, unlock, sqlite } = setup({ now: () => clock });
+    unlock(1);
+    await capture.commands.settle(me, {});
+    const box = await sealed("once");
+    await capture.commands.drop(me, { entries: [{ id: "old-entry-1", sealed: box }] });
+    clock += 31 * 86_400_000;
+    await capture.commands.drop(me, { entries: [{ id: "new-entry-1", sealed: await sealed("later") }] });
+    expect((sqlite.prepare("SELECT client_id FROM capture_received").all() as { client_id: string }[]).map((r) => r.client_id)).toEqual(["new-entry-1"]);
   });
 
   it("never keeps anything readable: sealed in transit and at rest, encrypted once opened", async () => {

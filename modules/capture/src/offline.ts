@@ -42,6 +42,19 @@ const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCo
 /** A short, non-secret name for a public key. */
 export const keyId = (publicKey: string) => publicKey.slice(0, 12);
 
+/** A new device id for an entry (base64url, 22 characters). `getRandomValues` works on any page, unlike `randomUUID`. */
+export const newClientId = () =>
+  toBase64(crypto.getRandomValues(new Uint8Array(16)))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+
+/**
+ * Whether this page can seal: WebCrypto's `subtle` exists only in secure contexts (HTTPS, localhost). A page
+ * served over plain HTTP sends entries with `write` instead, for the server to seal on arrival.
+ */
+export const canSealHere = () => globalThis.isSecureContext !== false && globalThis.crypto?.subtle !== undefined;
+
 export function createCaptureQueue({ storage = globalThis.localStorage, name = "capture" }: { storage?: QueueStorage; name?: string } = {}) {
   const queueKey = `${name}.queue`;
   const sealKeyKey = `${name}.sealKey`;
@@ -72,7 +85,7 @@ export function createCaptureQueue({ storage = globalThis.localStorage, name = "
       const at = Date.now();
       const payload: SealedEntry = { text: entry.text, ...(entry.kind ? { kind: entry.kind } : {}), capturedAt: new Date(at).toISOString() };
       const sealed = await seal(fromBase64(publicKey), SEAL_CONTEXT, JSON.stringify(payload));
-      const queued = { id: crypto.randomUUID(), sealed: toBase64(sealed), key: keyId(publicKey), at };
+      const queued = { id: newClientId(), sealed: toBase64(sealed), key: keyId(publicKey), at };
       write([...read(), queued]);
       return queued;
     },

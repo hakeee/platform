@@ -13,7 +13,7 @@ import { Slot, useVaultUnlocked, webModule } from "@hakeee/module-host/web";
 import { Badge, Button, SegmentedControl, Textarea, useConfirm } from "@hakeee/ui";
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { captureContract, type CaptureBoxProps, type CaptureInboxProps, type Entry } from "./contract.js";
-import { createCaptureQueue, type CaptureQueue } from "./offline.js";
+import { canSealHere, createCaptureQueue, newClientId, type CaptureQueue } from "./offline.js";
 import { captureStrings } from "./strings.js";
 
 export { captureStrings } from "./strings.js";
@@ -38,38 +38,60 @@ function useCaptureSync() {
   const pending = api.queries.pending.useQuery({});
   const serverKey = sealKey.data?.publicKey ?? null;
   if (serverKey) queue.rememberKey(serverKey);
-  const key = serverKey ?? queue.knownKey();
+  // The key this device remembers only stands in while the server can't be asked (offline, or locked
+  // without a login). When the server says this person has no key yet, the remembered one may be someone
+  // else's on a shared device: nothing is sealed until they unlock once.
+  const key = sealKey.data ? serverKey : queue.knownKey();
   const local = useSyncExternalStore(queue.subscribe, () => queue.waiting(key ?? undefined));
   const [failed, setFailed] = useState(0);
+  // Read when a pass starts, so a pass asked for mid-run uses what's current then.
+  const latest = useRef({ api, key, unlocked });
+  latest.current = { api, key, unlocked };
   const running = useRef<Promise<void> | undefined>(undefined);
+  const again = useRef(false);
 
-  const run = useCallback(async () => {
-    if (running.current) return running.current;
+  const pass = useCallback(async () => {
+    const { api, unlocked } = latest.current;
+    let k = latest.current.key;
+    if (!k && unlocked) {
+      k = (await api.commands.settle.call({})).publicKey;
+      queue.rememberKey(k);
+      await api.queries.sealKey.invalidate();
+    }
+    if (!k) return;
+    const sent = queue.waiting(k) && online() ? await queue.flush((entries) => api.commands.drop.call({ entries }), k).catch(() => 0) : 0;
+    const waiting = sent || (await api.queries.pending.fetch({})).waiting;
+    if (unlocked && waiting) {
+      const settled = await api.commands.settle.call({});
+      if (settled.failed) setFailed((n) => n + settled.failed);
+      await Promise.all([api.queries.list.invalidate(), api.queries.pending.invalidate()]);
+    } else if (sent) await api.queries.pending.invalidate();
+  }, [queue]);
+
+  /**
+   * One pass at a time. Asked for while one runs (an entry saved just then), another pass follows it: the
+   * running one may have looked before the entry existed. Resolves when both are done.
+   */
+  const run = useCallback(() => {
+    if (running.current) {
+      again.current = true;
+      return running.current;
+    }
     running.current = (async () => {
-      let k = key;
-      if (!k && unlocked) {
-        k = (await api.commands.settle.call({})).publicKey;
-        queue.rememberKey(k);
-        await api.queries.sealKey.invalidate();
-      }
-      if (!k) return;
-      const sent = queue.waiting(k) && online() ? await queue.flush((entries) => api.commands.drop.call({ entries }), k).catch(() => 0) : 0;
-      const waiting = sent || (await api.queries.pending.fetch({})).waiting;
-      if (unlocked && waiting) {
-        const settled = await api.commands.settle.call({});
-        if (settled.failed) setFailed((n) => n + settled.failed);
-        await Promise.all([api.queries.list.invalidate(), api.queries.pending.invalidate()]);
-      } else if (sent) await api.queries.pending.invalidate();
+      do {
+        again.current = false;
+        await pass();
+      } while (again.current);
     })().finally(() => {
       running.current = undefined;
     });
     return running.current;
-  }, [api, key, unlocked, queue]);
+  }, [pass]);
 
   const waiting = pending.data?.waiting ?? 0;
   useEffect(() => {
     void run().catch(() => {});
-  }, [run, waiting]);
+  }, [run, key, unlocked, waiting]);
   useEffect(() => {
     const again = () => void run().catch(() => {});
     window.addEventListener("online", again);
@@ -79,8 +101,11 @@ function useCaptureSync() {
   return { key, local, waiting, failed, unlocked, run };
 }
 
+/** How long "Saved." stays after saving. */
+const SAVED_MS = 3000;
+
 /** One field to write something down. Saves on the device first, sealed; sends and opens it as soon as it can. */
-export function CaptureBox({ kinds: offered, placeholder, onCaptured }: CaptureBoxProps) {
+export function CaptureBox({ kinds: offered, placeholder, autoFocus, rows = 3, onCaptured }: CaptureBoxProps) {
   const t = mod.useT();
   const language = useLanguage();
   const id = useId();
@@ -92,21 +117,42 @@ export function CaptureBox({ kinds: offered, placeholder, onCaptured }: CaptureB
   const [text, setText] = useState("");
   const [saved, setSaved] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
   const sync = useCaptureSync();
+  useEffect(() => {
+    if (!saved) return;
+    const timer = setTimeout(() => setSaved(false), SAVED_MS);
+    return () => clearTimeout(timer);
+  }, [saved]);
 
+  const sealsHere = canSealHere();
   const save = async () => {
     const value = text.trim();
     if (!value) return;
     setProblem(null);
     setSaved(false);
     if (!sync.key) return setProblem(t("needKey"));
-    try {
-      await captureQueue().add({ text: value, ...(current ? { kind: current } : {}) }, sync.key);
-    } catch {
-      return setProblem(t("error.other"));
+    const entry = { text: value, ...(current ? { kind: current } : {}) };
+    if (sealsHere) {
+      try {
+        await captureQueue().add(entry, sync.key);
+      } catch {
+        return setProblem(t("error.other"));
+      }
+    } else {
+      // No WebCrypto on this page (plain HTTP): the server seals it on arrival. Nothing is kept on the device,
+      // so if it can't be sent, it stays in the box.
+      try {
+        await api.commands.write.call({ id: newClientId(), entry: { ...entry, capturedAt: new Date().toISOString() } });
+      } catch {
+        return setProblem(t("notSent"));
+      }
+      void api.queries.pending.invalidate();
     }
     setText("");
     setSaved(true);
+    // Lets go of the field, so a phone's keyboard closes instead of covering the page.
+    field.current?.blur();
     onCaptured?.();
     await sync.run().catch(() => {});
   };
@@ -136,7 +182,17 @@ export function CaptureBox({ kinds: offered, placeholder, onCaptured }: CaptureB
       <label htmlFor={id} className="text-sm font-medium">
         {t("field")}
       </label>
-      <Textarea id={id} value={text} rows={3} placeholder={placeholder ?? t("placeholder")} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} />
+      <Textarea
+        ref={field}
+        id={id}
+        value={text}
+        rows={rows}
+        autoFocus={autoFocus}
+        enterKeyHint="done"
+        placeholder={placeholder ?? t("placeholder")}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={onKey}
+      />
       <div className="flex flex-wrap items-center gap-2">
         {kinds.length > 1 && current && (
           <SegmentedControl aria-label={t("kind")} options={kinds.map((k) => ({ value: k.key, label: k.label }))} value={current} onValueChange={setKind} />
@@ -147,6 +203,7 @@ export function CaptureBox({ kinds: offered, placeholder, onCaptured }: CaptureB
         <span className="text-xs text-muted-foreground">{t("saveHint")}</span>
       </div>
       {!sync.key && !problem && <p className="text-sm text-muted-foreground">{t("needKey")}</p>}
+      {!sealsHere && sync.key && <p className="text-xs text-muted-foreground">{t("notSealedHere")}</p>}
       {status && (
         <p role="status" className="text-sm text-muted-foreground">
           {status} {sync.local > 0 || !sync.unlocked ? t("sealedNote") : ""}

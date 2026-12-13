@@ -2,14 +2,17 @@ import { OperationError } from "@hakeee/module-host";
 import { defineServerModule, type CallContext, type Caller } from "@hakeee/module-host/server";
 import { iso, resolveOptions, type ModuleOptions } from "@hakeee/module-kit";
 import { say, type Label } from "@hakeee/module-kit/automation";
-import { and, count, desc, eq, inArray } from "drizzle-orm";
+import { seal } from "@hakeee/vault-service/seal";
+import { and, count, desc, eq, inArray, lt } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { captureContract, SEAL_CONTEXT, sealedEntry, type Entry } from "./contract.js";
 import * as schema from "./schema.js";
 
-const { captureEntry, captureKey, captureSealed } = schema;
+const { captureEntry, captureKey, captureReceived, captureSealed } = schema;
 type EntryRow = typeof captureEntry.$inferSelect;
 const TEXT = "capture.entry.text";
+/** How long a received entry's device id is remembered: far longer than a device takes to resend after a lost reply. */
+const RECEIVED_MS = 30 * 86_400_000;
 const L = (en: string, cs: string): Label => ({ en, cs });
 
 export interface CaptureOptions extends ModuleOptions {
@@ -31,7 +34,7 @@ export function createCaptureServer(options: CaptureOptions = {}) {
   return defineServerModule({
     contract: captureContract,
     schema,
-    globalTables: ["capture_key"],
+    globalTables: ["capture_key", "capture_received"],
     migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)),
     implement: (ctx) => {
       const { db } = ctx;
@@ -62,6 +65,30 @@ export function createCaptureServer(options: CaptureOptions = {}) {
           .get()!.n;
       const changed = (call: Caller) => ctx.emit(call, "changed", {});
 
+      /** Keeps sealed entries until the person unlocks. A device id received before is a resend after a lost reply: kept once. */
+      const receive = (call: Caller, items: readonly { clientId: string; sealed: Buffer }[]) => {
+        if (waitingOf(call) + items.length > maxWaiting) throw new OperationError(429, "too many entries waiting: unlock to open them first");
+        const t = now();
+        db.delete(captureReceived)
+          .where(lt(captureReceived.receivedAt, t - RECEIVED_MS))
+          .run();
+        let accepted = 0;
+        for (const { clientId, sealed } of items) {
+          // Received before means waiting, opened, deleted since, or taken by another module (a journal).
+          accepted += db.transaction((tx) => {
+            const fresh = tx.insert(captureReceived).values({ userId: call.userId, clientId, receivedAt: t }).onConflictDoNothing().run().changes;
+            if (!fresh) return 0;
+            return tx
+              .insert(captureSealed)
+              .values({ orgId: orgOf(call), userId: call.userId, clientId, sealed, receivedAt: t })
+              .onConflictDoNothing()
+              .run().changes;
+          });
+        }
+        if (accepted) void changed(call);
+        return { accepted, waiting: waitingOf(call) };
+      };
+
       ctx.privacy.handle("user", {
         export: (call, userId) => {
           const entries = db.select().from(captureEntry).where(eq(captureEntry.userId, userId)).all();
@@ -78,7 +105,8 @@ export function createCaptureServer(options: CaptureOptions = {}) {
           removed:
             db.delete(captureEntry).where(eq(captureEntry.userId, userId)).run().changes +
             db.delete(captureSealed).where(eq(captureSealed.userId, userId)).run().changes +
-            db.delete(captureKey).where(eq(captureKey.userId, userId)).run().changes,
+            db.delete(captureKey).where(eq(captureKey.userId, userId)).run().changes +
+            db.delete(captureReceived).where(eq(captureReceived.userId, userId)).run().changes,
         }),
       });
 
@@ -110,27 +138,21 @@ export function createCaptureServer(options: CaptureOptions = {}) {
               : [],
         },
         commands: {
-          drop: (call, { entries }) => {
-            if (waitingOf(call) + entries.length > maxWaiting) throw new OperationError(429, "too many entries waiting: unlock to open them first");
-            let accepted = 0;
-            for (const e of entries) {
-              const sealed = Buffer.from(e.sealed, "base64");
-              // A sealed box is a version byte, a 32-byte key and at least an authentication tag.
-              if (sealed.length < 49 || sealed[0] !== 0x01) throw new OperationError(400, "not a sealed entry");
-              const known = db
-                .select({ id: captureEntry.id })
-                .from(captureEntry)
-                .where(and(eq(captureEntry.userId, call.userId), eq(captureEntry.clientId, e.id)))
-                .get();
-              if (known) continue;
-              accepted += db
-                .insert(captureSealed)
-                .values({ orgId: orgOf(call), userId: call.userId, clientId: e.id, sealed, receivedAt: now() })
-                .onConflictDoNothing()
-                .run().changes;
-            }
-            if (accepted) changed(call);
-            return { accepted, waiting: waitingOf(call) };
+          drop: (call, { entries }) =>
+            receive(
+              call,
+              entries.map((e) => {
+                const sealed = Buffer.from(e.sealed, "base64");
+                // A sealed box is a version byte, a 32-byte key and at least an authentication tag.
+                if (sealed.length < 49 || sealed[0] !== 0x01) throw new OperationError(400, "not a sealed entry");
+                return { clientId: e.id, sealed };
+              }),
+            ),
+          write: async (call, { id, entry }) => {
+            const key = db.select().from(captureKey).where(eq(captureKey.userId, call.userId)).get();
+            if (!key) throw new OperationError(409, "no sealing key yet: unlock once");
+            const sealed = Buffer.from(await seal(key.publicKey, SEAL_CONTEXT, JSON.stringify(entry)));
+            return receive(call, [{ clientId: id, sealed }]);
           },
           settle: async (call) => {
             const publicKey = Buffer.from(await call.vault.sealPublicKey());

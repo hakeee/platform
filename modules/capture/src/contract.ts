@@ -38,6 +38,10 @@ export interface CaptureBoxProps {
   /** Which of the app's kinds to offer, in order; the first is preselected. Default all. */
   kinds?: readonly string[];
   placeholder?: string;
+  /** Focus the field on mount, for a page that is mostly this box. */
+  autoFocus?: boolean;
+  /** The field's height in lines. Default 3. */
+  rows?: number;
   /** Called after an entry is saved on the device (it's sent and opened later, as soon as it can be). */
   onCaptured?: () => void;
 }
@@ -52,7 +56,9 @@ export interface CaptureInboxProps {
  * (`@hakeee/vault-service/seal`, to the capture scope's public key) before keeping it, so it's unreadable on the
  * device, in transit and on the server until the person unlocks; `drop` accepts sealed entries without the vault,
  * `settle` opens them. The app's kinds say what an entry is (an idea, a feeling, a task); `captured` tells the
- * app's modules about each opened entry, which read it with `get` (events carry no text).
+ * app's modules about each opened entry, which read it with `get` (events carry no text). A module that takes a
+ * kind (a journal) stores the entry and then `remove`s it here; a device resending it later is still skipped.
+ * Sealing needs WebCrypto, so a page served without HTTPS sends with `write`, and the server seals on arrival.
  */
 export const captureContract = defineContract({
   id: "capture",
@@ -79,6 +85,17 @@ export const captureContract = defineContract({
         /** `sealed`: base64 of `seal(publicKey, "capture.entry", JSON of a SealedEntry)`; when it was written is inside. */
         entries: z.array(z.object({ id: clientId, sealed: z.string().max(40_000) })).max(50),
       }),
+      output: z.object({ accepted: z.number(), waiting: z.number() }),
+      vault: false,
+    },
+    /**
+     * One entry from a page that can't seal (served without HTTPS, so the browser has no WebCrypto): the server
+     * seals it on arrival to the caller's key and keeps it like a dropped one, so it's never stored readable. It
+     * crossed the network in the clear, like everything else on such a page, and nothing waits on the device.
+     * Needs the key published (one unlock); works locked. Same `id` twice is kept once.
+     */
+    write: {
+      input: z.object({ id: clientId, entry: sealedEntry }),
       output: z.object({ accepted: z.number(), waiting: z.number() }),
       vault: false,
     },

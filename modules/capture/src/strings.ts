@@ -16,6 +16,8 @@ export const captureStrings = defineCatalog(
     waitingUnlock: { one: "{count} entry waits for you to unlock.", other: "{count} entries wait for you to unlock." },
     sealedNote: "Sealed on this device: only you can open it, once you unlock.",
     needKey: "Unlock once on this device to start writing things down here, even offline.",
+    notSealedHere: "This page isn't on HTTPS, so it can't seal on this device: entries are sealed as they reach the server, and saving needs a connection.",
+    notSent: "Couldn't send it, so it's still here. Try again when you're online.",
     failed: {
       one: "{count} entry couldn't be opened: it was sealed for someone else.",
       other: "{count} entries couldn't be opened: they were sealed for someone else.",
@@ -55,6 +57,9 @@ export const captureStrings = defineCatalog(
       },
       sealedNote: "Zapečetěno v zařízení: otevřete to jen vy, až odemknete.",
       needKey: "Odemkněte jednou na tomto zařízení a pak si sem můžete zapisovat i bez připojení.",
+      notSealedHere:
+        "Tato stránka neběží přes HTTPS, takže v zařízení pečetit nemůže: záznamy se zapečetí, jakmile dorazí na server, a ukládání potřebuje připojení.",
+      notSent: "Nepodařilo se to odeslat, takže to tu zůstává. Zkuste to znovu, až budete online.",
       failed: {
         one: "{count} záznam nešel otevřít: byl zapečetěný pro někoho jiného.",
         few: "{count} záznamy nešly otevřít: byly zapečetěné pro někoho jiného.",
