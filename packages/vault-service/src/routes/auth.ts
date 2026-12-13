@@ -129,6 +129,15 @@ export interface AuthRoutesConfig {
    */
   allowOpenSignup?: boolean;
   /**
+   * Production acknowledgement for auth mode `"none"`: with
+   * `NODE_ENV=production`, `createAuthRoutes` refuses to start in that mode
+   * unless this is `true`. Only for a deployment no one but its owner can
+   * reach (a home LAN, a VPN): every request runs as the one implicit user,
+   * so the vault's passphrase is the only gate, and anything that works
+   * without the vault is open to anyone on that network.
+   */
+  allowNoLogin?: boolean;
+  /**
    * With closed signup: the only email allowed to create the very first
    * account (case-insensitive). OIDC logins also need the IdP to say the
    * email is verified. Without it, whoever logs in first on an empty
@@ -249,7 +258,10 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
   // Production posture enforced at construction (NODE_ENV=production): the two
   // configs that must never silently ship — no login at all, and open signup.
   if (process.env.NODE_ENV === "production") {
-    if (config.mode === "none") throw new Error("auth mode 'none' has no login at all - refusing to start in production");
+    if (config.mode === "none" && config.allowNoLogin !== true)
+      throw new Error(
+        "auth mode 'none' has no login at all - refusing to start in production (or set allowNoLogin: true for a deployment only its owner can reach)",
+      );
     if (config.signup !== "closed" && config.allowOpenSignup !== true)
       throw new Error("signup must be 'closed' in production (or set allowOpenSignup: true to acknowledge open registration)");
   }

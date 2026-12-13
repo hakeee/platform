@@ -2821,3 +2821,18 @@ describe("vault rehash-on-unlock and step-up freshness", () => {
     expect((await app.inject({ method: "GET", url: "/vault/status", cookies: { session: after } })).json()).toMatchObject({ unlocked: true });
   });
 });
+
+describe("production posture", () => {
+  it("refuses auth mode none in production unless the deployment acknowledges it's private", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      const db = createTestDb();
+      expect(() => createAuthRoutes({ db, mode: "none", signup: "closed" })).toThrow(/mode 'none'.*allowNoLogin/);
+      expect(() => createAuthRoutes({ db, mode: "none", signup: "closed", allowNoLogin: true })).not.toThrow();
+      // The acknowledgement is for none mode only: open signup still needs its own.
+      expect(() => createAuthRoutes({ db, mode: "none", allowNoLogin: true })).toThrow(/signup must be 'closed'/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});

@@ -339,7 +339,8 @@ not a patch):
    round 3/4:* the env checks were tightened (distinct/non-weak secrets,
    cookie/trust-proxy edges, OIDC issuer+secret) and `mustPassProductionProblems`
    throws them at boot; factories now also refuse in production
-   (`NODE_ENV=production`): auth mode `none`, open signup without
+   (`NODE_ENV=production`): auth mode `none` without `allowNoLogin` (a
+   private deployment only its owner can reach), open signup without
    `allowOpenSignup`, host without `authorize` (or `allowMissingAuthorize`),
    live sockets without origins. Still open: cross-factory consistency
    (same sessionCache instance, origins alignment, secret distinctness
