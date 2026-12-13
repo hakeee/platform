@@ -64,13 +64,14 @@ margin, is the fight — hence the password policy work.
 |---|---|---|---|
 | WebAuthn (passkeys) | `@simplewebauthn/server` defaults via `crypto/webauthn.ts`: EdDSA, ES256, RS256 offered; registration + verification both take the library default list, which puts **ML-DSA-44 first when the runtime supports PQC algorithms** | Vault unlock + login passkeys; public keys stored as COSE (algorithm embedded) | Library-centralized. WebAuthn Level 3 (W3C Rec, Aug 2026) is algorithm-agnostic; COSE ML-DSA ids are RFC 9964. No certified authenticator emits ML-DSA yet (Dec 2026) — accept opportunistically when libraries/authenticators do, never require |
 | OIDC ID tokens (JWT) | `openid-client` against each configured issuer's discovery/JWKS; `auth/logoutToken.ts` verifies back-channel logout tokens (RS256/ES256 only, JWKS from discovery) | External IdP login; logout tokens | Issuer-defined. JOSE ML-DSA is standardized (RFC 9964, `kty: AKP`) but major IdPs don't sign with it yet (authentik does, experimentally). Keep per-issuer algorithm acceptance library-driven; watch token-size blow-up (~3.3 KB sigs at ML-DSA-65) if adopted |
+| HPKE base mode: DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM | `packages/vault-service/src/crypto/seal.ts` via `@hpke/core` (WebCrypto); used by `modules/capture` | Sealed boxes: a device or a locked session seals to a vault scope's public key; only that scope, unlocked, opens. Key pairs derived per scope from the DEK (HKDF, `:seal:v1`), never stored | Version byte `0x01` in every box; a hybrid KEM (X25519 + ML-KEM, e.g. X-Wing) becomes `0x02` when HPKE libraries ship it. Exposure is short: a box lives until the next unlock, then it's re-encrypted under the scope's AES key and deleted |
 | TLS | Not in this repo — deployment terminates (reverse proxy / platform). Demo binds loopback HTTP | Transport | Deployment setting: enable hybrid `X25519MLKEM768` (OpenSSL 3.5+, Node 24.5+/Go/Caddy current builds; Chrome ≥131 negotiates it). This is the one "turn it on now" item: it closes harvest-now-decrypt-later for in-transit secrets |
 
 ### Randomness
 
 `crypto.randomBytes` / `crypto.getRandomValues` everywhere secrets are made
 (DEKs, salts, tokens, recovery keys: 24 bytes; PRF salts: 32; TOTP secrets:
-160-bit). `Math.random` appears only for non-secret identifiers (editor block
+160-bit; HPKE ephemeral keys inside `@hpke/core`, from WebCrypto). `Math.random` appears only for non-secret identifiers (editor block
 ids) and limiter prune sampling. No home-grown crypto anywhere in the repo.
 
 ### Standards & timelines (as of Dec 2026)
@@ -107,6 +108,11 @@ past a cryptographically relevant quantum computer, or long-lived signatures
 - **Backups:** if backup/volume keys are wrapped or transmitted under RSA/ECC
   key exchange anywhere in the deployment, that wrapping is the HNDL surface;
   re-wrap hybrid when the tooling supports it.
+- **Sealed boxes (capture):** the first stored data protected by classical key
+  establishment (X25519). A recorded box could be opened by a future CRQC, but boxes
+  only wait for the owner's next unlock (normally hours) before being re-encrypted
+  symmetrically and deleted; backups taken in between are the exposure. Move to a
+  hybrid KEM (version `0x02`) when a vetted HPKE implementation offers one.
 - **Passkeys/JWT signatures:** public keys and short-lived assertions — no
   HNDL (nothing secret to harvest); forge-later only matters if classical
   signatures are still *accepted* at CRQC arrival, i.e. a 2030s

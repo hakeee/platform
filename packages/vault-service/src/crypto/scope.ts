@@ -2,6 +2,7 @@ import { createHmac, hkdfSync } from "node:crypto";
 import { decryptField, encryptField } from "./aes.js";
 import { LEGACY_BLIND_INDEX_INFO, blindIndex as legacyBlindIndex, deriveBlindIndexKey } from "./blindIndex.js";
 import { openEnvelope, sealEnvelope } from "./envelope.js";
+import { openSealed, sealPublicKeyOf } from "./seal.js";
 
 /**
  * Lowercase dotted names, e.g. `notes` or `notes.attachments`. Names go
@@ -36,18 +37,20 @@ function assertContext(context: string): void {
 export interface ScopeKeys {
   encryptionKey: Buffer;
   indexKey: Buffer;
+  /** Seeds the scope's sealing key pair (`sealPublicKey`, `unseal`). Absent from keys made before sealing existed. */
+  sealSeed?: Buffer;
 }
 
 /**
- * Two independent keys per scope, both derived from the user's DEK, so a
+ * Independent keys per scope, all derived from the user's DEK, so a
  * scope can never decrypt or link another scope's data, and its
- * encryption key and blind-index key never double up. The `:v1` suffix
+ * encryption, blind-index and sealing keys never double up. The `:v1` suffix
  * allows rotating a derivation later without touching the DEK.
  */
 export function deriveScopeKeys(dek: Buffer, scope: string): ScopeKeys {
   assertScopeName(scope);
   const derive = (purpose: string) => Buffer.from(hkdfSync("sha256", dek, Buffer.alloc(0), `vault-service:scope:${scope}:${purpose}:v1`, 32));
-  return { encryptionKey: derive("enc"), indexKey: derive("blind-index") };
+  return { encryptionKey: derive("enc"), indexKey: derive("blind-index"), sealSeed: derive("seal") };
 }
 
 /**
@@ -70,10 +73,28 @@ export interface VaultScope<Context extends string = string> {
    * columns (or two scopes) yields unrelated indexes.
    */
   blindIndex(context: Context, value: string): string;
+  /**
+   * The scope's public key for sealed boxes (`seal` from `@hakeee/vault-service/seal`): anyone with it
+   * can seal a value that only this scope, unlocked, opens. Not secret; the same for the scope's whole
+   * life (it's derived, never stored), so a module may keep it where a locked caller or a device can read it.
+   */
+  sealPublicKey(): Promise<Uint8Array>;
+  /** Opens a value sealed to `sealPublicKey()` with the same `context`; throws when it doesn't open. */
+  unseal(context: Context, sealed: Uint8Array): Promise<Buffer>;
+  unsealString(context: Context, sealed: Uint8Array): Promise<string>;
 }
 
 export function createVaultScope<Context extends string = string>(name: string, keys: ScopeKeys, isRevoked: () => boolean = () => false): VaultScope<Context> {
-  const { encryptionKey, indexKey } = keys;
+  const { encryptionKey, indexKey, sealSeed } = keys;
+  const seed = () => {
+    guard();
+    if (!sealSeed) throw new Error(`vault scope "${name}" has no sealing key (keys from an older vault-service)`);
+    return sealSeed;
+  };
+  const unseal = async (context: string, sealed: Uint8Array) => {
+    assertContext(context);
+    return Buffer.from(await openSealed(seed(), context, sealed));
+  };
   const guard = () => {
     if (isRevoked()) throw new Error("vault session has been locked");
   };
@@ -101,6 +122,9 @@ export function createVaultScope<Context extends string = string>(name: string, 
       assertContext(context);
       return createHmac("sha256", indexKey).update(context, "utf8").update("\0").update(value, "utf8").digest("hex");
     },
+    sealPublicKey: async () => sealPublicKeyOf(seed()),
+    unseal,
+    unsealString: async (context, sealed) => (await unseal(context, sealed)).toString("utf8"),
   };
 }
 

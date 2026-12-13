@@ -123,11 +123,15 @@ export function createRemoteVault(config: RemoteVaultConfig) {
     }
     if (!response.ok) throw new Error(`vault internal service /scope-keys failed: ${response.status}`);
 
-    const body = (await response.json()) as { userId: number; scopes: Record<string, { encryptionKey: string; indexKey: string }> };
+    const body = (await response.json()) as { userId: number; scopes: Record<string, { encryptionKey: string; indexKey: string; sealSeed?: string }> };
     const scopes = new Map(
       Object.entries(body.scopes).map(([name, keys]) => [
         name,
-        { encryptionKey: Buffer.from(keys.encryptionKey, "base64"), indexKey: Buffer.from(keys.indexKey, "base64") },
+        {
+          encryptionKey: Buffer.from(keys.encryptionKey, "base64"),
+          indexKey: Buffer.from(keys.indexKey, "base64"),
+          ...(keys.sealSeed ? { sealSeed: Buffer.from(keys.sealSeed, "base64") } : {}),
+        },
       ]),
     );
     const handle: VaultHandle = {

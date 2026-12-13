@@ -339,6 +339,27 @@ owner of the page decides where. A component is "here's a thing you can
 put anywhere"; the consumer decides where, and there's exactly one
 implementation.
 
+### Observing
+
+`host.observe(listener)` (or `useObservations(listener)` in a component)
+hears what happens in this browser: every operation called through the
+host (`{ type: "call", contractId, op, kind, ok }`) and every page shown
+(`{ type: "page", contractId, page, href }`, the current one right away,
+then each change). Never an operation's input or result. It's for modules
+that learn how a person uses the app (attune) without every module
+reporting to them. A listener that throws is logged and skipped.
+
+### Knobs
+
+A knob is a module's default that can differ per person (the view a page
+opens on). The module declares its knobs with module-kit's `knobsQuery`
+and reads one with `useKnob(contract, key, fallback, values)`; the app
+(through attune's `AttuneProvider`) provides the values with
+`<KnobsProvider source>`. Without a provider every knob is its fallback,
+so modules never depend on whoever sets them. `knob.chose(value)` tells
+the provider the person picked something themselves, which is how attune
+notices a value worth proposing as their default.
+
 ## Live updates
 
 Events marked `live: true` are pushed over a WebSocket

@@ -161,6 +161,36 @@ sandbox: code in the same process could still reach the session cache.
 A feature you don't trust has to run in its own process, the way the
 worker does.
 
+### Sealed boxes
+
+Some data arrives when the vault can't take it: a thought written on a
+phone that's offline, or while the vault is locked. A scope can receive
+it anyway, without it ever being readable on the way:
+
+```ts
+// unlocked, once: publish the scope's public key (not secret) where devices can fetch it
+const publicKey = await call.vault.sealPublicKey();
+// anywhere, no secrets needed (browser-safe: no Node APIs)
+import { seal } from "@hakeee/vault-service/seal";
+const box = await seal(publicKey, "capture.entry", JSON.stringify(entry));
+// unlocked, later
+const text = await call.vault.unsealString("capture.entry", box);
+```
+
+- HPKE (RFC 9180) base mode via `@hpke/core`: DHKEM(X25519, HKDF-SHA256),
+  HKDF-SHA256, AES-256-GCM. Format `0x01 || enc (32) || ciphertext`; the
+  context is authenticated like an envelope's.
+- The key pair is **derived** from the DEK per scope
+  (`vault-service:scope:<name>:seal:v1`), never stored: it's the same for
+  the vault's whole life, each scope has its own, and erasing the vault's
+  wrapped keys makes every sealed box unopenable too.
+- Workers using `createRemoteVault` get the scope's seal seed with its
+  other keys, so they can open boxes too. Keys from an older API process
+  have none; `unseal` then says so.
+- Whoever can write the database could swap a published public key for
+  their own, for boxes sealed after that. Devices may pin the key they first
+  saw. CRYPTOGRAPHY.md has the inventory entry.
+
 ## Logged in but locked
 
 Login and unlock are separate, so an app can show some things after

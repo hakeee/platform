@@ -24,6 +24,9 @@ modules built on them. One repo, separately released packages.
 | `@hakeee/module-push` | Web Push |
 | `@hakeee/module-rules` | Automation: every module's events, dates and schedules → conditions → chained actions |
 | `@hakeee/module-ai` | AI drafting per org with recorded consent and a usage log |
+| `@hakeee/module-attune` | The app learns each person's habits and proposes pins, defaults and hiding what they never use; nothing changes unasked |
+| `@hakeee/module-capture` | A thought inbox that works offline and locked: sealed on the device, opened on unlock |
+| `@hakeee/module-collections` | Each person's own lists with fields as data, encrypted with their vault |
 
 Contracts are also published as JSON Schema (`schemas/`), so services in other languages can call them.
 

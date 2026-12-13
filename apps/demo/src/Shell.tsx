@@ -3,7 +3,8 @@ import { approvalsContract } from "@hakeee/module-approvals/contract";
 import { orgsContract } from "@hakeee/module-orgs/contract";
 import { pushContract } from "@hakeee/module-push/contract";
 import { searchContract } from "@hakeee/module-search/contract";
-import { RouterOutlet, useMe, useNav, useNavigateHref } from "@hakeee/module-host/web";
+import { useAttunedNav } from "@hakeee/module-attune/web";
+import { RouterOutlet, useMe, useNavigateHref } from "@hakeee/module-host/web";
 import { cn, PaletteSelect, ThemeToggle } from "@hakeee/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -84,7 +85,8 @@ const selectClass = "h-9 rounded-md border border-input bg-background px-2 text-
 
 export function Shell({ language, languages, onLanguage }: { language: string; languages: readonly string[]; onLanguage: (language: string) => void }) {
   const identity = useIdentity();
-  const nav = useNav();
+  // Without what the person chose to hide (attune suggests it for entries they never open).
+  const nav = useAttunedNav().visible;
   const go = useNavigateHref();
   const me = useMe();
   const [menuOpen, setMenuOpen] = useState(false);

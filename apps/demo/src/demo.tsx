@@ -3,6 +3,8 @@
  * way a real app's pages would (a client record with notes, files, emails and
  * an editor with snippets and AI), next to the ui gallery and the docs.
  */
+import { attuneContract } from "@hakeee/module-attune/contract";
+import { captureContract } from "@hakeee/module-capture/contract";
 import { Link, PersonName, useMe, usePeople, webModule, type PageProps } from "@hakeee/module-host/web";
 import { activityContract } from "@hakeee/module-activity/contract";
 import { aiContract } from "@hakeee/module-ai/contract";
@@ -77,6 +79,8 @@ export const demo = webModule({
     pushContract,
     rulesContract,
     portalContract,
+    attuneContract,
+    captureContract,
   ],
 });
 
@@ -106,6 +110,15 @@ function HomePage() {
           It's documentation to read and an inspiration for real pages. Everything works; restarting the demo resets the data.
         </p>
       </header>
+      {me !== undefined && (
+        <section className="space-y-3" aria-label="For you">
+          {/* Where they were last time, the one open suggestion, and their pins: attune, as the person looking. */}
+          <demo.Component of={attuneContract.components.ResumeCard} except={["/"]} />
+          <demo.Component of={attuneContract.components.Suggestion} surface="home" />
+          <demo.Component of={attuneContract.components.Pinned} surface="home" />
+          <demo.Component of={captureContract.components.CaptureBox} kinds={["idea", "feeling", "task"]} />
+        </section>
+      )}
       <Alert variant="info">
         <AlertTitle>Try being someone else</AlertTitle>
         <AlertDescription>

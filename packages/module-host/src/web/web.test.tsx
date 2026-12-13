@@ -217,3 +217,48 @@ describe("data hooks", () => {
     expect(capturedHooks!.queries.get.key({ id: 7 })).toEqual(["people", "get", { id: 7 }]);
   });
 });
+
+describe("observe", () => {
+  it("reports operations called and pages shown, never inputs", async () => {
+    const fetch = vi.fn(async (url: string) =>
+      url.endsWith("/people/rpc/get") ? new Response(JSON.stringify({ id: 7, name: "Erik" })) : new Response(JSON.stringify({ error: "no" }), { status: 403 }),
+    );
+    const history = memoryHistory("/people");
+    const host = createWebHost({ modules: [journalWeb], baseUrl: "/m", history, fetch: fetch as never });
+    const seen: unknown[] = [];
+    const stop = host.observe((o) => seen.push({ ...o, at: 0 }));
+
+    // The current page right away, then each change (the same href twice counts once).
+    expect(seen).toEqual([{ type: "page", contractId: "people", page: "list", href: "/people", at: 0 }]);
+    history.push("/people/3");
+    history.push("/people/3");
+    history.push("/nowhere");
+    await host.rpc("people", "get", { id: 7 });
+    await host.rpc("people", "rename", { id: 7, name: "E" }).catch(() => {});
+    expect(seen.slice(1)).toEqual([
+      { type: "page", contractId: "people", page: "detail", href: "/people/3", at: 0 },
+      { type: "call", contractId: "people", op: "get", kind: "query", ok: true, at: 0 },
+      { type: "call", contractId: "people", op: "rename", kind: "command", ok: false, at: 0 },
+    ]);
+
+    stop();
+    history.push("/timeline");
+    await host.rpc("people", "get", { id: 7 });
+    expect(seen).toHaveLength(4);
+  });
+
+  it("keeps going when a listener throws", () => {
+    const history = memoryHistory("/people");
+    const host = createWebHost({ modules: [journalWeb], baseUrl: "/m", history });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const seen: string[] = [];
+    host.observe(() => {
+      throw new Error("boom");
+    });
+    host.observe((o) => seen.push(o.type === "page" ? o.href : o.op));
+    history.push("/timeline");
+    expect(seen).toEqual(["/people", "/timeline"]);
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
+});

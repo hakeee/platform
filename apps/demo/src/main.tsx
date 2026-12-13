@@ -4,6 +4,9 @@ import { IamAccess } from "@hakeee/module-host/iam/web";
 import { createWebHost, LiveConnection, ModuleHostProvider } from "@hakeee/module-host/web";
 import { activityWeb } from "@hakeee/module-activity/web";
 import { aiWeb } from "@hakeee/module-ai/web";
+import { AttuneProvider, attuneWeb } from "@hakeee/module-attune/web";
+import { captureWeb } from "@hakeee/module-capture/web";
+import { collectionsWeb } from "@hakeee/module-collections/web";
 import { approvalsWeb } from "@hakeee/module-approvals/web";
 import { billingWeb } from "@hakeee/module-billing/web";
 import { bookingsWeb } from "@hakeee/module-bookings/web";
@@ -53,6 +56,9 @@ const host = createWebHost({
     rulesWeb,
     aiWeb,
     portalWeb,
+    attuneWeb,
+    captureWeb,
+    collectionsWeb,
   ],
   baseUrl: "/m",
   publicUrl: "/p",
@@ -80,7 +86,10 @@ function App() {
                 <LiveConnection />
                 {/* The person's language from their profile, on every device. */}
                 <ProfileLanguage onLanguage={changeLanguage} />
-                <Shell language={language} languages={LANGUAGES} onLanguage={changeLanguage} />
+                {/* Learns what each person opens and when; pages show its suggestions and pins (home). */}
+                <AttuneProvider>
+                  <Shell language={language} languages={LANGUAGES} onLanguage={changeLanguage} />
+                </AttuneProvider>
               </ToastProvider>
             </ConfirmProvider>
           </IamAccess>

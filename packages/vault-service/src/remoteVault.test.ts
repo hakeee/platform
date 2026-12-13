@@ -35,6 +35,12 @@ describe("remote vault", () => {
     const sealed = local.scope("journal").encryptString("entry.text", "written in the API");
     expect(handle.scope("journal").decryptString("entry.text", sealed)).toBe("written in the API");
     expect(local.scope("notes").decryptString("n", handle.scope("notes").encryptString("n", "from the worker"))).toBe("from the worker");
+
+    // Sealed boxes too: the worker has the scope's sealing key, not just its encryption key.
+    const { seal } = await import("./crypto/seal.js");
+    expect(Buffer.from(await handle.scope("journal").sealPublicKey())).toEqual(Buffer.from(await local.scope("journal").sealPublicKey()));
+    const box = await seal(await local.scope("journal").sealPublicKey(), "entry.inbox", "captured offline");
+    expect(await handle.scope("journal").unsealString("entry.inbox", box)).toBe("captured offline");
   });
 
   it("never hands out the legacy scope or unrequested scopes", async () => {

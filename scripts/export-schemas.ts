@@ -12,9 +12,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 import { activityContract } from "../modules/activity/src/contract.js";
 import { aiContract } from "../modules/ai/src/contract.js";
+import { attuneContract } from "../modules/attune/src/contract.js";
 import { billingContract } from "../modules/billing/src/contract.js";
 import { bookingsContract } from "../modules/bookings/src/contract.js";
 import { calendarContract } from "../modules/calendar/src/contract.js";
+import { captureContract } from "../modules/capture/src/contract.js";
+import { collectionsContract } from "../modules/collections/src/contract.js";
 import { profileContract } from "../modules/profile/src/contract.js";
 import { fieldsContract } from "../modules/fields/src/contract.js";
 import { timeContract } from "../modules/time/src/contract.js";
@@ -35,9 +38,12 @@ import { tasksContract } from "../modules/tasks/src/contract.js";
 const contracts: AnyContract[] = [
   activityContract,
   aiContract,
+  attuneContract,
   billingContract,
   bookingsContract,
   calendarContract,
+  captureContract,
+  collectionsContract,
   profileContract,
   fieldsContract,
   timeContract,

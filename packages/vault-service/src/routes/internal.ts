@@ -130,7 +130,14 @@ export function createInternalRoutes(config: InternalRoutesConfig) {
         scopes: Object.fromEntries(
           scopes.map((scope) => {
             const keys = scopeKeysOf(session, scope);
-            return [scope, { encryptionKey: keys.encryptionKey.toString("base64"), indexKey: keys.indexKey.toString("base64") }];
+            return [
+              scope,
+              {
+                encryptionKey: keys.encryptionKey.toString("base64"),
+                indexKey: keys.indexKey.toString("base64"),
+                ...(keys.sealSeed ? { sealSeed: keys.sealSeed.toString("base64") } : {}),
+              },
+            ];
           }),
         ),
       };

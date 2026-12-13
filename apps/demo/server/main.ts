@@ -21,6 +21,10 @@ import {
 import { createActivityServer } from "@hakeee/module-activity/server";
 import { activityContract } from "@hakeee/module-activity/contract";
 import { createAiServer } from "@hakeee/module-ai/server";
+import { createAttuneServer } from "@hakeee/module-attune/server";
+import { createCaptureServer } from "@hakeee/module-capture/server";
+import { collectionsContract } from "@hakeee/module-collections/contract";
+import { createCollectionsServer } from "@hakeee/module-collections/server";
 import { createBillingServer } from "@hakeee/module-billing/server";
 import { billingContract } from "@hakeee/module-billing/contract";
 import { createBookingsServer } from "@hakeee/module-bookings/server";
@@ -146,11 +150,20 @@ const iam = createIam({
         ],
       },
     },
+    // A person's own space: what the app learned about them, their inbox, their lists. Every operation acts on the
+    // caller's own data only, so everyone gets it, read-only roles included.
+    PersonalSpace: {
+      description: "Your own space: suggestions the app makes you, your inbox, your collections.",
+      document: { version: 1, statements: [{ effect: "allow", actions: ["attune:*", "capture:*", "collections:*"] }] },
+    },
   },
   starterRoles: {
     admin: { description: "Full access.", policies: ["AdministratorAccess"] },
     staff: { description: "Day-to-day work, sees everyone's name.", policies: ["StaffAccess", "PeopleDirectory"] },
-    viewer: { description: "Reads everything; sees only the names of people in the same organization.", policies: ["ReadOnlyAccess", "PeopleInMyOrg"] },
+    viewer: {
+      description: "Reads everything; sees only the names of people in the same organization.",
+      policies: ["ReadOnlyAccess", "PeopleInMyOrg", "PersonalSpace"],
+    },
   },
   people: { orgsOf },
 });
@@ -270,6 +283,14 @@ const host = createServerHost({
     iam.module,
     // Each person's language, the same in every studio: the app follows it, push writes in it.
     createProfileServer({ languages: ["en", "cs"] }),
+    // The app learns each person's habits and proposes pins and defaults on the home page; nothing changes unasked.
+    createAttuneServer({ surfaces: ["home"] }),
+    // A thought inbox that works offline and locked: sealed on the device, opened on unlock.
+    createCaptureServer({
+      kinds: { idea: { en: "Idea", cs: "Nápad" }, feeling: { en: "Feeling", cs: "Pocit" }, task: { en: "To do", cs: "Úkol" } },
+    }),
+    // Each person's own lists with their own fields, encrypted with their vault.
+    createCollectionsServer(),
     // Typed membership attributes: the org page edits them, rules test them ("someone joins on a DPP").
     createOrgsServer({
       attributes: [
@@ -538,7 +559,7 @@ const host = createServerHost({
     // Dashboards of the modules' metrics and the app's own (clients), measured as the person looking.
     createReportsServer({
       timeZone: "Europe/Prague",
-      metrics: [billingContract, timeContract, bookingsContract, formsContract, approvalsContract],
+      metrics: [billingContract, timeContract, bookingsContract, formsContract, approvalsContract, collectionsContract],
       own: defineMetrics({
         newClients: { label: { en: "New clients", cs: "Noví klienti" }, unit: "count", points: () => CLIENTS.map((c) => ({ date: c.since, value: 1 })) },
         clients: { label: { en: "Clients", cs: "Klienti" }, unit: "count", current: () => CLIENTS.length },
@@ -548,6 +569,7 @@ const host = createServerHost({
     createSearchServer({
       lookup: [
         clientsContract,
+        collectionsContract,
         tasksContract,
         snippetsContract,
         bookingsContract,
@@ -680,6 +702,7 @@ const host = createServerHost({
       // Conversations about a client get the client's facts and their latest shared notes.
       context: [
         clientsContract,
+        collectionsContract,
         notesContract,
         tasksContract,
         bookingsContract,

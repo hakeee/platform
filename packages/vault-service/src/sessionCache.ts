@@ -115,6 +115,7 @@ export function createSessionCache(idleTimeoutMs: number, absoluteTimeoutMs: num
     for (const keys of session.scopeKeys.values()) {
       keys.encryptionKey.fill(0);
       keys.indexKey.fill(0);
+      keys.sealSeed?.fill(0);
     }
     session.scopeKeys.clear();
     notify({ sessionId, userId: session.userId, unlocked: false });

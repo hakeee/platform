@@ -431,6 +431,12 @@ export interface WebHost {
   publicUrl(path: string): string | undefined;
   /** One label for an entity id; lookups in the same tick are batched into one request per entity type. */
   label(entity: EntityRef, id: number): Promise<string | null>;
+  /**
+   * Hears what happens in this browser: every operation called through the host and every page shown
+   * (see `Observation`). Never inputs, results or params' values beyond the page's href. A new listener
+   * hears the current page right away. Returns the unsubscribe.
+   */
+  observe(listener: (observation: Observation) => void): () => void;
   /** Every contract this bundle knows (installed web modules' and their requirements'), by id. */
   readonly contracts: ReadonlyMap<string, AnyContract>;
   /** A module's strings with the app's overrides applied, or undefined for a module without strings. */
@@ -442,6 +448,23 @@ export interface WebHost {
    */
   missingStrings(languages: readonly string[]): Record<string, Record<string, string[]>>;
 }
+
+/**
+ * What `host.observe` reports, for modules that learn how a person uses the app (attune): an operation
+ * this browser called, or a page it showed. Only names and the page's href: never an operation's input
+ * or result.
+ */
+export type Observation =
+  | {
+      readonly type: "call";
+      readonly contractId: string;
+      readonly op: string;
+      readonly kind: "query" | "command";
+      /** The server answered with a 2xx. */
+      readonly ok: boolean;
+      readonly at: number;
+    }
+  | { readonly type: "page"; readonly contractId: string; readonly page: string; readonly href: string; readonly at: number };
 
 export function createWebHost(options: WebHostOptions): WebHost {
   const modules = resolveModules(options.modules, "web", { requireProviders: false });
@@ -593,6 +616,33 @@ export function createWebHost(options: WebHostOptions): WebHost {
     return response.json();
   };
 
+  const observers = new Set<(observation: Observation) => void>();
+  const tell = (observation: Observation) => {
+    for (const listener of observers) {
+      try {
+        listener(observation);
+      } catch (error) {
+        console.error("module-host: an observer threw", error);
+      }
+    }
+  };
+  const kindOf = (contractId: string, op: string): "query" | "command" =>
+    Object.hasOwn((knownContracts.get(contractId)?.commands ?? {}) as object, op) ? "command" : "query";
+  const pageObservation = (): Observation | undefined => {
+    const location = history.location();
+    const match = matchRoute(sortedRoutes, location);
+    return match && { type: "page", contractId: match.route.page.contractId, page: match.route.page.name, href: location.split("#")[0]!, at: Date.now() };
+  };
+  let lastPage: string | undefined;
+  let unsubscribeHistory: (() => void) | undefined;
+  const onLocation = () => {
+    const observation = pageObservation();
+    const key = observation?.type === "page" ? observation.href : undefined;
+    if (!observation || key === lastPage) return;
+    lastPage = key;
+    tell(observation);
+  };
+
   const hostRpc = async (contractId: string, op: string, input: unknown) => {
     const response = await doFetch(`${options.baseUrl}/${contractId}/rpc/${op}`, {
       method: "POST",
@@ -600,13 +650,15 @@ export function createWebHost(options: WebHostOptions): WebHost {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(input),
     });
+    if (observers.size) tell({ type: "call", contractId, op, kind: kindOf(contractId, op), ok: response.ok, at: Date.now() });
     return parse(response);
   };
+  const sortedRoutes = sortRoutes(compiled);
 
   return {
     modules,
     history,
-    routes: sortRoutes(compiled),
+    routes: sortedRoutes,
     nav,
     home: options.home,
     componentFor: (page) => pageComponents.get(pageKey(page)),
@@ -666,6 +718,29 @@ export function createWebHost(options: WebHostOptions): WebHost {
       });
     },
     rpc: hostRpc,
+    observe(listener) {
+      observers.add(listener);
+      if (!unsubscribeHistory) {
+        unsubscribeHistory = history.subscribe(onLocation);
+        lastPage = undefined;
+      }
+      const current = pageObservation();
+      if (current?.type === "page") {
+        lastPage = current.href;
+        try {
+          listener(current);
+        } catch (error) {
+          console.error("module-host: an observer threw", error);
+        }
+      }
+      return () => {
+        observers.delete(listener);
+        if (!observers.size && unsubscribeHistory) {
+          unsubscribeHistory();
+          unsubscribeHistory = undefined;
+        }
+      };
+    },
   };
 }
 
@@ -787,6 +862,17 @@ export function useNavigateHref() {
     event?.preventDefault();
     host.history.push(href);
   };
+}
+
+/**
+ * Listens to `host.observe` while the component is mounted: operations called and pages shown in this
+ * browser (`Observation`). The latest `listener` is used without resubscribing.
+ */
+export function useObservations(listener: (observation: Observation) => void): void {
+  const { host } = useHostContext();
+  const latest = useRef(listener);
+  latest.current = listener;
+  useEffect(() => host.observe((o) => latest.current(o)), [host]);
 }
 
 /** The matched page and its parsed params, or undefined. */
@@ -1070,3 +1156,4 @@ export function EntityLink({ entity, id, className, fallback = "Unknown" }: { en
 
 export { isContract, operationsOf };
 export { PeopleProvider, PersonName, useMe, usePeople, usePersonName, type PeopleSource, type Person } from "./people.js";
+export { KnobsProvider, useKnob, type Knob, type KnobSource } from "./knobs.js";

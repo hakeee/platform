@@ -1,0 +1,2226 @@
+{
+  "id": "attune",
+  "version": 1,
+  "actions": [],
+  "operations": {
+    "state": {
+      "kind": "query",
+      "path": "/attune/rpc/state",
+      "locked": false,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "paused": {
+            "type": "boolean"
+          },
+          "open": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "number"
+                },
+                "surface": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "proposed",
+                    "accepted",
+                    "later",
+                    "never",
+                    "undone"
+                  ]
+                },
+                "origin": {
+                  "type": "string",
+                  "enum": [
+                    "suggested",
+                    "manual"
+                  ]
+                },
+                "target": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "pin"
+                        },
+                        "place": {
+                          "type": "object",
+                          "properties": {
+                            "href": {
+                              "type": "string",
+                              "maxLength": 300,
+                              "format": "starts_with",
+                              "pattern": "^\\/.*"
+                            },
+                            "contractId": {
+                              "type": "string",
+                              "maxLength": 60,
+                              "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                            },
+                            "page": {
+                              "type": "string",
+                              "maxLength": 60,
+                              "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                            }
+                          },
+                          "required": [
+                            "href",
+                            "contractId",
+                            "page"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "place"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "hide"
+                        },
+                        "href": {
+                          "type": "string",
+                          "maxLength": 300,
+                          "format": "starts_with",
+                          "pattern": "^\\/.*"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "href"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "knob"
+                        },
+                        "contractId": {
+                          "type": "string",
+                          "maxLength": 60,
+                          "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                        },
+                        "key": {
+                          "type": "string",
+                          "maxLength": 60,
+                          "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                        },
+                        "value": {
+                          "type": "string",
+                          "maxLength": 60
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "contractId",
+                        "key",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "when": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "weekday": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 6
+                        },
+                        "part": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 3
+                        }
+                      },
+                      "required": [
+                        "weekday",
+                        "part"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "reason": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "routine",
+                            "frequent",
+                            "unused",
+                            "settled"
+                          ]
+                        },
+                        "hits": {
+                          "type": "number"
+                        },
+                        "of": {
+                          "type": "number"
+                        },
+                        "days": {
+                          "type": "number"
+                        },
+                        "weekday": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 6
+                        },
+                        "part": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 3
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "hits",
+                        "of"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "decidedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "surface",
+                "status",
+                "origin",
+                "target",
+                "when",
+                "reason",
+                "createdAt",
+                "decidedAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "pins": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "number"
+                },
+                "surface": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "proposed",
+                    "accepted",
+                    "later",
+                    "never",
+                    "undone"
+                  ]
+                },
+                "origin": {
+                  "type": "string",
+                  "enum": [
+                    "suggested",
+                    "manual"
+                  ]
+                },
+                "target": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "pin"
+                        },
+                        "place": {
+                          "type": "object",
+                          "properties": {
+                            "href": {
+                              "type": "string",
+                              "maxLength": 300,
+                              "format": "starts_with",
+                              "pattern": "^\\/.*"
+                            },
+                            "contractId": {
+                              "type": "string",
+                              "maxLength": 60,
+                              "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                            },
+                            "page": {
+                              "type": "string",
+                              "maxLength": 60,
+                              "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                            }
+                          },
+                          "required": [
+                            "href",
+                            "contractId",
+                            "page"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "place"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "hide"
+                        },
+                        "href": {
+                          "type": "string",
+                          "maxLength": 300,
+                          "format": "starts_with",
+                          "pattern": "^\\/.*"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "href"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "knob"
+                        },
+                        "contractId": {
+                          "type": "string",
+                          "maxLength": 60,
+                          "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                        },
+                        "key": {
+                          "type": "string",
+                          "maxLength": 60,
+                          "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                        },
+                        "value": {
+                          "type": "string",
+                          "maxLength": 60
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "contractId",
+                        "key",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "when": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "weekday": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 6
+                        },
+                        "part": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 3
+                        }
+                      },
+                      "required": [
+                        "weekday",
+                        "part"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "reason": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "routine",
+                            "frequent",
+                            "unused",
+                            "settled"
+                          ]
+                        },
+                        "hits": {
+                          "type": "number"
+                        },
+                        "of": {
+                          "type": "number"
+                        },
+                        "days": {
+                          "type": "number"
+                        },
+                        "weekday": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 6
+                        },
+                        "part": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 3
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "hits",
+                        "of"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "decidedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "surface",
+                "status",
+                "origin",
+                "target",
+                "when",
+                "reason",
+                "createdAt",
+                "decidedAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "hidden": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "knobs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "contractId": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "contractId",
+                "key",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "recent": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "href": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "format": "starts_with",
+                  "pattern": "^\\/.*"
+                },
+                "contractId": {
+                  "type": "string",
+                  "maxLength": 60,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                },
+                "page": {
+                  "type": "string",
+                  "maxLength": 60,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                },
+                "at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "href",
+                "contractId",
+                "page",
+                "at"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "paused",
+          "open",
+          "pins",
+          "hidden",
+          "knobs",
+          "recent"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "learned": {
+      "kind": "query",
+      "path": "/attune/rpc/learned",
+      "locked": false,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "paused": {
+            "type": "boolean"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "activeDays": {
+            "type": "number"
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "href": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "format": "starts_with",
+                  "pattern": "^\\/.*"
+                },
+                "contractId": {
+                  "type": "string",
+                  "maxLength": 60,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                },
+                "page": {
+                  "type": "string",
+                  "maxLength": 60,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                },
+                "days": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "href",
+                "contractId",
+                "page",
+                "days"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "number"
+                },
+                "surface": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "proposed",
+                    "accepted",
+                    "later",
+                    "never",
+                    "undone"
+                  ]
+                },
+                "origin": {
+                  "type": "string",
+                  "enum": [
+                    "suggested",
+                    "manual"
+                  ]
+                },
+                "target": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "pin"
+                        },
+                        "place": {
+                          "type": "object",
+                          "properties": {
+                            "href": {
+                              "type": "string",
+                              "maxLength": 300,
+                              "format": "starts_with",
+                              "pattern": "^\\/.*"
+                            },
+                            "contractId": {
+                              "type": "string",
+                              "maxLength": 60,
+                              "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                            },
+                            "page": {
+                              "type": "string",
+                              "maxLength": 60,
+                              "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                            }
+                          },
+                          "required": [
+                            "href",
+                            "contractId",
+                            "page"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "place"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "hide"
+                        },
+                        "href": {
+                          "type": "string",
+                          "maxLength": 300,
+                          "format": "starts_with",
+                          "pattern": "^\\/.*"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "href"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "knob"
+                        },
+                        "contractId": {
+                          "type": "string",
+                          "maxLength": 60,
+                          "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                        },
+                        "key": {
+                          "type": "string",
+                          "maxLength": 60,
+                          "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                        },
+                        "value": {
+                          "type": "string",
+                          "maxLength": 60
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "contractId",
+                        "key",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "when": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "weekday": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 6
+                        },
+                        "part": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 3
+                        }
+                      },
+                      "required": [
+                        "weekday",
+                        "part"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "reason": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "routine",
+                            "frequent",
+                            "unused",
+                            "settled"
+                          ]
+                        },
+                        "hits": {
+                          "type": "number"
+                        },
+                        "of": {
+                          "type": "number"
+                        },
+                        "days": {
+                          "type": "number"
+                        },
+                        "weekday": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 6
+                        },
+                        "part": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 3
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "hits",
+                        "of"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "decidedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "surface",
+                "status",
+                "origin",
+                "target",
+                "when",
+                "reason",
+                "createdAt",
+                "decidedAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "paused",
+          "since",
+          "activeDays",
+          "places",
+          "items"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "knobCatalog": {
+      "kind": "query",
+      "path": "/attune/rpc/knobCatalog",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "help": {
+              "type": "string"
+            },
+            "choices": {
+              "minItems": 2,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "value",
+                  "label"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "default": {
+              "type": "string"
+            },
+            "contractId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "label",
+            "choices",
+            "default",
+            "contractId"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "metrics": {
+      "kind": "query",
+      "path": "/attune/rpc/metrics",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "unit": {
+              "type": "string",
+              "enum": [
+                "count",
+                "money",
+                "hours",
+                "percent"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "period",
+                "current"
+              ]
+            },
+            "help": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "label",
+            "unit",
+            "kind"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "measure": {
+      "kind": "query",
+      "path": "/attune/rpc/measure",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "metric": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week",
+              "month"
+            ]
+          }
+        },
+        "required": [
+          "metric",
+          "from",
+          "to"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number"
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "key",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "currency": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "total",
+          "series"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "record": {
+      "kind": "command",
+      "path": "/attune/rpc/record",
+      "locked": false,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "counts": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                "part": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 3
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "page",
+                    "command",
+                    "choice"
+                  ]
+                },
+                "place": {
+                  "type": "object",
+                  "properties": {
+                    "href": {
+                      "type": "string",
+                      "maxLength": 300,
+                      "format": "starts_with",
+                      "pattern": "^\\/.*"
+                    },
+                    "contractId": {
+                      "type": "string",
+                      "maxLength": 60,
+                      "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                    },
+                    "page": {
+                      "type": "string",
+                      "maxLength": 60,
+                      "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                    }
+                  },
+                  "required": [
+                    "href",
+                    "contractId",
+                    "page"
+                  ]
+                },
+                "ref": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10000
+                }
+              },
+              "required": [
+                "day",
+                "part",
+                "kind",
+                "count"
+              ]
+            }
+          },
+          "places": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "href": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "format": "starts_with",
+                  "pattern": "^\\/.*"
+                },
+                "contractId": {
+                  "type": "string",
+                  "maxLength": 60,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                },
+                "page": {
+                  "type": "string",
+                  "maxLength": 60,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                },
+                "at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "href",
+                "contractId",
+                "page",
+                "at"
+              ]
+            }
+          },
+          "nav": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 300,
+              "format": "starts_with",
+              "pattern": "^\\/.*"
+            }
+          },
+          "today": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        },
+        "required": [
+          "counts",
+          "places",
+          "nav",
+          "today"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "suggested": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "suggested"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "decide": {
+      "kind": "command",
+      "path": "/attune/rpc/decide",
+      "locked": false,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "accept",
+              "later",
+              "never"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "decision"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "surface": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "proposed",
+              "accepted",
+              "later",
+              "never",
+              "undone"
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "suggested",
+              "manual"
+            ]
+          },
+          "target": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "pin"
+                  },
+                  "place": {
+                    "type": "object",
+                    "properties": {
+                      "href": {
+                        "type": "string",
+                        "maxLength": 300,
+                        "format": "starts_with",
+                        "pattern": "^\\/.*"
+                      },
+                      "contractId": {
+                        "type": "string",
+                        "maxLength": 60,
+                        "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                      },
+                      "page": {
+                        "type": "string",
+                        "maxLength": 60,
+                        "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                      }
+                    },
+                    "required": [
+                      "href",
+                      "contractId",
+                      "page"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "kind",
+                  "place"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "hide"
+                  },
+                  "href": {
+                    "type": "string",
+                    "maxLength": 300,
+                    "format": "starts_with",
+                    "pattern": "^\\/.*"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "href"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "knob"
+                  },
+                  "contractId": {
+                    "type": "string",
+                    "maxLength": 60,
+                    "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                  },
+                  "key": {
+                    "type": "string",
+                    "maxLength": 60,
+                    "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                  },
+                  "value": {
+                    "type": "string",
+                    "maxLength": 60
+                  }
+                },
+                "required": [
+                  "kind",
+                  "contractId",
+                  "key",
+                  "value"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "when": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "weekday": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 6
+                  },
+                  "part": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3
+                  }
+                },
+                "required": [
+                  "weekday",
+                  "part"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "routine",
+                      "frequent",
+                      "unused",
+                      "settled"
+                    ]
+                  },
+                  "hits": {
+                    "type": "number"
+                  },
+                  "of": {
+                    "type": "number"
+                  },
+                  "days": {
+                    "type": "number"
+                  },
+                  "weekday": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 6
+                  },
+                  "part": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3
+                  }
+                },
+                "required": [
+                  "code",
+                  "hits",
+                  "of"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "decidedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "surface",
+          "status",
+          "origin",
+          "target",
+          "when",
+          "reason",
+          "createdAt",
+          "decidedAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "undo": {
+      "kind": "command",
+      "path": "/attune/rpc/undo",
+      "locked": false,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "surface": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "proposed",
+              "accepted",
+              "later",
+              "never",
+              "undone"
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "suggested",
+              "manual"
+            ]
+          },
+          "target": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "pin"
+                  },
+                  "place": {
+                    "type": "object",
+                    "properties": {
+                      "href": {
+                        "type": "string",
+                        "maxLength": 300,
+                        "format": "starts_with",
+                        "pattern": "^\\/.*"
+                      },
+                      "contractId": {
+                        "type": "string",
+                        "maxLength": 60,
+                        "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                      },
+                      "page": {
+                        "type": "string",
+                        "maxLength": 60,
+                        "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                      }
+                    },
+                    "required": [
+                      "href",
+                      "contractId",
+                      "page"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "kind",
+                  "place"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "hide"
+                  },
+                  "href": {
+                    "type": "string",
+                    "maxLength": 300,
+                    "format": "starts_with",
+                    "pattern": "^\\/.*"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "href"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "knob"
+                  },
+                  "contractId": {
+                    "type": "string",
+                    "maxLength": 60,
+                    "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                  },
+                  "key": {
+                    "type": "string",
+                    "maxLength": 60,
+                    "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                  },
+                  "value": {
+                    "type": "string",
+                    "maxLength": 60
+                  }
+                },
+                "required": [
+                  "kind",
+                  "contractId",
+                  "key",
+                  "value"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "when": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "weekday": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 6
+                  },
+                  "part": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3
+                  }
+                },
+                "required": [
+                  "weekday",
+                  "part"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "routine",
+                      "frequent",
+                      "unused",
+                      "settled"
+                    ]
+                  },
+                  "hits": {
+                    "type": "number"
+                  },
+                  "of": {
+                    "type": "number"
+                  },
+                  "days": {
+                    "type": "number"
+                  },
+                  "weekday": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 6
+                  },
+                  "part": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3
+                  }
+                },
+                "required": [
+                  "code",
+                  "hits",
+                  "of"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "decidedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "surface",
+          "status",
+          "origin",
+          "target",
+          "when",
+          "reason",
+          "createdAt",
+          "decidedAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "reconsider": {
+      "kind": "command",
+      "path": "/attune/rpc/reconsider",
+      "locked": false,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "surface": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "proposed",
+              "accepted",
+              "later",
+              "never",
+              "undone"
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "suggested",
+              "manual"
+            ]
+          },
+          "target": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "pin"
+                  },
+                  "place": {
+                    "type": "object",
+                    "properties": {
+                      "href": {
+                        "type": "string",
+                        "maxLength": 300,
+                        "format": "starts_with",
+                        "pattern": "^\\/.*"
+                      },
+                      "contractId": {
+                        "type": "string",
+                        "maxLength": 60,
+                        "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                      },
+                      "page": {
+                        "type": "string",
+                        "maxLength": 60,
+                        "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                      }
+                    },
+                    "required": [
+                      "href",
+                      "contractId",
+                      "page"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "kind",
+                  "place"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "hide"
+                  },
+                  "href": {
+                    "type": "string",
+                    "maxLength": 300,
+                    "format": "starts_with",
+                    "pattern": "^\\/.*"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "href"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "knob"
+                  },
+                  "contractId": {
+                    "type": "string",
+                    "maxLength": 60,
+                    "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                  },
+                  "key": {
+                    "type": "string",
+                    "maxLength": 60,
+                    "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                  },
+                  "value": {
+                    "type": "string",
+                    "maxLength": 60
+                  }
+                },
+                "required": [
+                  "kind",
+                  "contractId",
+                  "key",
+                  "value"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "when": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "weekday": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 6
+                  },
+                  "part": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3
+                  }
+                },
+                "required": [
+                  "weekday",
+                  "part"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "routine",
+                      "frequent",
+                      "unused",
+                      "settled"
+                    ]
+                  },
+                  "hits": {
+                    "type": "number"
+                  },
+                  "of": {
+                    "type": "number"
+                  },
+                  "days": {
+                    "type": "number"
+                  },
+                  "weekday": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 6
+                  },
+                  "part": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3
+                  }
+                },
+                "required": [
+                  "code",
+                  "hits",
+                  "of"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "decidedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "surface",
+          "status",
+          "origin",
+          "target",
+          "when",
+          "reason",
+          "createdAt",
+          "decidedAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "pin": {
+      "kind": "command",
+      "path": "/attune/rpc/pin",
+      "locked": false,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "surface": {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "place": {
+            "type": "object",
+            "properties": {
+              "href": {
+                "type": "string",
+                "maxLength": 300,
+                "format": "starts_with",
+                "pattern": "^\\/.*"
+              },
+              "contractId": {
+                "type": "string",
+                "maxLength": 60,
+                "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+              },
+              "page": {
+                "type": "string",
+                "maxLength": 60,
+                "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+              }
+            },
+            "required": [
+              "href",
+              "contractId",
+              "page"
+            ]
+          }
+        },
+        "required": [
+          "place"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "surface": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "proposed",
+              "accepted",
+              "later",
+              "never",
+              "undone"
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "suggested",
+              "manual"
+            ]
+          },
+          "target": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "pin"
+                  },
+                  "place": {
+                    "type": "object",
+                    "properties": {
+                      "href": {
+                        "type": "string",
+                        "maxLength": 300,
+                        "format": "starts_with",
+                        "pattern": "^\\/.*"
+                      },
+                      "contractId": {
+                        "type": "string",
+                        "maxLength": 60,
+                        "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                      },
+                      "page": {
+                        "type": "string",
+                        "maxLength": 60,
+                        "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                      }
+                    },
+                    "required": [
+                      "href",
+                      "contractId",
+                      "page"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "kind",
+                  "place"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "hide"
+                  },
+                  "href": {
+                    "type": "string",
+                    "maxLength": 300,
+                    "format": "starts_with",
+                    "pattern": "^\\/.*"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "href"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "knob"
+                  },
+                  "contractId": {
+                    "type": "string",
+                    "maxLength": 60,
+                    "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                  },
+                  "key": {
+                    "type": "string",
+                    "maxLength": 60,
+                    "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+                  },
+                  "value": {
+                    "type": "string",
+                    "maxLength": 60
+                  }
+                },
+                "required": [
+                  "kind",
+                  "contractId",
+                  "key",
+                  "value"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "when": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "weekday": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 6
+                  },
+                  "part": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3
+                  }
+                },
+                "required": [
+                  "weekday",
+                  "part"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "routine",
+                      "frequent",
+                      "unused",
+                      "settled"
+                    ]
+                  },
+                  "hits": {
+                    "type": "number"
+                  },
+                  "of": {
+                    "type": "number"
+                  },
+                  "days": {
+                    "type": "number"
+                  },
+                  "weekday": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 6
+                  },
+                  "part": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3
+                  }
+                },
+                "required": [
+                  "code",
+                  "hits",
+                  "of"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "decidedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "surface",
+          "status",
+          "origin",
+          "target",
+          "when",
+          "reason",
+          "createdAt",
+          "decidedAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "setPaused": {
+      "kind": "command",
+      "path": "/attune/rpc/setPaused",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "forget": {
+      "kind": "command",
+      "path": "/attune/rpc/forget",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "everything": {
+            "type": "boolean"
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "removed"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "events": {
+    "changed": {
+      "live": true,
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      }
+    }
+  }
+}

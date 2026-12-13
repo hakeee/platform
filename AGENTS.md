@@ -15,7 +15,9 @@ still in `../ai-kit/demo`; it hasn't moved in yet.
 ```
 packages/   the platform itself
   module-host           modules, contracts, server and web hosts, IAM (read its DESIGN.md before adding features)
-  vault-service         users, login, sessions, per-user vault (server)
+  vault-service         users, login, sessions, per-user vault (server); sealed boxes: each scope's public key
+                        (`sealPublicKey`, derived, never stored) lets anyone seal what only that scope opens unlocked (`unseal`);
+                        `./seal` is the browser-safe sealing half (HPKE over WebCrypto), CRYPTOGRAPHY.md
   vault-service-react   headless hooks for it
   ai-kit                local-first AI that never touches disk (a test guards it): Ollama client, speech-to-text and a voice
                         agent against `llama serve` (LFM3 models, `models.ini`; its own `shell.nix` pins llama.cpp), a chat
@@ -50,7 +52,9 @@ libs/       pure libraries, no database
               (server-only, read as the org's automation account);
               `portalForms` and `portalSubmit` for forms the client fills in there; ./forms: form fields as data and
               `checkAnswers` (ui's `FormFields` renders them); ./metrics: the `metrics` and `measure` queries a metrics
-              source declares (points summed by day, week or month, or a value for now, as the caller), `defineMetrics`
+              source declares (points summed by day, week or month, or a value for now, as the caller), `defineMetrics`;
+              ./knobs: the `knobs` query a module with per-person defaults declares (`defineKnobs`: choices and a
+              default), read in its web part with module-host's `useKnob` (the module's default without a provider)
 modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; migrations/ from drizzle-kit;
             web parts in src/web.tsx + strings.ts (./web), shown through contract components
   each with a web part (./web); pages and the components other modules show:
@@ -101,11 +105,27 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   conversations leave it out (`withheld`), search doesn't offer it; `forget` drops the conversations about a record;
   speaking instead of typing: `speech: { transcriber, origins }` serves a Micdrop WebSocket at `/ai/dictate` (the
   browser's `@micdrop/web` finds the turns, each turn's PCM goes to the transcriber, text comes back, nothing kept;
-  the app registers `@fastify/websocket`), `DictateButton` beside any field, switched off per org as "dictation")
+  the app registers `@fastify/websocket`), `DictateButton` beside any field, switched off per org as "dictation"),
+  attune (the app learns each person's habits from module-host's `observe` (page and command names, never contents),
+  counted per day and part of the day in their vault, and proposes one small change at a time they accept, put off or
+  decline: pin a page they open every Monday morning, a knob value they keep choosing, hide a nav entry they never
+  open; never changes anything unasked; limits built in (one open suggestion per surface, 3 a week, "not now" doubles
+  its wait, "never" is final, nothing while paused); `AttuneProvider` around the app (it also provides knobs),
+  `Suggestion`, `Pinned`, `ResumeCard` ("pick up where you left off"), `useAttunedNav`, a "what the app learned" page
+  with undo, pause and forget; metrics: accepted, undone, declined; DESIGN.md has the principles),
+  capture (a thought inbox that works offline and locked: `./offline` seals each entry on the device to the person's
+  capture scope before it's stored, `drop` takes sealed entries without the vault, `settle` opens them on unlock; the
+  app's `kinds` (idea, feeling, task) and the `captured` event route them on, read with `get`; CaptureBox,
+  CaptureInbox with an `entry.actions` slot), collections (each person's own lists with fields as data, entries
+  encrypted with their vault; lookup, labels and metrics sources; a context source giving the assistant a list's
+  shape and size, never its entries; not an automation source: rules run as the org's account, which can't open a
+  person's vault; QuickAdd). attune and capture are neither context nor automation sources: what they hold is the
+  person's own. Every operation of the three acts on the caller's own data only: apps grant them to everyone, read-only
+  roles included (the demo's `PersonalSpace` policy: `attune:*`, `capture:*`, `collections:*`)
 apps/demo   every ui component and module web part against a real server with seeded data (`pnpm demo`, http://localhost:5190);
             documentation and inspiration for real pages. Add new components and module parts to it (private)
 tools/testing   createTestHost: in-memory SQLite, migrations, users with unlockable vaults; ./web (mountWeb; `refresh()` stands in for
-                live events) and ./dom for web parts (private)
+                live events) and ./dom for web parts (happy-dom's document, storage and DOM classes as globals) (private)
 scripts/    scaffold.sh, new-module.sh, generate.sh (migrations), check.sh (one package), export-schemas.ts
 schemas/    JSON Schema of every contract (generated: `pnpm schemas`), for backends in other languages
 ```
@@ -199,5 +219,9 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
 - Publishing (GitHub repo, first releases). web's link mode and Ebba already use `packages/*` (2026-12-02), but
   web's release installs still use the old repos' tarballs until then. Ebba's `modules/ai` still links `../ai-kit`.
   ai-kit's demo is still to move.
+- Attune, capture, collections (2026-12-13): Ebba still has its own capture screen; moving it to `capture` (kind
+  `feeling` into its journal through `captured`) is next. No module declares knobs yet (tasks' default view would be
+  the first). Collections are personal only; shared ones would be org data, readable by the assistant and rules.
+  AI-built prototypes on top of these are designed, not built: PROTOTYPES.md.
 - HodyPesTracker doesn't use any of this yet: its own messaging, notes, calendar and reminders modules move over in
   UNIFIED.md step S4, with a data migration each.

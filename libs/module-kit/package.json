@@ -1,7 +1,7 @@
 {
   "name": "@hakeee/module-kit",
   "version": "0.1.0",
-  "description": "Helpers shared by the platform's modules: org scoping, time, JSON columns, knowledge and context sources, automation sources, record lookups, portal sources, form fields, metrics",
+  "description": "Helpers shared by the platform's modules: org scoping, time, JSON columns, knowledge and context sources, automation sources, record lookups, portal sources, form fields, metrics, knobs",
   "type": "module",
   "license": "MIT",
   "exports": {
@@ -39,6 +39,11 @@
       "types": "./src/metrics.ts",
       "development": "./src/metrics.ts",
       "default": "./dist/metrics.js"
+    },
+    "./knobs": {
+      "types": "./src/knobs.ts",
+      "development": "./src/knobs.ts",
+      "default": "./dist/knobs.js"
     }
   },
   "files": [
@@ -80,6 +85,10 @@
       "./metrics": {
         "types": "./dist/metrics.d.ts",
         "default": "./dist/metrics.js"
+      },
+      "./knobs": {
+        "types": "./dist/knobs.d.ts",
+        "default": "./dist/knobs.js"
       }
     }
   },

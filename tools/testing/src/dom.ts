@@ -35,6 +35,8 @@ for (const name of [
   "AbortController",
   "AbortSignal",
   "DOMException",
+  "localStorage",
+  "sessionStorage",
 ]) {
   define(name, w[name]);
 }
