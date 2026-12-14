@@ -78,8 +78,9 @@ import { CLIENTS, clientsContract } from "../src/clients.js";
 import { clientsServer } from "./clients.js";
 import { PEOPLE, seed } from "./seed.js";
 
-const PORT = Number(process.env.DEMO_API_PORT ?? 5180);
-const WEB_ORIGIN = process.env.DEMO_WEB_ORIGIN ?? "http://localhost:5190";
+// PORT (devhost gives one) is the web server's; the API takes the port after it.
+const PORT = Number(process.env.DEMO_API_PORT ?? (process.env.PORT ? Number(process.env.PORT) + 1 : 5180));
+const WEB_ORIGIN = process.env.DEMO_WEB_ORIGIN ?? process.env.DEVHOST_URL ?? `http://localhost:${process.env.PORT ?? 5190}`;
 
 // --- database and "accounts" --------------------------------------------------------------
 

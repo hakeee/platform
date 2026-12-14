@@ -6,6 +6,7 @@ inspiration for real pages.
 
 ```bash
 pnpm demo          # from the repo root: API on :5180, web on http://localhost:5190
+PORT=5300 pnpm demo   # web on 5300, API on 5301 (devhost sets PORT and DEVHOST_URL, the web origin)
 ```
 
 - **Start** explains the demo; **UI components** (`/ui`) shows each component with its variants and code;

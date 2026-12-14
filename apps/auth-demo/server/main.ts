@@ -44,9 +44,10 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { DEMO_CLIENTS } from "../src/clients.js";
 
-const STAFF_PORT = Number(process.env.AUTH_DEMO_STAFF_PORT ?? 5181);
-const CLIENT_PORT = Number(process.env.AUTH_DEMO_CLIENT_PORT ?? 5182);
-const WEB_ORIGIN = process.env.AUTH_DEMO_WEB_ORIGIN ?? "http://localhost:5191";
+// PORT (devhost gives one) is the web server's; the staff and client APIs take the ports after it.
+const STAFF_PORT = Number(process.env.AUTH_DEMO_STAFF_PORT ?? (process.env.PORT ? Number(process.env.PORT) + 1 : 5181));
+const CLIENT_PORT = Number(process.env.AUTH_DEMO_CLIENT_PORT ?? (process.env.PORT ? Number(process.env.PORT) + 2 : 5182));
+const WEB_ORIGIN = process.env.AUTH_DEMO_WEB_ORIGIN ?? process.env.DEVHOST_URL ?? `http://localhost:${process.env.PORT ?? 5191}`;
 const OWNER_EMAIL = "owner@example.com";
 
 /**

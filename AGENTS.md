@@ -135,7 +135,7 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   four acts on the caller's own data only (prototypes' owner operations excepted): apps grant them to everyone,
   read-only roles included (the demo's `PersonalSpace` policy: `attune:*`, `capture:*`, `collections:*`,
   `prototypes:*` minus the owner operations)
-apps/demo   every ui component and module web part against a real server with seeded data (`pnpm demo`, http://localhost:5190);
+apps/demo   every ui component and module web part against a real server with seeded data (`pnpm demo`, http://localhost:5190; `PORT` moves it, the API takes the next port);
             documentation and inspiration for real pages. Add new components and module parts to it (private)
 tools/testing   createTestHost: in-memory SQLite, migrations, users with unlockable vaults; ./web (mountWeb; `refresh()` stands in for
                 live events) and ./dom for web parts (happy-dom's document, storage and DOM classes as globals) (private)

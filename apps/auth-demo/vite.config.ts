@@ -2,15 +2,17 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-const staffApi = `http://localhost:${process.env.AUTH_DEMO_STAFF_PORT ?? 5181}`;
-const clientApi = `http://localhost:${process.env.AUTH_DEMO_CLIENT_PORT ?? 5182}`;
+// PORT (devhost gives one) moves the web server; the APIs take the ports after it.
+const webPort = Number(process.env.PORT ?? 5191);
+const staffApi = `http://localhost:${process.env.AUTH_DEMO_STAFF_PORT ?? (process.env.PORT ? webPort + 1 : 5181)}`;
+const clientApi = `http://localhost:${process.env.AUTH_DEMO_CLIENT_PORT ?? (process.env.PORT ? webPort + 2 : 5182)}`;
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   // Modules and module-host straight from their source, like the tests.
   resolve: { conditions: ["development"] },
   server: {
-    port: 5191,
+    port: webPort,
     strictPort: true,
     proxy: {
       // Staff realm (vault-service #1 + module-host): API, vault, demo routes, live socket.
