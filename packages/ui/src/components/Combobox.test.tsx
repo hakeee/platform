@@ -51,4 +51,33 @@ describe("Combobox", () => {
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "bára" } });
     expect(screen.queryByRole("option", { name: /Add/ })).toBeNull(); // an exact match exists
   });
+
+  it("select mode: trigger shows the choice, opening searches and picking replaces it", () => {
+    render(<SelectHarness />);
+    const trigger = screen.getByRole("button", { name: /Client: Bára/ });
+    expect(trigger.textContent).toContain("Bára");
+    fireEvent.click(trigger);
+    const input = screen.getByRole("combobox", { name: "Client search" });
+    fireEvent.change(input, { target: { value: "ja" } });
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Janaarchived"]);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByRole("button", { name: /Client: Jana/ }).textContent).toContain("Jana");
+  });
 });
+
+function SelectHarness() {
+  const [value, setValue] = useState<ComboboxOption | null>(all[0]!);
+  const [query, setQuery] = useState("");
+  const options = all.filter((o) => o.label.toLowerCase().includes(query.toLowerCase()));
+  return (
+    <Combobox
+      mode="select"
+      aria-label="Client"
+      value={value}
+      onChange={setValue}
+      options={options}
+      query={query}
+      onQueryChange={setQuery}
+    />
+  );
+}
