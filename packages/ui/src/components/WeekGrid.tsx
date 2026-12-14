@@ -93,7 +93,7 @@ export function WeekGrid<E extends WeekGridEvent>({
 
   return (
     <div className={cn("overflow-x-auto rounded-xl border border-border bg-card", className)}>
-      <div className="grid min-w-[44rem]" style={{ gridTemplateColumns: `3rem repeat(${days.length}, minmax(0, 1fr))` }}>
+      <div className="grid w-full" style={{ gridTemplateColumns: `3rem repeat(${days.length}, minmax(0, 1fr))` }}>
         <div className="border-b border-border" />
         {days.map((day) => (
           <div
