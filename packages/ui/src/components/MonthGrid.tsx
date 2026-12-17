@@ -66,7 +66,7 @@ export function MonthGrid({
               aria-label={formatDate(day, undefined, locale)}
               onClick={() => onSelect?.(day)}
               className={cn(
-                "flex min-h-14 flex-col items-center gap-0.5 rounded-lg border border-transparent bg-transparent p-1 text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "flex min-h-14 min-w-0 flex-col items-center gap-0.5 rounded-lg border border-transparent bg-transparent p-1 text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 !inMonth && "text-muted-foreground/50",
                 isSelected && "border-primary bg-primary/10",
               )}

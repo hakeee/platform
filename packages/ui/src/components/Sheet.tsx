@@ -1,15 +1,84 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
-import { forwardRef, type ComponentPropsWithoutRef, type ComponentRef, type HTMLAttributes } from "react";
+import { forwardRef, useEffect, useRef, useState, type ComponentPropsWithoutRef, type ComponentRef, type HTMLAttributes } from "react";
 import { cn } from "../lib/cn.js";
 import { DialogOverlay, DialogPortal } from "./Dialog.js";
 
 /**
+ * Browser-history integration for sheets: opening one pushes a history entry (same URL), so the
+ * platform back button (Android gesture/button, browser back) closes the sheet instead of leaving
+ * the page under it. Sheets stack: one back press closes the topmost. Closing a sheet any other way
+ * steps back over its entry silently (suppressed), unless the entry is already gone (the sheet's own
+ * link navigated somewhere), which the `uiSheet` state marker identifies.
+ */
+interface OpenSheet {
+  viaPop: boolean;
+  close: () => void;
+}
+const openSheets: OpenSheet[] = [];
+let suppressPops = 0;
+let listenerAttached = false;
+function attachPopListener() {
+  if (listenerAttached || typeof window === "undefined") return;
+  listenerAttached = true;
+  window.addEventListener("popstate", () => {
+    if (suppressPops > 0) {
+      suppressPops--;
+      return;
+    }
+    const top = openSheets.at(-1);
+    if (top) {
+      top.viaPop = true;
+      top.close();
+    }
+  });
+}
+
+/**
  * A dialog that slides up from the bottom on phones (thumb reach, like a
  * native action sheet) and is a centred dialog from `sm` up. Same parts and
- * behaviour as `Dialog` (Radix), so focus trapping and Escape work alike.
+ * behaviour as `Dialog` (Radix), so focus trapping and Escape work alike —
+ * plus back-button support (see above).
  */
-export const Sheet = DialogPrimitive.Root;
+export function Sheet(props: ComponentPropsWithoutRef<typeof DialogPrimitive.Root>) {
+  const [uncontrolled, setUncontrolled] = useState(props.defaultOpen ?? false);
+  const open = props.open ?? uncontrolled;
+  const latest = useRef(props);
+  latest.current = props;
+
+  useEffect(() => {
+    if (!open) return;
+    attachPopListener();
+    const entry: OpenSheet = {
+      viaPop: false,
+      close: () => {
+        if (latest.current.open === undefined) setUncontrolled(false);
+        latest.current.onOpenChange?.(false);
+      },
+    };
+    openSheets.push(entry);
+    window.history.pushState({ uiSheet: true }, "");
+    return () => {
+      const i = openSheets.indexOf(entry);
+      if (i >= 0) openSheets.splice(i, 1);
+      if (!entry.viaPop && (window.history.state as { uiSheet?: boolean } | null)?.uiSheet) {
+        suppressPops++;
+        window.history.back();
+      }
+    };
+  }, [open]);
+
+  return (
+    <DialogPrimitive.Root
+      {...props}
+      open={open}
+      onOpenChange={(value) => {
+        if (props.open === undefined) setUncontrolled(value);
+        props.onOpenChange?.(value);
+      }}
+    />
+  );
+}
 export const SheetTrigger = DialogPrimitive.Trigger;
 export const SheetClose = DialogPrimitive.Close;
 

@@ -18,12 +18,13 @@ const ToastContext = createContext<Show | undefined>(undefined);
 const noop: Show = () => () => {};
 
 /**
- * Short messages at the bottom corner that close by themselves: "Saved",
- * "Sent to Anna", a new notification. Mount `<ToastProvider>` once near the
- * root; `useToast()` returns `toast(options)` (which returns a close
- * function) anywhere below it, and a harmless no-op without a provider, so a
- * module can call it whether or not the app shows toasts. Announced politely
- * to screen readers.
+ * Short messages that close by themselves: "Saved", "Sent to Anna", a new
+ * notification. Mount `<ToastProvider>` once near the root; `useToast()`
+ * returns `toast(options)` (which returns a close function) anywhere below
+ * it, and a harmless no-op without a provider, so a module can call it
+ * whether or not the app shows toasts. Announced politely to screen readers.
+ * On phones they sit at the top, full-width: the bottom corner is where the
+ * app's own thumb bar lives, and a toast there hid the menu it reports on.
  */
 export function ToastProvider({ children, closeLabel = "Close" }: { children: ReactNode; closeLabel?: string }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -44,7 +45,7 @@ export function ToastProvider({ children, closeLabel = "Close" }: { children: Re
       <ol
         role="status"
         aria-live="polite"
-        className="pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-[100] flex w-[22rem] max-w-[calc(100vw-2rem)] flex-col gap-2"
+        className="pointer-events-none fixed inset-x-4 top-[max(0.75rem,env(safe-area-inset-top))] z-[100] flex flex-col gap-2 sm:inset-x-auto sm:top-auto sm:bottom-[max(1rem,env(safe-area-inset-bottom))] sm:right-4 sm:w-[22rem] sm:max-w-[calc(100vw-2rem)]"
       >
         {toasts.map((t) => (
           <ToastItem key={t.id} toast={t} onClose={() => close(t.id)} closeLabel={closeLabel} />
