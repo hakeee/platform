@@ -47,6 +47,8 @@ import {
   Input,
   Label,
   LogView,
+  TraceWaterfall,
+  type WaterfallSpan,
   MonthGrid,
   NumberInput,
   SavedBadge,
@@ -143,6 +145,7 @@ const SECTIONS = [
   ["datatable", "DataTable (5000 rows)"],
   ["blocks", "BlockEditor"],
   ["log", "LogView"],
+  ["trace", "TraceWaterfall"],
   ["embed", "EmbedFrame"],
   ["swatches", "Swatch, SwatchPicker, SwatchLegend"],
   ["filterchips", "FilterChips"],
@@ -216,6 +219,7 @@ export function GalleryPage() {
       <DataTableSection />
       <Blocks />
       <Log />
+      <Trace />
       <Embed />
       <Swatches />
       <FilterChipsSection />
@@ -1609,6 +1613,39 @@ function Log() {
     <Section id="log" title="LogView" intro="A scrolling log with a filter, follow mode and tones: for jobs, imports and admin diagnostics.">
       <Example code={`<LogView lines={lines} height="12rem" />`}>
         <LogView lines={lines} height="12rem" />
+      </Example>
+    </Section>
+  );
+}
+
+// A browser click that becomes a request, an operation and its SQL, and a job it queued.
+const TRACE: (WaterfallSpan & { detail?: string })[] = [
+  { spanId: "1", name: "notes.create", service: "demo-web", startMs: 0, durationMs: 38.4 },
+  { spanId: "2", parentSpanId: "1", name: "POST /m/notes/rpc/:op", service: "demo", startMs: 3.1, durationMs: 31.9, detail: "200" },
+  { spanId: "3", parentSpanId: "2", name: "notes.create", service: "demo", startMs: 4.2, durationMs: 27.5 },
+  { spanId: "4", parentSpanId: "3", name: "INSERT notes_note", service: "demo", startMs: 5.0, durationMs: 0.31 },
+  { spanId: "5", parentSpanId: "3", name: "rules.catalog", service: "demo", startMs: 6.0, durationMs: 18.2, status: "error", detail: "timeout" },
+  { spanId: "6", parentSpanId: "5", name: "SELECT rules_rule", service: "demo", startMs: 6.4, durationMs: 0.8 },
+  { spanId: "7", parentSpanId: "3", name: "INSERT activity_event", service: "demo", startMs: 25.0, durationMs: 0.4 },
+  { spanId: "8", parentSpanId: "3", name: "job search.reindex", service: "demo", startMs: 30.1, durationMs: 9.6 },
+];
+
+function Trace() {
+  const [selected, setSelected] = useState<string>();
+  const span = TRACE.find((s) => s.spanId === selected);
+  return (
+    <Section
+      id="trace"
+      title="TraceWaterfall"
+      intro="A trace as a waterfall: spans under their parents on the trace's timeline, foldable, coloured by service, errors in red. Lantern's trace page; the telemetry module's data fits it as is."
+    >
+      <Example
+        code={`<TraceWaterfall spans={spans} selectedId={selected} onSelect={(s) => setSelected(s.spanId)} detail={(s) => s.detail} />
+// spans: { spanId, parentSpanId?, name, service?, startMs, durationMs, status?: "ok" | "error" | "unset" }[]
+// waterfallRows(spans) gives the rows (depth, offset, width) for a view of your own; formatDuration(ms) the labels.`}
+      >
+        <TraceWaterfall spans={TRACE} selectedId={selected} onSelect={(s) => setSelected(s.spanId)} detail={(s) => s.detail} />
+        <p className="mt-2 text-sm text-muted-foreground">{span ? `Picked: ${span.service} · ${span.name}` : "Pick a span."}</p>
       </Example>
     </Section>
   );

@@ -38,6 +38,7 @@ export * from "./components/Swatch.js";
 export * from "./components/FilterChips.js";
 export * from "./components/VirtualList.js";
 export * from "./components/Timeline.js";
+export * from "./components/TraceWaterfall.js";
 export * from "./components/AvailabilityGrid.js";
 export * from "./components/DateNavigator.js";
 export * from "./components/AgendaList.js";
