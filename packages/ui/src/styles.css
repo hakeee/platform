@@ -31,6 +31,9 @@
   --info: oklch(0.52 0.1 245);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
+  /* Charts (validated with the dataviz checks against white): a series hue, and errors as a status. */
+  --chart-1: #2a78d6;
+  --chart-critical: oklch(0.577 0.245 27.325);
   --ring: oklch(0.708 0 0);
   --radius: 0.625rem;
 }
@@ -58,6 +61,9 @@
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
+  /* Stepped for the dark surface (L 0.48-0.67, 3:1 on it), not flipped; --destructive is too light for a mark. */
+  --chart-1: #3987e5;
+  --chart-critical: #ed4951;
 }
 
 @theme inline {
@@ -80,6 +86,8 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-info: var(--info);
+  --color-chart-1: var(--chart-1);
+  --color-chart-critical: var(--chart-critical);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);

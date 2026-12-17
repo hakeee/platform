@@ -1,6 +1,6 @@
 import { defineContract } from "@hakeee/module-host";
 import { z } from "zod";
-import { query, range, signals } from "./query.js";
+import { query, range, seriesQuery, signals } from "./query.js";
 
 /** A range back from now as a page param (`15m`, `1h`, `7d`); a bad one is dropped. */
 const lastParam = z
@@ -21,6 +21,8 @@ export const hostDto = z.object({
   logLines: z.number(),
   logErrors: z.number(),
   lastSeen: z.string(),
+  /** Requests per bucket over the range, oldest first (`trendStepMs` apart). */
+  trend: z.array(z.number()),
 });
 export type HostDto = z.infer<typeof hostDto>;
 
@@ -64,13 +66,19 @@ export const telemetryContract = defineContract({
     /** What sent telemetry in the range, grouped by host, with its health. */
     hosts: {
       input: z.object({ range: range.default({ last: "1h" }) }),
-      output: z.object({ hosts: z.array(hostDto) }),
+      output: z.object({ hosts: z.array(hostDto), trendStepMs: z.number() }),
       vault: false,
     },
     /** Spans or log lines matching a query, newest first, with the SQL that ran. */
     search: {
       input: query,
       output: z.object({ spans: z.array(spanRow), logs: z.array(logRow), sql: z.string() }),
+      vault: false,
+    },
+    /** How many spans or log lines match per time bucket, and how many of them failed: the search's histogram. */
+    series: {
+      input: seriesQuery,
+      output: z.object({ stepMs: z.number(), buckets: z.array(z.object({ start: z.number(), count: z.number(), errors: z.number() })) }),
       vault: false,
     },
     /** One trace: its spans in start order and the log lines that belong to it. */
@@ -86,7 +94,14 @@ export const telemetryContract = defineContract({
     /** Spans or log lines by a text query (`parseQueryText`), all in the address so it can be shared. */
     search: {
       path: "/telemetry/search",
-      params: z.object({ signal: z.enum(signals).catch("traces"), q: z.string().max(2000).optional(), last: lastParam }),
+      params: z.object({
+        signal: z.enum(signals).catch("traces"),
+        q: z.string().max(2000).optional(),
+        last: lastParam,
+        /** A window instead of `last` (a histogram column zoomed into); both UTC ISO. */
+        from: z.iso.datetime({ offset: true }).optional().catch(undefined),
+        to: z.iso.datetime({ offset: true }).optional().catch(undefined),
+      }),
     },
     /** One trace as a waterfall, a span's attributes, and the trace's log lines. */
     trace: { path: "/telemetry/traces/:traceId", params: z.object({ traceId: z.string().regex(/^[0-9a-f]{32}$/) }) },

@@ -32,12 +32,18 @@ describe("telemetry", () => {
         { name: "demo", logLines: 40, logErrors: 3, lastSeen: "2026-12-17 15:01:00" },
         { name: "atlas", logLines: 5, logErrors: 0, lastSeen: "2026-12-17 15:02:00" },
       ],
+      // Requests per 30 s for the last 15 minutes: the newest bucket holds now.
+      [{ name: "demo", start: Math.floor(Date.now() / 30_000) * 30_000, n: 7 }],
     ]);
-    const { hosts } = await telemetry.queries.hosts(as(1), { range: { last: "15m" } });
+    const { hosts, trendStepMs } = await telemetry.queries.hosts(as(1), { range: { last: "15m" } });
     expect(hosts.map((h) => [h.name, h.requests, h.errors, h.logErrors, h.lastSeen])).toEqual([
       ["atlas", 0, 0, 0, "2026-12-17 15:02:00"],
       ["demo", 30, 2, 3, "2026-12-17 15:01:00"],
     ]);
+    expect(trendStepMs).toBe(30_000);
+    expect(hosts[1]!.trend.at(-1)).toBe(7);
+    expect(hosts[1]!.trend.slice(0, -1).every((n) => n === 0)).toBe(true);
+    expect(hosts[0]!.trend.every((n) => n === 0)).toBe(true);
   });
 
   it("searches and returns the SQL that ran", async () => {
@@ -70,6 +76,17 @@ describe("telemetry", () => {
     );
   });
 
+  it("counts matches per bucket, every bucket of the range there", async () => {
+    const step = 60_000;
+    const latest = Math.floor(Date.now() / step) * step;
+    const { telemetry, as } = setup([[{ start: latest, count: 5, errors: 1 }]]);
+    const { stepMs, buckets } = await telemetry.queries.series(as(1), { signal: "traces", range: { last: "1h" } });
+    expect(stepMs).toBe(step);
+    expect(buckets.length).toBeGreaterThanOrEqual(60);
+    expect(buckets.at(-1)).toEqual({ start: latest, count: 5, errors: 1 });
+    expect(buckets.slice(0, -1).every((b) => b.count === 0)).toBe(true);
+  });
+
   it("reads one trace within its own time window", async () => {
     const { telemetry, as, asked } = setup([[], []]);
     await telemetry.queries.trace(as(1), { traceId: "0af7651916cd43dd8448eb211c80319c" });
@@ -82,7 +99,9 @@ describe("telemetry", () => {
     const { telemetry, as, asked } = setup([[], [], [], [], []], { orgAttribute: "lantern.org" });
     await telemetry.queries.hosts(as(1, 7), {});
     await telemetry.queries.search(as(1, 7), { signal: "logs" });
+    await telemetry.queries.series(as(1, 7), { signal: "traces" });
     await telemetry.queries.trace(as(1, 7), { traceId: "0af7651916cd43dd8448eb211c80319c" });
+    expect(asked).toHaveLength(7);
     for (const query of asked) {
       expect(query.sql).toContain("ResourceAttributes[{scope_key:String}] = {scope_org:String}");
       expect(query.params).toMatchObject({ scope_key: "lantern.org", scope_org: "7" });
@@ -148,6 +167,8 @@ describe.skipIf(!live)("against ClickHouse", () => {
     expect(Array.isArray(hosts)).toBe(true);
     const { spans } = await telemetry.queries.search(t.as(1), { signal: "traces", range: { last: "1d" }, limit: 5 });
     await telemetry.queries.search(t.as(1), { signal: "logs", range: { last: "1d" }, where: [{ key: "severity", op: "=", value: "ERROR" }], limit: 5 });
+    const series = await telemetry.queries.series(t.as(1), { signal: "traces", range: { last: "1d" } });
+    expect(series.buckets.reduce((sum, b) => sum + b.count, 0)).toBeGreaterThanOrEqual(spans.length);
     if (spans[0]) {
       const trace = await telemetry.queries.trace(t.as(1), { traceId: spans[0].traceId });
       expect(trace.spans.length).toBeGreaterThan(0);

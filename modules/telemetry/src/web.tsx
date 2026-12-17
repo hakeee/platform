@@ -17,6 +17,7 @@ import {
   formatDuration,
   Input,
   SegmentedControl,
+  Sparkline,
   StatusBadge,
   Table,
   TableBody,
@@ -24,11 +25,12 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TimeSeriesChart,
   TraceWaterfall,
 } from "@hakeee/ui";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { telemetryContract, type LogRow, type TraceSpan } from "./contract.js";
-import { keysOf, parseQueryText, QueryError, type Filter, type Signal } from "./query.js";
+import { keysOf, parseQueryText, QueryError, type Filter, type Range, type Signal } from "./query.js";
 import { telemetryStrings } from "./strings.js";
 
 export { telemetryStrings } from "./strings.js";
@@ -55,6 +57,21 @@ function timeOf(iso: string, language: string): string {
   }).format(at);
 }
 
+/** `5 min`, `30 s`, `1 h`: a bucket's length. */
+function stepText(ms: number): string {
+  if (ms < 60_000) return `${ms / 1000} s`;
+  if (ms < 3_600_000) return `${ms / 60_000} min`;
+  if (ms < 86_400_000) return `${ms / 3_600_000} h`;
+  return `${ms / 86_400_000} d`;
+}
+
+/** The last data a query had, so a refetch with new input keeps the frame (dimmed) instead of flashing empty. */
+function useLatest<D>(data: D | undefined): { data: D | undefined; stale: boolean } {
+  const last = useRef(data);
+  if (data !== undefined) last.current = data;
+  return { data: last.current, stale: data === undefined && last.current !== undefined };
+}
+
 function problemOf(t: T, error: unknown): string {
   if (error instanceof QueryError || (error instanceof ModuleRpcError && error.status === 400)) return t("error.query", { message: error.message });
   if (error instanceof ModuleRpcError && (error.status === 502 || error.status === 503)) return t("error.store", { message: error.message });
@@ -69,11 +86,14 @@ function Problem({ children }: { children: ReactNode }) {
   );
 }
 
-function RangePicker({ value, onChange }: { value: string; onChange: (last: string) => void }) {
+/** The presets, plus the current range when it's none of them (a zoomed-in window, a `last` from a link). */
+function RangePicker({ value, window, onChange }: { value: string; window?: string | undefined; onChange: (last: string) => void }) {
   const t = mod.useT();
   const options: { value: string; label: string }[] = RANGES.map((r) => ({ value: r, label: r }));
-  if (!RANGES.includes(value as (typeof RANGES)[number])) options.push({ value, label: value });
-  return <SegmentedControl aria-label={t("range")} options={options} value={value} onValueChange={onChange} />;
+  const current = window ? "window" : value;
+  if (window) options.push({ value: "window", label: window });
+  else if (!RANGES.includes(value as (typeof RANGES)[number])) options.push({ value, label: value });
+  return <SegmentedControl aria-label={t("range")} options={options} value={current} onValueChange={(next) => next !== "window" && onChange(next)} />;
 }
 
 const isError = (status: string) => status === "Error";
@@ -140,7 +160,20 @@ function HostsPage({ params }: PageProps<typeof telemetryContract.pages.hosts>) 
                         ))}
                     </div>
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">{host.requests}</TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    <span className="inline-flex items-center gap-3">
+                      <Sparkline
+                        values={host.trend}
+                        label={t("hosts.trend", { step: stepText(hosts.data!.trendStepMs) })}
+                        titleOf={(count, i) => {
+                          const step = hosts.data!.trendStepMs;
+                          const start = (Math.floor(Date.now() / step) - (host.trend.length - 1 - i)) * step;
+                          return t("hosts.trendPoint", { count, time: timeOf(new Date(start).toISOString(), language) });
+                        }}
+                      />
+                      <span className="w-14 text-right">{host.requests}</span>
+                    </span>
+                  </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {host.errors > 0 ? (
                       <Link {...search("traces", `${q} status=Error`)}>
@@ -181,6 +214,8 @@ function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>
   const { signal } = params;
   const q = params.q ?? "";
   const last = params.last ?? DEFAULT_RANGE;
+  const range: Range = params.from ? { from: params.from, ...(params.to ? { to: params.to } : {}) } : { last };
+  const window = params.from ? t("range.window", { from: timeOf(params.from, language), to: params.to ? timeOf(params.to, language) : "…" }) : undefined;
   const [text, setText] = useState(q);
   const [shownQ, setShownQ] = useState(q);
   if (shownQ !== q) {
@@ -188,8 +223,13 @@ function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>
     setShownQ(q);
     setText(q);
   }
-  const go = (next: { signal?: Signal; q?: string; last?: string }) =>
-    navigate(telemetryContract.pages.search, { signal: next.signal ?? signal, q: next.q ?? q, last: next.last ?? last });
+  // A new range replaces the window; anything else keeps it.
+  const go = (next: { signal?: Signal; q?: string; last?: string; from?: string; to?: string }) =>
+    navigate(telemetryContract.pages.search, {
+      signal: next.signal ?? signal,
+      q: next.q ?? q,
+      ...(next.from ? { from: next.from, to: next.to } : next.last ? { last: next.last } : { last: params.last, from: params.from, to: params.to }),
+    });
 
   const parsed = useMemo((): { where?: Filter[]; error?: unknown } => {
     try {
@@ -199,10 +239,12 @@ function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>
     }
   }, [signal, q]);
   const telemetry = mod.useModule(telemetryContract);
-  const result = telemetry.queries.search.useQuery(
-    { signal, range: { last }, where: parsed.where ?? [], limit: SEARCH_LIMIT },
-    { enabled: parsed.where !== undefined },
-  );
+  const result = telemetry.queries.search.useQuery({ signal, range, where: parsed.where ?? [], limit: SEARCH_LIMIT }, { enabled: parsed.where !== undefined });
+  const series = useLatest(telemetry.queries.series.useQuery({ signal, range, where: parsed.where ?? [] }, { enabled: parsed.where !== undefined }).data);
+  const chartSeries = [
+    { key: "ok", label: signal === "traces" ? t("chart.ok") : t("chart.other"), color: "var(--chart-1)" },
+    { key: "errors", label: t("chart.errors"), color: "var(--chart-critical)" },
+  ];
   const problem = parsed.error ?? result.error;
   const rows = signal === "traces" ? result.data?.spans : result.data?.logs;
 
@@ -225,7 +267,7 @@ function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>
             value={signal}
             onValueChange={(next) => go({ signal: next })}
           />
-          <RangePicker value={last} onChange={(next) => go({ last: next })} />
+          <RangePicker value={last} window={window} onChange={(next) => go({ last: next })} />
         </div>
       </header>
       <form onSubmit={submit} className="space-y-1">
@@ -242,6 +284,20 @@ function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>
         </div>
         <p className="text-xs text-muted-foreground">{t("search.help", { keys: keysOf(signal).join(", ") })}</p>
       </form>
+      {series.data && !problem && (
+        <section className="space-y-1">
+          <TimeSeriesChart
+            aria-label={t("chart.label")}
+            series={chartSeries}
+            stepMs={series.data.stepMs}
+            buckets={series.data.buckets.map((b) => ({ start: b.start, values: { ok: b.count - b.errors, errors: b.errors } }))}
+            stale={series.stale}
+            onSelect={(bucket) => go({ from: new Date(bucket.start).toISOString(), to: new Date(bucket.start + series.data!.stepMs).toISOString() })}
+            labels={{ table: t("chart.table"), time: t("time") }}
+          />
+          <p className="text-xs text-muted-foreground">{t("chart.zoom")}</p>
+        </section>
+      )}
       {problem ? (
         <Problem>{problemOf(t, problem)}</Problem>
       ) : !rows ? (
@@ -250,7 +306,9 @@ function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>
         <EmptyState title={t("search.empty")} />
       ) : (
         <>
-          <p className="text-sm text-muted-foreground">{t.plural("search.count", rows.length)}</p>
+          <p className="text-sm text-muted-foreground">
+            {rows.length === SEARCH_LIMIT ? t("search.capped", { count: SEARCH_LIMIT }) : t.plural("search.count", rows.length)}
+          </p>
           {signal === "traces" ? <SpanTable spans={result.data!.spans} language={language} /> : <LogTable logs={result.data!.logs} language={language} />}
         </>
       )}

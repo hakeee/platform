@@ -169,6 +169,55 @@ export function compileSearch(input: Query, scope: string[] = []): Compiled {
   };
 }
 
+export const seriesQuery = query.omit({ limit: true }).extend({
+  /** About how many buckets to cut the range into; the step is the next clean one (1 s … 1 d). */
+  buckets: z.number().int().min(10).max(200).default(60),
+});
+export type SeriesQuery = z.input<typeof seriesQuery>;
+
+const STEPS_S = [1, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10_800, 21_600, 43_200, 86_400];
+
+/** The smallest clean step that cuts `spanMs` into at most `buckets` pieces. */
+export function stepFor(spanMs: number, buckets: number): number {
+  const wanted = spanMs / buckets;
+  return (STEPS_S.find((s) => s * 1000 >= wanted) ?? STEPS_S[STEPS_S.length - 1]!) * 1000;
+}
+
+/** A range as epoch milliseconds, as of `now`. */
+export function rangeMs(r: Range, now = Date.now()): { fromMs: number; toMs: number } {
+  if ("last" in r) return { fromMs: now - Number(r.last.slice(0, -1)) * UNIT_SECONDS[r.last.slice(-1)]! * 1000, toMs: now };
+  return { fromMs: Date.parse(r.from), toMs: r.to ? Date.parse(r.to) : now };
+}
+
+/** Every bucket start from the one holding `fromMs` to the one holding `toMs`. */
+export function bucketStarts(fromMs: number, toMs: number, stepMs: number): number[] {
+  const starts: number[] = [];
+  for (let t = Math.floor(fromMs / stepMs) * stepMs; t <= toMs && starts.length < 1000; t += stepMs) starts.push(t);
+  return starts;
+}
+
+/** What failed, per signal: spans with an error status, log lines at ERROR or worse. */
+export const errorOf: Record<Signal, string> = { traces: "StatusCode = 'Error'", logs: "SeverityNumber >= 17" };
+
+/** Matching rows counted per bucket (epoch-aligned), with how many of them failed. */
+export function compileSeries(input: SeriesQuery, scope: string[] = [], now = Date.now()): Compiled & { stepMs: number; starts: number[] } {
+  const q = seriesQuery.parse(input);
+  const { fromMs, toMs } = rangeMs(q.range, now);
+  const stepMs = stepFor(toMs - fromMs, q.buckets);
+  const params = new Params();
+  const where = compileWhere({ ...q, limit: 1 }, params, scope);
+  const step = params.add(stepMs, "UInt64");
+  return {
+    sql: `SELECT intDiv(toUnixTimestamp64Milli(Timestamp), ${step}) * ${step} AS start, count() AS count, countIf(${errorOf[q.signal]}) AS errors
+FROM ${tableOf[q.signal]}
+WHERE ${where}
+GROUP BY start ORDER BY start`,
+    params: params.values,
+    stepMs,
+    starts: bucketStarts(fromMs, toMs, stepMs),
+  };
+}
+
 /** Free words search this per signal. */
 const textKey: Record<Signal, string> = { traces: "name", logs: "body" };
 const DURATION_UNITS: Record<string, number> = { us: 0.001, ms: 1, s: 1000, m: 60_000 };

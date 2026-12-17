@@ -36,7 +36,10 @@ function store() {
       const { sql } = query;
       const logs = sql.includes("FROM otel_logs");
       let rows: unknown[] = [];
-      if (sql.includes("GROUP BY name") && sql.includes("FROM otel_traces"))
+      const minute = Math.floor(now / 60_000) * 60_000;
+      if (sql.includes("GROUP BY name, start")) rows = [{ name: "demo", start: Math.floor(now / 120_000) * 120_000, n: 5 }];
+      else if (sql.includes("GROUP BY start")) rows = [{ start: minute, count: 9, errors: 2 }];
+      else if (sql.includes("GROUP BY name") && sql.includes("FROM otel_traces"))
         rows = [{ name: "demo", services: ["demo", "demo-web"], spans: 40, requests: 12, errors: 2, p95Ms: 31.5, lastSeen: new Date(now).toISOString() }];
       else if (sql.includes("GROUP BY name")) rows = [{ name: "atlas", logLines: 7, logErrors: 1, lastSeen: new Date(now - 60_000).toISOString() }];
       else if (sql.includes("otel_traces_trace_id_ts") && !logs)
@@ -86,6 +89,7 @@ describe("telemetry web", () => {
     const text = web.container.textContent!;
     expect(text).toContain("demo-web");
     expect(text).toContain("31.5 ms");
+    expect(web.container.querySelector("svg[aria-label^='Requests over the range, per 2 min']")).toBeTruthy();
     const errors = Array.from(web.container.querySelectorAll("a")).find((a) => a.textContent === "2")!;
     expect(decodeURIComponent(errors.getAttribute("href")!.replaceAll("+", " "))).toBe("/telemetry/search?signal=traces&q=host=demo status=Error&last=1h");
     await click(Array.from(web.container.querySelectorAll("a")).find((a) => a.textContent === "atlas")!);
@@ -107,6 +111,23 @@ describe("telemetry web", () => {
     await until(() => expect(web.container.textContent).toContain("The query can't run"));
     expect(web.history.location()).toBe("/telemetry/search?signal=traces&q=duration%3Eslow&last=15m");
     expect(asked.length).toBe(before);
+  });
+
+  it("charts matches over time and zooms into a column", async () => {
+    const { web } = setup("/telemetry/search?signal=traces&q=service%3Ddemo&last=1h");
+    await until(() => expect(web.container.querySelectorAll("[data-bucket]").length).toBeGreaterThanOrEqual(60));
+    const columns = web.container.querySelectorAll("[data-bucket]");
+    const latest = columns[columns.length - 1]!;
+    expect(latest.querySelectorAll("[style*=background]")).toHaveLength(2);
+    await click(latest);
+    const location = new URL(web.history.location(), "http://x");
+    expect(location.pathname).toBe("/telemetry/search");
+    expect(location.searchParams.get("q")).toBe("service=demo");
+    const from = Date.parse(location.searchParams.get("from")!);
+    expect(Date.parse(location.searchParams.get("to")!) - from).toBe(60_000);
+    expect(location.searchParams.get("last")).toBeNull();
+    // The window is the range now, shown beside the presets.
+    await until(() => expect(web.container.querySelector('[role=radiogroup][aria-label="Range"] [aria-checked="true"]')!.textContent).toContain("–"));
   });
 
   it("shows a trace as a waterfall, a picked span's attributes and the trace's logs", async () => {

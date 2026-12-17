@@ -49,6 +49,8 @@ import {
   LogView,
   TraceWaterfall,
   type WaterfallSpan,
+  TimeSeriesChart,
+  Sparkline,
   MonthGrid,
   NumberInput,
   SavedBadge,
@@ -146,6 +148,7 @@ const SECTIONS = [
   ["blocks", "BlockEditor"],
   ["log", "LogView"],
   ["trace", "TraceWaterfall"],
+  ["charts", "TimeSeriesChart, Sparkline"],
   ["embed", "EmbedFrame"],
   ["swatches", "Swatch, SwatchPicker, SwatchLegend"],
   ["filterchips", "FilterChips"],
@@ -220,6 +223,7 @@ export function GalleryPage() {
       <Blocks />
       <Log />
       <Trace />
+      <Charts />
       <Embed />
       <Swatches />
       <FilterChipsSection />
@@ -1646,6 +1650,61 @@ function Trace() {
       >
         <TraceWaterfall spans={TRACE} selectedId={selected} onSelect={(s) => setSelected(s.spanId)} detail={(s) => s.detail} />
         <p className="mt-2 text-sm text-muted-foreground">{span ? `Picked: ${span.service} · ${span.name}` : "Pick a span."}</p>
+      </Example>
+    </Section>
+  );
+}
+
+// Requests per 5 minutes over two hours, with a burst of errors an hour ago (made up, but the same every render).
+const STEP = 5 * 60_000;
+const CHART_START = Math.floor(Date.now() / STEP) * STEP - 23 * STEP;
+const REQUESTS = [42, 38, 51, 47, 60, 58, 72, 90, 85, 77, 64, 70, 66, 81, 95, 102, 98, 88, 79, 83, 91, 97, 110, 104];
+const FAILED = [0, 0, 1, 0, 0, 0, 2, 9, 14, 6, 1, 0, 0, 0, 1, 0, 0, 0, 0, 2, 0, 0, 1, 0];
+
+function Charts() {
+  const [picked, setPicked] = useState<number>();
+  const buckets = REQUESTS.map((n, i) => ({ start: CHART_START + i * STEP, values: { ok: n - FAILED[i]!, errors: FAILED[i]! } }));
+  return (
+    <Section
+      id="charts"
+      title="TimeSeriesChart, Sparkline"
+      intro="Counts over time as stacked columns (Lantern's search histogram), and a small trend for a table row or a tile. Colours are chart tokens: --chart-1 for a series, --chart-critical for errors, checked for colour blindness and contrast in light and dark."
+    >
+      <Example
+        code={`<TimeSeriesChart
+  aria-label="Requests over time"
+  series={[{ key: "ok", label: "OK", color: "var(--chart-1)" }, { key: "errors", label: "Errors", color: "var(--chart-critical)" }]}
+  buckets={[{ start: 1797512400000, values: { ok: 42, errors: 0 } }, …]}  // start in ms, stacked bottom-up in series order
+  stepMs={5 * 60_000}
+  onSelect={(bucket) => zoomInto(bucket.start, bucket.start + stepMs)}
+  stale={isRefetching}                                                   // dims instead of flashing empty
+/>`}
+      >
+        <TimeSeriesChart
+          aria-label="Requests over time"
+          series={[
+            { key: "ok", label: "OK", color: "var(--chart-1)" },
+            { key: "errors", label: "Errors", color: "var(--chart-critical)" },
+          ]}
+          buckets={buckets}
+          stepMs={STEP}
+          onSelect={(bucket) => setPicked(bucket.start)}
+        />
+        <p className="mt-2 text-sm text-muted-foreground">
+          {picked
+            ? `Picked the column from ${new Date(picked).toLocaleTimeString()}.`
+            : "Hover a column, or focus the chart and use the arrow keys; click to pick."}
+        </p>
+      </Example>
+      <Example code={`<Sparkline values={requests} label="Requests over the last 2 hours" titleOf={(n, i) => \`\${n} at \${timeOf(i)}\`} />`}>
+        <div className="flex items-center gap-3 text-sm">
+          <Sparkline
+            values={REQUESTS}
+            label="Requests over the last 2 hours"
+            titleOf={(n, i) => `${n} at ${new Date(CHART_START + i * STEP).toLocaleTimeString()}`}
+          />
+          <span className="tabular-nums">{REQUESTS.reduce((a, b) => a + b, 0).toLocaleString()} requests</span>
+        </div>
       </Example>
     </Section>
   );

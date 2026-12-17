@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compileFilter, compileRange, compileSearch, formatQueryText, Params, parseQueryText, QueryError } from "./query.js";
+import { compileFilter, compileRange, compileSearch, compileSeries, formatQueryText, Params, parseQueryText, QueryError, stepFor } from "./query.js";
 
 describe("compileSearch", () => {
   it("compiles a trace search with every value as a parameter", () => {
@@ -106,5 +106,28 @@ describe("parseQueryText", () => {
     const where = parseQueryText("traces", 'host=demo duration>250 "a b" has:attr.x');
     expect(formatQueryText(where)).toBe('host=demo duration>250ms name~"a b" has:attr.x');
     expect(parseQueryText("traces", formatQueryText(where))).toEqual(where);
+  });
+});
+
+describe("compileSeries", () => {
+  it("cuts the range into clean, epoch-aligned steps and counts failures per signal", () => {
+    const now = Date.UTC(2026, 11, 17, 14, 7, 30);
+    const { sql, params, stepMs, starts } = compileSeries(
+      { signal: "traces", range: { last: "1h" }, where: [{ key: "service", op: "=", value: "demo" }] },
+      [],
+      now,
+    );
+    expect(stepMs).toBe(60_000);
+    expect(starts[0]).toBe(Date.UTC(2026, 11, 17, 13, 7));
+    expect(starts.at(-1)).toBe(Date.UTC(2026, 11, 17, 14, 7));
+    expect(starts).toHaveLength(61);
+    expect(sql).toContain("intDiv(toUnixTimestamp64Milli(Timestamp), {p2:UInt64}) * {p2:UInt64} AS start");
+    expect(sql).toContain("countIf(StatusCode = 'Error') AS errors");
+    expect(params).toMatchObject({ p0: 3600, p1: "demo", p2: 60_000 });
+    expect(compileSeries({ signal: "logs", range: { last: "1h" } }, [], now).sql).toContain("countIf(SeverityNumber >= 17)");
+  });
+
+  it("picks the next clean step", () => {
+    expect([15 * 60_000, 3_600_000, 86_400_000, 7 * 86_400_000].map((span) => stepFor(span, 60))).toEqual([15_000, 60_000, 1_800_000, 3 * 3_600_000]);
   });
 });

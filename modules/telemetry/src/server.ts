@@ -13,7 +13,7 @@ import { defineServerModule } from "@hakeee/module-host/server";
 import { defaultOrgOf, type OrgOf } from "@hakeee/module-kit";
 import { createClickHouse, type ClickHouse, type ClickHouseOptions } from "./clickhouse.js";
 import { telemetryContract, type HostDto, type LogRow, type TraceSpan } from "./contract.js";
-import { compileRange, compileSearch, HOST, iso, Params, type Compiled } from "./query.js";
+import { bucketStarts, compileRange, compileSearch, compileSeries, HOST, iso, Params, rangeMs, stepFor, type Compiled } from "./query.js";
 
 export interface TelemetryServerOptions {
   clickhouse: ClickHouseOptions | ClickHouse;
@@ -21,6 +21,10 @@ export interface TelemetryServerOptions {
   orgAttribute?: string;
   orgOf?: OrgOf;
 }
+
+/** Spans that start work: server and consumer spans, and roots. */
+const REQUEST = "(SpanKind IN ('Server', 'Consumer') OR ParentSpanId = '')";
+const TREND_BUCKETS = 30;
 
 export function createTelemetryServer(options: TelemetryServerOptions) {
   const orgOf = options.orgOf ?? defaultOrgOf;
@@ -44,14 +48,20 @@ export function createTelemetryServer(options: TelemetryServerOptions) {
           const spanWhere = [compileRange(range, spansQ), ...(scope ? [scope.sql] : [])].join(" AND ");
           const logsQ = new Params();
           const logWhere = [compileRange(range, logsQ), ...(scope ? [scope.sql] : [])].join(" AND ");
-          const [spans, logs] = await Promise.all([
+          const { fromMs, toMs } = rangeMs(range);
+          const trendStepMs = stepFor(toMs - fromMs, TREND_BUCKETS);
+          const starts = bucketStarts(fromMs, toMs, trendStepMs);
+          const trendQ = new Params();
+          const trendWhere = [compileRange(range, trendQ), REQUEST, ...(scope ? [scope.sql] : [])].join(" AND ");
+          const step = trendQ.add(trendStepMs, "UInt64");
+          const [spans, logs, trend] = await Promise.all([
             store.rows<Omit<HostDto, "logLines" | "logErrors">>(
               withScope(
                 {
                   sql: `SELECT ${HOST} AS name, arraySort(groupUniqArray(ServiceName)) AS services, count() AS spans,
-  countIf(SpanKind IN ('Server', 'Consumer') OR ParentSpanId = '') AS requests,
+  countIf(${REQUEST}) AS requests,
   countIf(StatusCode = 'Error') AS errors,
-  quantileIf(0.95)(Duration, SpanKind IN ('Server', 'Consumer') OR ParentSpanId = '') / 1e6 AS p95Ms,
+  quantileIf(0.95)(Duration, ${REQUEST}) / 1e6 AS p95Ms,
   ${iso("max(Timestamp)")} AS lastSeen
 FROM otel_traces WHERE ${spanWhere} GROUP BY name ORDER BY max(Timestamp) DESC LIMIT 200`,
                   params: spansQ.values,
@@ -69,15 +79,35 @@ FROM otel_logs WHERE ${logWhere} GROUP BY name LIMIT 200`,
                 scope,
               ),
             ),
+            store.rows<{ name: string; start: number; n: number }>(
+              withScope(
+                {
+                  sql: `SELECT ${HOST} AS name, intDiv(toUnixTimestamp64Milli(Timestamp), ${step}) * ${step} AS start, count() AS n
+FROM otel_traces WHERE ${trendWhere} GROUP BY name, start`,
+                  params: trendQ.values,
+                },
+                scope,
+              ),
+            ),
           ]);
+          const index = new Map(starts.map((start, i) => [start, i]));
+          const trendOf = (name: string) => {
+            const counts = starts.map(() => 0);
+            for (const row of trend) {
+              const i = index.get(Number(row.start));
+              if (row.name === name && i !== undefined) counts[i] = (counts[i] ?? 0) + row.n;
+            }
+            return counts;
+          };
           const byName = new Map<string, HostDto>();
-          for (const s of spans) byName.set(s.name, { ...s, p95Ms: Number.isFinite(s.p95Ms) ? s.p95Ms : null, logLines: 0, logErrors: 0 });
+          for (const s of spans)
+            byName.set(s.name, { ...s, p95Ms: Number.isFinite(s.p95Ms) ? s.p95Ms : null, logLines: 0, logErrors: 0, trend: trendOf(s.name) });
           for (const l of logs) {
             const host = byName.get(l.name);
             if (host) Object.assign(host, { logLines: l.logLines, logErrors: l.logErrors, lastSeen: host.lastSeen > l.lastSeen ? host.lastSeen : l.lastSeen });
-            else byName.set(l.name, { services: [], spans: 0, requests: 0, errors: 0, p95Ms: null, ...l });
+            else byName.set(l.name, { services: [], spans: 0, requests: 0, errors: 0, p95Ms: null, ...l, trend: starts.map(() => 0) });
           }
-          return { hosts: [...byName.values()].sort((a, b) => b.lastSeen.localeCompare(a.lastSeen)) };
+          return { hosts: [...byName.values()].sort((a, b) => b.lastSeen.localeCompare(a.lastSeen)), trendStepMs };
         },
 
         async search(call, input) {
@@ -85,6 +115,14 @@ FROM otel_logs WHERE ${logWhere} GROUP BY name LIMIT 200`,
           const compiled = withScope(compileSearch(input, scope ? [scope.sql] : []), scope);
           const rows = await store.rows<Record<string, unknown>>(compiled);
           return input.signal === "traces" ? { spans: rows as never, logs: [], sql: compiled.sql } : { spans: [], logs: rows as never, sql: compiled.sql };
+        },
+
+        async series(call, input) {
+          const scope = scopeOf(orgOf(call));
+          const { stepMs, starts, ...compiled } = compileSeries(input, scope ? [scope.sql] : []);
+          const rows = await store.rows<{ start: number; count: number; errors: number }>(withScope(compiled, scope));
+          const byStart = new Map(rows.map((r) => [Number(r.start), r]));
+          return { stepMs, buckets: starts.map((start) => ({ start, count: byStart.get(start)?.count ?? 0, errors: byStart.get(start)?.errors ?? 0 })) };
         },
 
         async trace(call, { traceId }) {
