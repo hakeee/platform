@@ -1,6 +1,6 @@
 import { defineContract } from "@hakeee/module-host";
 import { z } from "zod";
-import { query, range, seriesQuery, signals } from "./query.js";
+import { aggregateQuery, query, range, seriesQuery, signals } from "./query.js";
 
 /** A range back from now as a page param (`15m`, `1h`, `7d`); a bad one is dropped. */
 const lastParam = z
@@ -59,6 +59,25 @@ export const traceSpan = spanRow.extend({
 export type TraceSpan = z.infer<typeof traceSpan>;
 export type LogRow = z.infer<typeof logRow>;
 
+export const aggregateRow = z.object({
+  value: z.string(),
+  count: z.number(),
+  errors: z.number(),
+  /** Spans only: how long, in milliseconds. */
+  avgMs: z.number().nullable(),
+  p50Ms: z.number().nullable(),
+  p95Ms: z.number().nullable(),
+  maxMs: z.number().nullable(),
+  /** UTC ISO. */
+  first: z.string(),
+  latest: z.string(),
+  /** The latest match's trace (empty for a log line without one). */
+  latestTrace: z.string(),
+  /** Logs only: the latest line's text. */
+  sample: z.string(),
+});
+export type AggregateRow = z.infer<typeof aggregateRow>;
+
 export const telemetryContract = defineContract({
   id: "telemetry",
   version: 1,
@@ -81,6 +100,18 @@ export const telemetryContract = defineContract({
       output: z.object({ stepMs: z.number(), buckets: z.array(z.object({ start: z.number(), count: z.number(), errors: z.number() })) }),
       vault: false,
     },
+    /** Matches grouped by a key (operations by `name`, routes by `attr.http.route`): counts, failures, timings, latest. */
+    aggregate: {
+      input: aggregateQuery,
+      output: z.object({ rows: z.array(aggregateRow), sql: z.string() }),
+      vault: false,
+    },
+    /** The most common values of a few keys among the matches, to filter by in one click. */
+    facets: {
+      input: seriesQuery,
+      output: z.object({ facets: z.array(z.object({ key: z.string(), values: z.array(z.object({ value: z.string(), count: z.number() })) })) }),
+      vault: false,
+    },
     /** Who calls whom: services and what they call (other services, or a peer that sends no spans), with health. */
     serviceMap: {
       input: z.object({ range: range.default({ last: "1h" }) }),
@@ -90,10 +121,13 @@ export const telemetryContract = defineContract({
       }),
       vault: false,
     },
-    /** One trace: its spans in start order and the log lines that belong to it. */
+    /**
+     * One trace: its spans in start order, the log lines that belong to it (with its trace id), and `nearby`: lines
+     * the same hosts wrote while it ran that carry no trace id (a dev server's output, say), likely but not surely its.
+     */
     trace: {
       input: z.object({ traceId: z.string().regex(/^[0-9a-f]{32}$/) }),
-      output: z.object({ spans: z.array(traceSpan), logs: z.array(logRow) }),
+      output: z.object({ spans: z.array(traceSpan), logs: z.array(logRow), nearby: z.array(logRow) }),
       vault: false,
     },
   },

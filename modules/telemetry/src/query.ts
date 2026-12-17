@@ -102,24 +102,29 @@ export function compileRange(r: Range, params: Params, column = "Timestamp"): st
   return r.to ? `${from} AND ${column} < parseDateTime64BestEffort(${params.add(r.to)}, 9)` : from;
 }
 
+/** What a key names, as SQL: a known column, or an attribute (`attr.x`, `resource.x`) looked up by parameter. */
+export function columnOf(
+  signal: Signal,
+  key: string,
+  params: Params,
+): { sql: string; kind: "text" | "durationMs" | "lowcard"; map?: { name: string; key: string } } {
+  if (key.startsWith("attr.") || key.startsWith("resource.")) {
+    const resource = key.startsWith("resource.");
+    const name = resource ? "ResourceAttributes" : attributeMap[signal];
+    const mapKey = key.slice(resource ? "resource.".length : "attr.".length);
+    if (!mapKey) throw new QueryError(`no attribute name in "${key}"`);
+    return { sql: `${name}[${params.add(mapKey)}]`, kind: "text", map: { name, key: mapKey } };
+  }
+  const known = columns[signal][key];
+  if (!known) throw new QueryError(`unknown key "${key}" for ${signal}; known: ${Object.keys(columns[signal]).join(", ")}, attr.<name>, resource.<name>`);
+  return known;
+}
+
 /** One filter as a SQL condition. */
 export function compileFilter(signal: Signal, f: Filter, params: Params): string {
-  let column: string;
-  let kind: "text" | "durationMs" | "lowcard" = "text";
-  let mapName: string | undefined;
-  let mapKey: string | undefined;
-  if (f.key.startsWith("attr.") || f.key.startsWith("resource.")) {
-    const resource = f.key.startsWith("resource.");
-    mapName = resource ? "ResourceAttributes" : attributeMap[signal];
-    mapKey = f.key.slice(resource ? "resource.".length : "attr.".length);
-    if (!mapKey) throw new QueryError(`no attribute name in "${f.key}"`);
-    column = `${mapName}[${params.add(mapKey)}]`;
-  } else {
-    const known = columns[signal][f.key];
-    if (!known) throw new QueryError(`unknown key "${f.key}" for ${signal}; known: ${Object.keys(columns[signal]).join(", ")}, attr.<name>, resource.<name>`);
-    column = known.sql;
-    kind = known.kind;
-  }
+  const { sql: column, kind, map } = columnOf(signal, f.key, params);
+  const mapName = map?.name;
+  const mapKey = map?.key;
 
   if (f.op === "exists") return mapName ? `mapContains(${mapName}, ${params.add(mapKey!)})` : `${column} != ''`;
   if (f.value === undefined) throw new QueryError(`"${f.key} ${f.op}" needs a value`);
@@ -215,6 +220,63 @@ GROUP BY start ORDER BY start`,
     params: params.values,
     stepMs,
     starts: bucketStarts(fromMs, toMs, stepMs),
+  };
+}
+
+export const aggregateOrders = ["count", "errors", "p95", "max", "latest"] as const;
+
+export const aggregateQuery = query.omit({ limit: true }).extend({
+  /** What to group by: a known key or an attribute (`name`, `attr.http.route`, `severity`). */
+  by: z.string().min(1).max(200),
+  /** Biggest first: most matches, most failed, slowest at p95 or at worst, or most recent. */
+  order: z.enum(aggregateOrders).default("count"),
+  limit: z.number().int().min(1).max(500).default(100),
+});
+export type AggregateQuery = z.input<typeof aggregateQuery>;
+
+/**
+ * Matches grouped by one key: how many, how many failed, how long (spans: average, p50, p95, slowest), when
+ * first and last, and the latest one's trace (and, for logs, its text) to look at.
+ */
+export function compileAggregate(input: AggregateQuery, scope: string[] = []): Compiled {
+  const q = aggregateQuery.parse(input);
+  const params = new Params();
+  const group = columnOf(q.signal, q.by, params);
+  const where = compileWhere({ ...q, limit: 1 }, params, scope);
+  const durations =
+    q.signal === "traces"
+      ? `avg(Duration) / 1e6 AS avgMs, quantile(0.5)(Duration) / 1e6 AS p50Ms, quantile(0.95)(Duration) / 1e6 AS p95Ms, max(Duration) / 1e6 AS maxMs, ''`
+      : `NULL AS avgMs, NULL AS p50Ms, NULL AS p95Ms, NULL AS maxMs, argMax(substring(Body, 1, 300), Timestamp)`;
+  const order = { count: "count", errors: "errors", p95: "p95Ms", max: "maxMs", latest: "max(Timestamp)" }[q.order];
+  return {
+    sql: `SELECT toString(${group.sql}) AS value, count() AS count, countIf(${errorOf[q.signal]}) AS errors,
+  ${durations} AS sample,
+  ${iso("min(Timestamp)")} AS first, ${iso("max(Timestamp)")} AS latest, argMax(TraceId, Timestamp) AS latestTrace
+FROM ${tableOf[q.signal]}
+WHERE ${where}
+GROUP BY value ORDER BY ${order} DESC, count DESC LIMIT ${q.limit}`,
+    params: params.values,
+  };
+}
+
+/** The keys whose top values a search offers as one-click filters. */
+export const facetKeys: Record<Signal, readonly string[]> = {
+  traces: ["host", "service", "name", "status", "kind"],
+  logs: ["host", "service", "severity"],
+};
+
+/** The most common values of each facet key among the matches (filters on a key narrow its own list too). */
+export function compileFacets(input: SeriesQuery, scope: string[] = [], top = 8): Compiled {
+  const q = seriesQuery.parse(input);
+  const params = new Params();
+  const pairs = facetKeys[q.signal].map((key) => `(${params.add(key)}, toString(${columnOf(q.signal, key, params).sql}))`);
+  const where = compileWhere({ ...q, limit: 1 }, params, scope);
+  return {
+    sql: `SELECT kv.1 AS key, kv.2 AS value, count() AS count
+FROM ${tableOf[q.signal]} ARRAY JOIN [${pairs.join(", ")}] AS kv
+WHERE ${where}
+GROUP BY key, value ORDER BY count DESC LIMIT ${top} BY key`,
+    params: params.values,
   };
 }
 

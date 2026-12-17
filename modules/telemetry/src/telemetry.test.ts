@@ -104,6 +104,62 @@ describe("telemetry", () => {
     expect(map.edges[1]).toEqual({ from: "demo", to: "sqlite", calls: 9159, errors: 0, p95Ms: 0.1 });
   });
 
+  it("groups matches, turning the store's nulls and NaNs into nulls", async () => {
+    const { telemetry, as } = setup([
+      [{ value: "notes.list", count: 12, errors: 1, avgMs: 3, p50Ms: 2, p95Ms: 9.5, maxMs: 12, sample: "", first: "a", latest: "b", latestTrace: "t" }],
+      [{ value: "ERROR", count: 3, errors: 3, avgMs: null, p50Ms: null, p95Ms: null, maxMs: null, sample: "boom", first: "a", latest: "b", latestTrace: "" }],
+    ]);
+    const spans = await telemetry.queries.aggregate(as(1), { signal: "traces", by: "name" });
+    expect(spans.rows[0]).toMatchObject({ value: "notes.list", count: 12, errors: 1, p95Ms: 9.5, latestTrace: "t" });
+    expect(spans.sql).toContain("GROUP BY value");
+    const logs = await telemetry.queries.aggregate(as(1), { signal: "logs", by: "severity" });
+    expect(logs.rows[0]).toMatchObject({ value: "ERROR", p95Ms: null, sample: "boom" });
+  });
+
+  it("offers each facet key's top values, leaving out empty ones", async () => {
+    const { telemetry, as } = setup([
+      [
+        { key: "host", value: "demo", count: 9 },
+        { key: "severity", value: "", count: 4 },
+        { key: "severity", value: "ERROR", count: 2 },
+      ],
+    ]);
+    const { facets } = await telemetry.queries.facets(as(1), { signal: "logs" });
+    expect(facets).toEqual([
+      { key: "host", values: [{ value: "demo", count: 9 }] },
+      { key: "service", values: [] },
+      { key: "severity", values: [{ value: "ERROR", count: 2 }] },
+    ]);
+  });
+
+  it("adds the lines the trace's hosts wrote while it ran, without a trace id", async () => {
+    const span = {
+      time: "t",
+      startMs: 1_000_000,
+      traceId: "x",
+      spanId: "a",
+      parentSpanId: "",
+      service: "demo",
+      name: "n",
+      kind: "Server",
+      durationMs: 50,
+      status: "Unset",
+      statusMessage: "",
+      host: "it's",
+      attributes: {},
+      resource: {},
+    };
+    const { telemetry, as, asked } = setup([
+      [span],
+      [],
+      [{ time: "t", traceId: "", spanId: "", service: "demo", severity: "ERROR", body: "boom", host: "it's" }],
+    ]);
+    const trace = await telemetry.queries.trace(as(1), { traceId: "0af7651916cd43dd8448eb211c80319c" });
+    expect(trace.nearby.map((l) => l.body)).toEqual(["boom"]);
+    expect(asked[2]!.sql).toContain("TraceId = '' AND has({hosts:Array(String)}");
+    expect(asked[2]!.params).toEqual({ from: 999_000, to: 1_001_050, hosts: "['it\\'s']" });
+  });
+
   it("reads one trace within its own time window", async () => {
     const { telemetry, as, asked } = setup([[], []]);
     await telemetry.queries.trace(as(1), { traceId: "0af7651916cd43dd8448eb211c80319c" });
@@ -118,8 +174,10 @@ describe("telemetry", () => {
     await telemetry.queries.search(as(1, 7), { signal: "logs" });
     await telemetry.queries.series(as(1, 7), { signal: "traces" });
     await telemetry.queries.serviceMap(as(1, 7), {});
+    await telemetry.queries.aggregate(as(1, 7), { signal: "traces", by: "name" });
+    await telemetry.queries.facets(as(1, 7), { signal: "traces" });
     await telemetry.queries.trace(as(1, 7), { traceId: "0af7651916cd43dd8448eb211c80319c" });
-    expect(asked).toHaveLength(9);
+    expect(asked).toHaveLength(11);
     for (const query of asked) {
       expect(query.sql).toContain("ResourceAttributes[{scope_key:String}] = {scope_org:String}");
       expect(query.params).toMatchObject({ scope_key: "lantern.org", scope_org: "7" });
@@ -187,12 +245,18 @@ describe.skipIf(!live)("against ClickHouse", () => {
     await telemetry.queries.search(t.as(1), { signal: "logs", range: { last: "1d" }, where: [{ key: "severity", op: "=", value: "ERROR" }], limit: 5 });
     const series = await telemetry.queries.series(t.as(1), { signal: "traces", range: { last: "1d" } });
     const map = await telemetry.queries.serviceMap(t.as(1), { range: { last: "1d" } });
+    const ops = await telemetry.queries.aggregate(t.as(1), { signal: "traces", by: "name", order: "p95", range: { last: "1d" } });
+    expect(ops.rows.every((r) => r.p95Ms === null || r.p95Ms >= 0)).toBe(true);
+    await telemetry.queries.aggregate(t.as(1), { signal: "logs", by: "attr.log.file.name", range: { last: "1d" } });
+    const { facets } = await telemetry.queries.facets(t.as(1), { signal: "traces", range: { last: "1d" } });
+    expect(facets.map((f) => f.key)).toEqual(["host", "service", "name", "status", "kind"]);
     expect(map.nodes.length).toBeGreaterThanOrEqual(new Set(map.edges.flatMap((e) => [e.from, e.to])).size);
     expect(series.buckets.reduce((sum, b) => sum + b.count, 0)).toBeGreaterThanOrEqual(spans.length);
     if (spans[0]) {
       const trace = await telemetry.queries.trace(t.as(1), { traceId: spans[0].traceId });
       expect(trace.spans.length).toBeGreaterThan(0);
       expect(typeof trace.spans[0]!.attributes).toBe("object");
+      expect(Array.isArray(trace.nearby)).toBe(true);
     }
   });
 });

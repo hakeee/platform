@@ -13,7 +13,22 @@ import { defineServerModule } from "@hakeee/module-host/server";
 import { defaultOrgOf, type OrgOf } from "@hakeee/module-kit";
 import { createClickHouse, type ClickHouse, type ClickHouseOptions } from "./clickhouse.js";
 import { telemetryContract, type HostDto, type LogRow, type TraceSpan } from "./contract.js";
-import { bucketStarts, compileRange, compileSearch, compileSeries, compileServiceMap, HOST, iso, Params, rangeMs, stepFor, type Compiled } from "./query.js";
+import {
+  bucketStarts,
+  compileAggregate,
+  compileFacets,
+  facetKeys,
+  compileRange,
+  compileSearch,
+  compileSeries,
+  compileServiceMap,
+  HOST,
+  iso,
+  Params,
+  rangeMs,
+  stepFor,
+  type Compiled,
+} from "./query.js";
 
 export interface TelemetryServerOptions {
   clickhouse: ClickHouseOptions | ClickHouse;
@@ -25,6 +40,10 @@ export interface TelemetryServerOptions {
 /** Spans that start work: server and consumer spans, and roots. */
 const REQUEST = "(SpanKind IN ('Server', 'Consumer') OR ParentSpanId = '')";
 const TREND_BUCKETS = 30;
+const NEARBY_MS = 1000;
+/** An `Array(String)` query parameter: ClickHouse reads it as a literal, so quotes and backslashes are escaped. */
+const arrayParam = (values: readonly string[]) => `[${values.map((v) => `'${v.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`).join(",")}]`;
+const NEARBY_LIMIT = 200;
 
 export function createTelemetryServer(options: TelemetryServerOptions) {
   const orgOf = options.orgOf ?? defaultOrgOf;
@@ -37,6 +56,30 @@ export function createTelemetryServer(options: TelemetryServerOptions) {
       : undefined;
   const withScope = (compiled: Compiled, scope: Compiled | undefined): Compiled =>
     scope ? { sql: compiled.sql, params: { ...compiled.params, ...scope.params } } : compiled;
+
+  /**
+   * Log lines without a trace id that the trace's hosts wrote while it ran (a second either side): a dev server's
+   * output through devhost, a library that logs on its own. Likely the trace's, not surely: other requests run too.
+   */
+  async function nearbyLogs(spans: readonly TraceSpan[], scope: Compiled | undefined): Promise<LogRow[]> {
+    if (spans.length === 0) return [];
+    const from = Math.min(...spans.map((s) => s.startMs)) - NEARBY_MS;
+    const to = Math.max(...spans.map((s) => s.startMs + s.durationMs)) + NEARBY_MS;
+    return store.rows<LogRow>(
+      withScope(
+        {
+          sql: `SELECT ${iso("Timestamp")} AS time, TraceId AS traceId, SpanId AS spanId, ServiceName AS service,
+  SeverityText AS severity, substring(Body, 1, 2000) AS body, ${HOST} AS host
+FROM otel_logs
+WHERE Timestamp >= fromUnixTimestamp64Milli({from:Int64}) AND Timestamp <= fromUnixTimestamp64Milli({to:Int64})
+  AND TraceId = '' AND has({hosts:Array(String)}, ${HOST})${scope ? ` AND ${scope.sql}` : ""}
+ORDER BY Timestamp LIMIT ${NEARBY_LIMIT}`,
+          params: { from: Math.floor(from), to: Math.ceil(to), hosts: arrayParam([...new Set(spans.map((s) => s.host))]) },
+        },
+        scope,
+      ),
+    );
+  }
 
   return defineServerModule({
     contract: telemetryContract,
@@ -125,6 +168,38 @@ FROM otel_traces WHERE ${trendWhere} GROUP BY name, start`,
           return { stepMs, buckets: starts.map((start) => ({ start, count: byStart.get(start)?.count ?? 0, errors: byStart.get(start)?.errors ?? 0 })) };
         },
 
+        async aggregate(call, input) {
+          const scope = scopeOf(orgOf(call));
+          const compiled = withScope(compileAggregate(input, scope ? [scope.sql] : []), scope);
+          const rows = await store.rows<Record<string, unknown>>(compiled);
+          const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+          return {
+            rows: rows.map((r) => ({
+              value: String(r.value),
+              count: Number(r.count),
+              errors: Number(r.errors),
+              avgMs: num(r.avgMs),
+              p50Ms: num(r.p50Ms),
+              p95Ms: num(r.p95Ms),
+              maxMs: num(r.maxMs),
+              first: String(r.first),
+              latest: String(r.latest),
+              latestTrace: String(r.latestTrace ?? ""),
+              sample: String(r.sample ?? ""),
+            })),
+            sql: compiled.sql,
+          };
+        },
+
+        async facets(call, input) {
+          const scope = scopeOf(orgOf(call));
+          const rows = await store.rows<{ key: string; value: string; count: number }>(withScope(compileFacets(input, scope ? [scope.sql] : []), scope));
+          const keys = facetKeys[input.signal];
+          return {
+            facets: keys.map((key) => ({ key, values: rows.filter((r) => r.key === key && r.value !== "").map(({ value, count }) => ({ value, count })) })),
+          };
+        },
+
         async serviceMap(call, { range }) {
           const scope = scopeOf(orgOf(call));
           const map = compileServiceMap(range, scope ? [scope.sql] : []);
@@ -180,7 +255,7 @@ ORDER BY Timestamp LIMIT 1000`,
               ),
             ),
           ]);
-          return { spans, logs };
+          return { spans, logs, nearby: await nearbyLogs(spans, scope) };
         },
       },
     }),

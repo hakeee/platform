@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  compileAggregate,
+  compileFacets,
   compileFilter,
   compileRange,
   compileSearch,
@@ -152,5 +154,33 @@ describe("compileServiceMap", () => {
     expect(edges.params).toEqual({ p0: 3600, p1: 3600 });
     expect(nodes.sql).toContain("GROUP BY name");
     expect(() => compileServiceMap({ last: "2d" })).toThrow(/at most a day/);
+  });
+});
+
+describe("compileAggregate", () => {
+  it("groups spans by a key with counts, failures, timings and the latest trace, biggest first", () => {
+    const { sql, params } = compileAggregate({ signal: "traces", by: "attr.http.route", order: "p95", where: [{ key: "host", op: "=", value: "demo" }] });
+    expect(sql).toContain("SELECT toString(SpanAttributes[{p0:String}]) AS value, count() AS count, countIf(StatusCode = 'Error') AS errors");
+    expect(sql).toContain("quantile(0.95)(Duration) / 1e6 AS p95Ms");
+    expect(sql).toContain("argMax(TraceId, Timestamp) AS latestTrace");
+    expect(sql).toMatch(/GROUP BY value ORDER BY p95Ms DESC, count DESC LIMIT 100$/);
+    expect(params).toMatchObject({ p0: "http.route", p1: 3600, p2: "demo" });
+  });
+
+  it("groups log lines with the latest line's text, and refuses an unknown key", () => {
+    const { sql } = compileAggregate({ signal: "logs", by: "severity" });
+    expect(sql).toContain("argMax(substring(Body, 1, 300), Timestamp) AS sample");
+    expect(sql).toContain("countIf(SeverityNumber >= 17)");
+    expect(() => compileAggregate({ signal: "logs", by: "duration" })).toThrow(/unknown key "duration"/);
+  });
+});
+
+describe("compileFacets", () => {
+  it("counts the top values of each facet key in one pass", () => {
+    const { sql, params } = compileFacets({ signal: "logs", where: [{ key: "severity", op: "=", value: "ERROR" }] });
+    expect(sql).toContain("ARRAY JOIN [({p0:String}, toString(");
+    expect(sql).toContain("LIMIT 8 BY key");
+    expect(Object.values(params).slice(0, 3)).toEqual(["host", "service", "severity"]);
+    expect(sql).toContain("SeverityText = {p4:String}");
   });
 });
