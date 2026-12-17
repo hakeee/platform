@@ -673,6 +673,12 @@ endpoint is set; devhost sets one for every dev server (Lantern, `~/repos/lanter
   `exception.*` attributes (stack frames without the message line), on the span itself
   rather than as span events, which OpenTelemetry is deprecating. The caller's user id
   goes in only with `telemetry: { userIds: true }`.
+- **Console lines and failures.** `@hakeee/otel`'s register also installs a console bridge: every
+  `console.*` line becomes an OTLP log record on the active span (with `exception.*` attributes
+  when an argument is an error), while still printing as before. So an unexpected operation
+  failure (5xx) is logged by the host once, inside its span (`logError`), and the line — stack
+  included — belongs to the trace; refusals (4xx) are not logged. The route error handlers log
+  through the same once-only path, so one failure is said once.
 - **Metrics.** `hakeee.operation.duration` (seconds, by contract, operation, kind and
   outcome) and `hakeee.job.runs` (by module, job and outcome).
 - **Other processes.** Calls to `remotes` use `fetch`, so the SDK's undici and HTTP

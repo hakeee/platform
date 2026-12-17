@@ -143,11 +143,13 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   `prototypes:*` minus the owner operations);
   telemetry (reads what the OpenTelemetry Collector wrote to ClickHouse, the exporter's `otel_*` tables, as a read-only
   user: `hosts` with their health, `search` over spans or logs with a query model compiled to parameterized SQL (the SQL
-  comes back with the rows), one `trace` with its logs; stores nothing; `orgAttribute` scopes rows by org when the
+  comes back with the rows), `aggregate` (matches grouped by a key: count, failed, avg/p50/p95/max, first, latest, the
+  latest trace) and `facets` (top values per key, the search page's one-click filters), one `trace` with its logs and
+  the lines hosts wrote while it ran without a trace id (`nearby`); stores nothing; `orgAttribute` scopes rows by org when the
   Collector stamps one; queries as text, `parseQueryText`: `service=demo duration>250ms has:attr.x "words" -noise`;
   `series` counts matches per clean time step (the search's histogram, a column zooms in), hosts carry a requests `trend`,
   `serviceMap` joins client spans to the requests they started (or names the peer that sends none: sqlite, ClickHouse);
-  pages: hosts, search with the query in the address, a service map, a trace as ui's TraceWaterfall with a span's attributes; the
+  pages: hosts, search with the query in the address (facet chips, removable filter chips, grouped results), a service map, a trace as ui's TraceWaterfall with a span's attributes and its (plus nearby) log lines; the
   demo reads its own telemetry with `LANTERN_CLICKHOUSE_PASSWORD`; Lantern, `../lantern`, is its app)
 apps/demo   every ui component and module web part against a real server with seeded data (`pnpm demo`, http://localhost:5190; `PORT` moves it, the API takes the next port);
             documentation and inspiration for real pages. Add new components and module parts to it (private)
