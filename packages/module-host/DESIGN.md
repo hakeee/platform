@@ -682,8 +682,12 @@ endpoint is set; devhost sets one for every dev server (Lantern, `~/repos/lanter
   parameters, and SQL text only as the summary. `telemetry: { queries: false }` turns it off.
 - **Model calls** are traced in libs/ai (`traceProvider`, applied by the ai module): a
   `chat <model>` client span after the GenAI conventions, tokens and timings, never text.
-- Not yet: browser spans (the web client sending `traceparent`, and a relay route for
-  the browser's own spans).
+- **Browser.** The web host gives every call a client span (`<contract>.<op>`, or
+  `<METHOD> <path>` without the query for `get`/`post`) with `hakeee.page` (contract and
+  page name, never the href) and the response status, and sends `traceparent`, so the
+  server's spans continue the browser's trace. API only, as on the server: apps start the
+  web SDK with `@hakeee/otel/web` (`startWebTelemetry({ url })`) and mount
+  `@hakeee/otel/relay` on their API behind their login (the demo: `/m/_otel`).
 
 ## Organizations
 

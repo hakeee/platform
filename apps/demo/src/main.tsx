@@ -2,6 +2,7 @@ import "./index.css";
 import { LanguageProvider } from "@hakeee/i18n/react";
 import { IamAccess } from "@hakeee/module-host/iam/web";
 import { createWebHost, LiveConnection, ModuleHostProvider } from "@hakeee/module-host/web";
+import { startWebTelemetry } from "@hakeee/otel/web";
 import { activityWeb } from "@hakeee/module-activity/web";
 import { aiWeb } from "@hakeee/module-ai/web";
 import { AttuneProvider, attuneWeb } from "@hakeee/module-attune/web";
@@ -37,6 +38,10 @@ import { demoContract, demoWeb } from "./demo.js";
 import { Shell } from "./Shell.js";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
+
+// Spans for every call this page makes, when the API has telemetry on (devhost sets it); else nothing loads.
+// Awaited (at most 1.5 s) so the first render's calls are traced too.
+await Promise.race([startWebTelemetry({ url: "/m/_otel" }), new Promise((resolve) => setTimeout(resolve, 1500))]);
 
 const host = createWebHost({
   modules: [

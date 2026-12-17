@@ -69,6 +69,7 @@ import { captureContract } from "@hakeee/module-capture/contract";
 import { createLegacyScope, createVaultScope, deriveScopeKeys, generateDek, type VaultHandle } from "@hakeee/vault-service";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
+import { otelRelay } from "@hakeee/otel/relay";
 import Fastify, { type FastifyRequest } from "fastify";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -849,6 +850,10 @@ await seed(host, iam, sessionOf);
 const app = Fastify({ logger: false, bodyLimit: 8 * 1024 * 1024 });
 await app.register(import("@fastify/websocket"));
 await app.register(host.routes, { prefix: "/m" });
+// Browser spans (module-host's web host, started by @hakeee/otel/web in src/main.tsx) reach the
+// Collector through the API: nothing when no OTLP endpoint is set. The demo has no login (no cookie is
+// person 1), so every caller may send; a real app passes its own check (vault-service's requireCaller).
+await app.register(otelRelay({ allow: () => true }), { prefix: "/m/_otel" });
 await app.register(host.publicRoutes, { prefix: "/p" });
 
 /** Demo-only: who's who, and a notification to yourself or a colleague (push.notify is server-only). */

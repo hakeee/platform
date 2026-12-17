@@ -33,8 +33,10 @@ packages/   the platform itself
                         and FormFieldsEditor (forms as data), QrCode, Toast (ToastProvider, useToast: a no-op without a provider)
 libs/       pure libraries, no database
   otel        OpenTelemetry for apps: `node --import @hakeee/otel/register` starts traces, metrics and logs over OTLP
-              (HTTP, Fastify routes, fetch, pino, the runtime) when an endpoint is set, else nothing; module-host's own
-              spans and metrics are in its DESIGN.md "Telemetry". The viewer is Lantern (`../lantern`)
+              (HTTP, Fastify routes, fetch, pino, the runtime) when an endpoint is set, else nothing; `./web`
+              (`startWebTelemetry`) starts the browser SDK only when the server has telemetry on, and `./relay`
+              (`otelRelay`, mounted behind the app's login) forwards the browser's spans with the server's identity;
+              module-host's own spans and metrics are in its DESIGN.md "Telemetry". The viewer is Lantern (`../lantern`)
   i18n        typed catalogs (Czech plurals etc.), translated fields { cs, en }, languages as data, Intl formatting, React hooks (./react)
   business    money, VAT per date, IBAN, document numbering; country profiles ./cz (IČO, accounts, QR Platba), ./sk, ./se, ./eu (EPC QR)
   export      one sheet model: CSV (formula guard, parser for imports), ./xlsx, ./pdf

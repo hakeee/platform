@@ -43,6 +43,7 @@ import { ModuleCompositionError, resolveModules, visibleContracts } from "../res
 import { validate, validateSync, type Input, type Output } from "../standardSchema.js";
 import { createLiveClient, type LiveClient, type LiveStatus } from "./live.js";
 import { browserHistory, buildHref, compileRoute, matchRoute, sortRoutes, type CompiledRoute, type RouterHistory } from "./router.js";
+import { inWebCall, routeOf } from "./telemetry.js";
 
 export type { LiveStatus } from "./live.js";
 
@@ -643,14 +644,28 @@ export function createWebHost(options: WebHostOptions): WebHost {
     tell(observation);
   };
 
+  // The page a call comes from, for its span: contract and page name only (never the href's ids).
+  const pageOf = () => {
+    const match = matchRoute(sortedRoutes, history.location());
+    return match && `${match.route.page.contractId}.${match.route.page.name}`;
+  };
+  const routeCall = (method: string, path: string, send: (headers: Record<string, string>) => Promise<Response>) =>
+    inWebCall({ name: `${method} ${routeOf(path)}`, attributes: { "http.request.method": method, "url.path": routeOf(path) } }, pageOf, send);
+
   const hostRpc = async (contractId: string, op: string, input: unknown) => {
-    const response = await doFetch(`${options.baseUrl}/${contractId}/rpc/${op}`, {
-      method: "POST",
-      credentials: "include",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(input),
-    });
-    if (observers.size) tell({ type: "call", contractId, op, kind: kindOf(contractId, op), ok: response.ok, at: Date.now() });
+    const kind = kindOf(contractId, op);
+    const response = await inWebCall(
+      { name: `${contractId}.${op}`, attributes: { "hakeee.contract": contractId, "hakeee.operation": op, "hakeee.operation.kind": kind } },
+      pageOf,
+      (traceHeaders) =>
+        doFetch(`${options.baseUrl}/${contractId}/rpc/${op}`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "content-type": "application/json", ...traceHeaders },
+          body: JSON.stringify(input),
+        }),
+    );
+    if (observers.size) tell({ type: "call", contractId, op, kind, ok: response.ok, at: Date.now() });
     return parse(response);
   };
   const sortedRoutes = sortRoutes(compiled);
@@ -681,17 +696,19 @@ export function createWebHost(options: WebHostOptions): WebHost {
       return out;
     },
     async get(path) {
-      return parse(await doFetch(`${options.baseUrl}${path}`, { credentials: "include" }));
+      return parse(await routeCall("GET", path, (traceHeaders) => doFetch(`${options.baseUrl}${path}`, { credentials: "include", headers: traceHeaders })));
     },
     post: (path, body, init = {}) =>
-      doFetch(`${options.baseUrl}${path}`, {
-        method: "POST",
-        credentials: "include",
-        ...(typeof Blob !== "undefined" && body instanceof Blob
-          ? { headers: { "content-type": body.type || "application/octet-stream" }, body }
-          : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-        ...(init.signal ? { signal: init.signal } : {}),
-      }),
+      routeCall("POST", path, (traceHeaders) =>
+        doFetch(`${options.baseUrl}${path}`, {
+          method: "POST",
+          credentials: "include",
+          ...(typeof Blob !== "undefined" && body instanceof Blob
+            ? { headers: { "content-type": body.type || "application/octet-stream", ...traceHeaders }, body }
+            : { headers: { "content-type": "application/json", ...traceHeaders }, body: JSON.stringify(body) }),
+          ...(init.signal ? { signal: init.signal } : {}),
+        }),
+      ),
     url: (path) => `${options.baseUrl}${path}`,
     publicUrl: (path) => {
       if (options.publicUrl === undefined) return undefined;
