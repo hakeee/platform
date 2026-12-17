@@ -42,9 +42,22 @@ function store() {
           { from: "demo-web", to: "demo", external: 0, calls: 195, errors: 2, p95Ms: 31 },
           { from: "demo", to: "127.0.0.1:8123", external: 1, calls: 40, errors: 0, p95Ms: 3 },
         ];
+      else if (sql.includes("ARRAY JOIN"))
+        rows = [
+          { key: "host", value: "demo", count: 12 },
+          { key: "host", value: "atlas", count: 3 },
+          { key: "status", value: "Error", count: 2 },
+          { key: "status", value: "Ok", count: 9 },
+          { key: "name", value: "notes.create", count: 5 },
+        ];
       else if (sql.includes("GROUP BY name ORDER BY requests")) rows = [{ name: "demo", requests: 380, errors: 2, p95Ms: 11 }];
       else if (sql.includes("GROUP BY name, start")) rows = [{ name: "demo", start: Math.floor(now / 120_000) * 120_000, n: 5 }];
       else if (sql.includes("GROUP BY start")) rows = [{ start: minute, count: 9, errors: 2 }];
+      else if (sql.includes("GROUP BY value"))
+        rows = [
+          { value: "notes.create", count: 12, errors: 2, avgMs: 40, p50Ms: 30, p95Ms: 38, maxMs: 55, sample: "", first: new Date(now - 3_600_000).toISOString(), latest: new Date(now).toISOString(), latestTrace: TRACE },
+          { value: "rules.catalog", count: 4, errors: 1, avgMs: 18, p50Ms: 15, p95Ms: 19, maxMs: 21, sample: "", first: new Date(now - 1_800_000).toISOString(), latest: new Date(now - 60_000).toISOString(), latestTrace: TRACE },
+        ];
       else if (sql.includes("GROUP BY name") && sql.includes("FROM otel_traces"))
         rows = [{ name: "demo", services: ["demo", "demo-web"], spans: 40, requests: 12, errors: 2, p95Ms: 31.5, lastSeen: new Date(now).toISOString() }];
       else if (sql.includes("GROUP BY name")) rows = [{ name: "atlas", logLines: 7, logErrors: 1, lastSeen: new Date(now - 60_000).toISOString() }];
@@ -58,6 +71,8 @@ function store() {
         rows = [
           { time: new Date(now + 6).toISOString(), traceId: TRACE, spanId: "c", service: "demo", severity: "ERROR", body: "catalog timed out", host: "demo" },
         ];
+      else if (sql.includes("TraceId = ''"))
+        rows = [{ time: new Date(now + 7).toISOString(), traceId: "", spanId: "", service: "demo", severity: "INFO", body: "dev server started", host: "demo" }];
       else if (!logs)
         rows = [
           {
@@ -105,7 +120,7 @@ describe("telemetry web", () => {
   it("searches by the query in the address and refuses a bad one before asking", async () => {
     const { web, asked } = setup("/telemetry/search?signal=traces&q=service%3Ddemo+duration%3E250ms&last=15m");
     await until(() => expect(web.container.textContent).toContain("1 row, newest first"));
-    const search = asked.at(-1)!;
+    const search = asked.find((a) => a.sql.includes("ORDER BY Timestamp DESC"))!;
     expect(search.sql).toContain("Duration > {p2:UInt64}");
     expect(search.params).toMatchObject({ p0: 900, p1: "demo", p2: 250_000_000 });
     expect(web.container.querySelector(`a[href="/telemetry/traces/${TRACE}"]`)!.textContent).toBe("notes.create");
@@ -136,6 +151,27 @@ describe("telemetry web", () => {
     await until(() => expect(web.container.querySelector('[role=radiogroup][aria-label="Range"] [aria-checked="true"]')!.textContent).toContain("–"));
   });
 
+  it("offers facet chips, removable filter chips and a grouped view that drills into rows", async () => {
+    const { web, asked } = setup("/telemetry/search?signal=traces&q=service%3Ddemo&last=1h");
+    const button = (text: string) => Array.from(web.container.querySelectorAll("button")).find((b) => b.textContent === text)!;
+    const decoded = () => decodeURIComponent(web.history.location().replaceAll("+", " "));
+
+    await until(() => expect(web.container.textContent).toContain("Error · 2"));
+    await click(button("Error · 2"));
+    await until(() => expect(decoded()).toContain("status=Error"));
+    const chip = Array.from(web.container.querySelectorAll("button")).find((b) => b.textContent?.includes("status=Error"))!;
+    await click(chip);
+    await until(() => expect(decoded()).not.toContain("status=Error"));
+
+    await click(button("Grouped"));
+    await until(() => expect(web.container.textContent).toContain("rules.catalog"));
+    expect(web.container.textContent).toContain("Most matches");
+    expect(asked.some((a) => a.sql.includes("GROUP BY value"))).toBe(true);
+    await click(button("notes.create"));
+    await until(() => expect(decoded()).toContain("name=notes.create"));
+    expect(decoded()).not.toContain("by=name");
+  });
+
   it("maps who calls whom and searches a box's spans", async () => {
     const { web } = setup("/telemetry/map?last=15m");
     await until(() => expect(web.container.querySelectorAll("[data-node]")).toHaveLength(3));
@@ -154,6 +190,8 @@ describe("telemetry web", () => {
     expect(text()).toContain("3 spans");
     expect(text()).toContain("1 error");
     expect(text()).toContain("catalog timed out");
+    expect(text()).toContain("Around this trace");
+    expect(text()).toContain("dev server started");
     await click(web.container.querySelector('[role=treeitem][data-error="true"]')!);
     await until(() => expect(text()).toContain("rules timed out"));
     expect(web.container.querySelector('section[aria-label="rules.catalog"]')!.textContent).toContain("hakeee.outcome");

@@ -14,6 +14,7 @@ import {
   Badge,
   Button,
   EmptyState,
+  FilterChips,
   formatDuration,
   Input,
   SegmentedControl,
@@ -30,8 +31,8 @@ import {
   TraceWaterfall,
 } from "@hakeee/ui";
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { telemetryContract, type LogRow, type TraceSpan } from "./contract.js";
-import { keysOf, parseQueryText, QueryError, type Filter, type Range, type Signal } from "./query.js";
+import { telemetryContract, type AggregateRow, type LogRow, type TraceSpan } from "./contract.js";
+import { aggregateOrders, formatQueryText, keysOf, parseQueryText, QueryError, type Filter, type Range, type Signal } from "./query.js";
 import { telemetryStrings } from "./strings.js";
 
 export { telemetryStrings } from "./strings.js";
@@ -208,6 +209,13 @@ function HostsPage({ params }: PageProps<typeof telemetryContract.pages.hosts>) 
 
 // --- search -------------------------------------------------------------------------------
 
+const GROUP_KEYS: Record<Signal, readonly string[]> = {
+  traces: ["name", "service", "host", "kind", "status", "attr.http.route", "attr.peer.service", "attr.db.system.name"],
+  logs: ["severity", "service", "host", "attr.exception.type"],
+};
+const DEFAULT_BY: Record<Signal, string> = { traces: "name", logs: "severity" };
+type SearchParams = PageProps<typeof telemetryContract.pages.search>["params"];
+
 function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>) {
   const t = mod.useT();
   const language = useLanguage();
@@ -224,13 +232,29 @@ function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>
     setShownQ(q);
     setText(q);
   }
-  // A new range replaces the window; anything else keeps it.
-  const go = (next: { signal?: Signal; q?: string; last?: string; from?: string; to?: string }) =>
-    navigate(telemetryContract.pages.search, {
-      signal: next.signal ?? signal,
-      q: next.q ?? q,
-      ...(next.from ? { from: next.from, to: next.to } : next.last ? { last: next.last } : { last: params.last, from: params.from, to: params.to }),
-    });
+  // Grouped when `by` is in the address; an unknown key (the other signal's, say) falls back to the default.
+  const byKnown = params.by !== undefined && (keysOf(signal).includes(params.by) || params.by.startsWith("attr.") || params.by.startsWith("resource."));
+  const effectiveBy = byKnown ? params.by! : DEFAULT_BY[signal];
+  const grouped = params.by !== undefined;
+  const order = params.order ?? "count";
+
+  // A new range replaces the window; anything else keeps it. A new signal groups by its own keys.
+  const go = (next: { signal?: Signal; q?: string; last?: string; from?: string; to?: string; by?: string | null; order?: string }) => {
+    const target: SearchParams = { signal: next.signal ?? signal, q: next.q ?? q };
+    if (next.from) {
+      target.from = next.from;
+      target.to = next.to;
+    } else if (next.last) target.last = next.last;
+    else if (params.from) {
+      target.from = params.from;
+      target.to = params.to;
+    } else if (params.last) target.last = params.last;
+    const by = next.by === null ? undefined : (next.by ?? (next.signal ? undefined : params.by));
+    if (by) target.by = by;
+    const nextOrder = next.order ?? params.order;
+    if (nextOrder) target.order = nextOrder as SearchParams["order"];
+    navigate(telemetryContract.pages.search, target);
+  };
 
   const parsed = useMemo((): { where?: Filter[]; error?: unknown } => {
     try {
@@ -240,14 +264,43 @@ function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>
     }
   }, [signal, q]);
   const telemetry = mod.useModule(telemetryContract);
-  const result = telemetry.queries.search.useQuery({ signal, range, where: parsed.where ?? [], limit: SEARCH_LIMIT }, { enabled: parsed.where !== undefined });
-  const series = useLatest(telemetry.queries.series.useQuery({ signal, range, where: parsed.where ?? [] }, { enabled: parsed.where !== undefined }).data);
+  const enabled = parsed.where !== undefined;
+  const result = telemetry.queries.search.useQuery({ signal, range, where: parsed.where ?? [], limit: SEARCH_LIMIT }, { enabled });
+  const series = useLatest(telemetry.queries.series.useQuery({ signal, range, where: parsed.where ?? [] }, { enabled }).data);
+  const facets = useLatest(telemetry.queries.facets.useQuery({ signal, range, where: parsed.where ?? [] }, { enabled }).data);
+  const aggregateQ = telemetry.queries.aggregate.useQuery(
+    { signal, range, where: parsed.where ?? [], by: effectiveBy, order, limit: 100 },
+    { enabled: enabled && grouped },
+  );
+  const aggregate = useLatest(aggregateQ.data);
   const chartSeries = [
     { key: "ok", label: signal === "traces" ? t("chart.ok") : t("chart.other"), color: "var(--chart-1)" },
     { key: "errors", label: t("chart.errors"), color: "var(--chart-critical)" },
   ];
-  const problem = parsed.error ?? result.error;
+  const problem = parsed.error ?? (grouped ? aggregateQ.error : result.error);
   const rows = signal === "traces" ? result.data?.spans : result.data?.logs;
+  const shownSql = grouped ? aggregate.data?.sql : result.data?.sql;
+
+  /** The filters as chips: picking a facet value replaces that key's, `Any` (or a chip's ×) clears it. */
+  const setFilter = (key: string, value: string | null) => {
+    if (!parsed.where) return;
+    const rest = parsed.where.filter((f) => !(f.key === key && f.op === "="));
+    go({ q: formatQueryText(value === null ? rest : [...rest, { key, op: "=", value }]) });
+  };
+  const facetValue = (key: string): string | null => {
+    const f = parsed.where?.find((f) => f.key === key && f.op === "=");
+    return f && f.value !== undefined ? String(f.value) : null;
+  };
+  const filterLabel = (f: Filter) =>
+    f.op === "exists" ? `has:${f.key}` : `${f.key}${f.op}${f.key === "duration" ? `${f.value}ms` : f.value ?? ""}`;
+  /** Picking a group drills into its rows: the group key becomes a filter, grouping turns off. */
+  const pickGroup = (value: string) =>
+    go({
+      by: null,
+      q: formatQueryText([...(parsed.where ?? []).filter((f) => !(f.key === effectiveBy && f.op === "=")), { key: effectiveBy, op: "=", value }]),
+    });
+  const orderOf = (o: (typeof aggregateOrders)[number]) =>
+    ({ count: t("aggregate.order.count"), errors: t("aggregate.order.errors"), p95: t("aggregate.order.p95"), max: t("aggregate.order.max"), latest: t("aggregate.order.latest") })[o];
 
   const submit = (event: { preventDefault(): void }) => {
     event.preventDefault();
@@ -285,6 +338,66 @@ function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>
         </div>
         <p className="text-xs text-muted-foreground">{t("search.help", { keys: keysOf(signal).join(", ") })}</p>
       </form>
+      {parsed.where && parsed.where.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5" aria-label={t("filter.active")}>
+          {parsed.where.map((f, i) => (
+            <button
+              key={i}
+              type="button"
+              onClick={() => go({ q: formatQueryText(parsed.where!.filter((_, j) => j !== i)) })}
+              title={t("filter.remove", { filter: filterLabel(f) })}
+              className="rounded-full border border-primary bg-primary/10 px-3 py-1 text-sm font-medium text-foreground"
+            >
+              {filterLabel(f)} <span aria-hidden="true">×</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {facets.data && !problem && (
+        <div className="flex flex-wrap gap-x-6 gap-y-2">
+          {facets.data.facets
+            .filter((facet) => facet.values.length > 1)
+            .map((facet) => (
+              <FilterChips
+                key={facet.key}
+                label={facet.key}
+                anyLabel={t("filter.any")}
+                value={facetValue(facet.key)}
+                options={facet.values.map((v) => ({ value: v.value, label: `${v.value} · ${v.count}` }))}
+                onChange={(v) => setFilter(facet.key, v)}
+              />
+            ))}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <SegmentedControl
+          aria-label={t("search.view")}
+          options={[
+            { value: "rows", label: t("search.rows") },
+            { value: "grouped", label: t("search.grouped") },
+          ]}
+          value={grouped ? "grouped" : "rows"}
+          onValueChange={(next) => go({ by: next === "grouped" ? effectiveBy : null })}
+        />
+        {grouped && (
+          <>
+            <FilterChips
+              label={t("aggregate.by")}
+              anyLabel={null}
+              value={effectiveBy}
+              options={GROUP_KEYS[signal].map((k) => ({ value: k, label: k }))}
+              onChange={(v) => v && go({ by: v })}
+            />
+            <FilterChips
+              label={t("aggregate.order")}
+              anyLabel={null}
+              value={order}
+              options={aggregateOrders.filter((o) => signal === "traces" || (o !== "p95" && o !== "max")).map((o) => ({ value: o, label: orderOf(o) }))}
+              onChange={(v) => v && go({ order: v })}
+            />
+          </>
+        )}
+      </div>
       {series.data && !problem && (
         <section className="space-y-1">
           <TimeSeriesChart
@@ -301,6 +414,12 @@ function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>
       )}
       {problem ? (
         <Problem>{problemOf(t, problem)}</Problem>
+      ) : grouped ? !aggregate.data ? (
+        <p className="text-sm text-muted-foreground">{t("loading")}</p>
+      ) : aggregate.data.rows.length === 0 ? (
+        <EmptyState title={t("search.empty")} />
+      ) : (
+        <AggregateTable rows={aggregate.data.rows} signal={signal} language={language} onPick={pickGroup} />
       ) : !rows ? (
         <p className="text-sm text-muted-foreground">{t("loading")}</p>
       ) : rows.length === 0 ? (
@@ -313,13 +432,89 @@ function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>
           {signal === "traces" ? <SpanTable spans={result.data!.spans} language={language} /> : <LogTable logs={result.data!.logs} language={language} />}
         </>
       )}
-      {result.data && (
+      {shownSql && (
         <details className="text-xs text-muted-foreground">
           <summary className="cursor-pointer">{t("search.sql")}</summary>
-          <pre className="mt-2 overflow-x-auto rounded bg-muted p-2 font-mono">{result.data.sql}</pre>
+          <pre className="mt-2 overflow-x-auto rounded bg-muted p-2 font-mono">{shownSql}</pre>
         </details>
       )}
     </main>
+  );
+}
+
+/** Matches grouped by a key: how many, how many failed, how long, when first and last seen. Picking a value filters to it. */
+function AggregateTable({
+  rows,
+  signal,
+  language,
+  onPick,
+}: {
+  rows: readonly AggregateRow[];
+  signal: Signal;
+  language: string;
+  onPick(value: string): void;
+}) {
+  const t = mod.useT();
+  const num = (n: number) => n.toLocaleString(language);
+  const ms = (n: number | null) => (n === null ? "–" : formatDuration(n));
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>{t("name")}</TableHead>
+          <TableHead className="text-right">{t("aggregate.count")}</TableHead>
+          <TableHead className="text-right">{t("aggregate.failed")}</TableHead>
+          {signal === "traces" && (
+            <>
+              <TableHead className="text-right">{t("aggregate.avg")}</TableHead>
+              <TableHead className="text-right">p50</TableHead>
+              <TableHead className="text-right">p95</TableHead>
+              <TableHead className="text-right">max</TableHead>
+            </>
+          )}
+          <TableHead>{t("aggregate.first")}</TableHead>
+          <TableHead>{t("aggregate.latest")}</TableHead>
+          <TableHead>{t("aggregate.trace")}</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((row) => (
+          <TableRow key={row.value}>
+            <TableCell>
+              <button type="button" onClick={() => onPick(row.value)} className="font-medium underline-offset-4 hover:underline">
+                {row.value || t("aggregate.none")}
+              </button>
+              {row.sample && (
+                <div className="max-w-xl truncate text-xs text-muted-foreground" title={row.sample}>
+                  {row.sample}
+                </div>
+              )}
+            </TableCell>
+            <TableCell className="text-right tabular-nums">{num(row.count)}</TableCell>
+            <TableCell className="text-right tabular-nums">
+              {row.errors > 0 ? <StatusBadge tone="error">{num(row.errors)}</StatusBadge> : num(row.errors)}
+            </TableCell>
+            {signal === "traces" && (
+              <>
+                <TableCell className="text-right tabular-nums">{ms(row.avgMs)}</TableCell>
+                <TableCell className="text-right tabular-nums">{ms(row.p50Ms)}</TableCell>
+                <TableCell className="text-right tabular-nums">{ms(row.p95Ms)}</TableCell>
+                <TableCell className="text-right tabular-nums">{ms(row.maxMs)}</TableCell>
+              </>
+            )}
+            <TableCell className="whitespace-nowrap text-muted-foreground tabular-nums">{timeOf(row.first, language)}</TableCell>
+            <TableCell className="whitespace-nowrap text-muted-foreground tabular-nums">{timeOf(row.latest, language)}</TableCell>
+            <TableCell>
+              {row.latestTrace && (
+                <Link to={telemetryContract.pages.trace} params={{ traceId: row.latestTrace }} className="font-mono text-xs underline-offset-4 hover:underline">
+                  {row.latestTrace.slice(0, 8)}
+                </Link>
+              )}
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 
@@ -527,6 +722,13 @@ function TracePage({ params }: PageProps<typeof telemetryContract.pages.trace>) 
               <LogTable logs={trace.data.logs} language={language} />
             )}
           </section>
+          {trace.data.nearby.length > 0 && (
+            <section className="space-y-2">
+              <h2 className="text-lg font-semibold">{t("trace.nearby")}</h2>
+              <p className="max-w-3xl text-sm text-muted-foreground">{t("trace.nearby.body")}</p>
+              <LogTable logs={trace.data.nearby} language={language} />
+            </section>
+          )}
         </>
       )}
     </main>

@@ -23,6 +23,24 @@ describe("FilterChips", () => {
     expect(onChange.mock.calls).toEqual([["advanced"], [null]]);
   });
 
+  it("offers no 'any' chip when anyLabel is null, but still renders the options", () => {
+    const onChange = vi.fn();
+    render(
+      <FilterChips
+        label="Group by"
+        anyLabel={null}
+        value="name"
+        options={[
+          { value: "name", label: "Name" },
+          { value: "service", label: "Service" },
+        ]}
+        onChange={onChange}
+      />,
+    );
+    expect(screen.queryByRole("radio", { name: "Any" })).toBeNull();
+    expect(screen.getByRole("radio", { name: "Name" })).toHaveAttribute("aria-checked", "true");
+  });
+
   it("shows nothing when there's nothing to choose", () => {
     const { container } = render(<FilterChips label="Level" value={null} options={[{ value: 1, label: "Only one" }]} onChange={() => {}} />);
     expect(container).toBeEmptyDOMElement();

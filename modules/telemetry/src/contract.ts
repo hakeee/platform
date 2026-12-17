@@ -1,6 +1,6 @@
 import { defineContract } from "@hakeee/module-host";
 import { z } from "zod";
-import { aggregateQuery, query, range, seriesQuery, signals } from "./query.js";
+import { aggregateOrders, aggregateQuery, query, range, seriesQuery, signals } from "./query.js";
 
 /** A range back from now as a page param (`15m`, `1h`, `7d`); a bad one is dropped. */
 const lastParam = z
@@ -144,6 +144,10 @@ export const telemetryContract = defineContract({
         /** A window instead of `last` (a histogram column zoomed into); both UTC ISO. */
         from: z.iso.datetime({ offset: true }).optional().catch(undefined),
         to: z.iso.datetime({ offset: true }).optional().catch(undefined),
+        /** Grouped instead of rows: matches grouped by this key (`name`, `attr.http.route`, …). */
+        by: z.string().max(200).optional(),
+        /** Biggest group first: most matches, most failed, slowest, or most recent. */
+        order: z.enum(aggregateOrders).optional().catch(undefined),
       }),
     },
     /** Who calls whom, as a map. */
