@@ -37,7 +37,13 @@ function store() {
       const logs = sql.includes("FROM otel_logs");
       let rows: unknown[] = [];
       const minute = Math.floor(now / 60_000) * 60_000;
-      if (sql.includes("GROUP BY name, start")) rows = [{ name: "demo", start: Math.floor(now / 120_000) * 120_000, n: 5 }];
+      if (sql.includes("LEFT JOIN"))
+        rows = [
+          { from: "demo-web", to: "demo", external: 0, calls: 195, errors: 2, p95Ms: 31 },
+          { from: "demo", to: "127.0.0.1:8123", external: 1, calls: 40, errors: 0, p95Ms: 3 },
+        ];
+      else if (sql.includes("GROUP BY name ORDER BY requests")) rows = [{ name: "demo", requests: 380, errors: 2, p95Ms: 11 }];
+      else if (sql.includes("GROUP BY name, start")) rows = [{ name: "demo", start: Math.floor(now / 120_000) * 120_000, n: 5 }];
       else if (sql.includes("GROUP BY start")) rows = [{ start: minute, count: 9, errors: 2 }];
       else if (sql.includes("GROUP BY name") && sql.includes("FROM otel_traces"))
         rows = [{ name: "demo", services: ["demo", "demo-web"], spans: 40, requests: 12, errors: 2, p95Ms: 31.5, lastSeen: new Date(now).toISOString() }];
@@ -128,6 +134,16 @@ describe("telemetry web", () => {
     expect(location.searchParams.get("last")).toBeNull();
     // The window is the range now, shown beside the presets.
     await until(() => expect(web.container.querySelector('[role=radiogroup][aria-label="Range"] [aria-checked="true"]')!.textContent).toContain("–"));
+  });
+
+  it("maps who calls whom and searches a box's spans", async () => {
+    const { web } = setup("/telemetry/map?last=15m");
+    await until(() => expect(web.container.querySelectorAll("[data-node]")).toHaveLength(3));
+    expect(web.container.textContent).toContain("195 calls · 2 failed");
+    await click(web.container.querySelector('[data-node="127.0.0.1:8123"]')!);
+    expect(decodeURIComponent(web.history.location().replaceAll("+", " "))).toBe(
+      "/telemetry/search?signal=traces&q=kind=Client attr.server.address=127.0.0.1&last=15m",
+    );
   });
 
   it("shows a trace as a waterfall, a picked span's attributes and the trace's logs", async () => {

@@ -17,6 +17,7 @@ import {
   formatDuration,
   Input,
   SegmentedControl,
+  ServiceMap,
   Sparkline,
   StatusBadge,
   Table,
@@ -399,6 +400,62 @@ function LogTable({ logs, language }: { logs: readonly LogRow[]; language: strin
   );
 }
 
+// --- service map --------------------------------------------------------------------------
+
+/** A search that finds a map box's spans: a service's own, or the calls that went to an external peer. */
+function queryOfNode(name: string, external: boolean): string {
+  if (!external) return `service=${name}`;
+  if (name.includes(":")) return `kind=Client attr.server.address=${name.slice(0, name.lastIndexOf(":"))}`;
+  return `kind=Client attr.db.system.name=${name}`;
+}
+
+function MapPage({ params }: PageProps<typeof telemetryContract.pages.map>) {
+  const t = mod.useT();
+  const navigate = useNavigate();
+  const last = params.last ?? DEFAULT_RANGE;
+  const telemetry = mod.useModule(telemetryContract);
+  const map = telemetry.queries.serviceMap.useQuery({ range: { last } });
+  const num = (n: number) => n.toLocaleString();
+  return (
+    <main className="space-y-4">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-semibold">{t("map.title")}</h1>
+          <p className="max-w-3xl text-sm text-muted-foreground">{t("map.intro")}</p>
+        </div>
+        <RangePicker value={last} onChange={(next) => navigate(telemetryContract.pages.map, { last: next })} />
+      </header>
+      {map.error ? (
+        <Problem>{problemOf(t, map.error)}</Problem>
+      ) : !map.data ? (
+        <p className="text-sm text-muted-foreground">{t("loading")}</p>
+      ) : map.data.edges.length === 0 ? (
+        <EmptyState title={t("map.empty")} />
+      ) : (
+        <ServiceMap
+          nodes={map.data.nodes}
+          edges={map.data.edges}
+          onSelect={(name) => {
+            const external = map.data!.nodes.find((n) => n.name === name)?.external ?? false;
+            navigate(telemetryContract.pages.search, { signal: "traces", q: queryOfNode(name, external), last });
+          }}
+          labels={{
+            map: t("map.title"),
+            table: t("chart.table"),
+            from: t("map.from"),
+            to: t("map.to"),
+            calls: t("map.calls"),
+            failed: t("map.failed"),
+            requests: (n) => t("map.requests", { count: num(n) }),
+            errors: (n) => t("map.errors", { count: num(n) }),
+            edge: (calls, errors) => (errors ? t("map.edgeFailed", { calls: num(calls), errors: num(errors) }) : t("map.edge", { calls: num(calls) })),
+          }}
+        />
+      )}
+    </main>
+  );
+}
+
 // --- trace --------------------------------------------------------------------------------
 
 function TracePage({ params }: PageProps<typeof telemetryContract.pages.trace>) {
@@ -521,8 +578,11 @@ function Attributes({ title, values }: { title: string; values: Record<string, s
   );
 }
 
-/** The telemetry web module: hosts, search and trace pages, and a nav entry. */
+/** The telemetry web module: hosts, search, service map and trace pages, and nav entries. */
 export const telemetryWeb = mod.define({
-  pages: { hosts: HostsPage, search: SearchPage, trace: TracePage },
-  nav: [{ label: (t) => t("nav"), to: telemetryContract.pages.hosts, order: 95 }],
+  pages: { hosts: HostsPage, search: SearchPage, map: MapPage, trace: TracePage },
+  nav: [
+    { label: (t) => t("nav"), to: telemetryContract.pages.hosts, order: 95 },
+    { label: (t) => t("nav.map"), to: telemetryContract.pages.map, order: 96 },
+  ],
 });

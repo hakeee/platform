@@ -41,6 +41,7 @@ export * from "./components/Timeline.js";
 export * from "./components/TraceWaterfall.js";
 export * from "./components/TimeSeriesChart.js";
 export * from "./components/Sparkline.js";
+export * from "./components/ServiceMap.js";
 export * from "./components/AvailabilityGrid.js";
 export * from "./components/DateNavigator.js";
 export * from "./components/AgendaList.js";

@@ -218,6 +218,43 @@ GROUP BY start ORDER BY start`,
   };
 }
 
+/** What a call went to when no span answered it: the peer the client span names, else "external". */
+const PEER = `multiIf(
+    SpanAttributes['peer.service'] != '', SpanAttributes['peer.service'],
+    SpanAttributes['db.system.name'] != '', SpanAttributes['db.system.name'],
+    SpanAttributes['db.system'] != '', SpanAttributes['db.system'],
+    SpanAttributes['server.address'] != '', concat(SpanAttributes['server.address'], if(SpanAttributes['server.port'] != '', concat(':', SpanAttributes['server.port']), '')),
+    'external')`;
+
+/**
+ * Who calls whom in a range: every client or producer span joined to the server or consumer span it started
+ * (another service), or named by its peer when nothing answered with a span (a database, ClickHouse, an API).
+ * At most a day: the join holds the range's server spans in memory.
+ */
+export function compileServiceMap(r: Range, scope: string[] = []): { edges: Compiled; nodes: Compiled } {
+  if ("last" in r ? Number(r.last.slice(0, -1)) * UNIT_SECONDS[r.last.slice(-1)]! > 86_400 : rangeMs(r).toMs - rangeMs(r).fromMs > 86_400_000)
+    throw new QueryError("the service map covers at most a day");
+  const params = new Params();
+  const and = scope.map((c) => ` AND ${c}`).join("");
+  const edges = `SELECT c.service AS from, if(s.service != '', s.service, c.peer) AS to, s.service = '' AS external,
+  count() AS calls, countIf(c.failed) AS errors, quantile(0.95)(c.Duration) / 1e6 AS p95Ms
+FROM (
+  SELECT TraceId, SpanId, ServiceName AS service, StatusCode = 'Error' AS failed, Duration, ${PEER} AS peer
+  FROM otel_traces WHERE ${compileRange(r, params)} AND SpanKind IN ('Client', 'Producer')${and}
+) AS c
+LEFT JOIN (
+  SELECT TraceId, ParentSpanId, ServiceName AS service FROM otel_traces
+  WHERE ${compileRange(r, params)} AND SpanKind IN ('Server', 'Consumer') AND ParentSpanId != ''${and}
+) AS s ON s.TraceId = c.TraceId AND s.ParentSpanId = c.SpanId
+WHERE c.service != to
+GROUP BY from, to, external ORDER BY calls DESC LIMIT 300`;
+  const nodeParams = new Params();
+  const nodes = `SELECT ServiceName AS name, count() AS requests, countIf(StatusCode = 'Error') AS errors, quantile(0.95)(Duration) / 1e6 AS p95Ms
+FROM otel_traces WHERE ${compileRange(r, nodeParams)} AND (SpanKind IN ('Server', 'Consumer') OR ParentSpanId = '')${and}
+GROUP BY name ORDER BY requests DESC LIMIT 200`;
+  return { edges: { sql: edges, params: params.values }, nodes: { sql: nodes, params: nodeParams.values } };
+}
+
 /** Free words search this per signal. */
 const textKey: Record<Signal, string> = { traces: "name", logs: "body" };
 const DURATION_UNITS: Record<string, number> = { us: 0.001, ms: 1, s: 1000, m: 60_000 };

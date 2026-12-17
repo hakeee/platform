@@ -51,6 +51,7 @@ import {
   type WaterfallSpan,
   TimeSeriesChart,
   Sparkline,
+  ServiceMap,
   MonthGrid,
   NumberInput,
   SavedBadge,
@@ -149,6 +150,7 @@ const SECTIONS = [
   ["log", "LogView"],
   ["trace", "TraceWaterfall"],
   ["charts", "TimeSeriesChart, Sparkline"],
+  ["servicemap", "ServiceMap"],
   ["embed", "EmbedFrame"],
   ["swatches", "Swatch, SwatchPicker, SwatchLegend"],
   ["filterchips", "FilterChips"],
@@ -224,6 +226,7 @@ export function GalleryPage() {
       <Log />
       <Trace />
       <Charts />
+      <ServiceMapSection />
       <Embed />
       <Swatches />
       <FilterChipsSection />
@@ -1705,6 +1708,44 @@ function Charts() {
           />
           <span className="tabular-nums">{REQUESTS.reduce((a, b) => a + b, 0).toLocaleString()} requests</span>
         </div>
+      </Example>
+    </Section>
+  );
+}
+
+function ServiceMapSection() {
+  const [picked, setPicked] = useState<string>();
+  return (
+    <Section
+      id="servicemap"
+      title="ServiceMap"
+      intro="Who calls whom: services in columns by call depth, calls as arrows with their count and failures (in the critical colour), what sends no spans of its own (a database, an API) grey. Labels only where they fit; every arrow has a hover title, and the table has all of them. Lantern's map page."
+    >
+      <Example
+        code={`<ServiceMap
+  nodes={[{ name: "demo", requests: 1597, errors: 1, p95Ms: 5.3 }, { name: "sqlite", external: true }, …]}
+  edges={[{ from: "demo-web", to: "demo", calls: 238, errors: 5, p95Ms: 31 }, …]}
+  onSelect={(name) => openSearch(name)}
+/>`}
+      >
+        <ServiceMap
+          nodes={[
+            { name: "shop-web", requests: 262, errors: 20, p95Ms: 43.1 },
+            { name: "shop", requests: 1597, errors: 1, p95Ms: 5.3 },
+            { name: "payments", requests: 40, errors: 0, p95Ms: 120 },
+            { name: "sqlite", external: true },
+            { name: "api.stripe.com:443", external: true },
+          ]}
+          edges={[
+            { from: "shop-web", to: "shop", calls: 238, errors: 5, p95Ms: 31 },
+            { from: "shop", to: "payments", calls: 40, p95Ms: 130 },
+            { from: "shop", to: "sqlite", calls: 10304, p95Ms: 0.1 },
+            { from: "payments", to: "api.stripe.com:443", calls: 40, errors: 2, p95Ms: 110 },
+          ]}
+          selected={picked}
+          onSelect={setPicked}
+        />
+        <p className="mt-2 text-sm text-muted-foreground">{picked ? `Picked ${picked}.` : "Pick a service (click, or Tab and Enter)."}</p>
       </Example>
     </Section>
   );

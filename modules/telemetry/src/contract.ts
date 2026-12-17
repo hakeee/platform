@@ -81,6 +81,15 @@ export const telemetryContract = defineContract({
       output: z.object({ stepMs: z.number(), buckets: z.array(z.object({ start: z.number(), count: z.number(), errors: z.number() })) }),
       vault: false,
     },
+    /** Who calls whom: services and what they call (other services, or a peer that sends no spans), with health. */
+    serviceMap: {
+      input: z.object({ range: range.default({ last: "1h" }) }),
+      output: z.object({
+        nodes: z.array(z.object({ name: z.string(), external: z.boolean(), requests: z.number(), errors: z.number(), p95Ms: z.number().nullable() })),
+        edges: z.array(z.object({ from: z.string(), to: z.string(), calls: z.number(), errors: z.number(), p95Ms: z.number().nullable() })),
+      }),
+      vault: false,
+    },
     /** One trace: its spans in start order and the log lines that belong to it. */
     trace: {
       input: z.object({ traceId: z.string().regex(/^[0-9a-f]{32}$/) }),
@@ -103,6 +112,8 @@ export const telemetryContract = defineContract({
         to: z.iso.datetime({ offset: true }).optional().catch(undefined),
       }),
     },
+    /** Who calls whom, as a map. */
+    map: { path: "/telemetry/map", params: z.object({ last: lastParam }) },
     /** One trace as a waterfall, a span's attributes, and the trace's log lines. */
     trace: { path: "/telemetry/traces/:traceId", params: z.object({ traceId: z.string().regex(/^[0-9a-f]{32}$/) }) },
   },

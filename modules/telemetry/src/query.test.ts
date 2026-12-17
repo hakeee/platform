@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { compileFilter, compileRange, compileSearch, compileSeries, formatQueryText, Params, parseQueryText, QueryError, stepFor } from "./query.js";
+import {
+  compileFilter,
+  compileRange,
+  compileSearch,
+  compileSeries,
+  compileServiceMap,
+  formatQueryText,
+  Params,
+  parseQueryText,
+  QueryError,
+  stepFor,
+} from "./query.js";
 
 describe("compileSearch", () => {
   it("compiles a trace search with every value as a parameter", () => {
@@ -129,5 +140,17 @@ describe("compileSeries", () => {
 
   it("picks the next clean step", () => {
     expect([15 * 60_000, 3_600_000, 86_400_000, 7 * 86_400_000].map((span) => stepFor(span, 60))).toEqual([15_000, 60_000, 1_800_000, 3 * 3_600_000]);
+  });
+});
+
+describe("compileServiceMap", () => {
+  it("joins calls to the requests they started, scoped on both sides, and caps the range at a day", () => {
+    const { edges, nodes } = compileServiceMap({ last: "1h" }, ["ResourceAttributes['lantern.org'] = {org:String}"]);
+    expect(edges.sql).toContain("LEFT JOIN");
+    expect(edges.sql).toContain("ON s.TraceId = c.TraceId AND s.ParentSpanId = c.SpanId");
+    expect(edges.sql.match(/lantern\.org/g)).toHaveLength(2);
+    expect(edges.params).toEqual({ p0: 3600, p1: 3600 });
+    expect(nodes.sql).toContain("GROUP BY name");
+    expect(() => compileServiceMap({ last: "2d" })).toThrow(/at most a day/);
   });
 });

@@ -87,6 +87,23 @@ describe("telemetry", () => {
     expect(buckets.slice(0, -1).every((b) => b.count === 0)).toBe(true);
   });
 
+  it("maps who calls whom, adding the peers that send no spans as external", async () => {
+    const { telemetry, as } = setup([
+      [
+        { from: "demo-web", to: "demo", external: 0, calls: 195, errors: 2, p95Ms: 31 },
+        { from: "demo", to: "sqlite", external: 1, calls: 9159, errors: 0, p95Ms: 0.1 },
+      ],
+      [{ name: "demo", requests: 380, errors: 2, p95Ms: 11 }],
+    ]);
+    const map = await telemetry.queries.serviceMap(as(1), { range: { last: "1h" } });
+    expect(map.nodes).toEqual([
+      { name: "demo", external: false, requests: 380, errors: 2, p95Ms: 11 },
+      { name: "demo-web", external: false, requests: 0, errors: 0, p95Ms: null },
+      { name: "sqlite", external: true, requests: 0, errors: 0, p95Ms: null },
+    ]);
+    expect(map.edges[1]).toEqual({ from: "demo", to: "sqlite", calls: 9159, errors: 0, p95Ms: 0.1 });
+  });
+
   it("reads one trace within its own time window", async () => {
     const { telemetry, as, asked } = setup([[], []]);
     await telemetry.queries.trace(as(1), { traceId: "0af7651916cd43dd8448eb211c80319c" });
@@ -100,8 +117,9 @@ describe("telemetry", () => {
     await telemetry.queries.hosts(as(1, 7), {});
     await telemetry.queries.search(as(1, 7), { signal: "logs" });
     await telemetry.queries.series(as(1, 7), { signal: "traces" });
+    await telemetry.queries.serviceMap(as(1, 7), {});
     await telemetry.queries.trace(as(1, 7), { traceId: "0af7651916cd43dd8448eb211c80319c" });
-    expect(asked).toHaveLength(7);
+    expect(asked).toHaveLength(9);
     for (const query of asked) {
       expect(query.sql).toContain("ResourceAttributes[{scope_key:String}] = {scope_org:String}");
       expect(query.params).toMatchObject({ scope_key: "lantern.org", scope_org: "7" });
@@ -168,6 +186,8 @@ describe.skipIf(!live)("against ClickHouse", () => {
     const { spans } = await telemetry.queries.search(t.as(1), { signal: "traces", range: { last: "1d" }, limit: 5 });
     await telemetry.queries.search(t.as(1), { signal: "logs", range: { last: "1d" }, where: [{ key: "severity", op: "=", value: "ERROR" }], limit: 5 });
     const series = await telemetry.queries.series(t.as(1), { signal: "traces", range: { last: "1d" } });
+    const map = await telemetry.queries.serviceMap(t.as(1), { range: { last: "1d" } });
+    expect(map.nodes.length).toBeGreaterThanOrEqual(new Set(map.edges.flatMap((e) => [e.from, e.to])).size);
     expect(series.buckets.reduce((sum, b) => sum + b.count, 0)).toBeGreaterThanOrEqual(spans.length);
     if (spans[0]) {
       const trace = await telemetry.queries.trace(t.as(1), { traceId: spans[0].traceId });

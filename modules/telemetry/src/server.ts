@@ -13,7 +13,7 @@ import { defineServerModule } from "@hakeee/module-host/server";
 import { defaultOrgOf, type OrgOf } from "@hakeee/module-kit";
 import { createClickHouse, type ClickHouse, type ClickHouseOptions } from "./clickhouse.js";
 import { telemetryContract, type HostDto, type LogRow, type TraceSpan } from "./contract.js";
-import { bucketStarts, compileRange, compileSearch, compileSeries, HOST, iso, Params, rangeMs, stepFor, type Compiled } from "./query.js";
+import { bucketStarts, compileRange, compileSearch, compileSeries, compileServiceMap, HOST, iso, Params, rangeMs, stepFor, type Compiled } from "./query.js";
 
 export interface TelemetryServerOptions {
   clickhouse: ClickHouseOptions | ClickHouse;
@@ -123,6 +123,27 @@ FROM otel_traces WHERE ${trendWhere} GROUP BY name, start`,
           const rows = await store.rows<{ start: number; count: number; errors: number }>(withScope(compiled, scope));
           const byStart = new Map(rows.map((r) => [Number(r.start), r]));
           return { stepMs, buckets: starts.map((start) => ({ start, count: byStart.get(start)?.count ?? 0, errors: byStart.get(start)?.errors ?? 0 })) };
+        },
+
+        async serviceMap(call, { range }) {
+          const scope = scopeOf(orgOf(call));
+          const map = compileServiceMap(range, scope ? [scope.sql] : []);
+          const finite = (n: number) => (Number.isFinite(n) ? n : null);
+          const [edges, nodes] = await Promise.all([
+            store.rows<{ from: string; to: string; external: number; calls: number; errors: number; p95Ms: number }>(withScope(map.edges, scope)),
+            store.rows<{ name: string; requests: number; errors: number; p95Ms: number }>(withScope(map.nodes, scope)),
+          ]);
+          const byName = new Map(nodes.map((n) => [n.name, { ...n, external: false, p95Ms: finite(n.p95Ms) }]));
+          for (const e of edges)
+            for (const [name, external] of [
+              [e.from, false],
+              [e.to, !!e.external],
+            ] as const)
+              if (!byName.has(name)) byName.set(name, { name, external, requests: 0, errors: 0, p95Ms: null });
+          return {
+            nodes: [...byName.values()],
+            edges: edges.map((e) => ({ from: e.from, to: e.to, calls: e.calls, errors: e.errors, p95Ms: finite(e.p95Ms) })),
+          };
         },
 
         async trace(call, { traceId }) {
