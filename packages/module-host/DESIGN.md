@@ -221,6 +221,9 @@ export default mod.define({
 - **Router:** the host owns a small router. Paths come from contracts and
   params are parsed by the page's schema. `<Link to={page} params={...}>`
   is type-checked across modules, and the more specific path wins.
+  Params the path doesn't name go to the query string (`/telemetry/search?q=…`,
+  unset and empty ones left out), so a page's state can be a link; they arrive
+  as strings (`z.coerce.number()`, `.optional()`), and the path's win a clash.
   TanStack Router was avoided because its type inference wants one route
   tree built in one place, which fights composing separately built modules.
 - **Slots** render every contribution in order, each inside an error

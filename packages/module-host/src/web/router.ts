@@ -80,21 +80,39 @@ export function sortRoutes(routes: CompiledRoute[]): CompiledRoute[] {
   return [...routes].sort((a, b) => b.staticSegments - a.staticSegments || a.keys.length - b.keys.length);
 }
 
+/**
+ * The route for a location and its raw params: the path's (`:id`) and the query string's
+ * (`?q=…`), the path's winning when both name one. Pages parse them with their `params` schema,
+ * so a query param is a string there (`z.coerce.number()` for a number, `.optional()` when absent).
+ */
 export function matchRoute(routes: readonly CompiledRoute[], location: string) {
-  const pathname = location.split("?")[0]!.split("#")[0]!;
+  const [pathname = "", search = ""] = location.split("#")[0]!.split(/\?(.*)/s);
   for (const route of routes) {
     const match = route.pattern.exec(pathname);
     if (!match) continue;
-    const raw = Object.fromEntries(route.keys.map((key, i) => [key, decodeURIComponent(match[i + 1]!)]));
+    const raw = {
+      ...Object.fromEntries(new URLSearchParams(search)),
+      ...Object.fromEntries(route.keys.map((key, i) => [key, decodeURIComponent(match[i + 1]!)])),
+    };
     return { route, raw };
   }
   return undefined;
 }
 
+/** The page's path with its params filled in; params the path doesn't name go to the query string (unset and empty ones left out). */
 export function buildHref(page: PageRef, params: Record<string, unknown> | undefined): string {
-  return page.path.replace(/:([A-Za-z0-9_]+)/g, (_, key: string) => {
+  const used = new Set<string>();
+  const path = page.path.replace(/:([A-Za-z0-9_]+)/g, (_, key: string) => {
     const value = params?.[key];
     if (value === undefined || value === null) throw new Error(`page "${page.contractId}.${page.name}" needs param "${key}"`);
+    used.add(key);
     return encodeURIComponent(String(value));
   });
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params ?? {})) {
+    if (used.has(key) || value === undefined || value === null || value === "") continue;
+    query.set(key, typeof value === "object" ? JSON.stringify(value) : String(value));
+  }
+  const search = query.toString();
+  return search ? `${path}?${search}` : path;
 }
