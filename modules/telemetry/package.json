@@ -1,0 +1,64 @@
+{
+  "name": "@hakeee/module-telemetry",
+  "version": "0.1.0",
+  "description": "Traces, logs and metrics from ClickHouse (the OTel exporter's otel_* tables): hosts, search, one trace",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "development": "./src/index.ts",
+      "default": "./dist/index.js"
+    },
+    "./contract": {
+      "types": "./src/contract.ts",
+      "development": "./src/contract.ts",
+      "default": "./dist/contract.js"
+    },
+    "./server": {
+      "types": "./src/server.ts",
+      "development": "./src/server.ts",
+      "default": "./dist/server.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./contract": {
+        "types": "./dist/contract.d.ts",
+        "default": "./dist/contract.js"
+      },
+      "./server": {
+        "types": "./dist/server.d.ts",
+        "default": "./dist/server.js"
+      }
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hakeee/platform.git",
+    "directory": "modules/telemetry"
+  },
+  "peerDependencies": {
+    "@hakeee/module-host": "^0.3.0",
+    "zod": "^4.0.0"
+  },
+  "dependencies": {
+    "@hakeee/module-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@hakeee/testing": "workspace:*"
+  }
+}

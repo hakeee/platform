@@ -140,7 +140,11 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   prototypes are neither context nor automation sources: what they hold is the person's own. Every operation of the
   four acts on the caller's own data only (prototypes' owner operations excepted): apps grant them to everyone,
   read-only roles included (the demo's `PersonalSpace` policy: `attune:*`, `capture:*`, `collections:*`,
-  `prototypes:*` minus the owner operations)
+  `prototypes:*` minus the owner operations);
+  telemetry (reads what the OpenTelemetry Collector wrote to ClickHouse, the exporter's `otel_*` tables, as a read-only
+  user: `hosts` with their health, `search` over spans or logs with a query model compiled to parameterized SQL (the SQL
+  comes back with the rows), one `trace` with its logs; stores nothing; `orgAttribute` scopes rows by org when the
+  Collector stamps one; Lantern, `../lantern`, is its app)
 apps/demo   every ui component and module web part against a real server with seeded data (`pnpm demo`, http://localhost:5190; `PORT` moves it, the API takes the next port);
             documentation and inspiration for real pages. Add new components and module parts to it (private)
 tools/testing   createTestHost: in-memory SQLite, migrations, users with unlockable vaults; ./web (mountWeb; `refresh()` stands in for

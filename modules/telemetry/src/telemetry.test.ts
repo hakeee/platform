@@ -1,0 +1,148 @@
+import { createTestHost } from "@hakeee/testing";
+import { describe, expect, it } from "vitest";
+import type { ClickHouse } from "./clickhouse.js";
+import { createClickHouse } from "./clickhouse.js";
+import { telemetryContract } from "./contract.js";
+import type { Compiled } from "./query.js";
+import { createTelemetryServer } from "./server.js";
+
+/** A store that answers from a list of canned results and remembers what it was asked. */
+function fakeStore(results: unknown[][]) {
+  const asked: Compiled[] = [];
+  const store: ClickHouse = {
+    async rows<T>(query: Compiled) {
+      asked.push(query);
+      return (results.shift() ?? []) as T[];
+    },
+  };
+  return { store, asked };
+}
+
+function setup(results: unknown[][], options: { orgAttribute?: string } = {}) {
+  const { store, asked } = fakeStore(results);
+  const t = createTestHost([createTelemetryServer({ clickhouse: store, ...options })]);
+  return { ...t, telemetry: t.host.client(telemetryContract), asked };
+}
+
+describe("telemetry", () => {
+  it("lists hosts with their spans' health and their log errors, newest first", async () => {
+    const { telemetry, as } = setup([
+      [{ name: "demo", services: ["demo", "demo-web"], spans: 120, requests: 30, errors: 2, p95Ms: 12.5, lastSeen: "2026-12-17 15:00:00" }],
+      [
+        { name: "demo", logLines: 40, logErrors: 3, lastSeen: "2026-12-17 15:01:00" },
+        { name: "atlas", logLines: 5, logErrors: 0, lastSeen: "2026-12-17 15:02:00" },
+      ],
+    ]);
+    const { hosts } = await telemetry.queries.hosts(as(1), { range: { last: "15m" } });
+    expect(hosts.map((h) => [h.name, h.requests, h.errors, h.logErrors, h.lastSeen])).toEqual([
+      ["atlas", 0, 0, 0, "2026-12-17 15:02:00"],
+      ["demo", 30, 2, 3, "2026-12-17 15:01:00"],
+    ]);
+  });
+
+  it("searches and returns the SQL that ran", async () => {
+    const { telemetry, as, asked } = setup([
+      [
+        {
+          time: "t",
+          traceId: "a",
+          spanId: "b",
+          parentSpanId: "",
+          service: "demo",
+          name: "notes.list",
+          kind: "Internal",
+          durationMs: 1,
+          status: "Unset",
+          host: "demo",
+        },
+      ],
+    ]);
+    const result = await telemetry.queries.search(as(1), { signal: "traces", where: [{ key: "name", op: "=", value: "notes.list" }] });
+    expect(result.spans).toHaveLength(1);
+    expect(result.sql).toContain("SpanName = {p1:String}");
+    expect(asked[0]!.params.p1).toBe("notes.list");
+  });
+
+  it("refuses a query it can't compile, naming what's wrong", async () => {
+    const { telemetry, as } = setup([]);
+    await expect(telemetry.queries.search(as(1), { signal: "logs", where: [{ key: "duration", op: ">", value: 5 }] })).rejects.toThrow(
+      /unknown key "duration"/,
+    );
+  });
+
+  it("reads one trace within its own time window", async () => {
+    const { telemetry, as, asked } = setup([[], []]);
+    await telemetry.queries.trace(as(1), { traceId: "0af7651916cd43dd8448eb211c80319c" });
+    expect(asked[0]!.sql).toContain("otel_traces_trace_id_ts");
+    expect(asked[0]!.params.trace).toBe("0af7651916cd43dd8448eb211c80319c");
+    await expect(telemetry.queries.trace(as(1), { traceId: "nope" })).rejects.toThrow();
+  });
+
+  it("scopes every query to the caller's org when rows carry one", async () => {
+    const { telemetry, as, asked } = setup([[], [], [], [], []], { orgAttribute: "lantern.org" });
+    await telemetry.queries.hosts(as(1, 7), {});
+    await telemetry.queries.search(as(1, 7), { signal: "logs" });
+    await telemetry.queries.trace(as(1, 7), { traceId: "0af7651916cd43dd8448eb211c80319c" });
+    for (const query of asked) {
+      expect(query.sql).toContain("ResourceAttributes[{scope_key:String}] = {scope_org:String}");
+      expect(query.params).toMatchObject({ scope_key: "lantern.org", scope_org: "7" });
+    }
+  });
+});
+
+describe("createClickHouse", () => {
+  it("posts the SQL with parameters and reads JSON rows", async () => {
+    let seen: { url: string; init: RequestInit } | undefined;
+    const store = createClickHouse({
+      url: "http://ch:8123/",
+      user: "lantern_ro",
+      password: "pw",
+      fetch: async (url, init) => {
+        seen = { url: String(url), init: init! };
+        return new Response(JSON.stringify({ data: [{ n: 1 }] }));
+      },
+    });
+    expect(await store.rows({ sql: "SELECT {p0:UInt64} AS n", params: { p0: 1 } })).toEqual([{ n: 1 }]);
+    expect(seen!.url).toMatch(/^http:\/\/ch:8123\/\?database=otel&/);
+    expect(seen!.url).toContain("param_p0=1");
+    expect(seen!.init.headers).toMatchObject({ "X-ClickHouse-User": "lantern_ro", "X-ClickHouse-Key": "pw" });
+  });
+
+  it("turns refusals and outages into operation errors", async () => {
+    const refusing = createClickHouse({
+      url: "http://ch",
+      user: "u",
+      password: "p",
+      fetch: async () => new Response("Code: 62. Syntax error\nmore", { status: 400 }),
+    });
+    await expect(refusing.rows({ sql: "x", params: {} })).rejects.toThrow("the telemetry store refused the query: Code: 62. Syntax error");
+    const down = createClickHouse({
+      url: "http://ch",
+      user: "u",
+      password: "p",
+      fetch: async () => {
+        throw new TypeError("fetch failed");
+      },
+    });
+    await expect(down.rows({ sql: "x", params: {} })).rejects.toThrow("isn't reachable");
+  });
+});
+
+// Against a real store: LANTERN_CLICKHOUSE_PASSWORD (lantern_ro's) and optionally LANTERN_CLICKHOUSE_URL.
+const live = process.env.LANTERN_CLICKHOUSE_PASSWORD;
+describe.skipIf(!live)("against ClickHouse", () => {
+  it("runs every query the module makes", async () => {
+    const store = createClickHouse({ url: process.env.LANTERN_CLICKHOUSE_URL ?? "http://127.0.0.1:8123", user: "lantern_ro", password: live! });
+    const t = createTestHost([createTelemetryServer({ clickhouse: store })]);
+    const telemetry = t.host.client(telemetryContract);
+    const { hosts } = await telemetry.queries.hosts(t.as(1), { range: { last: "1d" } });
+    expect(Array.isArray(hosts)).toBe(true);
+    const { spans } = await telemetry.queries.search(t.as(1), { signal: "traces", range: { last: "1d" }, limit: 5 });
+    await telemetry.queries.search(t.as(1), { signal: "logs", range: { last: "1d" }, where: [{ key: "severity", op: "=", value: "ERROR" }], limit: 5 });
+    if (spans[0]) {
+      const trace = await telemetry.queries.trace(t.as(1), { traceId: spans[0].traceId });
+      expect(trace.spans.length).toBeGreaterThan(0);
+      expect(typeof trace.spans[0]!.attributes).toBe("object");
+    }
+  });
+});

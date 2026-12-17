@@ -1,0 +1,162 @@
+/**
+ * The query model every reader shares (web UI, MCP server, CLI), compiled to ClickHouse SQL
+ * over the OpenTelemetry exporter's tables (`otel_traces`, `otel_logs`).
+ *
+ * Nothing a caller sends is ever spliced into SQL: values and attribute names travel as
+ * typed query parameters (`{p0:String}`), keys are looked up in a fixed list, and numbers are
+ * checked before they're used. Every compiled query keeps its SQL, so a reader can see and
+ * reuse what ran.
+ */
+import { z } from "zod";
+
+export const signals = ["traces", "logs"] as const;
+export type Signal = (typeof signals)[number];
+
+export const ops = ["=", "!=", "~", "!~", ">", "<", "exists"] as const;
+
+export const filter = z.object({
+  /** A known key (`service`, `name`, `status`, `duration`, `severity`, `body`, `host`, `trace`), `attr.<name>` or `resource.<name>`. */
+  key: z.string().min(1).max(200),
+  op: z.enum(ops),
+  value: z.union([z.string().max(2000), z.number()]).optional(),
+});
+export type Filter = z.infer<typeof filter>;
+
+export const range = z.union([
+  z.object({ last: z.string().regex(/^\d{1,5}[smhd]$/) }),
+  z.object({ from: z.iso.datetime({ offset: true }), to: z.iso.datetime({ offset: true }).optional() }),
+]);
+export type Range = z.infer<typeof range>;
+
+export const query = z.object({
+  signal: z.enum(signals),
+  range: range.default({ last: "1h" }),
+  where: z.array(filter).max(20).default([]),
+  limit: z.number().int().min(1).max(1000).default(100),
+});
+export type Query = z.input<typeof query>;
+
+export interface Compiled {
+  sql: string;
+  params: Record<string, string | number>;
+}
+
+/** Builds parameters as it goes: `p("x")` returns `{p0:String}` and remembers the value. */
+export class Params {
+  readonly values: Record<string, string | number> = {};
+  private next = 0;
+  add(value: string | number, type: "String" | "UInt64" | "Float64" | "DateTime64(9)" = "String"): string {
+    const name = `p${this.next++}`;
+    this.values[name] = value;
+    return `{${name}:${type}}`;
+  }
+}
+
+/** Columns a key may name, per signal. Durations are asked for in milliseconds. */
+const columns: Record<Signal, Record<string, { sql: string; kind: "text" | "durationMs" | "lowcard" }>> = {
+  traces: {
+    service: { sql: "ServiceName", kind: "lowcard" },
+    name: { sql: "SpanName", kind: "lowcard" },
+    kind: { sql: "SpanKind", kind: "lowcard" },
+    status: { sql: "StatusCode", kind: "lowcard" },
+    duration: { sql: "Duration", kind: "durationMs" },
+    trace: { sql: "TraceId", kind: "text" },
+    span: { sql: "SpanId", kind: "text" },
+    parent: { sql: "ParentSpanId", kind: "text" },
+    host: { sql: "ResourceAttributes['devhost.name']", kind: "text" },
+    namespace: { sql: "ResourceAttributes['service.namespace']", kind: "text" },
+  },
+  logs: {
+    service: { sql: "ServiceName", kind: "lowcard" },
+    severity: { sql: "SeverityText", kind: "lowcard" },
+    body: { sql: "Body", kind: "text" },
+    trace: { sql: "TraceId", kind: "text" },
+    span: { sql: "SpanId", kind: "text" },
+    host: { sql: "ResourceAttributes['devhost.name']", kind: "text" },
+    namespace: { sql: "ResourceAttributes['service.namespace']", kind: "text" },
+  },
+};
+const attributeMap: Record<Signal, string> = { traces: "SpanAttributes", logs: "LogAttributes" };
+export const tableOf: Record<Signal, string> = { traces: "otel_traces", logs: "otel_logs" };
+
+export class QueryError extends Error {}
+
+const UNIT_SECONDS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86_400 };
+
+/** `{ last: "15m" }` → a lower bound; `{ from, to }` → both. Times as DateTime64 parameters. */
+export function compileRange(r: Range, params: Params, column = "Timestamp"): string {
+  if ("last" in r) {
+    const seconds = Number(r.last.slice(0, -1)) * UNIT_SECONDS[r.last.slice(-1)]!;
+    if (seconds > 400 * 86_400) throw new QueryError("ranges go back at most 400 days");
+    return `${column} >= now64(9) - toIntervalSecond(${params.add(seconds, "UInt64")})`;
+  }
+  const from = `${column} >= parseDateTime64BestEffort(${params.add(r.from)}, 9)`;
+  return r.to ? `${from} AND ${column} < parseDateTime64BestEffort(${params.add(r.to)}, 9)` : from;
+}
+
+/** One filter as a SQL condition. */
+export function compileFilter(signal: Signal, f: Filter, params: Params): string {
+  let column: string;
+  let kind: "text" | "durationMs" | "lowcard" = "text";
+  let mapName: string | undefined;
+  let mapKey: string | undefined;
+  if (f.key.startsWith("attr.") || f.key.startsWith("resource.")) {
+    const resource = f.key.startsWith("resource.");
+    mapName = resource ? "ResourceAttributes" : attributeMap[signal];
+    mapKey = f.key.slice(resource ? "resource.".length : "attr.".length);
+    if (!mapKey) throw new QueryError(`no attribute name in "${f.key}"`);
+    column = `${mapName}[${params.add(mapKey)}]`;
+  } else {
+    const known = columns[signal][f.key];
+    if (!known) throw new QueryError(`unknown key "${f.key}" for ${signal}; known: ${Object.keys(columns[signal]).join(", ")}, attr.<name>, resource.<name>`);
+    column = known.sql;
+    kind = known.kind;
+  }
+
+  if (f.op === "exists") return mapName ? `mapContains(${mapName}, ${params.add(mapKey!)})` : `${column} != ''`;
+  if (f.value === undefined) throw new QueryError(`"${f.key} ${f.op}" needs a value`);
+
+  if (kind === "durationMs") {
+    const ms = Number(f.value);
+    if (!Number.isFinite(ms) || ms < 0) throw new QueryError("duration is a number of milliseconds");
+    const ns = params.add(Math.round(ms * 1e6), "UInt64");
+    if (f.op === ">") return `${column} > ${ns}`;
+    if (f.op === "<") return `${column} < ${ns}`;
+    if (f.op === "=") return `${column} = ${ns}`;
+    if (f.op === "!=") return `${column} != ${ns}`;
+    throw new QueryError(`duration can't use "${f.op}"`);
+  }
+  if (f.op === ">" || f.op === "<") {
+    const n = Number(f.value);
+    if (!Number.isFinite(n)) throw new QueryError(`"${f.op}" compares numbers`);
+    return `toFloat64OrNull(toString(${column})) ${f.op} ${params.add(n, "Float64")}`;
+  }
+  const value = params.add(String(f.value));
+  if (f.op === "=") return `${column} = ${value}`;
+  if (f.op === "!=") return `${column} != ${value}`;
+  if (f.op === "~") return `positionCaseInsensitiveUTF8(${column}, ${value}) > 0`;
+  return `positionCaseInsensitiveUTF8(${column}, ${value}) = 0`;
+}
+
+/** Conditions for a query (range first), joined with AND. */
+export function compileWhere(q: z.output<typeof query>, params: Params, extra: string[] = []): string {
+  return [compileRange(q.range, params), ...q.where.map((f) => compileFilter(q.signal, f, params)), ...extra].join("\n  AND ");
+}
+
+/** The rows a search shows, newest first. */
+export function compileSearch(input: Query, scope: string[] = []): Compiled {
+  const q = query.parse(input);
+  const params = new Params();
+  const where = compileWhere(q, params, scope);
+  const select =
+    q.signal === "traces"
+      ? `toString(Timestamp) AS time, TraceId AS traceId, SpanId AS spanId, ParentSpanId AS parentSpanId, ServiceName AS service,
+  SpanName AS name, SpanKind AS kind, Duration / 1e6 AS durationMs, StatusCode AS status,
+  ResourceAttributes['devhost.name'] AS host`
+      : `toString(Timestamp) AS time, TraceId AS traceId, SpanId AS spanId, ServiceName AS service,
+  SeverityText AS severity, substring(Body, 1, 2000) AS body, ResourceAttributes['devhost.name'] AS host`;
+  return {
+    sql: `SELECT ${select}\nFROM ${tableOf[q.signal]}\nWHERE ${where}\nORDER BY Timestamp DESC\nLIMIT ${q.limit}`,
+    params: params.values,
+  };
+}

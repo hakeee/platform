@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import { compileFilter, compileRange, compileSearch, Params, QueryError } from "./query.js";
+
+describe("compileSearch", () => {
+  it("compiles a trace search with every value as a parameter", () => {
+    const { sql, params } = compileSearch({
+      signal: "traces",
+      range: { last: "15m" },
+      where: [
+        { key: "service", op: "=", value: "demo" },
+        { key: "duration", op: ">", value: 250 },
+        { key: "attr.http.route", op: "~", value: "rules" },
+      ],
+      limit: 50,
+    });
+    expect(sql).toContain("FROM otel_traces");
+    expect(sql).toContain("Timestamp >= now64(9) - toIntervalSecond({p0:UInt64})");
+    expect(sql).toContain("ServiceName = {p1:String}");
+    expect(sql).toContain("Duration > {p2:UInt64}");
+    expect(sql).toContain("positionCaseInsensitiveUTF8(SpanAttributes[{p3:String}], {p4:String}) > 0");
+    expect(sql).toMatch(/ORDER BY Timestamp DESC\nLIMIT 50$/);
+    expect(params).toEqual({ p0: 900, p1: "demo", p2: 250_000_000, p3: "http.route", p4: "rules" });
+  });
+
+  it("keeps hostile values and attribute names out of the SQL text", () => {
+    const evil = "x' OR 1=1 --";
+    const { sql, params } = compileSearch({ signal: "logs", where: [{ key: `resource.${evil}`, op: "=", value: evil }] });
+    expect(sql).not.toContain(evil);
+    expect(Object.values(params)).toContain(evil);
+  });
+
+  it("searches logs by severity and words in the body", () => {
+    const { sql } = compileSearch({
+      signal: "logs",
+      where: [
+        { key: "severity", op: "=", value: "ERROR" },
+        { key: "body", op: "!~", value: "healthcheck" },
+      ],
+    });
+    expect(sql).toContain("FROM otel_logs");
+    expect(sql).toContain("SeverityText = {p1:String}");
+    expect(sql).toContain("positionCaseInsensitiveUTF8(Body, {p2:String}) = 0");
+  });
+
+  it("adds the caller's scope after the filters", () => {
+    const { sql } = compileSearch({ signal: "traces" }, ["ResourceAttributes['lantern.org'] = {org:String}"]);
+    expect(sql).toContain("AND ResourceAttributes['lantern.org'] = {org:String}");
+  });
+});
+
+describe("compileFilter", () => {
+  it("refuses unknown keys, naming the known ones", () => {
+    expect(() => compileFilter("logs", { key: "duration", op: ">", value: 1 }, new Params())).toThrow(/unknown key "duration" for logs; known: service/);
+  });
+
+  it("checks numbers and operators that need a value", () => {
+    expect(() => compileFilter("traces", { key: "duration", op: ">", value: "slow" }, new Params())).toThrow(QueryError);
+    expect(() => compileFilter("traces", { key: "duration", op: "~", value: 1 }, new Params())).toThrow(QueryError);
+    expect(() => compileFilter("traces", { key: "name", op: "=" }, new Params())).toThrow(/needs a value/);
+  });
+
+  it("asks whether an attribute is there", () => {
+    const params = new Params();
+    expect(compileFilter("traces", { key: "attr.error.type", op: "exists" }, params)).toBe("mapContains(SpanAttributes, {p1:String})");
+  });
+});
+
+describe("compileRange", () => {
+  it("takes a window back from now, or between two times", () => {
+    const params = new Params();
+    expect(compileRange({ last: "2d" }, params)).toContain("{p0:UInt64}");
+    expect(params.values.p0).toBe(172_800);
+    expect(compileRange({ from: "2026-12-17T10:00:00Z", to: "2026-12-17T11:00:00Z" }, params)).toBe(
+      "Timestamp >= parseDateTime64BestEffort({p1:String}, 9) AND Timestamp < parseDateTime64BestEffort({p2:String}, 9)",
+    );
+  });
+
+  it("goes back at most 400 days", () => {
+    expect(() => compileRange({ last: "500d" }, new Params())).toThrow(QueryError);
+  });
+});
