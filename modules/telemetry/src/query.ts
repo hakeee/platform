@@ -2,6 +2,10 @@
  * The query model every reader shares (web UI, MCP server, CLI), compiled to ClickHouse SQL
  * over the OpenTelemetry exporter's tables (`otel_traces`, `otel_logs`).
  *
+ * A query's conditions are an expression tree — a filter, or an `and`/`or` group of them,
+ * nested as deep as the parentheses in the text syntax (`host=demo (status=Error OR duration>1s)`).
+ * The search page's filter builder edits the same tree the text box writes.
+ *
  * Nothing a caller sends is ever spliced into SQL: values and attribute names travel as
  * typed query parameters (`{p0:String}`), keys are looked up in a fixed list, and numbers are
  * checked before they're used. Every compiled query keeps its SQL, so a reader can see and
@@ -22,6 +26,52 @@ export const filter = z.object({
 });
 export type Filter = z.infer<typeof filter>;
 
+/** A search expression: one filter, or a group joined by `and`/`or` (nested groups are the builder's layers). */
+export type Expr = Filter | { and: Expr[] } | { or: Expr[] };
+export type ExprGroup = { and: Expr[] } | { or: Expr[] };
+
+export const expr: z.ZodType<Expr> = z.lazy(() =>
+  z.union([filter, z.object({ and: z.array(expr).max(50) }), z.object({ or: z.array(expr).max(50) })]),
+);
+
+export const isGroup = (e: Expr): e is ExprGroup => "and" in e || "or" in e;
+export function isEmptyGroup(e: Expr): boolean {
+  if (!isGroup(e)) return false;
+  return "and" in e ? e.and.length === 0 : e.or.length === 0;
+}
+
+/**
+ * The tree with empty groups dropped. Structure is otherwise kept exactly: a group the writer
+ * (or the builder) put there stays a group, so layers round-trip through the text syntax.
+ */
+export function simplifyExpr(e: Expr): Expr {
+  if (!isGroup(e)) return e;
+  if ("and" in e) return { and: e.and.map(simplifyExpr).filter((k) => !isEmptyGroup(k)) };
+  return { or: e.or.map(simplifyExpr).filter((k) => !isEmptyGroup(k)) };
+}
+
+/** Pruning for the builder's edits: same as `simplifyExpr`, which keeps the layers a group puts there. */
+export const pruneEmptyExpr = simplifyExpr;
+
+/** Every filter in the tree, in order. */
+export function conditionsOf(e: Expr): Filter[] {
+  if (!isGroup(e)) return [e];
+  return ("and" in e ? e.and : e.or).flatMap(conditionsOf);
+}
+
+/**
+ * The root `and` layer with one key's `=` filter replaced (or cleared, with `null`): the facet
+ * chips and grouped-view drill-downs work here. A non-`and` root is kept whole as a subgroup.
+ */
+export function replaceRootFilter(e: Expr, key: string, value: string | null): Expr {
+  const cond: Filter = { key, op: "=", value: value ?? "" };
+  if (isGroup(e) && "and" in e) {
+    const rest = e.and.filter((c) => !(conditionsOf(c).length === 1 && !isGroup(c) && c.key === key && c.op === "="));
+    return simplifyExpr({ and: value === null ? rest : [...rest, cond] });
+  }
+  return simplifyExpr({ and: value === null || isEmptyGroup(e) ? [e].filter(() => !isEmptyGroup(e)) : [e, cond] });
+}
+
 export const range = z.union([
   z.object({ last: z.string().regex(/^\d{1,5}[smhd]$/) }),
   z.object({ from: z.iso.datetime({ offset: true }), to: z.iso.datetime({ offset: true }).optional() }),
@@ -31,7 +81,7 @@ export type Range = z.infer<typeof range>;
 export const query = z.object({
   signal: z.enum(signals),
   range: range.default({ last: "1h" }),
-  where: z.array(filter).max(20).default([]),
+  where: expr.default({ and: [] }),
   limit: z.number().int().min(1).max(1000).default(100),
 });
 export type Query = z.input<typeof query>;
@@ -151,9 +201,24 @@ export function compileFilter(signal: Signal, f: Filter, params: Params): string
   return `positionCaseInsensitiveUTF8(${column}, ${value}) = 0`;
 }
 
+/** An expression tree as a SQL condition: `and` joins bare, `or` joins parenthesized. */
+export function compileExpr(signal: Signal, e: Expr, params: Params, depth = 0): string {
+  if (depth > 10) throw new QueryError("the query nests too deep");
+  if (!isGroup(e)) return compileFilter(signal, e, params);
+  if ("and" in e) {
+    if (e.and.length === 0) return "1 = 1";
+    return e.and.map((c) => compileExpr(signal, c, params, depth + 1)).join(" AND ");
+  }
+  if (e.or.length === 0) return "1 = 0";
+  return `(${e.or.map((c) => compileExpr(signal, c, params, depth + 1)).join(" OR ")})`;
+}
+
 /** Conditions for a query (range first), joined with AND. */
 export function compileWhere(q: z.output<typeof query>, params: Params, extra: string[] = []): string {
-  return [compileRange(q.range, params), ...q.where.map((f) => compileFilter(q.signal, f, params)), ...extra].join("\n  AND ");
+  if (conditionsOf(q.where).length > 20) throw new QueryError("at most 20 conditions in a query");
+  const rangeSql = compileRange(q.range, params);
+  const exprSql = isEmptyGroup(q.where) ? undefined : compileExpr(q.signal, q.where, params);
+  return [rangeSql, ...(exprSql ? [exprSql] : []), ...extra].join("\n  AND ");
 }
 
 /** The rows a search shows, newest first. */
@@ -321,46 +386,128 @@ GROUP BY name ORDER BY requests DESC LIMIT 200`;
 const textKey: Record<Signal, string> = { traces: "name", logs: "body" };
 const DURATION_UNITS: Record<string, number> = { us: 0.001, ms: 1, s: 1000, m: 60_000 };
 
+/** A duration as typed (`250`, `1.5s`, `2m`) to milliseconds, or undefined when it isn't one. */
+export function parseDurationMs(text: string): number | undefined {
+  const d = /^\d+(?:\.\d+)?(us|ms|s|m)?$/.exec(text.trim());
+  return d ? Number(d[0].replace(/(us|ms|s|m)$/, "")) * DURATION_UNITS[d[1] ?? "ms"]! : undefined;
+}
+
+/** One filter token (`key=value`, `has:key`, a free word) as a condition. */
+function tokenFilter(signal: Signal, token: string): Filter {
+  const unquote = (v: string) => v.replace(/^"(.*)"$/s, "$1");
+  const has = /^has:(.+)$/.exec(token);
+  if (has) return { key: has[1]!, op: "exists" };
+  const pair = /^([A-Za-z_][\w.-]*)(!=|!~|=|~|>|<)(.*)$/s.exec(token);
+  if (pair) {
+    const [, key, op, raw] = pair as unknown as [string, string, Filter["op"], string];
+    let value: string | number = unquote(raw);
+    if (key === "duration") {
+      const ms = parseDurationMs(String(value));
+      if (ms === undefined) throw new QueryError(`duration "${value}" isn't a number with an optional unit (us, ms, s, m)`);
+      value = ms;
+    }
+    return { key, op, value };
+  }
+  const negated = token.startsWith("-") && token.length > 1;
+  return { key: textKey[signal], op: negated ? "!~" : "~", value: unquote(negated ? token.slice(1) : token) };
+}
+
+/** Words and parentheses, quotes kept whole (a quoted value may hold spaces and parens). */
+function tokenizeQuery(text: string): string[] {
+  const toks: string[] = [];
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i]!;
+    if (/\s/.test(c)) {
+      i++;
+      continue;
+    }
+    if (c === "(" || c === ")") {
+      toks.push(c);
+      i++;
+      continue;
+    }
+    let tok = "";
+    while (i < text.length && !/\s/.test(text[i]!) && text[i] !== "(" && text[i] !== ")") {
+      if (text[i] === '"') {
+        const end = text.indexOf('"', i + 1);
+        if (end === -1) throw new QueryError("unterminated quote in the query");
+        tok += text.slice(i, end + 1);
+        i = end + 1;
+      } else {
+        tok += text[i];
+        i++;
+      }
+    }
+    toks.push(tok);
+  }
+  return toks;
+}
+
 /**
- * A query typed as text, the way the search box, links and the CLI write it:
+ * A query typed as text, the way the search box, the filter builder, links and the CLI write it:
  *
- *   service=demo status=Error duration>250ms attr.http.route~rules has:attr.error.type "timed out" -healthcheck
+ *   service=demo duration>250ms attr.http.route~rules has:attr.error.type "timed out" -healthcheck
+ *   host=demo (status=Error OR status=Unset) duration>1s
  *
  * `key=value`, `!=`, `~` (contains), `!~`, `>` and `<`; `has:key` for an attribute being there;
  * values with spaces in double quotes. Other words search span names (traces) or log bodies
  * (logs), `-word` for those without it. Durations take `us`, `ms` (the default), `s` or `m`.
+ * Adjacent conditions are `and`; `OR` (uppercase) joins alternatives, parentheses group —
+ * `a b OR c` is `(a AND b) OR c`.
  */
-export function parseQueryText(signal: Signal, text: string): Filter[] {
-  const where: Filter[] = [];
-  for (const token of text.match(/(?:[^\s"]+|"[^"]*")+/g) ?? []) {
-    const unquote = (v: string) => v.replace(/^"(.*)"$/s, "$1");
-    const has = /^has:(.+)$/.exec(token);
-    if (has) {
-      where.push({ key: has[1]!, op: "exists" });
-      continue;
+export function parseQueryText(signal: Signal, text: string): Expr {
+  const toks = tokenizeQuery(text);
+  let pos = 0;
+  const peek = () => toks[pos];
+
+  function parseFactor(): Expr {
+    const tok = peek();
+    if (tok === "(") {
+      pos++;
+      const inner = parseOr();
+      if (inner === undefined) throw new QueryError("empty () in the query");
+      if (peek() !== ")") throw new QueryError("missing ) in the query");
+      pos++;
+      // A parenthesized group stays a group in the tree, even with one condition in it.
+      return isGroup(inner) ? inner : { and: [inner] };
     }
-    const pair = /^([A-Za-z_][\w.-]*)(!=|!~|=|~|>|<)(.*)$/s.exec(token);
-    if (pair) {
-      const [, key, op, raw] = pair as unknown as [string, string, Filter["op"], string];
-      let value: string | number = unquote(raw);
-      if (key === "duration") {
-        const d = /^(\d+(?:\.\d+)?)(us|ms|s|m)?$/.exec(value);
-        if (!d) throw new QueryError(`duration "${value}" isn't a number with an optional unit (us, ms, s, m)`);
-        value = Number(d[1]) * DURATION_UNITS[d[2] ?? "ms"]!;
-      }
-      where.push({ key, op, value });
-      continue;
-    }
-    const negated = token.startsWith("-") && token.length > 1;
-    where.push({ key: textKey[signal], op: negated ? "!~" : "~", value: unquote(negated ? token.slice(1) : token) });
+    pos++;
+    return tokenFilter(signal, tok!);
   }
-  return where;
+  function parseAnd(): Expr | undefined {
+    const items: Expr[] = [];
+    while (pos < toks.length && peek() !== "OR" && peek() !== ")") items.push(parseFactor());
+    if (items.length === 0) return undefined;
+    return items.length === 1 ? items[0] : { and: items };
+  }
+  function parseOr(): Expr | undefined {
+    const first = parseAnd();
+    if (first === undefined) return undefined;
+    const items = [first];
+    while (peek() === "OR") {
+      pos++;
+      const next = parseAnd();
+      if (next === undefined) throw new QueryError("OR needs a condition after it");
+      items.push(next);
+    }
+    return items.length === 1 ? first : { or: items };
+  }
+
+  const parsedExpr = parseOr();
+  if (pos < toks.length) throw new QueryError(`unexpected "${peek()}" in the query`);
+  return parsedExpr === undefined ? { and: [] } : simplifyExpr(parsedExpr);
 }
 
-/** Filters back as text (`parseQueryText` reads it again). */
-export function formatQueryText(where: readonly Filter[]): string {
+/** One condition back as text (`parseQueryText` reads it again). */
+function formatFilter(f: Filter): string {
   const quote = (v: string) => (/[\s"]/.test(v) || v === "" ? `"${v.replaceAll('"', "")}"` : v);
-  return where
-    .map((f) => (f.op === "exists" ? `has:${f.key}` : `${f.key}${f.op}${quote(f.key === "duration" ? `${f.value}ms` : String(f.value ?? ""))}`))
-    .join(" ");
+  return f.op === "exists" ? `has:${f.key}` : `${f.key}${f.op}${quote(f.key === "duration" ? `${f.value}ms` : String(f.value ?? ""))}`;
+}
+
+/** An expression tree back as text: `and` as spaces, `or` as `OR`, nested groups in parentheses. */
+export function formatQueryText(e: Expr): string {
+  if (!isGroup(e)) return formatFilter(e);
+  const child = (c: Expr) => (isGroup(c) ? `(${formatQueryText(c)})` : formatQueryText(c));
+  return "and" in e ? e.and.map(child).join(" ") : e.or.map(child).join(" OR ");
 }

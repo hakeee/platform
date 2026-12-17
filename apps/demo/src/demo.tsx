@@ -12,7 +12,8 @@ import { aiContract } from "@hakeee/module-ai/contract";
 import { billingContract } from "@hakeee/module-billing/contract";
 import { bookingsContract } from "@hakeee/module-bookings/contract";
 import { calendarContract } from "@hakeee/module-calendar/contract";
-import { telemetryContract } from "@hakeee/module-telemetry/contract";
+// `Expr` is named here so the inferred `demoWeb` type below can be declared portably (TS2883).
+import { telemetryContract, type Expr } from "@hakeee/module-telemetry/contract";
 import { fieldsContract } from "@hakeee/module-fields/contract";
 import { timeContract } from "@hakeee/module-time/contract";
 import { approvalsContract } from "@hakeee/module-approvals/contract";

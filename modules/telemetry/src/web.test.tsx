@@ -1,4 +1,5 @@
 import { byLabel, click, mountWeb, submit, type, unmountWeb, until } from "@hakeee/testing/web";
+import { act } from "react";
 import { createTestHost } from "@hakeee/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ClickHouse } from "./clickhouse.js";
@@ -159,9 +160,16 @@ describe("telemetry web", () => {
     await until(() => expect(web.container.textContent).toContain("Error · 2"));
     await click(button("Error · 2"));
     await until(() => expect(decoded()).toContain("status=Error"));
-    const chip = Array.from(web.container.querySelectorAll("button")).find((b) => b.textContent?.includes("status=Error"))!;
-    await click(chip);
+    const properties = () =>
+      Array.from(web.container.querySelectorAll("input"))
+        .filter((i) => i.getAttribute("aria-label") === "Property")
+        .map((i) => (i as HTMLInputElement).value);
+    await until(() => expect(properties()).toContain("status"));
+    // Removing the builder row for status clears the facet again.
+    const removeButtons = Array.from(web.container.querySelectorAll("button")).filter((b) => b.getAttribute("aria-label") === "Remove condition");
+    await click(removeButtons[properties().indexOf("status")]!);
     await until(() => expect(decoded()).not.toContain("status=Error"));
+    await until(() => expect(properties()).not.toContain("status"));
 
     await click(button("Grouped"));
     await until(() => expect(web.container.textContent).toContain("rules.catalog"));
@@ -170,6 +178,35 @@ describe("telemetry web", () => {
     await click(button("notes.create"));
     await until(() => expect(decoded()).toContain("name=notes.create"));
     expect(decoded()).not.toContain("by=name");
+  });
+
+  it("builds conditions and an OR group in the filter builder", async () => {
+    const { web } = setup("/telemetry/search?signal=traces&q=service%3Ddemo&last=1h");
+    const button = (text: string) => Array.from(web.container.querySelectorAll("button")).find((b) => b.textContent === text)!;
+    const properties = () =>
+      Array.from(web.container.querySelectorAll("input"))
+        .filter((i) => i.getAttribute("aria-label") === "Property")
+        .map((i) => i as HTMLInputElement);
+    const decoded = () => decodeURIComponent(web.history.location().replaceAll("+", " "));
+
+    await until(() => expect(properties().map((i) => i.value)).toEqual(["service"]));
+    await click(button("Add condition"));
+    await until(() => expect(properties()).toHaveLength(2));
+    const added = properties().at(-1)!;
+    await type(added, "status");
+    await act(async () => void added.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    await until(() => expect(decoded()).toContain("status="));
+
+    // A subgroup, flipped to "match any", shows as an OR group in the query.
+    await click(button("Add group"));
+    const anyButtons = () => Array.from(web.container.querySelectorAll("button")).filter((b) => b.textContent === "Match any");
+    await until(() => expect(anyButtons()).toHaveLength(2));
+    const addCondition = () => Array.from(web.container.querySelectorAll("button")).filter((b) => b.textContent === "Add condition");
+    // The subgroup renders before the root's own add buttons, so its "Add condition" is the first.
+    await click(addCondition()[0]!);
+    await until(() => expect(properties()).toHaveLength(4));
+    await click(anyButtons().at(-1)!);
+    await until(() => expect(decoded()).toContain("OR"));
   });
 
   it("maps who calls whom and searches a box's spans", async () => {

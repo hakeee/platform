@@ -32,7 +32,23 @@ import {
 } from "@hakeee/ui";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { telemetryContract, type AggregateRow, type LogRow, type TraceSpan } from "./contract.js";
-import { aggregateOrders, formatQueryText, keysOf, parseQueryText, QueryError, type Filter, type Range, type Signal } from "./query.js";
+import {
+  aggregateOrders,
+  conditionsOf,
+  formatQueryText,
+  isGroup,
+  keysOf,
+  parseDurationMs,
+  parseQueryText,
+  pruneEmptyExpr,
+  QueryError,
+  replaceRootFilter,
+  type Expr,
+  type ExprGroup,
+  type Filter,
+  type Range,
+  type Signal,
+} from "./query.js";
 import { telemetryStrings } from "./strings.js";
 
 export { telemetryStrings } from "./strings.js";
@@ -216,6 +232,311 @@ const GROUP_KEYS: Record<Signal, readonly string[]> = {
 const DEFAULT_BY: Record<Signal, string> = { traces: "name", logs: "severity" };
 type SearchParams = PageProps<typeof telemetryContract.pages.search>["params"];
 
+
+// --- filter builder ---------------------------------------------------------------------
+// The search as a structure, layered as nested groups: pick a property (searchable list of
+// keys), an operator and a value per row; a group matches all or any of its rows, groups nest.
+// Edits rewrite the query text in the address, so the builder, the text box, links and the CLI
+// stay one syntax; the server compiles the same tree (query.ts).
+
+const PROPERTY_KEYS: Record<Signal, readonly string[]> = {
+  traces: [
+    ...keysOf("traces"),
+    "attr.http.route",
+    "attr.http.response.status_code",
+    "attr.hakeee.outcome",
+    "attr.peer.service",
+    "attr.db.system.name",
+    "attr.error.type",
+    "attr.exception.type",
+    "resource.deployment.environment.name",
+  ],
+  logs: [...keysOf("logs"), "attr.exception.type", "resource.deployment.environment.name"],
+};
+const EMPTY_EXPR: Expr = { and: [] };
+const defaultCondition = (signal: Signal): Filter => ({ key: signal === "traces" ? "service" : "severity", op: "=", value: "" });
+
+type ExprPath = readonly number[];
+function getAt(root: Expr, path: ExprPath): Expr {
+  let node: Expr = root;
+  for (const i of path) {
+    if (!isGroup(node)) return node;
+    node = ("and" in node ? node.and : node.or)[i]!;
+  }
+  return node;
+}
+function setAt(root: Expr, path: ExprPath, next: Expr): Expr {
+  if (path.length === 0) return next;
+  if (!isGroup(root)) return root;
+  const [head, ...rest] = path as [number, ...ExprPath];
+  if ("and" in root) {
+    const and = [...root.and];
+    and[head] = setAt(and[head]!, rest, next);
+    return { and };
+  }
+  const or = [...root.or];
+  or[head] = setAt(or[head]!, rest, next);
+  return { or };
+}
+function removeAt(root: Expr, path: ExprPath): Expr {
+  if (path.length === 0) return { and: [] };
+  const parentPath = path.slice(0, -1);
+  const parent = getAt(root, parentPath);
+  if (!isGroup(parent)) return root;
+  const idx = path[path.length - 1]!;
+  const nextParent: ExprGroup =
+    "and" in parent ? { and: parent.and.filter((_, i) => i !== idx) } : { or: parent.or.filter((_, i) => i !== idx) };
+  return setAt(root, parentPath, nextParent);
+}
+const normalizeRoot = (e: Expr): ExprGroup => (isGroup(e) ? e : { and: [e] });
+
+/** An input that applies its edit on Enter or blur, not per keystroke (each edit re-runs the search). */
+function CommitInput({
+  value,
+  onCommit,
+  list,
+  placeholder,
+  ariaLabel,
+  className,
+}: {
+  value: string;
+  onCommit(v: string): void;
+  list?: string;
+  placeholder?: string;
+  ariaLabel: string;
+  className?: string;
+}) {
+  const [draft, setDraft] = useState(value);
+  const [focused, setFocused] = useState(false);
+  const [shown, setShown] = useState(value);
+  if (shown !== value) {
+    // The address changed under this row (a link, a facet, another row): follow it, unless editing.
+    setShown(value);
+    if (!focused) setDraft(value);
+  }
+  // Enter commits straight away (and its blur must not commit the same edit again).
+  const committed = useRef<string | undefined>(undefined);
+  const commit = (v: string) => {
+    if (committed.current !== v && v !== value) {
+      committed.current = v;
+      onCommit(v);
+    }
+  };
+  return (
+    <Input
+      aria-label={ariaLabel}
+      list={list}
+      placeholder={placeholder}
+      className={className}
+      value={draft}
+      spellCheck={false}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        commit(draft);
+      }}
+      onChange={(e) => setDraft(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          commit(e.currentTarget.value);
+          e.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
+
+function ConditionRow({
+  signal,
+  filter,
+  facetValues,
+  onChange,
+  onRemove,
+}: {
+  signal: Signal;
+  filter: Filter;
+  facetValues: Record<string, readonly string[]>;
+  onChange(f: Filter): void;
+  onRemove(): void;
+}) {
+  const t = mod.useT();
+  const allowed = filter.key === "duration" ? ["=", "!=", ">", "<", "exists"] : ["=", "!=", "~", "!~", ">", "<", "exists"];
+  const setKey = (raw: string) => {
+    const key = raw.trim();
+    if (!key || key === filter.key) return;
+    const ops = key === "duration" ? ["=", "!=", ">", "<", "exists"] : ["=", "!=", "~", "!~", ">", "<", "exists"];
+    const op = ops.includes(filter.op) ? filter.op : "=";
+    const value =
+      key === "duration"
+        ? typeof filter.value === "number"
+          ? filter.value
+          : (parseDurationMs(String(filter.value ?? "")) ?? 250)
+        : filter.value;
+    onChange({ key, op, value });
+  };
+  const setValue = (raw: string) => {
+    if (filter.key === "duration") {
+      const ms = parseDurationMs(raw);
+      if (ms === undefined) return;
+      onChange({ ...filter, value: ms });
+    } else onChange({ ...filter, value: raw });
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <CommitInput
+        ariaLabel={t("builder.property")}
+        className="w-52 font-mono"
+        list={`telemetry-keys-${signal}`}
+        value={filter.key}
+        onCommit={setKey}
+      />
+      <select
+        aria-label={t("builder.operator")}
+        className="h-10 rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        value={filter.op}
+        onChange={(e) => {
+          const op = e.target.value as Filter["op"];
+          onChange(op === "exists" ? { key: filter.key, op } : { ...filter, op, value: filter.value ?? "" });
+        }}
+      >
+        {allowed.map((op) => (
+          <option key={op} value={op}>
+            {op}
+          </option>
+        ))}
+      </select>
+      {filter.op !== "exists" && (
+        <CommitInput
+          ariaLabel={t("builder.value")}
+          className="w-44 font-mono"
+          list={`telemetry-values-${filter.key}`}
+          placeholder={filter.key === "duration" ? "250ms" : undefined}
+          value={String(filter.value ?? "")}
+          onCommit={setValue}
+        />
+      )}
+      <Button type="button" variant="ghost" size="icon" aria-label={t("builder.removeCondition")} title={t("builder.removeCondition")} onClick={onRemove}>
+        ×
+      </Button>
+      <datalist id={`telemetry-values-${filter.key}`}>{(facetValues[filter.key] ?? []).map((v) => <option key={v} value={v} />)}</datalist>
+    </div>
+  );
+}
+
+function GroupEditor({
+  signal,
+  group,
+  path,
+  depth,
+  facetValues,
+  onUpdate,
+  onRemove,
+}: {
+  signal: Signal;
+  group: ExprGroup;
+  path: ExprPath;
+  depth: number;
+  facetValues: Record<string, readonly string[]>;
+  onUpdate(path: ExprPath, next: Expr): void;
+  onRemove(path: ExprPath): void;
+}) {
+  const t = mod.useT();
+  const join = "and" in group ? "and" : "or";
+  const children = "and" in group ? group.and : group.or;
+  const withChild = (child: Expr): ExprGroup => (join === "and" ? { and: [...children, child] } : { or: [...children, child] });
+  return (
+    <div className={depth > 0 ? "ml-4 space-y-2 rounded-lg border border-border bg-muted/30 p-3" : "space-y-2"}>
+      <div className="flex items-center gap-2">
+        <SegmentedControl
+          aria-label={t("builder.groupJoin")}
+          options={[
+            { value: "and", label: t("builder.all") },
+            { value: "or", label: t("builder.any") },
+          ]}
+          value={join}
+          onValueChange={(next) => onUpdate(path, next === "and" ? { and: children } : { or: children })}
+        />
+        {depth > 0 && (
+          <Button type="button" variant="ghost" size="icon" aria-label={t("builder.removeGroup")} title={t("builder.removeGroup")} onClick={() => onRemove(path)}>
+            ×
+          </Button>
+        )}
+      </div>
+      {children.map((child, i) => (
+        <div key={i} className="space-y-2">
+          {i > 0 && (
+            <div className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{join === "and" ? t("builder.and") : t("builder.or")}</div>
+          )}
+          {isGroup(child) ? (
+            <GroupEditor
+              signal={signal}
+              group={child}
+              path={[...path, i]}
+              depth={depth + 1}
+              facetValues={facetValues}
+              onUpdate={onUpdate}
+              onRemove={onRemove}
+            />
+          ) : (
+            <ConditionRow
+              signal={signal}
+              filter={child}
+              facetValues={facetValues}
+              onChange={(f) => onUpdate([...path, i], f)}
+              onRemove={() => onRemove([...path, i])}
+            />
+          )}
+        </div>
+      ))}
+      <div className="flex gap-2">
+        <Button type="button" variant="secondary" size="sm" onClick={() => onUpdate(path, withChild(defaultCondition(signal)))}>
+          {t("builder.addCondition")}
+        </Button>
+        {depth < 2 && (
+          <Button type="button" variant="secondary" size="sm" onClick={() => onUpdate(path, withChild({ and: [defaultCondition(signal)] }))}>
+            {t("builder.addGroup")}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The layered filter builder over one search expression; every edit rewrites the query in the address. */
+function FilterBuilder({
+  signal,
+  expr,
+  facetValues,
+  onChange,
+}: {
+  signal: Signal;
+  expr: Expr;
+  facetValues: Record<string, readonly string[]>;
+  onChange(next: Expr): void;
+}) {
+  const t = mod.useT();
+  const root = normalizeRoot(expr);
+  return (
+    <section aria-label={t("builder.title")} className="space-y-2">
+      <GroupEditor
+        signal={signal}
+        group={root}
+        path={[]}
+        depth={0}
+        facetValues={facetValues}
+        onUpdate={(path, next) => onChange(setAt(root, path, next))}
+        onRemove={(path) => onChange(removeAt(root, path))}
+      />
+      <datalist id={`telemetry-keys-${signal}`}>
+        {PROPERTY_KEYS[signal].map((k) => (
+          <option key={k} value={k} />
+        ))}
+      </datalist>
+    </section>
+  );
+}
+
 function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>) {
   const t = mod.useT();
   const language = useLanguage();
@@ -256,7 +577,7 @@ function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>
     navigate(telemetryContract.pages.search, target);
   };
 
-  const parsed = useMemo((): { where?: Filter[]; error?: unknown } => {
+  const parsed = useMemo((): { where?: Expr; error?: unknown } => {
     try {
       return { where: parseQueryText(signal, q) };
     } catch (error) {
@@ -265,11 +586,11 @@ function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>
   }, [signal, q]);
   const telemetry = mod.useModule(telemetryContract);
   const enabled = parsed.where !== undefined;
-  const result = telemetry.queries.search.useQuery({ signal, range, where: parsed.where ?? [], limit: SEARCH_LIMIT }, { enabled });
-  const series = useLatest(telemetry.queries.series.useQuery({ signal, range, where: parsed.where ?? [] }, { enabled }).data);
-  const facets = useLatest(telemetry.queries.facets.useQuery({ signal, range, where: parsed.where ?? [] }, { enabled }).data);
+  const result = telemetry.queries.search.useQuery({ signal, range, where: parsed.where ?? EMPTY_EXPR, limit: SEARCH_LIMIT }, { enabled });
+  const series = useLatest(telemetry.queries.series.useQuery({ signal, range, where: parsed.where ?? EMPTY_EXPR }, { enabled }).data);
+  const facets = useLatest(telemetry.queries.facets.useQuery({ signal, range, where: parsed.where ?? EMPTY_EXPR }, { enabled }).data);
   const aggregateQ = telemetry.queries.aggregate.useQuery(
-    { signal, range, where: parsed.where ?? [], by: effectiveBy, order, limit: 100 },
+    { signal, range, where: parsed.where ?? EMPTY_EXPR, by: effectiveBy, order, limit: 100 },
     { enabled: enabled && grouped },
   );
   const aggregate = useLatest(aggregateQ.data);
@@ -281,23 +602,23 @@ function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>
   const rows = signal === "traces" ? result.data?.spans : result.data?.logs;
   const shownSql = grouped ? aggregate.data?.sql : result.data?.sql;
 
-  /** The filters as chips: picking a facet value replaces that key's, `Any` (or a chip's ×) clears it. */
+  /** Facet chips work on the root layer: picking a value replaces that key's filter there, `Any` clears it. */
   const setFilter = (key: string, value: string | null) => {
     if (!parsed.where) return;
-    const rest = parsed.where.filter((f) => !(f.key === key && f.op === "="));
-    go({ q: formatQueryText(value === null ? rest : [...rest, { key, op: "=", value }]) });
+    go({ q: formatQueryText(replaceRootFilter(parsed.where, key, value)) });
   };
   const facetValue = (key: string): string | null => {
-    const f = parsed.where?.find((f) => f.key === key && f.op === "=");
+    const f = parsed.where && conditionsOf(parsed.where).find((f) => f.key === key && f.op === "=");
     return f && f.value !== undefined ? String(f.value) : null;
   };
-  const filterLabel = (f: Filter) =>
-    f.op === "exists" ? `has:${f.key}` : `${f.key}${f.op}${f.key === "duration" ? `${f.value}ms` : f.value ?? ""}`;
+  const facetValues: Record<string, readonly string[]> = Object.fromEntries(
+    (facets.data?.facets ?? []).map((f) => [f.key, f.values.map((v) => v.value)]),
+  );
   /** Picking a group drills into its rows: the group key becomes a filter, grouping turns off. */
   const pickGroup = (value: string) =>
     go({
       by: null,
-      q: formatQueryText([...(parsed.where ?? []).filter((f) => !(f.key === effectiveBy && f.op === "=")), { key: effectiveBy, op: "=", value }]),
+      q: formatQueryText(replaceRootFilter(parsed.where ?? EMPTY_EXPR, effectiveBy, value)),
     });
   const orderOf = (o: (typeof aggregateOrders)[number]) =>
     ({ count: t("aggregate.order.count"), errors: t("aggregate.order.errors"), p95: t("aggregate.order.p95"), max: t("aggregate.order.max"), latest: t("aggregate.order.latest") })[o];
@@ -338,20 +659,13 @@ function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>
         </div>
         <p className="text-xs text-muted-foreground">{t("search.help", { keys: keysOf(signal).join(", ") })}</p>
       </form>
-      {parsed.where && parsed.where.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5" aria-label={t("filter.active")}>
-          {parsed.where.map((f, i) => (
-            <button
-              key={i}
-              type="button"
-              onClick={() => go({ q: formatQueryText(parsed.where!.filter((_, j) => j !== i)) })}
-              title={t("filter.remove", { filter: filterLabel(f) })}
-              className="rounded-full border border-primary bg-primary/10 px-3 py-1 text-sm font-medium text-foreground"
-            >
-              {filterLabel(f)} <span aria-hidden="true">×</span>
-            </button>
-          ))}
-        </div>
+      {parsed.where && (
+        <FilterBuilder
+          signal={signal}
+          expr={parsed.where}
+          facetValues={facetValues}
+          onChange={(next) => go({ q: formatQueryText(pruneEmptyExpr(next)) })}
+        />
       )}
       {facets.data && !problem && (
         <div className="flex flex-wrap gap-x-6 gap-y-2">

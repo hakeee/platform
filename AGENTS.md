@@ -147,6 +147,8 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   latest trace) and `facets` (top values per key, the search page's one-click filters), one `trace` with its logs and
   the lines hosts wrote while it ran without a trace id (`nearby`); stores nothing; `orgAttribute` scopes rows by org when the
   Collector stamps one; queries as text, `parseQueryText`: `service=demo duration>250ms has:attr.x "words" -noise`;
+  conditions are an `and`/`or` expression tree (`OR` and parentheses in text; the search page's layered filter builder
+  edits the same tree: searchable property dropdown, operator per row, groups that match all or any),
   `series` counts matches per clean time step (the search's histogram, a column zooms in), hosts carry a requests `trend`,
   `serviceMap` joins client spans to the requests they started (or names the peer that sends none: sqlite, ClickHouse);
   pages: hosts, search with the query in the address (facet chips, removable filter chips, grouped results), a service map, a trace as ui's TraceWaterfall with a span's attributes and its (plus nearby) log lines; the

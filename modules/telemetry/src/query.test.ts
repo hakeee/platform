@@ -19,11 +19,13 @@ describe("compileSearch", () => {
     const { sql, params } = compileSearch({
       signal: "traces",
       range: { last: "15m" },
-      where: [
-        { key: "service", op: "=", value: "demo" },
-        { key: "duration", op: ">", value: 250 },
-        { key: "attr.http.route", op: "~", value: "rules" },
-      ],
+      where: {
+        and: [
+          { key: "service", op: "=", value: "demo" },
+          { key: "duration", op: ">", value: 250 },
+          { key: "attr.http.route", op: "~", value: "rules" },
+        ],
+      },
       limit: 50,
     });
     expect(sql).toContain("FROM otel_traces");
@@ -37,7 +39,7 @@ describe("compileSearch", () => {
 
   it("keeps hostile values and attribute names out of the SQL text", () => {
     const evil = "x' OR 1=1 --";
-    const { sql, params } = compileSearch({ signal: "logs", where: [{ key: `resource.${evil}`, op: "=", value: evil }] });
+    const { sql, params } = compileSearch({ signal: "logs", where: { key: `resource.${evil}`, op: "=", value: evil } });
     expect(sql).not.toContain(evil);
     expect(Object.values(params)).toContain(evil);
   });
@@ -45,10 +47,12 @@ describe("compileSearch", () => {
   it("searches logs by severity and words in the body", () => {
     const { sql } = compileSearch({
       signal: "logs",
-      where: [
-        { key: "severity", op: "=", value: "ERROR" },
-        { key: "body", op: "!~", value: "healthcheck" },
-      ],
+      where: {
+        and: [
+          { key: "severity", op: "=", value: "ERROR" },
+          { key: "body", op: "!~", value: "healthcheck" },
+        ],
+      },
     });
     expect(sql).toContain("FROM otel_logs");
     expect(sql).toContain("SeverityText = {p1:String}");
@@ -95,30 +99,77 @@ describe("compileRange", () => {
 
 describe("parseQueryText", () => {
   it("reads filters, quoted values, has: and free words", () => {
-    expect(parseQueryText("traces", 'service=demo duration>1.5s attr.http.route~rules has:attr.error.type "timed out" -healthcheck status!="Ok"')).toEqual([
-      { key: "service", op: "=", value: "demo" },
-      { key: "duration", op: ">", value: 1500 },
-      { key: "attr.http.route", op: "~", value: "rules" },
-      { key: "attr.error.type", op: "exists" },
-      { key: "name", op: "~", value: "timed out" },
-      { key: "name", op: "!~", value: "healthcheck" },
-      { key: "status", op: "!=", value: "Ok" },
-    ]);
-    expect(parseQueryText("logs", "severity=ERROR mailbox")).toEqual([
-      { key: "severity", op: "=", value: "ERROR" },
-      { key: "body", op: "~", value: "mailbox" },
-    ]);
-    expect(parseQueryText("logs", "   ")).toEqual([]);
+    expect(parseQueryText("traces", 'service=demo duration>1.5s attr.http.route~rules has:attr.error.type "timed out" -healthcheck status!="Ok"')).toEqual({
+      and: [
+        { key: "service", op: "=", value: "demo" },
+        { key: "duration", op: ">", value: 1500 },
+        { key: "attr.http.route", op: "~", value: "rules" },
+        { key: "attr.error.type", op: "exists" },
+        { key: "name", op: "~", value: "timed out" },
+        { key: "name", op: "!~", value: "healthcheck" },
+        { key: "status", op: "!=", value: "Ok" },
+      ],
+    });
+    expect(parseQueryText("logs", "severity=ERROR mailbox")).toEqual({
+      and: [
+        { key: "severity", op: "=", value: "ERROR" },
+        { key: "body", op: "~", value: "mailbox" },
+      ],
+    });
+    expect(parseQueryText("logs", "   ")).toEqual({ and: [] });
+    expect(parseQueryText("logs", "severity=ERROR")).toEqual({ key: "severity", op: "=", value: "ERROR" });
+  });
+
+  it("reads OR and parentheses, grouping a parenthesized single condition", () => {
+    expect(parseQueryText("traces", "host=demo (status=Error OR status=Unset) duration>1s")).toEqual({
+      and: [
+        { key: "host", op: "=", value: "demo" },
+        { or: [{ key: "status", op: "=", value: "Error" }, { key: "status", op: "=", value: "Unset" }] },
+        { key: "duration", op: ">", value: 1000 },
+      ],
+    });
+    // Adjacent conditions bind tighter: a b OR c is (a AND b) OR c.
+    expect(parseQueryText("traces", "service=demo status=Error OR service=atlas")).toEqual({
+      or: [
+        { and: [{ key: "service", op: "=", value: "demo" }, { key: "status", op: "=", value: "Error" }] },
+        { key: "service", op: "=", value: "atlas" },
+      ],
+    });
+    expect(parseQueryText("traces", "(status=Error)")).toEqual({ and: [{ key: "status", op: "=", value: "Error" }] });
+    expect(() => parseQueryText("traces", "(status=Error")).toThrow(/missing \)/);
+    expect(() => parseQueryText("traces", "status=Error OR")).toThrow(/OR needs/);
+    expect(() => parseQueryText("traces", "status=Error)")).toThrow(/unexpected/);
   });
 
   it("refuses a duration it can't read", () => {
     expect(() => parseQueryText("traces", "duration>slow")).toThrow(QueryError);
   });
 
-  it("writes filters back as text it reads again", () => {
+  it("writes expressions back as text it reads again", () => {
     const where = parseQueryText("traces", 'host=demo duration>250 "a b" has:attr.x');
     expect(formatQueryText(where)).toBe('host=demo duration>250ms name~"a b" has:attr.x');
     expect(parseQueryText("traces", formatQueryText(where))).toEqual(where);
+    const grouped = parseQueryText("traces", "host=demo (status=Error OR status=Unset) duration>1s");
+    expect(formatQueryText(grouped)).toBe("host=demo (status=Error OR status=Unset) duration>1000ms");
+    expect(parseQueryText("traces", formatQueryText(grouped))).toEqual(grouped);
+  });
+});
+
+describe("compileExpr through compileSearch", () => {
+  it("compiles an OR group parenthesized, every value still a parameter", () => {
+    const { sql, params } = compileSearch({
+      signal: "traces",
+      range: { last: "15m" },
+      where: parseQueryText("traces", "host=demo (status=Error OR duration>1s)"),
+    });
+    expect(sql).toContain("ServiceName) = {p1:String}");
+    expect(sql).toContain("(StatusCode = {p2:String} OR Duration > {p3:UInt64})");
+    expect(params).toMatchObject({ p0: 900, p1: "demo", p2: "Error", p3: 1_000_000_000 });
+  });
+
+  it("refuses more than 20 conditions", () => {
+    const many = { and: Array.from({ length: 21 }, () => ({ key: "service", op: "=", value: "demo" })) };
+    expect(() => compileSearch({ signal: "traces", where: many })).toThrow(/at most 20 conditions/);
   });
 });
 
@@ -126,7 +177,7 @@ describe("compileSeries", () => {
   it("cuts the range into clean, epoch-aligned steps and counts failures per signal", () => {
     const now = Date.UTC(2026, 11, 17, 14, 7, 30);
     const { sql, params, stepMs, starts } = compileSeries(
-      { signal: "traces", range: { last: "1h" }, where: [{ key: "service", op: "=", value: "demo" }] },
+      { signal: "traces", range: { last: "1h" }, where: { key: "service", op: "=", value: "demo" } },
       [],
       now,
     );
@@ -159,7 +210,7 @@ describe("compileServiceMap", () => {
 
 describe("compileAggregate", () => {
   it("groups spans by a key with counts, failures, timings and the latest trace, biggest first", () => {
-    const { sql, params } = compileAggregate({ signal: "traces", by: "attr.http.route", order: "p95", where: [{ key: "host", op: "=", value: "demo" }] });
+    const { sql, params } = compileAggregate({ signal: "traces", by: "attr.http.route", order: "p95", where: { key: "host", op: "=", value: "demo" } });
     expect(sql).toContain("SELECT toString(SpanAttributes[{p0:String}]) AS value, count() AS count, countIf(StatusCode = 'Error') AS errors");
     expect(sql).toContain("quantile(0.95)(Duration) / 1e6 AS p95Ms");
     expect(sql).toContain("argMax(TraceId, Timestamp) AS latestTrace");
@@ -177,7 +228,7 @@ describe("compileAggregate", () => {
 
 describe("compileFacets", () => {
   it("counts the top values of each facet key in one pass", () => {
-    const { sql, params } = compileFacets({ signal: "logs", where: [{ key: "severity", op: "=", value: "ERROR" }] });
+    const { sql, params } = compileFacets({ signal: "logs", where: { key: "severity", op: "=", value: "ERROR" } });
     expect(sql).toContain("ARRAY JOIN [({p0:String}, toString(");
     expect(sql).toContain("LIMIT 8 BY key");
     expect(Object.values(params).slice(0, 3)).toEqual(["host", "service", "severity"]);

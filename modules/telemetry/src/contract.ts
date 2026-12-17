@@ -1,6 +1,7 @@
 import { defineContract } from "@hakeee/module-host";
 import { z } from "zod";
 import { aggregateOrders, aggregateQuery, query, range, seriesQuery, signals } from "./query.js";
+export type { Expr } from "./query.js";
 
 /** A range back from now as a page param (`15m`, `1h`, `7d`); a bad one is dropped. */
 const lastParam = z

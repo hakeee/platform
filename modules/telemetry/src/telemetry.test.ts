@@ -63,7 +63,7 @@ describe("telemetry", () => {
         },
       ],
     ]);
-    const result = await telemetry.queries.search(as(1), { signal: "traces", where: [{ key: "name", op: "=", value: "notes.list" }] });
+    const result = await telemetry.queries.search(as(1), { signal: "traces", where: { key: "name", op: "=", value: "notes.list" } });
     expect(result.spans).toHaveLength(1);
     expect(result.sql).toContain("SpanName = {p1:String}");
     expect(asked[0]!.params.p1).toBe("notes.list");
@@ -71,7 +71,7 @@ describe("telemetry", () => {
 
   it("refuses a query it can't compile, naming what's wrong", async () => {
     const { telemetry, as } = setup([]);
-    await expect(telemetry.queries.search(as(1), { signal: "logs", where: [{ key: "duration", op: ">", value: 5 }] })).rejects.toThrow(
+    await expect(telemetry.queries.search(as(1), { signal: "logs", where: { key: "duration", op: ">", value: 5 } })).rejects.toThrow(
       /unknown key "duration"/,
     );
   });
@@ -242,7 +242,7 @@ describe.skipIf(!live)("against ClickHouse", () => {
     const { hosts } = await telemetry.queries.hosts(t.as(1), { range: { last: "1d" } });
     expect(Array.isArray(hosts)).toBe(true);
     const { spans } = await telemetry.queries.search(t.as(1), { signal: "traces", range: { last: "1d" }, limit: 5 });
-    await telemetry.queries.search(t.as(1), { signal: "logs", range: { last: "1d" }, where: [{ key: "severity", op: "=", value: "ERROR" }], limit: 5 });
+    await telemetry.queries.search(t.as(1), { signal: "logs", range: { last: "1d" }, where: { key: "severity", op: "=", value: "ERROR" }, limit: 5 });
     const series = await telemetry.queries.series(t.as(1), { signal: "traces", range: { last: "1d" } });
     const map = await telemetry.queries.serviceMap(t.as(1), { range: { last: "1d" } });
     const ops = await telemetry.queries.aggregate(t.as(1), { signal: "traces", by: "name", order: "p95", range: { last: "1d" } });
