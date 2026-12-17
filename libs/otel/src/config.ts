@@ -42,11 +42,14 @@ export function configFrom(env: Record<string, string | undefined>): TelemetryCo
 
 /**
  * The service name to use when the app didn't set one: its package name without the
- * scope (`@hodnypes/app` → `app`), or undefined to leave the SDK's own default.
+ * scope (`@hakeee/demo` → `demo`), except that a package called `app` is its scope's
+ * (`@hodnypes/app` → `hodnypes`), or undefined to leave the SDK's own default.
  */
 export function serviceNameFrom(env: Record<string, string | undefined>, packageName: string | undefined): string | undefined {
   if (env.OTEL_SERVICE_NAME) return undefined;
   if (/(^|,)\s*service\.name=/.test(env.OTEL_RESOURCE_ATTRIBUTES ?? "")) return undefined;
   if (!packageName) return undefined;
-  return packageName.replace(/^@[^/]+\//, "");
+  const scoped = /^@([^/]+)\/(.+)$/.exec(packageName);
+  if (!scoped) return packageName;
+  return scoped[2] === "app" ? scoped[1] : scoped[2];
 }

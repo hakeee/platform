@@ -31,7 +31,8 @@ describe("configFrom", () => {
 
 describe("serviceNameFrom", () => {
   it("names the service after the package without its scope", () => {
-    expect(serviceNameFrom({}, "@hodnypes/app")).toBe("app");
+    expect(serviceNameFrom({}, "@hodnypes/app")).toBe("hodnypes");
+    expect(serviceNameFrom({}, "@hakeee/demo")).toBe("demo");
     expect(serviceNameFrom({}, "atlas")).toBe("atlas");
   });
 
