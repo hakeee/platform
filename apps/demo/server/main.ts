@@ -58,6 +58,7 @@ import { orgsContract } from "@hakeee/module-orgs/contract";
 import { aiContract } from "@hakeee/module-ai/contract";
 import { createSnippetsServer } from "@hakeee/module-snippets/server";
 import { createTasksServer } from "@hakeee/module-tasks/server";
+import { createTelemetryServer } from "@hakeee/module-telemetry/server";
 import { tasksContract } from "@hakeee/module-tasks/contract";
 import { filesContract } from "@hakeee/module-files/contract";
 import { messagingContract } from "@hakeee/module-messaging/contract";
@@ -820,6 +821,15 @@ const host = createServerHost({
       // Clients' own say: Anna agreed to AI, the others weren't asked, so (with the org's default, "only with
       // their yes") their details stay out until they agree or the org counts "unless they said no" (/ai).
       consent: { types: ["client"], of: (_call, refs) => Object.fromEntries(refs.map((r) => [r, r === "client:1" ? true : null])) },
+    }),
+    // The demo's own traces and logs, read back from the ClickHouse the Collector writes (Lantern's store) as its
+    // read-only user: LANTERN_CLICKHOUSE_PASSWORD (and LANTERN_CLICKHOUSE_URL). Without them its pages say they can't read.
+    createTelemetryServer({
+      clickhouse: {
+        url: process.env.LANTERN_CLICKHOUSE_URL ?? "http://127.0.0.1:8123",
+        user: process.env.LANTERN_CLICKHOUSE_USER ?? "lantern_ro",
+        password: process.env.LANTERN_CLICKHOUSE_PASSWORD ?? "",
+      },
     }),
   ],
   db: db as never,

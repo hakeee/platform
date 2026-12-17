@@ -41,6 +41,7 @@
     "@hakeee/module-search": "workspace:*",
     "@hakeee/module-snippets": "workspace:*",
     "@hakeee/module-tasks": "workspace:*",
+    "@hakeee/module-telemetry": "workspace:*",
     "@hakeee/module-time": "workspace:*",
     "@hakeee/otel": "workspace:*",
     "@hakeee/ui": "workspace:*",

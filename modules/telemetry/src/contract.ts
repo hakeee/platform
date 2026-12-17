@@ -1,6 +1,13 @@
 import { defineContract } from "@hakeee/module-host";
 import { z } from "zod";
-import { query, range } from "./query.js";
+import { query, range, signals } from "./query.js";
+
+/** A range back from now as a page param (`15m`, `1h`, `7d`); a bad one is dropped. */
+const lastParam = z
+  .string()
+  .regex(/^\d{1,5}[smhd]$/)
+  .optional()
+  .catch(undefined);
 
 export const hostDto = z.object({
   /** `service.namespace` (devhost's name for a dev server), else the service name. */
@@ -18,6 +25,7 @@ export const hostDto = z.object({
 export type HostDto = z.infer<typeof hostDto>;
 
 export const spanRow = z.object({
+  /** UTC, ISO 8601 with microseconds. */
   time: z.string(),
   traceId: z.string(),
   spanId: z.string(),
@@ -40,6 +48,8 @@ export const logRow = z.object({
 });
 
 export const traceSpan = spanRow.extend({
+  /** Milliseconds since the epoch, to the microsecond: where the span sits on the trace's timeline. */
+  startMs: z.number(),
   statusMessage: z.string(),
   attributes: z.record(z.string(), z.string()),
   resource: z.record(z.string(), z.string()),
@@ -69,5 +79,16 @@ export const telemetryContract = defineContract({
       output: z.object({ spans: z.array(traceSpan), logs: z.array(logRow) }),
       vault: false,
     },
+  },
+  pages: {
+    /** What sent telemetry lately, and how it's doing. */
+    hosts: { path: "/telemetry", params: z.object({ last: lastParam }) },
+    /** Spans or log lines by a text query (`parseQueryText`), all in the address so it can be shared. */
+    search: {
+      path: "/telemetry/search",
+      params: z.object({ signal: z.enum(signals).catch("traces"), q: z.string().max(2000).optional(), last: lastParam }),
+    },
+    /** One trace as a waterfall, a span's attributes, and the trace's log lines. */
+    trace: { path: "/telemetry/traces/:traceId", params: z.object({ traceId: z.string().regex(/^[0-9a-f]{32}$/) }) },
   },
 });

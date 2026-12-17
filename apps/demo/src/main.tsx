@@ -14,6 +14,7 @@ import { approvalsWeb } from "@hakeee/module-approvals/web";
 import { billingWeb } from "@hakeee/module-billing/web";
 import { bookingsWeb } from "@hakeee/module-bookings/web";
 import { calendarWeb } from "@hakeee/module-calendar/web";
+import { telemetryWeb } from "@hakeee/module-telemetry/web";
 import { fieldsWeb } from "@hakeee/module-fields/web";
 import { filesWeb } from "@hakeee/module-files/web";
 import { formsWeb } from "@hakeee/module-forms/web";
@@ -66,6 +67,7 @@ const host = createWebHost({
     attuneWeb,
     captureWeb,
     collectionsWeb,
+    telemetryWeb,
     createPrototypesWeb({ collections: collectionsContract }),
   ],
   baseUrl: "/m",

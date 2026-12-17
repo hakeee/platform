@@ -45,6 +45,9 @@ export function createClickHouse(options: ClickHouseOptions): ClickHouse {
       } catch (error) {
         throw new OperationError(503, `the telemetry store isn't reachable (${error instanceof Error ? error.name : "error"})`);
       }
+      if (response.status === 401 || response.status === 403)
+        // Not the caller's doing, and the store's words name its users: say what to check, not what it said.
+        throw new OperationError(503, `the telemetry store doesn't let ${options.user} read (check the user and password the app reads it with)`);
       if (!response.ok) {
         const detail = (await response.text().catch(() => "")).split("\n")[0]!.slice(0, 300);
         throw new OperationError(response.status >= 500 ? 502 : 400, `the telemetry store refused the query: ${detail}`);

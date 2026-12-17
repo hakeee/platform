@@ -116,6 +116,15 @@ describe("createClickHouse", () => {
       fetch: async () => new Response("Code: 62. Syntax error\nmore", { status: 400 }),
     });
     await expect(refusing.rows({ sql: "x", params: {} })).rejects.toThrow("the telemetry store refused the query: Code: 62. Syntax error");
+    const locked = createClickHouse({
+      url: "http://ch",
+      user: "lantern_ro",
+      password: "wrong",
+      fetch: async () => new Response("Code: 516. DB::Exception: lantern_ro: Authentication failed", { status: 403 }),
+    });
+    const refused = (await locked.rows({ sql: "x", params: {} }).catch((error: unknown) => error)) as Error & { status: number };
+    expect(refused).toMatchObject({ status: 503, message: expect.stringContaining("doesn't let lantern_ro read") });
+    expect(refused.message).not.toContain("Authentication failed");
     const down = createClickHouse({
       url: "http://ch",
       user: "u",

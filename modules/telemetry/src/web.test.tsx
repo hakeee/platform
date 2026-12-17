@@ -1,0 +1,124 @@
+import { byLabel, click, mountWeb, submit, type, unmountWeb, until } from "@hakeee/testing/web";
+import { createTestHost } from "@hakeee/testing";
+import { afterEach, describe, expect, it } from "vitest";
+import type { ClickHouse } from "./clickhouse.js";
+import { telemetryContract } from "./contract.js";
+import type { Compiled } from "./query.js";
+import { createTelemetryServer } from "./server.js";
+import { telemetryWeb } from "./web.js";
+
+const TRACE = "0af7651916cd43dd8448eb211c80319c";
+const span = (spanId: string, parentSpanId: string, name: string, startMs: number, durationMs: number, extra: Record<string, unknown> = {}) => ({
+  time: new Date(startMs).toISOString(),
+  startMs,
+  traceId: TRACE,
+  spanId,
+  parentSpanId,
+  service: "demo",
+  name,
+  kind: "Server",
+  durationMs,
+  status: "Unset",
+  statusMessage: "",
+  host: "demo",
+  attributes: {},
+  resource: { "service.name": "demo" },
+  ...extra,
+});
+
+/** Answers by what the SQL asks for, and remembers every query. */
+function store() {
+  const asked: Compiled[] = [];
+  const now = Date.now();
+  const clickhouse: ClickHouse = {
+    async rows<T>(query: Compiled) {
+      asked.push(query);
+      const { sql } = query;
+      const logs = sql.includes("FROM otel_logs");
+      let rows: unknown[] = [];
+      if (sql.includes("GROUP BY name") && sql.includes("FROM otel_traces"))
+        rows = [{ name: "demo", services: ["demo", "demo-web"], spans: 40, requests: 12, errors: 2, p95Ms: 31.5, lastSeen: new Date(now).toISOString() }];
+      else if (sql.includes("GROUP BY name")) rows = [{ name: "atlas", logLines: 7, logErrors: 1, lastSeen: new Date(now - 60_000).toISOString() }];
+      else if (sql.includes("otel_traces_trace_id_ts") && !logs)
+        rows = [
+          span("a", "", "notes.create", now, 38),
+          span("b", "a", "POST /m/notes/rpc/:op", now + 3, 30, { attributes: { "http.response.status_code": "500" } }),
+          span("c", "b", "rules.catalog", now + 5, 18, { status: "Error", statusMessage: "rules timed out", attributes: { "hakeee.outcome": "error" } }),
+        ];
+      else if (sql.includes("otel_traces_trace_id_ts"))
+        rows = [
+          { time: new Date(now + 6).toISOString(), traceId: TRACE, spanId: "c", service: "demo", severity: "ERROR", body: "catalog timed out", host: "demo" },
+        ];
+      else if (!logs)
+        rows = [
+          {
+            time: new Date(now).toISOString(),
+            traceId: TRACE,
+            spanId: "a",
+            parentSpanId: "",
+            service: "demo",
+            name: "notes.create",
+            kind: "Server",
+            durationMs: 380,
+            status: "Error",
+            host: "demo",
+          },
+        ];
+      return rows as T[];
+    },
+  };
+  return { clickhouse, asked };
+}
+
+afterEach(unmountWeb);
+
+function setup(path: string) {
+  const { clickhouse, asked } = store();
+  const t = createTestHost([createTelemetryServer({ clickhouse })]);
+  const web = mountWeb(t, { serve: [telemetryContract], modules: [telemetryWeb], path, language: "en" });
+  return { web, asked };
+}
+
+describe("telemetry web", () => {
+  it("lists hosts with their health, linking to searches", async () => {
+    const { web } = setup("/telemetry");
+    await until(() => expect(web.container.textContent).toContain("atlas"));
+    const text = web.container.textContent!;
+    expect(text).toContain("demo-web");
+    expect(text).toContain("31.5 ms");
+    const errors = Array.from(web.container.querySelectorAll("a")).find((a) => a.textContent === "2")!;
+    expect(decodeURIComponent(errors.getAttribute("href")!.replaceAll("+", " "))).toBe("/telemetry/search?signal=traces&q=host=demo status=Error&last=1h");
+    await click(Array.from(web.container.querySelectorAll("a")).find((a) => a.textContent === "atlas")!);
+    expect(web.history.location()).toBe("/telemetry/search?signal=logs&q=host%3Datlas&last=1h");
+  });
+
+  it("searches by the query in the address and refuses a bad one before asking", async () => {
+    const { web, asked } = setup("/telemetry/search?signal=traces&q=service%3Ddemo+duration%3E250ms&last=15m");
+    await until(() => expect(web.container.textContent).toContain("1 row, newest first"));
+    const search = asked.at(-1)!;
+    expect(search.sql).toContain("Duration > {p2:UInt64}");
+    expect(search.params).toMatchObject({ p0: 900, p1: "demo", p2: 250_000_000 });
+    expect(web.container.querySelector(`a[href="/telemetry/traces/${TRACE}"]`)!.textContent).toBe("notes.create");
+    expect(byLabel<HTMLInputElement>("Query").value).toBe("service=demo duration>250ms");
+
+    const before = asked.length;
+    await type(byLabel("Query"), "duration>slow");
+    await submit(byLabel("Query").closest("form")!);
+    await until(() => expect(web.container.textContent).toContain("The query can't run"));
+    expect(web.history.location()).toBe("/telemetry/search?signal=traces&q=duration%3Eslow&last=15m");
+    expect(asked.length).toBe(before);
+  });
+
+  it("shows a trace as a waterfall, a picked span's attributes and the trace's logs", async () => {
+    const { web } = setup(`/telemetry/traces/${TRACE}`);
+    await until(() => expect(web.container.querySelectorAll("[role=treeitem]")).toHaveLength(3));
+    const text = () => web.container.textContent!;
+    expect(web.container.querySelector("h1")!.textContent).toBe("notes.create");
+    expect(text()).toContain("3 spans");
+    expect(text()).toContain("1 error");
+    expect(text()).toContain("catalog timed out");
+    await click(web.container.querySelector('[role=treeitem][data-error="true"]')!);
+    await until(() => expect(text()).toContain("rules timed out"));
+    expect(web.container.querySelector('section[aria-label="rules.catalog"]')!.textContent).toContain("hakeee.outcome");
+  });
+});

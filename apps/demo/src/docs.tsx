@@ -19,6 +19,7 @@ import { rulesContract } from "@hakeee/module-rules/contract";
 import { searchContract } from "@hakeee/module-search/contract";
 import { snippetsContract } from "@hakeee/module-snippets/contract";
 import { tasksContract } from "@hakeee/module-tasks/contract";
+import { telemetryContract } from "@hakeee/module-telemetry/contract";
 import { iamContract } from "@hakeee/module-host/iam";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@hakeee/ui";
 import { Code } from "./Code.js";
@@ -433,6 +434,23 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
     notes: [
       "The demo uses a fake model; start it with LLM_URL (an OpenAI-compatible server) or OLLAMA_URL=http://localhost:11434 for a real one.",
       "The demo's clients are a context source too (apps/demo/server/clients.ts): a real app's clients module declares the same context query.",
+    ],
+  },
+  {
+    id: "telemetry",
+    name: "@hakeee/module-telemetry",
+    what: "Traces and logs from ClickHouse, where the OpenTelemetry Collector writes them (Lantern's store): hosts and their health, a search with the query in the address, one trace as a waterfall. Here: the demo's own telemetry.",
+    pages: [
+      { page: telemetryContract.pages.hosts, label: "Hosts", params: {} },
+      { page: telemetryContract.pages.search, label: "Slow spans", params: { signal: "traces", q: "duration>50ms" } },
+      { page: telemetryContract.pages.search, label: "Log errors", params: { signal: "logs", q: "severity~err" } },
+    ],
+    components: [],
+    server: 'createTelemetryServer({ clickhouse: { url: "http://127.0.0.1:8123", user: "lantern_ro", password } })',
+    notes: [
+      'Queries as text, the same in the search box, links and agents: service=demo duration>250ms attr.http.route~rules has:attr.error.type "words" -noise.',
+      "Every value is a ClickHouse query parameter; the SQL that ran is shown under the results.",
+      "The demo reads it with LANTERN_CLICKHOUSE_PASSWORD (lantern_ro's); rows carry an org only with orgAttribute.",
     ],
   },
 ];

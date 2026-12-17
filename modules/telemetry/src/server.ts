@@ -13,7 +13,7 @@ import { defineServerModule } from "@hakeee/module-host/server";
 import { defaultOrgOf, type OrgOf } from "@hakeee/module-kit";
 import { createClickHouse, type ClickHouse, type ClickHouseOptions } from "./clickhouse.js";
 import { telemetryContract, type HostDto, type LogRow, type TraceSpan } from "./contract.js";
-import { compileRange, compileSearch, HOST, Params, type Compiled } from "./query.js";
+import { compileRange, compileSearch, HOST, iso, Params, type Compiled } from "./query.js";
 
 export interface TelemetryServerOptions {
   clickhouse: ClickHouseOptions | ClickHouse;
@@ -52,7 +52,7 @@ export function createTelemetryServer(options: TelemetryServerOptions) {
   countIf(SpanKind IN ('Server', 'Consumer') OR ParentSpanId = '') AS requests,
   countIf(StatusCode = 'Error') AS errors,
   quantileIf(0.95)(Duration, SpanKind IN ('Server', 'Consumer') OR ParentSpanId = '') / 1e6 AS p95Ms,
-  toString(max(Timestamp)) AS lastSeen
+  ${iso("max(Timestamp)")} AS lastSeen
 FROM otel_traces WHERE ${spanWhere} GROUP BY name ORDER BY max(Timestamp) DESC LIMIT 200`,
                   params: spansQ.values,
                 },
@@ -62,7 +62,7 @@ FROM otel_traces WHERE ${spanWhere} GROUP BY name ORDER BY max(Timestamp) DESC L
             store.rows<{ name: string; logLines: number; logErrors: number; lastSeen: string }>(
               withScope(
                 {
-                  sql: `SELECT ${HOST} AS name, count() AS logLines, countIf(SeverityNumber >= 17) AS logErrors, toString(max(Timestamp)) AS lastSeen
+                  sql: `SELECT ${HOST} AS name, count() AS logLines, countIf(SeverityNumber >= 17) AS logErrors, ${iso("max(Timestamp)")} AS lastSeen
 FROM otel_logs WHERE ${logWhere} GROUP BY name LIMIT 200`,
                   params: logsQ.values,
                 },
@@ -97,7 +97,7 @@ FROM otel_logs WHERE ${logWhere} GROUP BY name LIMIT 200`,
             store.rows<TraceSpan>(
               withScope(
                 {
-                  sql: `SELECT toString(Timestamp) AS time, TraceId AS traceId, SpanId AS spanId, ParentSpanId AS parentSpanId,
+                  sql: `SELECT ${iso("Timestamp")} AS time, toUnixTimestamp64Micro(Timestamp) / 1000 AS startMs, TraceId AS traceId, SpanId AS spanId, ParentSpanId AS parentSpanId,
   ServiceName AS service, SpanName AS name, SpanKind AS kind, Duration / 1e6 AS durationMs, StatusCode AS status,
   StatusMessage AS statusMessage, ${HOST} AS host,
   SpanAttributes AS attributes, ResourceAttributes AS resource
@@ -111,7 +111,7 @@ ORDER BY Timestamp LIMIT 5000`,
             store.rows<LogRow>(
               withScope(
                 {
-                  sql: `SELECT toString(Timestamp) AS time, TraceId AS traceId, SpanId AS spanId, ServiceName AS service,
+                  sql: `SELECT ${iso("Timestamp")} AS time, TraceId AS traceId, SpanId AS spanId, ServiceName AS service,
   SeverityText AS severity, substring(Body, 1, 2000) AS body, ${HOST} AS host
 FROM otel_logs WHERE TraceId = {trace:String} AND ${window}${scoped}
 ORDER BY Timestamp LIMIT 1000`,

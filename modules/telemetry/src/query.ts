@@ -55,6 +55,9 @@ export class Params {
 /** What a host is: `service.namespace` (devhost's name for a dev server, the app for a deployed one), else the service. */
 export const HOST = "if(ResourceAttributes['service.namespace'] != '', ResourceAttributes['service.namespace'], ServiceName)";
 
+/** A time as UTC ISO 8601 with microseconds (the server's own time zone would be ambiguous in a browser). */
+export const iso = (column: string) => `formatDateTime(${column}, '%Y-%m-%dT%H:%i:%S.%fZ', 'UTC')`;
+
 /** Columns a key may name, per signal. Durations are asked for in milliseconds. */
 const columns: Record<Signal, Record<string, { sql: string; kind: "text" | "durationMs" | "lowcard" }>> = {
   traces: {
@@ -79,6 +82,8 @@ const columns: Record<Signal, Record<string, { sql: string; kind: "text" | "dura
     namespace: { sql: "ResourceAttributes['service.namespace']", kind: "text" },
   },
 };
+/** The keys a signal knows besides `attr.<name>` and `resource.<name>`. */
+export const keysOf = (signal: Signal): string[] => Object.keys(columns[signal]);
 const attributeMap: Record<Signal, string> = { traces: "SpanAttributes", logs: "LogAttributes" };
 export const tableOf: Record<Signal, string> = { traces: "otel_traces", logs: "otel_logs" };
 
@@ -153,10 +158,10 @@ export function compileSearch(input: Query, scope: string[] = []): Compiled {
   const where = compileWhere(q, params, scope);
   const select =
     q.signal === "traces"
-      ? `toString(Timestamp) AS time, TraceId AS traceId, SpanId AS spanId, ParentSpanId AS parentSpanId, ServiceName AS service,
+      ? `${iso("Timestamp")} AS time, TraceId AS traceId, SpanId AS spanId, ParentSpanId AS parentSpanId, ServiceName AS service,
   SpanName AS name, SpanKind AS kind, Duration / 1e6 AS durationMs, StatusCode AS status,
   ${HOST} AS host`
-      : `toString(Timestamp) AS time, TraceId AS traceId, SpanId AS spanId, ServiceName AS service,
+      : `${iso("Timestamp")} AS time, TraceId AS traceId, SpanId AS spanId, ServiceName AS service,
   SeverityText AS severity, substring(Body, 1, 2000) AS body, ${HOST} AS host`;
   return {
     sql: `SELECT ${select}\nFROM ${tableOf[q.signal]}\nWHERE ${where}\nORDER BY Timestamp DESC\nLIMIT ${q.limit}`,

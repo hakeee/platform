@@ -25,7 +25,7 @@ packages/   the platform itself
                         drafting assistant modules use; the two overlap on Ollama and may merge
   ui                    components and platform screens (vite build; declarations from tsc); palettes (Fern & Clay, Moss,
                         Ember) and swatch colours in its CSS; planner parts from HodyPesTracker (Timeline, editable like a
-                        calendar with onBarChange/onCreate; AvailabilityGrid, WeekGrid, AgendaList, DateNavigator, MonthGrid; Timeline `links` draw what waits for what);
+                        calendar with onBarChange/onCreate; AvailabilityGrid, WeekGrid, AgendaList, DateNavigator, MonthGrid; Timeline `links` draw what waits for what); TraceWaterfall (a trace's spans under their parents, foldable, by service);
                         DataTable (TanStack Table + virtual rows: sort, filters, resize, reorder, hide, pin, selection,
                         row actions; kept as an import in dist, see vite.config.ts), Popover, DropdownMenu; BlockEditor
                         (Notion-style blocks: / menu, markdown shortcuts, [[ page links, nesting, toggles, drag; `marks` and
@@ -144,7 +144,9 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   telemetry (reads what the OpenTelemetry Collector wrote to ClickHouse, the exporter's `otel_*` tables, as a read-only
   user: `hosts` with their health, `search` over spans or logs with a query model compiled to parameterized SQL (the SQL
   comes back with the rows), one `trace` with its logs; stores nothing; `orgAttribute` scopes rows by org when the
-  Collector stamps one; Lantern, `../lantern`, is its app)
+  Collector stamps one; queries as text, `parseQueryText`: `service=demo duration>250ms has:attr.x "words" -noise`;
+  pages: hosts, search with the query in the address, a trace as ui's TraceWaterfall with a span's attributes; the
+  demo reads its own telemetry with `LANTERN_CLICKHOUSE_PASSWORD`; Lantern, `../lantern`, is its app)
 apps/demo   every ui component and module web part against a real server with seeded data (`pnpm demo`, http://localhost:5190; `PORT` moves it, the API takes the next port);
             documentation and inspiration for real pages. Add new components and module parts to it (private)
 tools/testing   createTestHost: in-memory SQLite, migrations, users with unlockable vaults; ./web (mountWeb; `refresh()` stands in for
