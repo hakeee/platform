@@ -10,13 +10,15 @@
  *
  * Instrumented: incoming and outgoing HTTP, Fastify's routes and hooks (`@fastify/otel`),
  * fetch (undici: model servers, other processes), pino (trace ids in log lines, and the
- * lines themselves as OTLP logs), and Node's runtime (event loop, heap, GC). module-host
+ * lines themselves as OTLP logs) and `console.*` (the same, through the console bridge), and
+ * Node's runtime (event loop, heap, GC). module-host
  * adds its own spans and metrics through the API (DESIGN.md "Telemetry").
  */
 import { readFileSync } from "node:fs";
 import { register } from "node:module";
 import { join } from "node:path";
 import { configFrom, serviceNameFrom } from "./config.js";
+import { installConsoleBridge } from "./console.js";
 
 const config = configFrom(process.env);
 
@@ -64,6 +66,8 @@ if (config.enabled) {
     ],
   });
   sdk.start();
+  // console.* lines become log records on the active span (see console.ts).
+  installConsoleBridge();
 
   let stopping = false;
   const stop = () => {

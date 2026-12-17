@@ -26,7 +26,7 @@ import { createRemoteInvoker, registerInternalRoutes, relayLive, type RemoteDef 
 import { JOBS_TABLE, MAX_JOB_DEFERRALS, createJobStore, retryDelayMs, type JobRow, type JobStore, type RawSqlite } from "./jobs.js";
 import { createLiveHub, type LiveHub, type LiveMessage, type VaultChange } from "./live.js";
 import { checkTables } from "./tables.js";
-import { currentTraceParent, inJob, inOperation, inSubscriber, traceSqlite, type JobOutcome, type TelemetryOptions } from "./telemetry.js";
+import { currentTraceParent, inJob, inOperation, inSubscriber, statusOf, traceSqlite, type JobOutcome, type TelemetryOptions } from "./telemetry.js";
 
 /** Names a Fastify plugin for logs and traces; an anonymous one shows up as its source text. */
 function displayName<T extends (scope: FastifyInstance) => Promise<void>>(name: string, plugin: T): T {
@@ -574,6 +574,13 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
   const modules = resolveModules(options.modules, "server", { requireProviders: true, externalContracts: remoteContracts });
   const sharedTables = options.sharedTables ?? [];
   const logError = options.logError ?? ((error, message) => console.error(message, error));
+  /** Errors already logged, so one thrown through nested operations (and then the route's error handler) is said once. */
+  const logged = new WeakSet<object>();
+  const logOnce = (error: unknown, message: string) => {
+    if (typeof error !== "object" || error === null || logged.has(error)) return;
+    logged.add(error);
+    logError(error, message);
+  };
 
   checkTables(
     modules.map((m) => ({ id: m.id, schema: m.def.schema, legacyTableNames: m.def.legacyTableNames, requires: m.requires, globalTables: m.def.globalTables })),
@@ -741,11 +748,17 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
           if (error instanceof ContractValidationError) throw new ContractInputError(error.message, error.issues);
           throw error;
         }
-        const result = await provider.handlers[op.name]!(call, input);
-        return validate(op.output, result, `${where} output`);
+        try {
+          const result = await provider.handlers[op.name]!(call, input);
+          return await validate(op.output, result, `${where} output`);
+        } catch (error) {
+          // An unexpected failure (a 500) is said once, inside the operation's span, so its stack reaches the
+          // app's log and, through @hakeee/otel's console bridge, the trace. Expected refusals (4xx) aren't.
+          if (statusOf(error) >= 500) logOnce(error, `module-host: ${where} failed`);
+          throw error;
+        }
       },
     );
-
   const clientFor = (contract: AnyContract): Client<AnyContract> => {
     const remote = remoteInvokers.get(contract.id);
     if (remote) {
@@ -1158,7 +1171,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
         if (error instanceof ModuleVaultLockedError) return reply.code(423).send({ error: "vault locked" });
         const status = (error as { statusCode?: number }).statusCode;
         if (status && status >= 400 && status < 500) return reply.code(status).send({ error: (error as Error).message });
-        logError(error, "module-host: request failed");
+        logOnce(error, "module-host: request failed");
         return reply.code(500).send({ error: "internal error" });
       });
       app.get("/_manifest", async () => ({
@@ -1300,7 +1313,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
         if (error instanceof ContractInputError) return reply.code(400).send({ error: error.message });
         if (error instanceof OperationError) return reply.code(error.status).send({ error: error.message });
         if (error instanceof ModuleVaultLockedError) return reply.code(423).send({ error: "vault locked" });
-        logError(error, "module-host: internal call failed");
+        logOnce(error, "module-host: internal call failed");
         return reply.code(500).send({ error: "internal error" });
       });
       registerInternalRoutes(app, {

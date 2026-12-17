@@ -70,6 +70,8 @@
     "@opentelemetry/sdk-trace": "~3.1.2"
   },
   "devDependencies": {
+    "@opentelemetry/context-async-hooks": "3.1.2",
+    "@opentelemetry/sdk-logs": "~3.1.2",
     "@types/node": "^24.19.2",
     "fastify": "5.12.8",
     "typescript": "^7.0.2",

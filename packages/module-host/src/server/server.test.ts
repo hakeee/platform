@@ -283,6 +283,17 @@ describe("calls", () => {
     ]);
   });
 
+  it("logs an unexpected operation failure once, where it happens; a refusal (4xx) is not logged", async () => {
+    const logError = vi.fn();
+    const host = buildHost([journal], { logError });
+    await expect(host.client(peopleContract).queries.get(caller, { id: 666 })).rejects.toThrow(/no such column/);
+    expect(logError).toHaveBeenCalledOnce();
+    expect(logError.mock.calls[0]![1]).toContain("people.get failed");
+
+    await expect(host.client(peopleContract).queries.get(caller, { id: 999 })).rejects.toThrow("no such person");
+    expect(logError).toHaveBeenCalledOnce();
+  });
+
   it("lets modules call each other in-process; each decrypts only its own data", async () => {
     const host = buildHost([journal]);
     const { id } = await host.client(peopleContract).commands.create(caller, { name: "Anna" });
