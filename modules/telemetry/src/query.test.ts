@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compileFilter, compileRange, compileSearch, Params, QueryError } from "./query.js";
+import { compileFilter, compileRange, compileSearch, formatQueryText, Params, parseQueryText, QueryError } from "./query.js";
 
 describe("compileSearch", () => {
   it("compiles a trace search with every value as a parameter", () => {
@@ -77,5 +77,34 @@ describe("compileRange", () => {
 
   it("goes back at most 400 days", () => {
     expect(() => compileRange({ last: "500d" }, new Params())).toThrow(QueryError);
+  });
+});
+
+describe("parseQueryText", () => {
+  it("reads filters, quoted values, has: and free words", () => {
+    expect(parseQueryText("traces", 'service=demo duration>1.5s attr.http.route~rules has:attr.error.type "timed out" -healthcheck status!="Ok"')).toEqual([
+      { key: "service", op: "=", value: "demo" },
+      { key: "duration", op: ">", value: 1500 },
+      { key: "attr.http.route", op: "~", value: "rules" },
+      { key: "attr.error.type", op: "exists" },
+      { key: "name", op: "~", value: "timed out" },
+      { key: "name", op: "!~", value: "healthcheck" },
+      { key: "status", op: "!=", value: "Ok" },
+    ]);
+    expect(parseQueryText("logs", "severity=ERROR mailbox")).toEqual([
+      { key: "severity", op: "=", value: "ERROR" },
+      { key: "body", op: "~", value: "mailbox" },
+    ]);
+    expect(parseQueryText("logs", "   ")).toEqual([]);
+  });
+
+  it("refuses a duration it can't read", () => {
+    expect(() => parseQueryText("traces", "duration>slow")).toThrow(QueryError);
+  });
+
+  it("writes filters back as text it reads again", () => {
+    const where = parseQueryText("traces", 'host=demo duration>250 "a b" has:attr.x');
+    expect(formatQueryText(where)).toBe('host=demo duration>250ms name~"a b" has:attr.x');
+    expect(parseQueryText("traces", formatQueryText(where))).toEqual(where);
   });
 });

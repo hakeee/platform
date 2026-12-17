@@ -13,7 +13,7 @@ import { defineServerModule } from "@hakeee/module-host/server";
 import { defaultOrgOf, type OrgOf } from "@hakeee/module-kit";
 import { createClickHouse, type ClickHouse, type ClickHouseOptions } from "./clickhouse.js";
 import { telemetryContract, type HostDto, type LogRow, type TraceSpan } from "./contract.js";
-import { compileRange, compileSearch, Params, type Compiled } from "./query.js";
+import { compileRange, compileSearch, HOST, Params, type Compiled } from "./query.js";
 
 export interface TelemetryServerOptions {
   clickhouse: ClickHouseOptions | ClickHouse;
@@ -21,8 +21,6 @@ export interface TelemetryServerOptions {
   orgAttribute?: string;
   orgOf?: OrgOf;
 }
-
-const HOST = "if(ResourceAttributes['service.namespace'] != '', ResourceAttributes['service.namespace'], ServiceName)";
 
 export function createTelemetryServer(options: TelemetryServerOptions) {
   const orgOf = options.orgOf ?? defaultOrgOf;
@@ -101,7 +99,7 @@ FROM otel_logs WHERE ${logWhere} GROUP BY name LIMIT 200`,
                 {
                   sql: `SELECT toString(Timestamp) AS time, TraceId AS traceId, SpanId AS spanId, ParentSpanId AS parentSpanId,
   ServiceName AS service, SpanName AS name, SpanKind AS kind, Duration / 1e6 AS durationMs, StatusCode AS status,
-  StatusMessage AS statusMessage, ResourceAttributes['devhost.name'] AS host,
+  StatusMessage AS statusMessage, ${HOST} AS host,
   SpanAttributes AS attributes, ResourceAttributes AS resource
 FROM otel_traces WHERE TraceId = {trace:String} AND ${window}${scoped}
 ORDER BY Timestamp LIMIT 5000`,
@@ -114,7 +112,7 @@ ORDER BY Timestamp LIMIT 5000`,
               withScope(
                 {
                   sql: `SELECT toString(Timestamp) AS time, TraceId AS traceId, SpanId AS spanId, ServiceName AS service,
-  SeverityText AS severity, substring(Body, 1, 2000) AS body, ResourceAttributes['devhost.name'] AS host
+  SeverityText AS severity, substring(Body, 1, 2000) AS body, ${HOST} AS host
 FROM otel_logs WHERE TraceId = {trace:String} AND ${window}${scoped}
 ORDER BY Timestamp LIMIT 1000`,
                   params: { trace: traceId },

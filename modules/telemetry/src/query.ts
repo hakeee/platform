@@ -52,6 +52,9 @@ export class Params {
   }
 }
 
+/** What a host is: `service.namespace` (devhost's name for a dev server, the app for a deployed one), else the service. */
+export const HOST = "if(ResourceAttributes['service.namespace'] != '', ResourceAttributes['service.namespace'], ServiceName)";
+
 /** Columns a key may name, per signal. Durations are asked for in milliseconds. */
 const columns: Record<Signal, Record<string, { sql: string; kind: "text" | "durationMs" | "lowcard" }>> = {
   traces: {
@@ -63,7 +66,7 @@ const columns: Record<Signal, Record<string, { sql: string; kind: "text" | "dura
     trace: { sql: "TraceId", kind: "text" },
     span: { sql: "SpanId", kind: "text" },
     parent: { sql: "ParentSpanId", kind: "text" },
-    host: { sql: "ResourceAttributes['devhost.name']", kind: "text" },
+    host: { sql: HOST, kind: "text" },
     namespace: { sql: "ResourceAttributes['service.namespace']", kind: "text" },
   },
   logs: {
@@ -72,7 +75,7 @@ const columns: Record<Signal, Record<string, { sql: string; kind: "text" | "dura
     body: { sql: "Body", kind: "text" },
     trace: { sql: "TraceId", kind: "text" },
     span: { sql: "SpanId", kind: "text" },
-    host: { sql: "ResourceAttributes['devhost.name']", kind: "text" },
+    host: { sql: HOST, kind: "text" },
     namespace: { sql: "ResourceAttributes['service.namespace']", kind: "text" },
   },
 };
@@ -152,11 +155,59 @@ export function compileSearch(input: Query, scope: string[] = []): Compiled {
     q.signal === "traces"
       ? `toString(Timestamp) AS time, TraceId AS traceId, SpanId AS spanId, ParentSpanId AS parentSpanId, ServiceName AS service,
   SpanName AS name, SpanKind AS kind, Duration / 1e6 AS durationMs, StatusCode AS status,
-  ResourceAttributes['devhost.name'] AS host`
+  ${HOST} AS host`
       : `toString(Timestamp) AS time, TraceId AS traceId, SpanId AS spanId, ServiceName AS service,
-  SeverityText AS severity, substring(Body, 1, 2000) AS body, ResourceAttributes['devhost.name'] AS host`;
+  SeverityText AS severity, substring(Body, 1, 2000) AS body, ${HOST} AS host`;
   return {
     sql: `SELECT ${select}\nFROM ${tableOf[q.signal]}\nWHERE ${where}\nORDER BY Timestamp DESC\nLIMIT ${q.limit}`,
     params: params.values,
   };
+}
+
+/** Free words search this per signal. */
+const textKey: Record<Signal, string> = { traces: "name", logs: "body" };
+const DURATION_UNITS: Record<string, number> = { us: 0.001, ms: 1, s: 1000, m: 60_000 };
+
+/**
+ * A query typed as text, the way the search box, links and the CLI write it:
+ *
+ *   service=demo status=Error duration>250ms attr.http.route~rules has:attr.error.type "timed out" -healthcheck
+ *
+ * `key=value`, `!=`, `~` (contains), `!~`, `>` and `<`; `has:key` for an attribute being there;
+ * values with spaces in double quotes. Other words search span names (traces) or log bodies
+ * (logs), `-word` for those without it. Durations take `us`, `ms` (the default), `s` or `m`.
+ */
+export function parseQueryText(signal: Signal, text: string): Filter[] {
+  const where: Filter[] = [];
+  for (const token of text.match(/(?:[^\s"]+|"[^"]*")+/g) ?? []) {
+    const unquote = (v: string) => v.replace(/^"(.*)"$/s, "$1");
+    const has = /^has:(.+)$/.exec(token);
+    if (has) {
+      where.push({ key: has[1]!, op: "exists" });
+      continue;
+    }
+    const pair = /^([A-Za-z_][\w.-]*)(!=|!~|=|~|>|<)(.*)$/s.exec(token);
+    if (pair) {
+      const [, key, op, raw] = pair as unknown as [string, string, Filter["op"], string];
+      let value: string | number = unquote(raw);
+      if (key === "duration") {
+        const d = /^(\d+(?:\.\d+)?)(us|ms|s|m)?$/.exec(value);
+        if (!d) throw new QueryError(`duration "${value}" isn't a number with an optional unit (us, ms, s, m)`);
+        value = Number(d[1]) * DURATION_UNITS[d[2] ?? "ms"]!;
+      }
+      where.push({ key, op, value });
+      continue;
+    }
+    const negated = token.startsWith("-") && token.length > 1;
+    where.push({ key: textKey[signal], op: negated ? "!~" : "~", value: unquote(negated ? token.slice(1) : token) });
+  }
+  return where;
+}
+
+/** Filters back as text (`parseQueryText` reads it again). */
+export function formatQueryText(where: readonly Filter[]): string {
+  const quote = (v: string) => (/[\s"]/.test(v) || v === "" ? `"${v.replaceAll('"', "")}"` : v);
+  return where
+    .map((f) => (f.op === "exists" ? `has:${f.key}` : `${f.key}${f.op}${quote(f.key === "duration" ? `${f.value}ms` : String(f.value ?? ""))}`))
+    .join(" ");
 }
