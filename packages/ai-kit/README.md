@@ -62,6 +62,22 @@ so the constraint is load-bearing, not decorative.
   fast, think or vision) and `judgeConfirmation` (d1 reads "ja kör" or
   "nej, klockan sju istället" as approve, decline or change).
 
+- Available-model settings (`models.ts`): `fetchAvailableModels(baseUrl)`
+  lists what a server (the Repo Atlas AI router at
+  `https://ai.dev.hakeee.cc`, or any OpenAI-compatible server) can serve
+  right now — provider-prefixed ids, modalities (chat/vision/audio/
+  embeddings) and started state. `createModelSettings({ app })` persists
+  one explicit model choice per task (`chat`, `vision`, `audio`,
+  `transcribe`, `embed`) namespaced by app (localStorage in the browser,
+  memory elsewhere); `resolveModel({ task, available, settings })`
+  picks the model to call: the app's choice if still available and
+  capable, else preference patterns (`DEFAULT_MODEL_PREFERENCES`, the
+  router's defaults), else the first started model that fits. Apps
+  render their own selector UI from these; the Repo Atlas Local AI tab
+  demos the pattern. The router matches this by task at request time
+  (explicit model → optional classifier → per-task preferences →
+  failover), so an app that passes its resolved id gets the same pick.
+
 ## Quick start
 
 This package's `shell.nix` pins a llama.cpp new enough for these models

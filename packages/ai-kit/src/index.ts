@@ -1,4 +1,5 @@
 export * from "./ollama.ts";
+export * from "./models.ts";
 export * from "./speech.ts";
 export * from "./tools.ts";
 export * from "./chat.ts";

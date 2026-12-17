@@ -324,3 +324,61 @@ describe("speech to text", () => {
     expect(wavOf(new Uint8Array(2), 8000).length).toBe(46);
   });
 });
+
+describe("model choice (auto + withModel)", () => {
+  it("omits the model field when none is configured (server auto-picks) and reports 'auto'", async () => {
+    let sentBody = "";
+    const p = openAiCompatibleProvider({
+      baseUrl: "https://ai.example.test",
+      kind: "local",
+      fetch: (async (_url: string, init: { body: string }) => (
+        (sentBody = init.body),
+        new Response(JSON.stringify({ model: "ollama/qwen3.5:9b", choices: [{ message: { content: "hi" } }] }))
+      )) as never,
+    });
+    expect(p.model).toBe("auto");
+    const r = await p.generate({ messages: [{ role: "user", content: "hi" }] });
+    expect(JSON.parse(sentBody).model).toBeUndefined();
+    expect(r.model).toBe("ollama/qwen3.5:9b"); // the server's actual pick wins for reporting
+  });
+
+  it("withModel retargets, and the assistant applies a per-call model choice", async () => {
+    const seen: string[] = [];
+    const p = openAiCompatibleProvider({
+      baseUrl: "https://ai.example.test",
+      kind: "local",
+      fetch: (async (_url: string, init: { body: string }) => (
+        seen.push(JSON.parse(init.body).model),
+        new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }))
+      )) as never,
+    });
+    const assistant = createAssistant({ providers: [p] });
+    expect(assistant.providerFor({ model: "colibri/qwen3.6-colibri" })?.model).toBe("colibri/qwen3.6-colibri");
+    const d = await assistant.draft(note, { language: "en", instruction: "x" });
+    expect(seen[0]).toBeUndefined();
+    const d2 = await assistant.draft(note, { language: "en", instruction: "x" }, { model: "colibri/qwen3.6-colibri" });
+    expect(seen[1]).toBe("colibri/qwen3.6-colibri");
+    expect(d2.model).toBe("colibri/qwen3.6-colibri");
+    expect(d.text).toBe("ok");
+  });
+
+  it("ollama withModel strips the router provider prefix", () => {
+    const p = ollamaProvider({ baseUrl: "http://127.0.0.1:11434", model: "qwen3.5:4b" });
+    expect(p.withModel?.("ollama/qwen3.5:9b")?.model).toBe("qwen3.5:9b");
+    expect(p.withModel?.("llama3.2:latest")?.model).toBe("llama3.2:latest");
+  });
+
+  it("transcriber without a model omits the field (server auto-picks) and withModel sets it", async () => {
+    const forms: FormData[] = [];
+    const t = openAiCompatibleTranscriber({
+      baseUrl: "https://ai.example.test",
+      kind: "local",
+      fetch: (async (_url: string, init: { body: FormData }) => (forms.push(init.body), new Response(JSON.stringify({ text: "ahoj" })))) as never,
+    });
+    expect(t.model).toBe("auto");
+    await t.transcribe({ pcm16: new Uint8Array(64), sampleRate: 16000 });
+    expect(forms[0]!.get("model")).toBeNull();
+    await t.withModel?.("whispercpp/ggml-large-v3-turbo-q5_0").transcribe({ pcm16: new Uint8Array(64), sampleRate: 16000 });
+    expect(forms[1]!.get("model")).toBe("whispercpp/ggml-large-v3-turbo-q5_0");
+  });
+});

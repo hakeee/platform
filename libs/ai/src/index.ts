@@ -43,6 +43,8 @@ export interface Provider {
   generate(request: GenerateRequest): Promise<GenerateResult>;
   /** Text as it's generated, chunk by chunk. */
   stream?(request: GenerateRequest): AsyncIterable<string>;
+  /** The same provider aimed at another model (a per-org model choice), when it can retarget. */
+  withModel?(model: string): Provider;
 }
 
 type Fetch = typeof fetch;
@@ -87,6 +89,7 @@ export function ollamaProvider(options: { baseUrl: string; model: string; kind?:
     id: "ollama",
     kind: options.kind ?? "local",
     model: options.model,
+    withModel: (model) => ollamaProvider({ ...options, model: model.replace(/^ollama\//, "") }),
     async generate(r) {
       const res = await f(`${options.baseUrl}/api/chat`, {
         method: "POST",
@@ -129,7 +132,8 @@ export function ollamaProvider(options: { baseUrl: string; model: string; kind?:
 export function openAiCompatibleProvider(options: {
   id?: string;
   baseUrl: string;
-  model: string;
+  /** Omit for "auto": the server picks (e.g. the AI router's defaults). */
+  model?: string;
   apiKey?: string;
   kind: "local" | "cloud";
   fetch?: Fetch;
@@ -139,7 +143,7 @@ export function openAiCompatibleProvider(options: {
   const headers = { "content-type": "application/json", ...(options.apiKey ? { authorization: `Bearer ${options.apiKey}` } : {}) };
   const body = (r: GenerateRequest, stream: boolean) =>
     JSON.stringify({
-      model: options.model,
+      ...(options.model ? { model: options.model } : {}),
       messages: r.messages,
       stream,
       temperature: r.temperature ?? 0.3,
@@ -149,15 +153,20 @@ export function openAiCompatibleProvider(options: {
   return {
     id,
     kind: options.kind,
-    model: options.model,
+    model: options.model ?? "auto",
+    withModel: (model) => openAiCompatibleProvider({ ...options, model }),
     async generate(r) {
       const res = await f(`${options.baseUrl}/v1/chat/completions`, { method: "POST", headers, body: body(r, false), signal: r.signal });
       if (!res.ok) throw await failure(res, `${id} request`);
-      const data = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+      const data = (await res.json()) as {
+        model?: string;
+        choices?: { message?: { content?: string } }[];
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
+      };
       return {
         text: data.choices?.[0]?.message?.content ?? "",
         provider: id,
-        model: options.model,
+        model: data.model ?? options.model ?? "auto",
         promptTokens: data.usage?.prompt_tokens,
         completionTokens: data.usage?.completion_tokens,
       };
@@ -222,6 +231,7 @@ export function limitProvider(
     id: provider.id,
     kind: provider.kind,
     model: provider.model,
+    ...(provider.withModel ? { withModel: (model: string) => limitProvider(provider.withModel!(model), options) } : {}),
     get waiting() {
       return queue.length;
     },
@@ -262,6 +272,8 @@ export interface Transcriber {
   readonly model: string;
   /** One utterance: raw PCM, 16-bit little-endian, mono, at `sampleRate`. */
   transcribe(audio: { pcm16: Uint8Array; sampleRate: number }, options?: { language?: string; prompt?: string; signal?: AbortSignal }): Promise<string>;
+  /** The same transcriber aimed at another model (a per-org model choice), when it can retarget. */
+  withModel?(model: string): Transcriber;
 }
 
 /** A WAV file of 16-bit mono PCM (a 44-byte header in front), what transcription endpoints take. */
@@ -293,7 +305,8 @@ export function wavOf(pcm16: Uint8Array, sampleRate: number): Uint8Array {
 export function openAiCompatibleTranscriber(options: {
   id?: string;
   baseUrl: string;
-  model: string;
+  /** Omit for "auto": the server picks (e.g. the AI router's audio default). */
+  model?: string;
   apiKey?: string;
   kind: "local" | "cloud";
   fetch?: Fetch;
@@ -303,11 +316,12 @@ export function openAiCompatibleTranscriber(options: {
   return {
     id,
     kind: options.kind,
-    model: options.model,
+    model: options.model ?? "auto",
+    withModel: (model) => openAiCompatibleTranscriber({ ...options, model }),
     async transcribe(audio, call = {}) {
       const form = new FormData();
       form.append("file", new Blob([wavOf(audio.pcm16, audio.sampleRate) as BlobPart], { type: "audio/wav" }), "speech.wav");
-      form.append("model", options.model);
+      if (options.model) form.append("model", options.model);
       if (call.language) form.append("language", call.language);
       if (call.prompt) form.append("prompt", call.prompt);
       const res = await f(`${options.baseUrl.replace(/\/+$/, "")}/v1/audio/transcriptions`, {
@@ -627,6 +641,12 @@ export interface AssistantOptions {
 export interface CallOptions {
   /** The caller has consent to send this text to a cloud provider. */
   allowCloud?: boolean;
+  /**
+   * An explicit model choice for this call (e.g. an org's picker setting).
+   * Providers that can retarget (`withModel`) are cloned onto it; others
+   * ignore it and keep their configured model.
+   */
+  model?: string;
   /** Ids for the usage event (org, user, record). Never text. */
   context?: Readonly<Record<string, string | number>>;
   signal?: AbortSignal;
@@ -645,10 +665,19 @@ export interface Draft {
 export function createAssistant(options: AssistantOptions) {
   const timeoutMs = options.timeoutMs ?? 60_000;
 
-  const pick = (allowCloud: boolean) => {
-    const p = options.providers.find((x) => x.kind === "local" || allowCloud);
-    if (!p) throw new AiUnavailableError(options.providers.length ? "only cloud AI is configured, and this request has no consent to use it" : undefined);
-    return p;
+  const clones = new Map<string, Provider>();
+  const pick = (allowCloud: boolean, model?: string) => {
+    const i = options.providers.findIndex((x) => x.kind === "local" || allowCloud);
+    if (i < 0) throw new AiUnavailableError(options.providers.length ? "only cloud AI is configured, and this request has no consent to use it" : undefined);
+    const p = options.providers[i]!;
+    if (!model || !p.withModel || p.model === model) return p;
+    const key = `${i}:${model}`;
+    let clone = clones.get(key);
+    if (!clone) {
+      clone = p.withModel(model);
+      clones.set(key, clone);
+    }
+    return clone;
   };
 
   const withTimeout = (signal?: AbortSignal) => {
@@ -679,9 +708,9 @@ export function createAssistant(options: AssistantOptions) {
 
   return {
     /** Which provider a call would use, or null (for showing "AI unavailable" up front). */
-    providerFor(call: Pick<CallOptions, "allowCloud"> = {}): Pick<Provider, "id" | "kind" | "model"> | null {
+    providerFor(call: Pick<CallOptions, "allowCloud" | "model"> = {}): Pick<Provider, "id" | "kind" | "model"> | null {
       try {
-        const p = pick(!!call.allowCloud);
+        const p = pick(!!call.allowCloud, call.model);
         return { id: p.id, kind: p.kind, model: p.model };
       } catch {
         return null;
@@ -714,7 +743,7 @@ export function createAssistant(options: AssistantOptions) {
       schema: { jsonSchema: Record<string, unknown>; parse: (value: unknown) => T },
       call: CallOptions = {},
     ): Promise<T> {
-      const p = pick(!!call.allowCloud);
+      const p = pick(!!call.allowCloud, call.model);
       const messages = buildMessages(task, input);
       const started = Date.now();
       let lastError: unknown;
@@ -744,7 +773,7 @@ export function createAssistant(options: AssistantOptions) {
   };
 
   async function generate(task: Task, messages: ChatMessage[], call: CallOptions): Promise<Draft> {
-    const p = pick(!!call.allowCloud);
+    const p = pick(!!call.allowCloud, call.model);
     const started = Date.now();
     const t = withTimeout(call.signal);
     try {
@@ -762,7 +791,7 @@ export function createAssistant(options: AssistantOptions) {
   }
 
   async function* streamed(task: Task, messages: ChatMessage[], call: CallOptions): AsyncIterable<string> {
-    const p = pick(!!call.allowCloud);
+    const p = pick(!!call.allowCloud, call.model);
     const started = Date.now();
     const t = withTimeout(call.signal);
     let out = "";

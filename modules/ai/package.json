@@ -91,6 +91,7 @@
   "dependencies": {
     "@hakeee/ai": "workspace:*",
     "@hakeee/module-kit": "workspace:*",
+    "@huggingface/transformers": "^3.8.1",
     "@micdrop/server": "^2.16.0",
     "@micdrop/web": "^1.6.0"
   },

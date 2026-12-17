@@ -29,6 +29,13 @@
       "when": 1797018213531,
       "tag": "0003_nosy_puppet_master",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797291955133,
+      "tag": "0004_brave_spectrum",
+      "breakpoints": true
     }
   ]
 }

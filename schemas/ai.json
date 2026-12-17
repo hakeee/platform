@@ -761,6 +761,18 @@
           "allowCloud": {
             "type": "boolean"
           },
+          "textModel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "speechModel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "disabledTasks": {
             "type": "array",
             "items": {
@@ -802,12 +814,187 @@
         "required": [
           "enabled",
           "allowCloud",
+          "textModel",
+          "speechModel",
           "disabledTasks",
           "disabledSources",
           "subjects",
           "consentBy",
           "consentAt",
           "consentText"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "models": {
+      "kind": "query",
+      "path": "/ai/rpc/models",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "provider": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "modalities": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "started": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "provider",
+                "model",
+                "modalities",
+                "started"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "telemetry": {
+      "kind": "query",
+      "path": "/ai/rpc/telemetry",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "spans": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "traceId": {
+                  "type": "string"
+                },
+                "spanId": {
+                  "type": "string"
+                },
+                "parentSpanId": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "startTimeUnixMs": {
+                  "type": "number"
+                },
+                "endTimeUnixMs": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "error",
+                    "unset"
+                  ]
+                },
+                "attributes": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "events": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "timeUnixMs": {
+                        "type": "number"
+                      },
+                      "attributes": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "timeUnixMs",
+                      "attributes"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "traceId",
+                "spanId",
+                "name",
+                "startTimeUnixMs",
+                "endTimeUnixMs",
+                "status",
+                "attributes",
+                "events"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "spans"
         ],
         "additionalProperties": false
       }
@@ -1982,6 +2169,28 @@
           "allowCloud": {
             "type": "boolean"
           },
+          "textModel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "speechModel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "consentText": {
             "type": "string",
             "maxLength": 2000
@@ -2025,6 +2234,18 @@
           "allowCloud": {
             "type": "boolean"
           },
+          "textModel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "speechModel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "disabledTasks": {
             "type": "array",
             "items": {
@@ -2066,6 +2287,8 @@
         "required": [
           "enabled",
           "allowCloud",
+          "textModel",
+          "speechModel",
           "disabledTasks",
           "disabledSources",
           "subjects",

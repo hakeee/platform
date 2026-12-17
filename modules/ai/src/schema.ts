@@ -15,6 +15,10 @@ export const aiSetting = sqliteTable("ai_setting", {
   subjects: text("subjects", { enum: ["optIn", "optOut"] })
     .notNull()
     .default("optIn"),
+  /** The org's picker choice for text drafts: a router model id ("provider/model"), or null for auto. */
+  textModel: text("text_model"),
+  /** The org's picker choice for dictation: a router model id, or null for auto. */
+  speechModel: text("speech_model"),
 });
 
 /** One row per call: sizes and timings, never text. */

@@ -1,4 +1,4 @@
-import { fakeProvider, fakeTranscriber } from "@hakeee/ai";
+import { fakeProvider, fakeTranscriber, type Provider, type Transcriber } from "@hakeee/ai";
 import websocket from "@fastify/websocket";
 import { defineContract } from "@hakeee/module-host";
 import { defineServerModule, type ServerContext } from "@hakeee/module-host/server";
@@ -579,5 +579,105 @@ describe("dictation", () => {
     expect((await ai.queries.status(t.as(2, 1), {})).speech?.enabled).toBe(false);
     await expect(open()).rejects.toThrow();
     await app.close();
+  });
+});
+
+describe("model picker settings", () => {
+  it("persists per-org text/speech choices, drafts use the choice, null resets to auto", async () => {
+    let retargetedTo: string | null = null;
+    const provider: Provider = {
+      id: "router",
+      kind: "local",
+      model: "auto",
+      generate: async () => ({ text: "auto text", provider: "router", model: "auto" }),
+      withModel: (m) => {
+        retargetedTo = m;
+        return { ...provider, model: m, generate: async () => ({ text: "picked text", provider: "router", model: m }) };
+      },
+    };
+    let speechRetargetedTo: string | null = null;
+    const transcriber: Transcriber = {
+      id: "speech",
+      kind: "local",
+      model: "auto",
+      transcribe: async () => "ahoj",
+      withModel: (m) => {
+        speechRetargetedTo = m;
+        return { ...transcriber, model: m };
+      },
+    };
+    const t = createTestHost([createAiServer({ providers: [provider], tasks, speech: { transcriber } })], { authorize: authorize as never });
+    const ai = t.host.client(aiContract);
+    // Auto by default: the provider's own model, no retargeting.
+    expect((await ai.queries.status(t.as(2, 1), {})).provider?.model).toBe("auto");
+    expect((await ai.commands.draft(t.as(2, 1), { task: "lessonNote", language: "en" })).text).toBe("auto text");
+
+    const saved = await ai.commands.saveSettings(t.as(1, 1), {
+      enabled: true,
+      allowCloud: false,
+      textModel: "colibri/qwen3.6-colibri",
+      speechModel: "whispercpp/ggml-large-v3-turbo-q5_0",
+    });
+    expect(saved).toMatchObject({ textModel: "colibri/qwen3.6-colibri", speechModel: "whispercpp/ggml-large-v3-turbo-q5_0" });
+    expect((await ai.queries.settings(t.as(2, 1), {})).textModel).toBe("colibri/qwen3.6-colibri");
+    expect((await ai.queries.status(t.as(2, 1), {})).provider?.model).toBe("colibri/qwen3.6-colibri");
+    expect((await ai.queries.status(t.as(2, 1), {})).speech?.model).toBe("whispercpp/ggml-large-v3-turbo-q5_0");
+    expect(speechRetargetedTo).toBe("whispercpp/ggml-large-v3-turbo-q5_0");
+
+    const picked = await ai.commands.draft(t.as(2, 1), { task: "lessonNote", language: "en" });
+    expect(picked.text).toBe("picked text");
+    expect(picked.model).toBe("colibri/qwen3.6-colibri");
+    expect(retargetedTo).toBe("colibri/qwen3.6-colibri");
+
+    // Another org is unaffected; resetting to null goes back to auto.
+    expect((await ai.queries.settings(t.as(2, 2), {})).textModel).toBeNull();
+    await ai.commands.saveSettings(t.as(1, 1), { enabled: true, allowCloud: false, textModel: null, speechModel: null });
+    expect((await ai.commands.draft(t.as(2, 1), { task: "lessonNote", language: "en" })).text).toBe("auto text");
+  });
+
+  it("ingests client telemetry spans and shows each user only their own (managers: their org's)", async () => {
+    const t = createTestHost([createAiServer({ providers: [fakeProvider(() => "x")], tasks })], { authorize: authorize as never });
+    const ai = t.host.client(aiContract);
+    const app = Fastify();
+    await app.register(websocket);
+    await app.register(t.host.routes, { prefix: "/m" });
+    await app.ready();
+    t.unlock(2);
+    const span = {
+      traceId: "a".repeat(32),
+      spanId: "b".repeat(16),
+      name: "dictate.local",
+      startTimeUnixMs: 1000,
+      endTimeUnixMs: 2500,
+      status: "ok",
+      attributes: { inferMs: 900 },
+      events: [{ name: "utterance", timeUnixMs: 2000, attributes: { chars: 5 } }],
+    };
+    const res = await app.inject({
+      method: "POST",
+      url: "/m/ai/telemetry",
+      headers: { "x-test-user": "2", "x-test-org": "1" },
+      payload: { spans: [span, { nope: true }] },
+    });
+    expect(res.statusCode).toBe(204);
+    const mine = await ai.queries.telemetry(t.as(2, 1), {});
+    expect(mine.spans).toHaveLength(1);
+    expect(mine.spans[0]).toMatchObject({ name: "dictate.local", attributes: { inferMs: 900, uid: 2, org: 1 } });
+    expect((await ai.queries.telemetry(t.as(3, 1), {})).spans).toEqual([]);
+    // The manager (user 1) sees the org's spans.
+    expect((await ai.queries.telemetry(t.as(1, 1), {})).spans).toHaveLength(1);
+    await app.close();
+  });
+
+  it("lists the configured providers as the picker's fallback models", async () => {
+    const t = createTestHost([createAiServer({ providers: [fakeProvider(() => "x")], tasks, speech: { transcriber: fakeTranscriber(() => "ahoj") } })], {
+      authorize: authorize as never,
+    });
+    const ai = t.host.client(aiContract);
+    const { available } = await ai.queries.models(t.as(2, 1), {});
+    expect(available).toEqual([
+      { id: "fake/fake", provider: "fake", model: "fake", modalities: ["chat"], started: null },
+      { id: "fake/fake", provider: "fake", model: "fake", modalities: ["audio"], started: null },
+    ]);
   });
 });

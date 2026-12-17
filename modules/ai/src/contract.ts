@@ -155,6 +155,10 @@ export const settingsDto = z.object({
   enabled: z.boolean(),
   /** The org agreed to send text to a cloud model. */
   allowCloud: z.boolean(),
+  /** The org's model-picker choice for text drafts (router id "provider/model"), or null for auto. */
+  textModel: z.string().nullable(),
+  /** The org's model-picker choice for dictation (router id), or null for auto. */
+  speechModel: z.string().nullable(),
   /** The app's tasks switched off in this org (their buttons go). */
   disabledTasks: z.array(z.string()),
   /** Sources (contract ids) the AI may not read in this org. */
@@ -164,6 +168,39 @@ export const settingsDto = z.object({
   consentAt: z.string().nullable(),
   consentText: z.string().nullable(),
 });
+
+/** The speech picker choice that runs dictation in the browser (no server model): the page downloads a Whisper model once (cached by the browser) and transcribes locally. */
+export const BROWSER_SPEECH_MODEL = "browser";
+
+/** One model the picker can offer (from the AI router / the app's providers). */
+export const availableModelDto = z.object({
+  /** Router-style id: "ollama/qwen3.5:9b", "llama/omni", "whispercpp/ggml-large-v3-turbo-q5_0". */
+  id: z.string(),
+  provider: z.string(),
+  model: z.string(),
+  /** Any of "chat" | "vision" | "audio" | "embeddings". */
+  modalities: z.array(z.string()),
+  /** False when loadable on demand but not started; null when unknown. */
+  started: z.boolean().nullable(),
+});
+export type AvailableModel = z.infer<typeof availableModelDto>;
+
+/** One client telemetry span (OpenTelemetry-shaped), as stored by the /ai/telemetry route. */
+export const telemetrySpanDto = z.object({
+  traceId: z.string(),
+  spanId: z.string(),
+  parentSpanId: z.string().optional(),
+  name: z.string(),
+  startTimeUnixMs: z.number(),
+  endTimeUnixMs: z.number().nullable(),
+  status: z.enum(["ok", "error", "unset"]),
+  attributes: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
+  events: z.array(z.object({ name: z.string(), timeUnixMs: z.number(), attributes: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])) })),
+});
+export type TelemetrySpanDto = z.infer<typeof telemetrySpanDto>;
+
+/** No props: the component reads this browser's saved AI settings itself. */
+export interface MyAiSettingsProps {}
 
 /** Props of the "draft with AI" button another module's editor shows. */
 export interface DraftButtonProps {
@@ -198,6 +235,11 @@ export interface DictateButtonProps {
   language?: string;
   /** The button's text; default "Dictate". */
   label?: string;
+  /**
+   * Start listening as soon as the button appears (for a mic button that itself opened the sheet it
+   * sits in — its press is the gesture). The press still stops it, like any manual start.
+   */
+  autoStart?: boolean;
 }
 
 /** Props of the assistant panel: pick a prompt, attach records, ask and refine. */
@@ -273,6 +315,10 @@ export const aiContract = defineContract({
       vault: false,
     },
     settings: { input: z.object({}), output: settingsDto, vault: false },
+    /** The models the settings picker can offer right now (router discovery, or the app's configured models). */
+    models: { input: z.object({}), output: z.object({ available: z.array(availableModelDto) }), vault: false },
+    /** Recent client telemetry spans (own spans for everyone; all spans for ai:manage). Ingested via POST /ai/telemetry. */
+    telemetry: { input: z.object({}), output: z.object({ spans: z.array(telemetrySpanDto) }), vault: false },
     /** The prompts the caller can start with: the built-in assistant, the app's tasks, the org's and their own. */
     prompts: { input: z.object({ language: z.string().regex(/^[a-z]{2,3}$/) }), output: z.array(promptDto), vault: false },
     /** Whether AI may use these records' details (their subjects' say, as the org counts it). */
@@ -321,6 +367,8 @@ export const aiContract = defineContract({
     AskKnowledge: component<AskKnowledgeProps>(),
     /** A conversation with a picked prompt, about attached records, drawing on the knowledge base; answers can be refined and used. */
     Assistant: component<AssistantProps>(),
+    /** This browser's own AI settings: dictation source (browser-local/server/auto), cloud opt-out, browser model cache. */
+    MyAiSettings: component<MyAiSettingsProps>(),
   },
   commands: {
     draft: { input: draftInput, output: draftDto, vault: false },
@@ -357,6 +405,10 @@ export const aiContract = defineContract({
       input: z.object({
         enabled: z.boolean(),
         allowCloud: z.boolean(),
+        /** Picker choice for text; omit to keep, null for auto. */
+        textModel: z.string().max(200).nullable().optional(),
+        /** Picker choice for dictation; omit to keep, null for auto. */
+        speechModel: z.string().max(200).nullable().optional(),
         consentText: z.string().max(2000).optional(),
         disabledTasks: z.array(z.string().max(60)).max(100).optional(),
         disabledSources: z.array(z.string().max(60)).max(100).optional(),

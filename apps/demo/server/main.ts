@@ -210,58 +210,68 @@ const embedder: Embedder =
           ],
         });
 
+// AI_ROUTER_URL (Repo Atlas's ai-router): auto-picks per task unless AI_ROUTER_MODEL pins one.
 // LLM_URL: a local server speaking the OpenAI API (colibri, llama.cpp, LM Studio); OLLAMA_URL: Ollama; neither: a fake model.
 // A local server with one slot takes one request at a time (LLM_CONCURRENT, default 1); the rest wait their turn here.
-const providers: Provider[] = process.env.LLM_URL
+const providers: Provider[] = process.env.AI_ROUTER_URL
   ? [
-      limitProvider(openAiCompatibleProvider({ id: "local", baseUrl: process.env.LLM_URL, model: process.env.LLM_MODEL ?? "default", kind: "local" }), {
-        concurrent: Number(process.env.LLM_CONCURRENT ?? 1),
-      }),
+      limitProvider(
+        openAiCompatibleProvider({ id: "router", baseUrl: process.env.AI_ROUTER_URL, model: process.env.AI_ROUTER_MODEL || undefined, kind: "local" }),
+        {
+          concurrent: Number(process.env.LLM_CONCURRENT ?? 1),
+        },
+      ),
     ]
-  : process.env.OLLAMA_URL
+  : process.env.LLM_URL
     ? [
-        ollamaProvider({
-          baseUrl: process.env.OLLAMA_URL,
-          model: process.env.OLLAMA_MODEL ?? "qwen3.5:4b",
-          // Reasoning models think first; OLLAMA_THINK=1 keeps it, otherwise drafts come much faster.
-          ...(process.env.OLLAMA_THINK === undefined ? { think: false } : { think: process.env.OLLAMA_THINK === "1" }),
+        limitProvider(openAiCompatibleProvider({ id: "local", baseUrl: process.env.LLM_URL, model: process.env.LLM_MODEL ?? "default", kind: "local" }), {
+          concurrent: Number(process.env.LLM_CONCURRENT ?? 1),
         }),
       ]
-    : [
-        fakeProvider(
-          (request) => {
-            const system = request.messages[0]?.content ?? "";
-            // A conversation (the Assistant): instructions, records and passages are all in the system message.
-            if (/Write in \w+\.$/.test(system)) {
-              const czech = system.endsWith("Write in Czech.");
-              const about = [...system.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
-              const pages = [...system.matchAll(/^\[(\d+)\] ([^\n]+)$/gm)].slice(0, 3).map((m) => `[${m[1]}] ${m[2]}`);
-              const last = request.messages.at(-1)?.content ?? "";
+    : process.env.OLLAMA_URL
+      ? [
+          ollamaProvider({
+            baseUrl: process.env.OLLAMA_URL,
+            model: process.env.OLLAMA_MODEL ?? "qwen3.5:4b",
+            // Reasoning models think first; OLLAMA_THINK=1 keeps it, otherwise drafts come much faster.
+            ...(process.env.OLLAMA_THINK === undefined ? { think: false } : { think: process.env.OLLAMA_THINK === "1" }),
+          }),
+        ]
+      : [
+          fakeProvider(
+            (request) => {
+              const system = request.messages[0]?.content ?? "";
+              // A conversation (the Assistant): instructions, records and passages are all in the system message.
+              if (/Write in \w+\.$/.test(system)) {
+                const czech = system.endsWith("Write in Czech.");
+                const about = [...system.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
+                const pages = [...system.matchAll(/^\[(\d+)\] ([^\n]+)$/gm)].slice(0, 3).map((m) => `[${m[1]}] ${m[2]}`);
+                const last = request.messages.at(-1)?.content ?? "";
+                return czech
+                  ? `(Demo model) Napsal(a) jste: „${last}“.\nTýká se: ${about.join(", ") || "nic"}.\nStránky: ${pages.join("; ") || "žádné"}.\n\nSe skutečným modelem (LLM_URL nebo OLLAMA_URL) by tu byla odpověď.`
+                  : `(Demo model) You wrote: “${last}”.\nAbout: ${about.join(", ") || "nothing"}.\nPages: ${pages.join("; ") || "none"}.\n\nWith a real model (LLM_URL or OLLAMA_URL) the answer would be here.`;
+              }
+              const asked = request.messages[1]?.content ?? "";
+              const czech = asked.includes("Write in Czech");
+              // Knowledge passages ("[1] Title — Heading\ntext"): answer from the first, citing it, like a real model is asked to.
+              const passages = [...asked.matchAll(/^\[(\d+)\] ([^\n]+)\n([^\n]+)/gm)].map((m) => ({ n: m[1]!, title: m[2]!, text: m[3]! }));
+              if (passages.length && request.messages[0]?.content.includes("[1]")) {
+                const lines = passages.slice(0, 3).map((p) => `- ${p.text} [${p.n}]`);
+                return `${czech ? "Podle znalostní báze:" : "From the knowledge base:"}\n${lines.join("\n")}\n\n${czech ? "(Demo model: jen cituje úryvky. Pro skutečnou odpověď spusťte demo s LLM_URL nebo OLLAMA_URL.)" : "(The demo model only quotes the passages. Start the demo with LLM_URL or OLLAMA_URL for a real answer.)"}`;
+              }
+              if (/general knowledge|obecných znalostí/.test(request.messages[0]?.content ?? ""))
+                return czech
+                  ? "(Demo model: ve stránkách o tom nic není a obecné znalosti nemá. Se skutečným modelem, LLM_URL nebo OLLAMA_URL, by tu byla obecná odpověď.)"
+                  : "(Demo model: there's nothing on this in your pages, and it has no general knowledge. A real model, LLM_URL or OLLAMA_URL, would answer here.)";
+              const tip = passages[0] ? (czech ? `\n\nNa doma: ${passages[0].text}` : `\n\nTo practise at home: ${passages[0].text}`) : "";
+              const fact = /- (?:client|topic|subject): (.+)/.exec(asked)?.[1] ?? (czech ? "dnešní lekce" : "today's session");
               return czech
-                ? `(Demo model) Napsal(a) jste: „${last}“.\nTýká se: ${about.join(", ") || "nic"}.\nStránky: ${pages.join("; ") || "žádné"}.\n\nSe skutečným modelem (LLM_URL nebo OLLAMA_URL) by tu byla odpověď.`
-                : `(Demo model) You wrote: “${last}”.\nAbout: ${about.join(", ") || "nothing"}.\nPages: ${pages.join("; ") || "none"}.\n\nWith a real model (LLM_URL or OLLAMA_URL) the answer would be here.`;
-            }
-            const asked = request.messages[1]?.content ?? "";
-            const czech = asked.includes("Write in Czech");
-            // Knowledge passages ("[1] Title — Heading\ntext"): answer from the first, citing it, like a real model is asked to.
-            const passages = [...asked.matchAll(/^\[(\d+)\] ([^\n]+)\n([^\n]+)/gm)].map((m) => ({ n: m[1]!, title: m[2]!, text: m[3]! }));
-            if (passages.length && request.messages[0]?.content.includes("[1]")) {
-              const lines = passages.slice(0, 3).map((p) => `- ${p.text} [${p.n}]`);
-              return `${czech ? "Podle znalostní báze:" : "From the knowledge base:"}\n${lines.join("\n")}\n\n${czech ? "(Demo model: jen cituje úryvky. Pro skutečnou odpověď spusťte demo s LLM_URL nebo OLLAMA_URL.)" : "(The demo model only quotes the passages. Start the demo with LLM_URL or OLLAMA_URL for a real answer.)"}`;
-            }
-            if (/general knowledge|obecných znalostí/.test(request.messages[0]?.content ?? ""))
-              return czech
-                ? "(Demo model: ve stránkách o tom nic není a obecné znalosti nemá. Se skutečným modelem, LLM_URL nebo OLLAMA_URL, by tu byla obecná odpověď.)"
-                : "(Demo model: there's nothing on this in your pages, and it has no general knowledge. A real model, LLM_URL or OLLAMA_URL, would answer here.)";
-            const tip = passages[0] ? (czech ? `\n\nNa doma: ${passages[0].text}` : `\n\nTo practise at home: ${passages[0].text}`) : "";
-            const fact = /- (?:client|topic|subject): (.+)/.exec(asked)?.[1] ?? (czech ? "dnešní lekce" : "today's session");
-            return czech
-              ? `Dobrý den,\n\nděkujeme za ${fact}. Šlo to skvěle a příště navážeme tam, kde jsme skončili.${tip}\n\n(Koncept od demo modelu: spusťte demo s LLM_URL nebo OLLAMA_URL pro skutečný model.)`
-              : `Hello,\n\nthank you for ${fact}. It went well, and next time we'll pick up where we left off.${tip}\n\n(A draft from the demo model: start the demo with LLM_URL or OLLAMA_URL for a real one.)`;
-          },
-          { delayMs: 600 },
-        ),
-      ];
+                ? `Dobrý den,\n\nděkujeme za ${fact}. Šlo to skvěle a příště navážeme tam, kde jsme skončili.${tip}\n\n(Koncept od demo modelu: spusťte demo s LLM_URL nebo OLLAMA_URL pro skutečný model.)`
+                : `Hello,\n\nthank you for ${fact}. It went well, and next time we'll pick up where we left off.${tip}\n\n(A draft from the demo model: start the demo with LLM_URL or OLLAMA_URL for a real one.)`;
+            },
+            { delayMs: 600 },
+          ),
+        ];
 
 /**
  * The model prototypes sketch with: the demo's real one when there is one, else a canned sketch (a climbing log,
@@ -322,7 +332,7 @@ show();
   ],
 };
 const prototypeModel: PrototypeModel =
-  providers[0] && (process.env.LLM_URL || process.env.OLLAMA_URL)
+  providers[0] && (process.env.AI_ROUTER_URL || process.env.LLM_URL || process.env.OLLAMA_URL)
     ? providerModel(providers[0])
     : {
         name: "demo",
@@ -776,22 +786,25 @@ const host = createServerHost({
     }),
     createAiServer({
       providers,
-      // Speaking instead of typing (the Dictate buttons): SPEECH_URL is a server with /v1/audio/transcriptions,
+      // Speaking instead of typing (the Dictate buttons): AI_ROUTER_URL auto-picks the audio model
+      // (whisper.cpp by default); else SPEECH_URL is a server with /v1/audio/transcriptions,
       // e.g. ai-kit's `pnpm llama` (LFM3-Omni, http://127.0.0.1:9931, SPEECH_MODEL=omni).
-      ...(process.env.SPEECH_URL
+      ...(process.env.AI_ROUTER_URL || process.env.SPEECH_URL
         ? {
             speech: {
               transcriber: openAiCompatibleTranscriber({
                 id: "speech",
-                baseUrl: process.env.SPEECH_URL,
-                model: process.env.SPEECH_MODEL ?? "omni",
+                baseUrl: process.env.AI_ROUTER_URL ?? process.env.SPEECH_URL!,
+                model: process.env.AI_ROUTER_URL ? process.env.AI_ROUTER_SPEECH_MODEL || undefined : (process.env.SPEECH_MODEL ?? "omni"),
                 kind: "local",
               }),
             },
           }
         : {}),
+      // The settings picker's model list comes from the router when there is one.
+      modelSourceUrl: process.env.AI_ROUTER_URL ?? process.env.LLM_URL,
       // A local model on a CPU can take a while.
-      timeoutMs: process.env.LLM_URL || process.env.OLLAMA_URL ? 120_000 : undefined,
+      timeoutMs: process.env.AI_ROUTER_URL || process.env.LLM_URL || process.env.OLLAMA_URL ? 120_000 : undefined,
       tasks: {
         sessionNote: {
           id: "session-note",

@@ -9,7 +9,18 @@ import { MicdropServer, STT } from "@micdrop/server";
 import { fileURLToPath } from "node:url";
 import type { ContextInput, ContextItem, KnowledgeInput, Passage } from "@hakeee/module-kit/knowledge";
 import type { LookupInput, LookupItem } from "@hakeee/module-kit/records";
-import { aiContract, chatInput, draftInput, type ChatReply, type Consent, type ContextRef, type Prompt, type Source } from "./contract.js";
+import {
+  aiContract,
+  BROWSER_SPEECH_MODEL,
+  chatInput,
+  draftInput,
+  type ChatReply,
+  type Consent,
+  type ContextRef,
+  type Prompt,
+  type Source,
+} from "./contract.js";
+import { toOtlpTraces, type SpanAttributes, type TelemetrySpan } from "./telemetry.js";
 import * as schema from "./schema.js";
 
 const { aiConversation, aiPrompt, aiSetting, aiUsage } = schema;
@@ -60,6 +71,13 @@ export interface AiOptions extends ModuleOptions {
    * Needs `@fastify/websocket` registered by the app. Switched off per org as the use "dictation".
    */
   speech?: { transcriber: Transcriber; origins?: readonly string[] };
+  /**
+   * Where the settings picker's model list comes from: an OpenAI-compatible
+   * server's `/v1/models` (the AI router in Repo Atlas — its ids are
+   * "provider/model" and it auto-picks per task when the choice is auto).
+   * Without it, the picker offers the configured providers/transcriber.
+   */
+  modelSourceUrl?: string;
   /**
    * People's say over AI using their details: refs of these `types` (`client`, `pet`) are asked about with `of`,
    * as the caller, which answers each ref's subject's choice: true (agreed), false (refused) or null (not asked).
@@ -206,6 +224,8 @@ export function createAiServer(options: AiOptions) {
         return {
           enabled: row?.enabled ?? true,
           allowCloud: row?.allowCloud ?? false,
+          textModel: row?.textModel ?? null,
+          speechModel: row?.speechModel ?? null,
           disabledTasks: json<string[]>(row?.disabledTasks, []),
           disabledSources: json<string[]>(row?.disabledSources, []),
           subjects: row?.subjects ?? ("optIn" as const),
@@ -214,6 +234,115 @@ export function createAiServer(options: AiOptions) {
           consentText: row?.consentText ?? null,
         };
       };
+      /** The picker's model list: the router's /v1/models when configured, else the app's own providers. */
+      const staticModels = (): { id: string; provider: string; model: string; modalities: string[]; started: boolean | null }[] => [
+        ...options.providers.map((p) => ({
+          id: `${p.id}/${p.model}`,
+          provider: p.id,
+          model: p.model,
+          modalities: ["chat"],
+          started: null,
+        })),
+        ...(options.speech
+          ? [
+              {
+                id: `${options.speech.transcriber.id}/${options.speech.transcriber.model}`,
+                provider: options.speech.transcriber.id,
+                model: options.speech.transcriber.model,
+                modalities: ["audio"],
+                started: null,
+              },
+            ]
+          : []),
+      ];
+      let modelsCache: { at: number; available: ReturnType<typeof staticModels> } | null = null;
+      const availableModels = async () => {
+        if (!options.modelSourceUrl) return staticModels();
+        if (modelsCache && Date.now() - modelsCache.at < 30_000) return modelsCache.available;
+        try {
+          const res = await fetch(`${options.modelSourceUrl.replace(/\/+$/, "")}/v1/models`, { signal: AbortSignal.timeout(5000) });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const body = (await res.json()) as { data?: Record<string, unknown>[] };
+          if (!Array.isArray(body.data)) throw new Error("no data[]");
+          const entryMods = (e: Record<string, unknown>): string[] => {
+            const direct = e.modalities ?? e.input_modalities;
+            if (Array.isArray(direct) && direct.length) return direct.map(String);
+            const arch = e.architecture as Record<string, unknown> | undefined;
+            if (Array.isArray(arch?.input_modalities)) {
+              return (arch.input_modalities as string[]).map((m) => (m === "text" ? "chat" : m === "image" || m === "video" ? "vision" : m));
+            }
+            const caps = Array.isArray(e.capabilities) ? e.capabilities.map(String) : [];
+            const mods: string[] = [];
+            if (caps.includes("completion") || caps.includes("chat") || !caps.length) mods.push("chat");
+            if (caps.includes("vision")) mods.push("vision");
+            if (caps.includes("audio")) mods.push("audio");
+            if (caps.includes("embedding") && !caps.includes("completion")) mods.push("embeddings");
+            return mods;
+          };
+          const available = body.data
+            .filter((e) => typeof e.id === "string" && e.id)
+            .map((e) => {
+              const rawId = String(e.id);
+              const slash = rawId.indexOf("/");
+              const provider = slash > 0 ? rawId.slice(0, slash) : typeof e.owned_by === "string" && e.owned_by ? e.owned_by : "unknown";
+              const status = (e.status as Record<string, unknown> | undefined)?.value;
+              return {
+                id: slash > 0 ? rawId : `${provider}/${rawId}`,
+                provider,
+                model: slash > 0 ? rawId.slice(slash + 1) : rawId,
+                modalities: entryMods(e),
+                started: typeof e.started === "boolean" ? e.started : typeof status === "string" ? status === "loaded" : null,
+              };
+            });
+          modelsCache = { at: Date.now(), available };
+          return available;
+        } catch {
+          return staticModels();
+        }
+      };
+      // Client telemetry (browser spans): kept in memory for the settings diagnostics view,
+      // forwarded as OTLP when OTEL_EXPORTER_OTLP_ENDPOINT is set. Attributes are stamped with
+      // the caller's ids server-side; the query shows managers everything, others only their own.
+      const recentTelemetry: TelemetrySpan[] = [];
+      const sanitizeAttrs = (raw: unknown): SpanAttributes => {
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+        const out: SpanAttributes = {};
+        for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+          if (k.length > 80) continue;
+          if (typeof v === "string") out[k] = v.slice(0, 300);
+          else if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
+          else if (typeof v === "boolean") out[k] = v;
+          if (Object.keys(out).length >= 20) break;
+        }
+        return out;
+      };
+      const sanitizeSpan = (raw: unknown): TelemetrySpan | null => {
+        if (!raw || typeof raw !== "object") return null;
+        const s = raw as Record<string, unknown>;
+        if (typeof s.traceId !== "string" || !/^[0-9a-f]{16,64}$/i.test(s.traceId)) return null;
+        if (typeof s.spanId !== "string" || !/^[0-9a-f]{8,32}$/i.test(s.spanId)) return null;
+        if (typeof s.name !== "string" || !s.name || s.name.length > 80) return null;
+        const events = Array.isArray(s.events)
+          ? s.events.slice(0, 20).flatMap((e) => {
+              const ev = e as Record<string, unknown>;
+              return ev && typeof ev.name === "string" && typeof ev.timeUnixMs === "number"
+                ? [{ name: String(ev.name).slice(0, 80), timeUnixMs: ev.timeUnixMs, attributes: sanitizeAttrs(ev.attributes) }]
+                : [];
+            })
+          : [];
+        return {
+          traceId: s.traceId,
+          spanId: s.spanId,
+          ...(typeof s.parentSpanId === "string" ? { parentSpanId: s.parentSpanId } : {}),
+          name: s.name,
+          startTimeUnixMs: typeof s.startTimeUnixMs === "number" ? s.startTimeUnixMs : Date.now(),
+          endTimeUnixMs: typeof s.endTimeUnixMs === "number" ? s.endTimeUnixMs : null,
+          status: s.status === "ok" || s.status === "error" ? s.status : "unset",
+          attributes: sanitizeAttrs(s.attributes),
+          events,
+        };
+      };
+
       const taskOf = (key: string) => {
         const t = options.tasks[key];
         if (!t) throw new OperationError(400, `unknown AI task "${key}"`);
@@ -224,7 +353,13 @@ export function createAiServer(options: AiOptions) {
         const s = settingsOf(orgId);
         if (!s.enabled) throw new OperationError(409, "AI is switched off for this organization");
         if (typeof task === "string" && s.disabledTasks.includes(task)) throw new OperationError(409, `this use of AI ("${task}") is switched off here`);
-        return { t: typeof task === "string" ? taskOf(task) : task, orgId, allowCloud: s.allowCloud, context: { org: orgId, user: call.userId } };
+        return {
+          t: typeof task === "string" ? taskOf(task) : task,
+          orgId,
+          allowCloud: s.allowCloud,
+          model: s.textModel ?? undefined,
+          context: { org: orgId, user: call.userId },
+        };
       };
       /** The best passages from every source, as the caller; a failing source is left out. */
       /** The sources this org lets the AI read. */
@@ -373,11 +508,11 @@ export function createAiServer(options: AiOptions) {
           useKnowledge ? gather(call, { query, language, ...(tags ? { tags } : {}), ...(wanted?.refs ? { refs: wanted.refs } : {}) }) : Promise.resolve([]),
           refsUsed.length ? contextOf(call, { refs: refsUsed, language }).then(merged) : Promise.resolve([]),
         ]);
-        const { t, allowCloud, context: usage } = prepare(call, task);
+        const { t, allowCloud, model, context: usage } = prepare(call, task);
         return {
           t,
           input: { language, messages, context, knowledge },
-          options: { allowCloud, context: usage },
+          options: { allowCloud, model, context: usage },
           about: {
             sources: knowledge.map(toSource),
             general: useKnowledge && !knowledge.length,
@@ -595,12 +730,18 @@ export function createAiServer(options: AiOptions) {
             (socket, request) => {
               const who = admitted.get(request);
               if (!who) return void socket.close(1008, "not allowed");
+              const orgSettings = settingsOf(orgOf(who.call));
+              // "browser" is transcribed on the client; a socket client that still connects gets auto.
+              const transcriber =
+                orgSettings.speechModel && orgSettings.speechModel !== BROWSER_SPEECH_MODEL && speech.transcriber.withModel
+                  ? speech.transcriber.withModel(orgSettings.speechModel)
+                  : speech.transcriber;
               const usage = (ms: number, audioBytes: number, text: string, error?: unknown) =>
                 record({
                   task: "dictation",
-                  provider: speech.transcriber.id,
-                  model: speech.transcriber.model,
-                  kind: speech.transcriber.kind,
+                  provider: transcriber.id,
+                  model: transcriber.model,
+                  kind: transcriber.kind,
                   ms,
                   inputChars: audioBytes,
                   outputChars: text.length,
@@ -608,13 +749,36 @@ export function createAiServer(options: AiOptions) {
                   ...(error ? { error: error instanceof Error ? error.name : "Error" } : {}),
                   context: { org: orgOf(who.call), user: who.call.userId },
                 });
-              new MicdropServer(socket as never, { stt: new TranscriberSTT(speech.transcriber, who.language, usage) });
+              new MicdropServer(socket as never, { stt: new TranscriberSTT(transcriber, who.language, usage) });
             },
           );
         });
       }
 
       ctx.routes((app) => {
+        // Client telemetry ingestion (OpenTelemetry-shaped spans from the browser).
+        app.post("/telemetry", async (request, reply) => {
+          const call = ctx.requireCall(request, reply);
+          if (!call) return;
+          const body = request.body as { spans?: unknown } | undefined;
+          const rawSpans = Array.isArray(body?.spans) ? body.spans.slice(0, 50) : [];
+          const spans = rawSpans.flatMap((s) => {
+            const clean = sanitizeSpan(s);
+            return clean ? [{ ...clean, attributes: { ...clean.attributes, uid: call.userId, org: orgOf(call) } }] : [];
+          });
+          for (const span of spans) recentTelemetry.push(span);
+          if (recentTelemetry.length > 500) recentTelemetry.splice(0, recentTelemetry.length - 500);
+          if (spans.length) console.info(`[ai-telemetry] ${spans.length} span(s) from user ${call.userId}: ${spans.map((s) => s.name).join(", ")}`);
+          const otlp = process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
+          if (otlp && spans.length) {
+            const base = otlp.replace(/\/$/, "");
+            const url = base.endsWith("/v1/traces") ? base : `${base}/v1/traces`;
+            void fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(toOtlpTraces(spans)) }).catch(
+              () => undefined,
+            );
+          }
+          return reply.code(204).send();
+        });
         app.post("/stream", async (request, reply) => {
           const call = ctx.requireCall(request, reply);
           if (!call) return;
@@ -622,10 +786,10 @@ export function createAiServer(options: AiOptions) {
           const parsed = draftInput.safeParse(request.body);
           if (!parsed.success) return reply.code(400).send({ error: "invalid input" });
           try {
-            const { t, allowCloud, context } = prepare(call, parsed.data.task);
-            if (!assistant.providerFor({ allowCloud })) throw new AiUnavailableError();
+            const { t, allowCloud, model, context } = prepare(call, parsed.data.task);
+            if (!assistant.providerFor({ allowCloud, model })) throw new AiUnavailableError();
             const [knowledge, about] = await Promise.all([knowledgeFor(call, parsed.data), aboutFor(call, parsed.data)]);
-            const stream = assistant.stream(t, { ...parsed.data, knowledge, context: about }, { allowCloud, context });
+            const stream = assistant.stream(t, { ...parsed.data, knowledge, context: about }, { allowCloud, model, context });
             return reply
               .type("text/plain; charset=utf-8")
               .header("cache-control", "no-store")
@@ -646,7 +810,7 @@ export function createAiServer(options: AiOptions) {
           if (!parsed.success) return reply.code(400).send({ error: "invalid input" });
           try {
             const turn = await prepareTurn(call, parsed.data);
-            const provider = assistant.providerFor({ allowCloud: turn.options.allowCloud });
+            const provider = assistant.providerFor({ allowCloud: turn.options.allowCloud, model: turn.options.model });
             if (!provider) throw new AiUnavailableError();
             const conversationId = keptFor(call, parsed.data);
             const started = Date.now();
@@ -706,13 +870,16 @@ export function createAiServer(options: AiOptions) {
             return {
               enabled: s.enabled,
               allowCloud: s.allowCloud,
-              provider: s.enabled ? assistant.providerFor({ allowCloud: s.allowCloud }) : null,
+              provider: s.enabled ? assistant.providerFor({ allowCloud: s.allowCloud, model: s.textModel ?? undefined }) : null,
               cloudAvailable: options.providers.some((p) => p.kind === "cloud") || options.speech?.transcriber.kind === "cloud",
               speech: options.speech
                 ? {
                     enabled: s.enabled && !s.disabledTasks.includes("dictation") && (options.speech.transcriber.kind === "local" || s.allowCloud),
                     kind: options.speech.transcriber.kind,
-                    model: options.speech.transcriber.model,
+                    model:
+                      s.speechModel && options.speech.transcriber.withModel
+                        ? options.speech.transcriber.withModel(s.speechModel).model
+                        : options.speech.transcriber.model,
                   }
                 : null,
               tasks: Object.entries(options.tasks).map(([key, t]) => ({ key, label: t.label, enabled: !s.disabledTasks.includes(key) })),
@@ -788,6 +955,18 @@ export function createAiServer(options: AiOptions) {
             return [...new Map(found.filter((f) => ok.includes(f.ref)).map((f) => [f.ref, f])).values()].slice(0, 10);
           },
           settings: (call) => settingsOf(orgOf(call)),
+          models: async () => ({ available: await availableModels() }),
+          telemetry: async (call) => {
+            const manager = await ctx.can(call, "ai:manage");
+            const orgId = orgOf(call);
+            return {
+              spans: recentTelemetry
+                .filter((s) => manager || s.attributes.uid === call.userId)
+                .filter((s) => !manager || s.attributes.org === orgId)
+                .slice(-100)
+                .reverse(),
+            };
+          },
           usage: async (call, { days = 30 }) => {
             await manager(call);
             const rows = db
@@ -811,10 +990,10 @@ export function createAiServer(options: AiOptions) {
         },
         commands: {
           draft: async (call, input) => {
-            const { t, allowCloud, context } = prepare(call, input.task);
+            const { t, allowCloud, model, context } = prepare(call, input.task);
             const [knowledge, about] = await Promise.all([knowledgeFor(call, input), aboutFor(call, input)]);
             try {
-              const d = await assistant.draft(t, { ...input, knowledge, context: about }, { allowCloud, context });
+              const d = await assistant.draft(t, { ...input, knowledge, context: about }, { allowCloud, model, context });
               return { text: d.text, provider: d.provider, model: d.model, kind: d.kind, ms: d.ms, sources: knowledge.map(toSource) };
             } catch (error) {
               throw asOperationError(error);
@@ -825,9 +1004,9 @@ export function createAiServer(options: AiOptions) {
             const general = !knowledge.length;
             // Nothing on it and the app wants pages only: say so without asking a model.
             if (general && options.answerFallback === "none") return { text: "", sources: [], general, provider: null, model: null, kind: null, ms: 0 };
-            const { t, allowCloud, context } = prepare(call, general ? generalTask : answerTask);
+            const { t, allowCloud, model, context } = prepare(call, general ? generalTask : answerTask);
             try {
-              const d = await assistant.draft(t, { language, instruction: question, knowledge }, { allowCloud, context });
+              const d = await assistant.draft(t, { language, instruction: question, knowledge }, { allowCloud, model, context });
               return {
                 text: uncited(d.text, knowledge.length),
                 provider: d.provider,
@@ -891,7 +1070,7 @@ export function createAiServer(options: AiOptions) {
               .where(like(aiConversation.context, `%${JSON.stringify(ref)}%`))
               .run().changes,
           }),
-          saveSettings: async (call, { enabled, allowCloud, consentText, disabledTasks, disabledSources, subjects }) => {
+          saveSettings: async (call, { enabled, allowCloud, textModel, speechModel, consentText, disabledTasks, disabledSources, subjects }) => {
             await manager(call);
             const orgId = orgOf(call);
             const before = settingsOf(orgId);
@@ -909,6 +1088,9 @@ export function createAiServer(options: AiOptions) {
               disabledTasks: JSON.stringify(disabledTasks ?? before.disabledTasks),
               disabledSources: JSON.stringify(disabledSources ?? before.disabledSources),
               subjects: subjects ?? before.subjects,
+              // Omit = keep the org's choice; null = back to auto.
+              ...(textModel !== undefined ? { textModel } : {}),
+              ...(speechModel !== undefined ? { speechModel } : {}),
             };
             db.insert(aiSetting)
               .values({ orgId, enabled, allowCloud, ...consent, ...how })
