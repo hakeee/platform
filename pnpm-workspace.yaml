@@ -10,6 +10,8 @@ packages:
 allowBuilds:
   better-sqlite3: true
   esbuild: true
+  # The OTel exporters need only its runtime; its postinstall is a version check.
+  protobufjs: false
 overrides:
   # exceljs pins uuid 8, which has an advisory (missing buffer bounds checks), fixed in 11.1.1.
   uuid: "^11.1.1"

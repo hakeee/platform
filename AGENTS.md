@@ -32,12 +32,16 @@ packages/   the platform itself
                         `onActiveChange` for several people writing at once); FormFields
                         and FormFieldsEditor (forms as data), QrCode, Toast (ToastProvider, useToast: a no-op without a provider)
 libs/       pure libraries, no database
+  otel        OpenTelemetry for apps: `node --import @hakeee/otel/register` starts traces, metrics and logs over OTLP
+              (HTTP, Fastify routes, fetch, pino, the runtime) when an endpoint is set, else nothing; module-host's own
+              spans and metrics are in its DESIGN.md "Telemetry". The viewer is Lantern (`../lantern`)
   i18n        typed catalogs (Czech plurals etc.), translated fields { cs, en }, languages as data, Intl formatting, React hooks (./react)
   business    money, VAT per date, IBAN, document numbering; country profiles ./cz (IČO, accounts, QR Platba), ./sk, ./se, ./eu (EPC QR)
   export      one sheet model: CSV (formula guard, parser for imports), ./xlsx, ./pdf
   schedule    recurrence, terms with breaks, exceptions, occurrence keys, rotas, clashes, free slots, time zones
   ai          providers (Ollama, OpenAI-compatible, fake) and embedders for search by meaning (the same three) and an assistant: consent for cloud, timeouts, redaction, usage events;
-              `limitProvider` for a local server with one slot (colibri): one request at a time, the rest wait in order; transcribers for
+              `limitProvider` for a local server with one slot (colibri): one request at a time, the rest wait in order; `traceProvider` makes every model call a `chat <model>`
+              span (GenAI conventions: model, tokens, timings, never text), applied by the ai module; transcribers for
               speech to text (`openAiCompatibleTranscriber`: `/v1/audio/transcriptions`, e.g. `llama serve` with LFM3-Omni; `wavOf`)
   module-kit  what every module shares: orgOf, refs between modules, JSON columns; ./knowledge: the `knowledge` query a
               knowledge source declares (passages with links), BM25 ranking over accent-folded stems, merged by rank with

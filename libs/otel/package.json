@@ -1,0 +1,55 @@
+{
+  "name": "@hakeee/otel",
+  "version": "0.1.0",
+  "description": "OpenTelemetry for apps on the platform: one import starts traces, metrics and logs over OTLP when an endpoint is set",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    "./register": {
+      "types": "./src/register.ts",
+      "development": "./src/register.ts",
+      "default": "./dist/register.js"
+    },
+    ".": {
+      "types": "./src/index.ts",
+      "development": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "publishConfig": {
+    "exports": {
+      "./register": {
+        "types": "./dist/register.d.ts",
+        "default": "./dist/register.js"
+      },
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "dependencies": {
+    "@fastify/otel": "^1.0.3",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/instrumentation": "^0.302.0",
+    "@opentelemetry/instrumentation-http": "^0.302.0",
+    "@opentelemetry/instrumentation-pino": "^0.72.1",
+    "@opentelemetry/instrumentation-runtime-node": "^0.39.1",
+    "@opentelemetry/instrumentation-undici": "^0.36.1",
+    "@opentelemetry/sdk-node": "^0.302.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0"
+  }
+}

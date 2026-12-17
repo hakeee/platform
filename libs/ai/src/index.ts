@@ -791,3 +791,5 @@ export function createAssistant(options: AssistantOptions) {
 }
 
 export type Assistant = ReturnType<typeof createAssistant>;
+
+export { aiAttr, genAi, traceProvider } from "./telemetry.js";

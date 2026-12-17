@@ -651,6 +651,40 @@ acting in an org reads only that org's (every org's and the install-wide ones
 need `audit:allOrgs`). Its first migration is HodyPesTracker's, so that app's
 existing trail is taken over as is.
 
+## Telemetry
+
+The host traces itself through `@opentelemetry/api` only (`src/server/telemetry.ts`), so
+it costs nothing until the app starts an SDK. Apps do that with one import,
+`node --import @hakeee/otel/register` (libs/otel), which does nothing unless an OTLP
+endpoint is set; devhost sets one for every dev server (Lantern, `~/repos/lantern`).
+
+- **Spans.** `<contract>.<op>` per operation (in-process calls too), with `hakeee.module`,
+  `hakeee.contract`, `hakeee.operation`, `hakeee.operation.kind`, `hakeee.org.id`, the
+  session's label and `hakeee.outcome` (`ok`, `denied`, `invalid`, `not-found`, `locked`,
+  `error`). `<contract>.<event> → <module>` per event subscriber. `job <module>.<name>`
+  (consumer) per job run, under the trace that queued it: the job row keeps its
+  `traceparent` (`trace_parent` column), and the run links back to it.
+- **Never in a span:** an operation's input or result, an event's payload, a job's
+  payload, or an error's message, except an `OperationError`'s, which the caller sees
+  anyway. Refusals (4xx) set only their status. Real failures set `error.type` and the
+  `exception.*` attributes (stack frames without the message line), on the span itself
+  rather than as span events, which OpenTelemetry is deprecating. The caller's user id
+  goes in only with `telemetry: { userIds: true }`.
+- **Metrics.** `hakeee.operation.duration` (seconds, by contract, operation, kind and
+  outcome) and `hakeee.job.runs` (by module, job and outcome).
+- **Other processes.** Calls to `remotes` use `fetch`, so the SDK's undici and HTTP
+  instrumentations carry `traceparent` across: nothing in the host does it by hand.
+- **Fastify.** Route plugins are named `module-host:<module>` (and `:public`), so traces
+  and logs show the module rather than the plugin's source text.
+- **SQLite.** A client span per statement run on the host's connection (every module's
+  drizzle queries), named by its summary (`SELECT notes_note`), with `db.system.name`
+  sqlite; only inside an existing span, so the job runner's polling stays out. Never
+  parameters, and SQL text only as the summary. `telemetry: { queries: false }` turns it off.
+- **Model calls** are traced in libs/ai (`traceProvider`, applied by the ai module): a
+  `chat <model>` client span after the GenAI conventions, tokens and timings, never text.
+- Not yet: browser spans (the web client sending `traceparent`, and a relay route for
+  the browser's own spans).
+
 ## Organizations
 
 Optional: an app with several organizations (companies, each with its own

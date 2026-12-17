@@ -1,4 +1,4 @@
-import { AiTimeoutError, AiUnavailableError, createAssistant, type Provider, type Task, type Transcriber, type UsageEvent } from "@hakeee/ai";
+import { AiTimeoutError, AiUnavailableError, createAssistant, traceProvider, type Provider, type Task, type Transcriber, type UsageEvent } from "@hakeee/ai";
 import { OperationError, type AnyContract } from "@hakeee/module-host";
 import { defineServerModule, type Caller } from "@hakeee/module-host/server";
 import { iso, isoOrNull, json, resolveOptions, type ModuleOptions } from "@hakeee/module-kit";
@@ -198,7 +198,8 @@ export function createAiServer(options: AiOptions) {
             createdAt: now(),
           })
           .run();
-      const assistant = createAssistant({ providers: options.providers, timeoutMs: options.timeoutMs, onUsage: record });
+      // Every model call becomes a `chat <model>` span (libs/ai telemetry.ts), whichever task asks.
+      const assistant = createAssistant({ providers: options.providers.map(traceProvider), timeoutMs: options.timeoutMs, onUsage: record });
 
       const settingsOf = (orgId: number) => {
         const row = db.select().from(aiSetting).where(eq(aiSetting.orgId, orgId)).get();

@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS ${JOBS_TABLE} (
   max_attempts INTEGER NOT NULL,
   run_at INTEGER NOT NULL,
   error TEXT,
+  trace_parent TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -54,6 +55,8 @@ export interface JobRow {
   max_attempts: number;
   run_at: number;
   error: string | null;
+  /** W3C traceparent of the trace that queued it (OpenTelemetry); null without telemetry or on older rows. */
+  trace_parent?: string | null;
 }
 
 /** The slice of better-sqlite3 the queue needs (whatever copy the app uses). */
@@ -79,6 +82,7 @@ export function createJobStore(sqlite: RawSqlite) {
         if (!columns.some((c) => c.name === column)) sqlite.exec(`ALTER TABLE ${JOBS_TABLE} ADD COLUMN ${column} INTEGER`);
       }
       if (!columns.some((c) => c.name === "deferrals")) sqlite.exec(`ALTER TABLE ${JOBS_TABLE} ADD COLUMN deferrals INTEGER NOT NULL DEFAULT 0`);
+      if (!columns.some((c) => c.name === "trace_parent")) sqlite.exec(`ALTER TABLE ${JOBS_TABLE} ADD COLUMN trace_parent TEXT`);
     },
 
     insert(row: {
@@ -91,6 +95,7 @@ export function createJobStore(sqlite: RawSqlite) {
       payload: Buffer;
       maxAttempts: number;
       runAt: number;
+      traceParent?: string | undefined;
     }): number {
       const now = Date.now();
       // Retention: terminal rows older than 30 days are deleted opportunistically
@@ -98,8 +103,8 @@ export function createJobStore(sqlite: RawSqlite) {
       if (Math.random() < 1 / 32) sqlite.prepare(`DELETE FROM ${JOBS_TABLE} WHERE status IN ('done', 'failed') AND updated_at < ?`).run(now - 30 * 86_400_000);
       const result = sqlite
         .prepare(
-          `INSERT INTO ${JOBS_TABLE} (module, name, user_id, session_id, org_id, auth_at, auth_mfa, email_verified, payload, status, attempts, deferrals, max_attempts, run_at, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, 0, ?, ?, ?, ?)`,
+          `INSERT INTO ${JOBS_TABLE} (module, name, user_id, session_id, org_id, auth_at, auth_mfa, email_verified, payload, status, attempts, deferrals, max_attempts, run_at, trace_parent, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, 0, ?, ?, ?, ?, ?)`,
         )
         .run(
           row.module,
@@ -113,6 +118,7 @@ export function createJobStore(sqlite: RawSqlite) {
           row.payload,
           row.maxAttempts,
           row.runAt,
+          row.traceParent ?? null,
           now,
           now,
         );

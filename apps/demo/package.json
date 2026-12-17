@@ -5,8 +5,8 @@
   "description": "Every ui component and module web part in one app, with seeded data: documentation and inspiration",
   "type": "module",
   "scripts": {
-    "dev": "pnpm run --parallel \"/^dev:/\"",
-    "dev:api": "tsx watch --conditions=development server/main.ts",
+    "dev": "pnpm run \"/^dev:/\"",
+    "dev:api": "tsx watch --conditions=development --import @hakeee/otel/register server/main.ts",
     "dev:web": "vite",
     "build": "vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit"
@@ -42,6 +42,7 @@
     "@hakeee/module-snippets": "workspace:*",
     "@hakeee/module-tasks": "workspace:*",
     "@hakeee/module-time": "workspace:*",
+    "@hakeee/otel": "workspace:*",
     "@hakeee/ui": "workspace:*",
     "@hakeee/vault-service": "workspace:*",
     "@tanstack/react-query": "^5.108.0",

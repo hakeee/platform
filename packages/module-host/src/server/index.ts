@@ -26,6 +26,14 @@ import { createRemoteInvoker, registerInternalRoutes, relayLive, type RemoteDef 
 import { JOBS_TABLE, MAX_JOB_DEFERRALS, createJobStore, retryDelayMs, type JobRow, type JobStore, type RawSqlite } from "./jobs.js";
 import { createLiveHub, type LiveHub, type LiveMessage, type VaultChange } from "./live.js";
 import { checkTables } from "./tables.js";
+import { currentTraceParent, inJob, inOperation, inSubscriber, traceSqlite, type JobOutcome, type TelemetryOptions } from "./telemetry.js";
+
+/** Names a Fastify plugin for logs and traces; an anonymous one shows up as its source text. */
+function displayName<T extends (scope: FastifyInstance) => Promise<void>>(name: string, plugin: T): T {
+  Object.defineProperty(plugin, Symbol.for("fastify.display-name"), { value: name });
+  Object.defineProperty(plugin, "name", { value: name });
+  return plugin;
+}
 import { ipBucket } from "./ipBucket.js";
 
 export { checkTables, tablesOf } from "./tables.js";
@@ -414,6 +422,13 @@ export interface ServerHostOptions {
    * hook is logged and doesn't change the response.
    */
   onOperation?: (event: OperationEvent) => void;
+  /**
+   * OpenTelemetry: every operation, event subscriber and job gets a span, and operations
+   * and jobs their metrics, whenever the app has started an SDK (`@hakeee/otel/register`);
+   * without one they cost nothing. Only names, ids, outcomes and error classes go in
+   * (DESIGN.md "Telemetry"). `userIds: true` adds the caller's user id.
+   */
+  telemetry?: TelemetryOptions;
 }
 
 /** One browser call to an operation, for `onOperation`. */
@@ -574,6 +589,10 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
   const jobModules = modules.filter((m) => Object.keys(m.def.jobs ?? {}).length > 0).map((m) => m.id);
   let jobStore: JobStore | undefined;
   const jobs = () => (jobStore ??= createJobStore(rawSqlite(options.db)));
+  if (options.telemetry?.queries !== false) {
+    const client = (options.db as unknown as { $client?: { prepare(sql: string): unknown } }).$client;
+    if (client) traceSqlite(client);
+  }
 
   const publishLive = (userId: number, message: LiveMessage) => {
     live?.publish(userId, message);
@@ -700,19 +719,32 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
     }
   };
   const providerContract = (runtime: Runtime) => runtime.module.contract;
-  const invokeChecked = async (provider: Runtime, op: OperationRef, call: CallContext, rawInput: unknown) => {
-    const where = `${op.contractId}.${op.name}`;
-    await assertAllowed(call, actionOf(op));
-    let input: unknown;
-    try {
-      input = await validate(op.input, rawInput, `${where} input`);
-    } catch (error) {
-      if (error instanceof ContractValidationError) throw new ContractInputError(error.message, error.issues);
-      throw error;
-    }
-    const result = await provider.handlers[op.name]!(call, input);
-    return validate(op.output, result, `${where} output`);
-  };
+  const invokeChecked = (provider: Runtime, op: OperationRef, call: CallContext, rawInput: unknown) =>
+    inOperation(
+      {
+        module: provider.module.id,
+        contract: op.contractId,
+        operation: op.name,
+        kind: op.kind,
+        orgId: call.orgId,
+        userId: call.userId,
+        session: call.session?.label,
+      },
+      options.telemetry ?? {},
+      async () => {
+        const where = `${op.contractId}.${op.name}`;
+        await assertAllowed(call, actionOf(op));
+        let input: unknown;
+        try {
+          input = await validate(op.input, rawInput, `${where} input`);
+        } catch (error) {
+          if (error instanceof ContractValidationError) throw new ContractInputError(error.message, error.issues);
+          throw error;
+        }
+        const result = await provider.handlers[op.name]!(call, input);
+        return validate(op.output, result, `${where} output`);
+      },
+    );
 
   const clientFor = (contract: AnyContract): Client<AnyContract> => {
     const remote = remoteInvokers.get(contract.id);
@@ -745,7 +777,9 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
     const payload = await validate(ref.payload, rawPayload, `${contract.id}.${event} event`);
     for (const { runtime, handler } of subscribers.get(`${contract.id}.${event}`) ?? []) {
       try {
-        await handler(subscriberCall(runtime, caller), payload);
+        await inSubscriber({ module: runtime.module.id, contract: contract.id, event, orgId: caller.orgId }, () =>
+          Promise.resolve(handler(subscriberCall(runtime, caller), payload)),
+        );
       } catch (error) {
         logError(error, `"${runtime.module.id}" failed handling ${contract.id}.${event}`);
       }
@@ -773,6 +807,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
       payload: call.vault.encryptString(`job:${name}`, JSON.stringify(valid)),
       maxAttempts: enqueueOptions.maxAttempts ?? 3,
       runAt: at + (enqueueOptions.delayMs ?? 0),
+      traceParent: currentTraceParent(),
     });
     publishLive(caller.userId, { type: "jobs", module: module.id });
     return jobId;
@@ -949,7 +984,12 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
 
   const LOCKED_RETRY_MS = 30_000;
 
-  const runJob = async (row: JobRow, now: number) => {
+  const runJob = (row: JobRow, now: number) =>
+    inJob({ module: row.module, name: row.name, id: row.id, attempt: row.attempts + 1, orgId: row.org_id, traceParent: row.trace_parent }, () =>
+      runJobTraced(row, now),
+    );
+
+  const runJobTraced = async (row: JobRow, now: number): Promise<JobOutcome> => {
     const runtime = runtimes.get(row.module)!;
     const event = { id: row.id, module: row.module, name: row.name, sessionId: row.session_id };
     const caller = callerOf({
@@ -967,6 +1007,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
           }),
     });
     let call: CallContext;
+    let lockedOutcome: JobOutcome = "waiting-for-vault";
     try {
       await options.prepareVault?.(row.session_id);
       call = callFor(runtime, caller);
@@ -976,6 +1017,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
       // session that never unlocks again must not hold the job forever).
       if (jobs().defer(row.id, now + LOCKED_RETRY_MS) === "failed") {
         options.onJob?.({ ...event, type: "failed", error: "too-many-deferrals" });
+        lockedOutcome = "failed";
         publishLive(row.user_id, { type: "jobs", module: row.module });
         logError(
           new Error(`job ${row.module}.${row.name} #${row.id} deferred too many times waiting for its vault`),
@@ -984,7 +1026,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
       } else {
         options.onJob?.({ ...event, type: "waiting-for-vault" });
       }
-      return;
+      return lockedOutcome;
     }
     try {
       await assertAllowed(caller, `${row.module}:${row.name}`); // re-checked at run time: access may have been revoked since
@@ -996,22 +1038,26 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
       jobs().done(row.id);
       options.onJob?.({ ...event, type: "done" });
       publishLive(row.user_id, { type: "jobs", module: row.module });
+      return "done";
     } catch (error) {
       if (error instanceof JobDeferredError) {
+        let deferred: JobOutcome = "deferred";
         if (jobs().defer(row.id, now + Math.max(1000, error.retryInMs)) === "failed") {
           options.onJob?.({ ...event, type: "failed", error: "too-many-deferrals" });
           logError(error, `job ${row.module}.${row.name} #${row.id} failed for good`);
+          deferred = "failed";
         } else {
           options.onJob?.({ ...event, type: "deferred" });
         }
         publishLive(row.user_id, { type: "jobs", module: row.module });
-        return;
+        return deferred;
       }
       const code = error instanceof Error ? error.constructor.name : "UnknownError";
       const outcome = jobs().fail(row, code, now + retryDelayMs(row.attempts));
       options.onJob?.({ ...event, type: outcome, error: code });
       publishLive(row.user_id, { type: "jobs", module: row.module });
       if (outcome === "failed") logError(error, `job ${row.module}.${row.name} #${row.id} failed for good`);
+      return outcome;
     }
   };
 
@@ -1122,7 +1168,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
       for (const runtime of runtimes.values()) {
         const { module } = runtime;
         await app.register(
-          async (scope) => {
+          displayName(`module-host:${module.id}`, async (scope: FastifyInstance) => {
             if (module.contract) {
               const ops = operationsOf(module.contract);
               scope.post<{ Params: { op: string } }>("/rpc/:op", async (request, reply) => {
@@ -1208,7 +1254,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
               });
             }
             for (const plugin of runtime.routePlugins) await plugin(scope);
-          },
+          }),
           { prefix: `/${module.id}` },
         );
       }
@@ -1240,9 +1286,9 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
       for (const runtime of runtimes.values()) {
         if (runtime.publicRoutePlugins.length === 0) continue;
         await app.register(
-          async (scope) => {
+          displayName(`module-host:${runtime.module.id}:public`, async (scope: FastifyInstance) => {
             for (const plugin of runtime.publicRoutePlugins) await plugin(scope);
-          },
+          }),
           { prefix: `/${runtime.module.id}` },
         );
       }
