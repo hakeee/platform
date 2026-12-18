@@ -5,9 +5,10 @@ import { pushContract } from "@hakeee/module-push/contract";
 import { searchContract } from "@hakeee/module-search/contract";
 import { useAttunedNav } from "@hakeee/module-attune/web";
 import { RouterOutlet, useMe, useNavigateHref } from "@hakeee/module-host/web";
+import { telemetryState } from "@hakeee/otel/web";
 import { cn, PaletteSelect, ThemeToggle } from "@hakeee/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { demo } from "./demo.js";
 
 export interface DemoPerson {
@@ -89,6 +90,8 @@ export function Shell({ language, languages, onLanguage }: { language: string; l
   const nav = useAttunedNav().visible;
   const go = useNavigateHref();
   const me = useMe();
+  // The tab's state on every span, and as baggage on the server's (`client.app.*`): coarse values only, never who.
+  useEffect(() => telemetryState.set({ "session.logged_in": me !== undefined, "ui.language": language }), [me, language]);
   const [menuOpen, setMenuOpen] = useState(false);
   const groups = [
     { title: "Demo", entries: nav.filter((n) => n.module === "demo") },

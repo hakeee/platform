@@ -679,6 +679,20 @@ endpoint is set; devhost sets one for every dev server (Lantern, `~/repos/lanter
   failure (5xx) is logged by the host once, inside its span (`logError`), and the line — stack
   included — belongs to the trace; refusals (4xx) are not logged. The route error handlers log
   through the same once-only path, so one failure is said once.
+- **App state and baggage.** An app tells telemetry the state its instance is in with
+  `@hakeee/otel`'s `telemetryState.set({ "session.logged_in": true, "vault.unlocked": false })`:
+  a tab's or a process's current values, stamped as `app.*` attributes on every span it starts
+  (and on bridged console lines). The browser also sends them as W3C baggage on its calls to
+  its own server, whose spans record them as `client.app.*`: what the client said, never a
+  reason to allow anything, and kept apart from what the server knows. Only `app.*` entries are
+  taken in (16 at most, values cut to 128 characters), and a server passes neither its callers'
+  state nor, unless `OTEL_HAKEEE_PROPAGATE_STATE=true`, its own on to other processes: its
+  outgoing calls mostly go to other parties. A sampler adds the attributes: span processors
+  given to NodeSDK would replace the exporters it builds from `OTEL_*`. Coarse values only
+  (yes/no, a mode, a language), never ids or anything personal: it travels in a header and is
+  kept with every span. The relay lets a yes/no through even when its key sounds like a
+  credential (`session`). Lantern offers every `app.*`/`client.app.*` key it finds as a
+  one-click filter and a group-by.
 - **Metrics.** `hakeee.operation.duration` (seconds, by contract, operation, kind and
   outcome) and `hakeee.job.runs` (by module, job and outcome).
 - **Other processes.** Calls to `remotes` use `fetch`, so the SDK's undici and HTTP

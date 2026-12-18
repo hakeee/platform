@@ -12,8 +12,14 @@
  *
  * `errors: true` also records uncaught errors and rejections, as a `browser.error` span with
  * the error's class, its message (cut to 300 characters) and its stack.
+ *
+ * `telemetryState.set({ "vault.unlocked": false })` puts the tab's state on every span and, as
+ * baggage, on the server's spans of its calls (`client.app.vault.unlocked`): state.ts.
  */
 import { context, propagation, SpanKind, SpanStatusCode, trace, type Attributes } from "@opentelemetry/api";
+import { StateBaggagePropagator, StateSampler } from "./state.js";
+
+export { telemetryState, TelemetryState, type StateValue } from "./state.js";
 
 export interface WebTelemetryOptions {
   /** Where the app mounted `otelRelay` (same origin), e.g. `/m/_otel`. */
@@ -50,22 +56,34 @@ export async function startWebTelemetry(options: WebTelemetryOptions): Promise<W
   }
   if (!config.enabled) return undefined;
 
-  const [{ TracerProvider, BatchSpanProcessor, StackContextManager }, { W3CTraceContextPropagator }, { resourceFromAttributes }, { OTLPTraceExporter }] =
-    await Promise.all([
-      import("@opentelemetry/sdk-trace"),
-      import("@opentelemetry/core"),
-      import("@opentelemetry/resources"),
-      import("@opentelemetry/exporter-trace-otlp-http"),
-    ]);
+  const [
+    { TracerProvider, BatchSpanProcessor, StackContextManager, AlwaysOnSampler, ParentBasedSampler },
+    { CompositePropagator, W3CBaggagePropagator, W3CTraceContextPropagator },
+    { resourceFromAttributes },
+    { OTLPTraceExporter },
+  ] = await Promise.all([
+    import("@opentelemetry/sdk-trace"),
+    import("@opentelemetry/core"),
+    import("@opentelemetry/resources"),
+    import("@opentelemetry/exporter-trace-otlp-http"),
+  ]);
 
   const exporter = new OTLPTraceExporter({ url: `${base}/v1/traces` });
   const processor = new BatchSpanProcessor({ exporter, scheduledDelayMillis: 2000, maxExportBatchSize: 256, maxQueueSize: 2048 });
   const provider = new TracerProvider({
     resource: resourceFromAttributes({ "service.name": config.serviceName ?? "web", ...options.attributes }),
     spanProcessors: [processor],
+    // The tab's state (`telemetryState`) on every span it starts.
+    sampler: new StateSampler(new ParentBasedSampler({ root: new AlwaysOnSampler() })),
   });
   context.setGlobalContextManager(new StackContextManager().enable());
-  propagation.setGlobalPropagator(new W3CTraceContextPropagator());
+  // Calls through module-host's web host go to the app's own server: they carry the trace and
+  // the tab's state as baggage, which the server records as `client.app.*`.
+  propagation.setGlobalPropagator(
+    new CompositePropagator({
+      propagators: [new W3CTraceContextPropagator(), new StateBaggagePropagator({ propagate: true }, new W3CBaggagePropagator())],
+    }),
+  );
   trace.setGlobalTracerProvider(provider);
 
   const cleanups: (() => void)[] = [];

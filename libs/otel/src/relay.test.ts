@@ -86,13 +86,16 @@ describe("otelRelay", () => {
     const noisy = span({
       attributes: [
         { key: "http.request.header.authorization", value: { stringValue: "Bearer x" } },
+        { key: "app.session.id", value: { stringValue: "s3cr3t" } },
         { key: "note", value: { stringValue: "x".repeat(5000) } },
+        // A yes or no can't be a credential: the tab's state passes.
+        { key: "app.session.logged_in", value: { boolValue: true } },
       ],
     });
     await post(body([], [noisy]));
     await new Promise((r) => setTimeout(r, 0));
     const attributes = forwarded[0]!.body.resourceSpans[0].scopeSpans[0].spans[0].attributes;
-    expect(attributes.map((a: any) => a.key)).toEqual(["note"]);
+    expect(attributes.map((a: any) => a.key)).toEqual(["note", "app.session.logged_in"]);
     expect(attributes[0].value.stringValue).toHaveLength(2048);
     expect((await post(body())).statusCode).toBe(202);
     expect((await post(body())).statusCode).toBe(429);

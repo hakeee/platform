@@ -56,8 +56,32 @@ function store() {
       else if (sql.includes("GROUP BY start")) rows = [{ start: minute, count: 9, errors: 2 }];
       else if (sql.includes("GROUP BY value"))
         rows = [
-          { value: "notes.create", count: 12, errors: 2, avgMs: 40, p50Ms: 30, p95Ms: 38, maxMs: 55, sample: "", first: new Date(now - 3_600_000).toISOString(), latest: new Date(now).toISOString(), latestTrace: TRACE },
-          { value: "rules.catalog", count: 4, errors: 1, avgMs: 18, p50Ms: 15, p95Ms: 19, maxMs: 21, sample: "", first: new Date(now - 1_800_000).toISOString(), latest: new Date(now - 60_000).toISOString(), latestTrace: TRACE },
+          {
+            value: "notes.create",
+            count: 12,
+            errors: 2,
+            avgMs: 40,
+            p50Ms: 30,
+            p95Ms: 38,
+            maxMs: 55,
+            sample: "",
+            first: new Date(now - 3_600_000).toISOString(),
+            latest: new Date(now).toISOString(),
+            latestTrace: TRACE,
+          },
+          {
+            value: "rules.catalog",
+            count: 4,
+            errors: 1,
+            avgMs: 18,
+            p50Ms: 15,
+            p95Ms: 19,
+            maxMs: 21,
+            sample: "",
+            first: new Date(now - 1_800_000).toISOString(),
+            latest: new Date(now - 60_000).toISOString(),
+            latestTrace: TRACE,
+          },
         ];
       else if (sql.includes("GROUP BY name") && sql.includes("FROM otel_traces"))
         rows = [{ name: "demo", services: ["demo", "demo-web"], spans: 40, requests: 12, errors: 2, p95Ms: 31.5, lastSeen: new Date(now).toISOString() }];
@@ -73,7 +97,9 @@ function store() {
           { time: new Date(now + 6).toISOString(), traceId: TRACE, spanId: "c", service: "demo", severity: "ERROR", body: "catalog timed out", host: "demo" },
         ];
       else if (sql.includes("TraceId = ''"))
-        rows = [{ time: new Date(now + 7).toISOString(), traceId: "", spanId: "", service: "demo", severity: "INFO", body: "dev server started", host: "demo" }];
+        rows = [
+          { time: new Date(now + 7).toISOString(), traceId: "", spanId: "", service: "demo", severity: "INFO", body: "dev server started", host: "demo" },
+        ];
       else if (!logs)
         rows = [
           {

@@ -232,7 +232,6 @@ const GROUP_KEYS: Record<Signal, readonly string[]> = {
 const DEFAULT_BY: Record<Signal, string> = { traces: "name", logs: "severity" };
 type SearchParams = PageProps<typeof telemetryContract.pages.search>["params"];
 
-
 // --- filter builder ---------------------------------------------------------------------
 // The search as a structure, layered as nested groups: pick a property (searchable list of
 // keys), an operator and a value per row; a group matches all or any of its rows, groups nest.
@@ -284,8 +283,7 @@ function removeAt(root: Expr, path: ExprPath): Expr {
   const parent = getAt(root, parentPath);
   if (!isGroup(parent)) return root;
   const idx = path[path.length - 1]!;
-  const nextParent: ExprGroup =
-    "and" in parent ? { and: parent.and.filter((_, i) => i !== idx) } : { or: parent.or.filter((_, i) => i !== idx) };
+  const nextParent: ExprGroup = "and" in parent ? { and: parent.and.filter((_, i) => i !== idx) } : { or: parent.or.filter((_, i) => i !== idx) };
   return setAt(root, parentPath, nextParent);
 }
 const normalizeRoot = (e: Expr): ExprGroup => (isGroup(e) ? e : { and: [e] });
@@ -367,12 +365,7 @@ function ConditionRow({
     if (!key || key === filter.key) return;
     const ops = key === "duration" ? ["=", "!=", ">", "<", "exists"] : ["=", "!=", "~", "!~", ">", "<", "exists"];
     const op = ops.includes(filter.op) ? filter.op : "=";
-    const value =
-      key === "duration"
-        ? typeof filter.value === "number"
-          ? filter.value
-          : (parseDurationMs(String(filter.value ?? "")) ?? 250)
-        : filter.value;
+    const value = key === "duration" ? (typeof filter.value === "number" ? filter.value : (parseDurationMs(String(filter.value ?? "")) ?? 250)) : filter.value;
     onChange({ key, op, value });
   };
   const setValue = (raw: string) => {
@@ -384,13 +377,7 @@ function ConditionRow({
   };
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <CommitInput
-        ariaLabel={t("builder.property")}
-        className="w-52 font-mono"
-        list={`telemetry-keys-${signal}`}
-        value={filter.key}
-        onCommit={setKey}
-      />
+      <CommitInput ariaLabel={t("builder.property")} className="w-52 font-mono" list={`telemetry-keys-${signal}`} value={filter.key} onCommit={setKey} />
       <select
         aria-label={t("builder.operator")}
         className="h-10 rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -419,7 +406,11 @@ function ConditionRow({
       <Button type="button" variant="ghost" size="icon" aria-label={t("builder.removeCondition")} title={t("builder.removeCondition")} onClick={onRemove}>
         ×
       </Button>
-      <datalist id={`telemetry-values-${filter.key}`}>{(facetValues[filter.key] ?? []).map((v) => <option key={v} value={v} />)}</datalist>
+      <datalist id={`telemetry-values-${filter.key}`}>
+        {(facetValues[filter.key] ?? []).map((v) => (
+          <option key={v} value={v} />
+        ))}
+      </datalist>
     </div>
   );
 }
@@ -458,7 +449,14 @@ function GroupEditor({
           onValueChange={(next) => onUpdate(path, next === "and" ? { and: children } : { or: children })}
         />
         {depth > 0 && (
-          <Button type="button" variant="ghost" size="icon" aria-label={t("builder.removeGroup")} title={t("builder.removeGroup")} onClick={() => onRemove(path)}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={t("builder.removeGroup")}
+            title={t("builder.removeGroup")}
+            onClick={() => onRemove(path)}
+          >
             ×
           </Button>
         )}
@@ -529,7 +527,7 @@ function FilterBuilder({
         onRemove={(path) => onChange(removeAt(root, path))}
       />
       <datalist id={`telemetry-keys-${signal}`}>
-        {PROPERTY_KEYS[signal].map((k) => (
+        {[...new Set([...PROPERTY_KEYS[signal], ...Object.keys(facetValues)])].map((k) => (
           <option key={k} value={k} />
         ))}
       </datalist>
@@ -611,9 +609,9 @@ function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>
     const f = parsed.where && conditionsOf(parsed.where).find((f) => f.key === key && f.op === "=");
     return f && f.value !== undefined ? String(f.value) : null;
   };
-  const facetValues: Record<string, readonly string[]> = Object.fromEntries(
-    (facets.data?.facets ?? []).map((f) => [f.key, f.values.map((v) => v.value)]),
-  );
+  // The app's state keys the matches carried (`attr.app.*`, `attr.client.app.*`): offered to group by too.
+  const stateKeys = (facets.data?.facets ?? []).map((f) => f.key).filter((k) => k.startsWith("attr.app.") || k.startsWith("attr.client.app."));
+  const facetValues: Record<string, readonly string[]> = Object.fromEntries((facets.data?.facets ?? []).map((f) => [f.key, f.values.map((v) => v.value)]));
   /** Picking a group drills into its rows: the group key becomes a filter, grouping turns off. */
   const pickGroup = (value: string) =>
     go({
@@ -621,7 +619,13 @@ function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>
       q: formatQueryText(replaceRootFilter(parsed.where ?? EMPTY_EXPR, effectiveBy, value)),
     });
   const orderOf = (o: (typeof aggregateOrders)[number]) =>
-    ({ count: t("aggregate.order.count"), errors: t("aggregate.order.errors"), p95: t("aggregate.order.p95"), max: t("aggregate.order.max"), latest: t("aggregate.order.latest") })[o];
+    ({
+      count: t("aggregate.order.count"),
+      errors: t("aggregate.order.errors"),
+      p95: t("aggregate.order.p95"),
+      max: t("aggregate.order.max"),
+      latest: t("aggregate.order.latest"),
+    })[o];
 
   const submit = (event: { preventDefault(): void }) => {
     event.preventDefault();
@@ -660,12 +664,7 @@ function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>
         <p className="text-xs text-muted-foreground">{t("search.help", { keys: keysOf(signal).join(", ") })}</p>
       </form>
       {parsed.where && (
-        <FilterBuilder
-          signal={signal}
-          expr={parsed.where}
-          facetValues={facetValues}
-          onChange={(next) => go({ q: formatQueryText(pruneEmptyExpr(next)) })}
-        />
+        <FilterBuilder signal={signal} expr={parsed.where} facetValues={facetValues} onChange={(next) => go({ q: formatQueryText(pruneEmptyExpr(next)) })} />
       )}
       {facets.data && !problem && (
         <div className="flex flex-wrap gap-x-6 gap-y-2">
@@ -699,7 +698,7 @@ function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>
               label={t("aggregate.by")}
               anyLabel={null}
               value={effectiveBy}
-              options={GROUP_KEYS[signal].map((k) => ({ value: k, label: k }))}
+              options={[...new Set([...GROUP_KEYS[signal], ...stateKeys])].map((k) => ({ value: k, label: k }))}
               onChange={(v) => v && go({ by: v })}
             />
             <FilterChips
@@ -728,12 +727,14 @@ function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>
       )}
       {problem ? (
         <Problem>{problemOf(t, problem)}</Problem>
-      ) : grouped ? !aggregate.data ? (
-        <p className="text-sm text-muted-foreground">{t("loading")}</p>
-      ) : aggregate.data.rows.length === 0 ? (
-        <EmptyState title={t("search.empty")} />
-      ) : (
-        <AggregateTable rows={aggregate.data.rows} signal={signal} language={language} onPick={pickGroup} />
+      ) : grouped ? (
+        !aggregate.data ? (
+          <p className="text-sm text-muted-foreground">{t("loading")}</p>
+        ) : aggregate.data.rows.length === 0 ? (
+          <EmptyState title={t("search.empty")} />
+        ) : (
+          <AggregateTable rows={aggregate.data.rows} signal={signal} language={language} onPick={pickGroup} />
+        )
       ) : !rows ? (
         <p className="text-sm text-muted-foreground">{t("loading")}</p>
       ) : rows.length === 0 ? (
@@ -757,17 +758,7 @@ function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>
 }
 
 /** Matches grouped by a key: how many, how many failed, how long, when first and last seen. Picking a value filters to it. */
-function AggregateTable({
-  rows,
-  signal,
-  language,
-  onPick,
-}: {
-  rows: readonly AggregateRow[];
-  signal: Signal;
-  language: string;
-  onPick(value: string): void;
-}) {
+function AggregateTable({ rows, signal, language, onPick }: { rows: readonly AggregateRow[]; signal: Signal; language: string; onPick(value: string): void }) {
   const t = mod.useT();
   const num = (n: number) => n.toLocaleString(language);
   const ms = (n: number | null) => (n === null ? "–" : formatDuration(n));

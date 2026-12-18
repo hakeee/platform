@@ -71,9 +71,7 @@ describe("telemetry", () => {
 
   it("refuses a query it can't compile, naming what's wrong", async () => {
     const { telemetry, as } = setup([]);
-    await expect(telemetry.queries.search(as(1), { signal: "logs", where: { key: "duration", op: ">", value: 5 } })).rejects.toThrow(
-      /unknown key "duration"/,
-    );
+    await expect(telemetry.queries.search(as(1), { signal: "logs", where: { key: "duration", op: ">", value: 5 } })).rejects.toThrow(/unknown key "duration"/);
   });
 
   it("counts matches per bucket, every bucket of the range there", async () => {
@@ -123,12 +121,26 @@ describe("telemetry", () => {
         { key: "severity", value: "", count: 4 },
         { key: "severity", value: "ERROR", count: 2 },
       ],
+      // The state facets: keys as stored, sorted by the server.
+      [
+        { key: "client.app.session.logged_in", value: "true", count: 4 },
+        { key: "app.vault.unlocked", value: "false", count: 3 },
+        { key: "app.vault.unlocked", value: "true", count: 1 },
+      ],
     ]);
     const { facets } = await telemetry.queries.facets(as(1), { signal: "logs" });
     expect(facets).toEqual([
       { key: "host", values: [{ value: "demo", count: 9 }] },
       { key: "service", values: [] },
       { key: "severity", values: [{ value: "ERROR", count: 2 }] },
+      {
+        key: "attr.app.vault.unlocked",
+        values: [
+          { value: "false", count: 3 },
+          { value: "true", count: 1 },
+        ],
+      },
+      { key: "attr.client.app.session.logged_in", values: [{ value: "true", count: 4 }] },
     ]);
   });
 
@@ -177,7 +189,7 @@ describe("telemetry", () => {
     await telemetry.queries.aggregate(as(1, 7), { signal: "traces", by: "name" });
     await telemetry.queries.facets(as(1, 7), { signal: "traces" });
     await telemetry.queries.trace(as(1, 7), { traceId: "0af7651916cd43dd8448eb211c80319c" });
-    expect(asked).toHaveLength(11);
+    expect(asked).toHaveLength(12);
     for (const query of asked) {
       expect(query.sql).toContain("ResourceAttributes[{scope_key:String}] = {scope_org:String}");
       expect(query.params).toMatchObject({ scope_key: "lantern.org", scope_org: "7" });

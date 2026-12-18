@@ -30,9 +30,7 @@ export type Filter = z.infer<typeof filter>;
 export type Expr = Filter | { and: Expr[] } | { or: Expr[] };
 export type ExprGroup = { and: Expr[] } | { or: Expr[] };
 
-export const expr: z.ZodType<Expr> = z.lazy(() =>
-  z.union([filter, z.object({ and: z.array(expr).max(50) }), z.object({ or: z.array(expr).max(50) })]),
-);
+export const expr: z.ZodType<Expr> = z.lazy(() => z.union([filter, z.object({ and: z.array(expr).max(50) }), z.object({ or: z.array(expr).max(50) })]));
 
 export const isGroup = (e: Expr): e is ExprGroup => "and" in e || "or" in e;
 export function isEmptyGroup(e: Expr): boolean {
@@ -341,6 +339,28 @@ export function compileFacets(input: SeriesQuery, scope: string[] = [], top = 8)
 FROM ${tableOf[q.signal]} ARRAY JOIN [${pairs.join(", ")}] AS kv
 WHERE ${where}
 GROUP BY key, value ORDER BY count DESC LIMIT ${top} BY key`,
+    params: params.values,
+  };
+}
+
+/** Attribute prefixes that hold an app's state (`@hakeee/otel`'s `telemetryState`: its own, and its callers'). */
+export const STATE_PREFIXES = ["app.", "client.app."] as const;
+
+/**
+ * The state the matches carried: every `app.*` and `client.app.*` attribute with its most common values, so
+ * "vault unlocked" or "logged in" become one-click filters without anyone listing them. At most `keys` keys.
+ */
+export function compileStateFacets(input: SeriesQuery, scope: string[] = [], top = 8, keys = 12): Compiled {
+  const q = seriesQuery.parse(input);
+  const params = new Params();
+  const where = compileWhere({ ...q, limit: 1 }, params, scope);
+  const map = attributeMap[q.signal];
+  const prefixes = STATE_PREFIXES.map((p) => `startsWith(x, ${params.add(p)})`).join(" OR ");
+  return {
+    sql: `SELECT k AS key, ${map}[k] AS value, count() AS count
+FROM ${tableOf[q.signal]} ARRAY JOIN arrayFilter(x -> ${prefixes}, mapKeys(${map})) AS k
+WHERE ${where}
+GROUP BY key, value ORDER BY count DESC LIMIT ${top} BY key LIMIT ${top * keys}`,
     params: params.values,
   };
 }

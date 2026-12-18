@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   compileAggregate,
   compileFacets,
+  compileStateFacets,
   compileFilter,
   compileRange,
   compileSearch,
@@ -124,14 +125,24 @@ describe("parseQueryText", () => {
     expect(parseQueryText("traces", "host=demo (status=Error OR status=Unset) duration>1s")).toEqual({
       and: [
         { key: "host", op: "=", value: "demo" },
-        { or: [{ key: "status", op: "=", value: "Error" }, { key: "status", op: "=", value: "Unset" }] },
+        {
+          or: [
+            { key: "status", op: "=", value: "Error" },
+            { key: "status", op: "=", value: "Unset" },
+          ],
+        },
         { key: "duration", op: ">", value: 1000 },
       ],
     });
     // Adjacent conditions bind tighter: a b OR c is (a AND b) OR c.
     expect(parseQueryText("traces", "service=demo status=Error OR service=atlas")).toEqual({
       or: [
-        { and: [{ key: "service", op: "=", value: "demo" }, { key: "status", op: "=", value: "Error" }] },
+        {
+          and: [
+            { key: "service", op: "=", value: "demo" },
+            { key: "status", op: "=", value: "Error" },
+          ],
+        },
         { key: "service", op: "=", value: "atlas" },
       ],
     });
@@ -233,5 +244,16 @@ describe("compileFacets", () => {
     expect(sql).toContain("LIMIT 8 BY key");
     expect(Object.values(params).slice(0, 3)).toEqual(["host", "service", "severity"]);
     expect(sql).toContain("SeverityText = {p4:String}");
+  });
+});
+
+describe("compileStateFacets", () => {
+  it("finds the app's state among the attributes, own and the caller's, without naming keys", () => {
+    const { sql, params } = compileStateFacets({ signal: "traces" });
+    expect(sql).toContain("ARRAY JOIN arrayFilter(x -> startsWith(x, {p1:String}) OR startsWith(x, {p2:String}), mapKeys(SpanAttributes)) AS k");
+    expect(sql).toContain("SpanAttributes[k] AS value");
+    expect(sql).toMatch(/LIMIT 8 BY key LIMIT 96$/);
+    expect(params).toMatchObject({ p1: "app.", p2: "client.app." });
+    expect(compileStateFacets({ signal: "logs" }).sql).toContain("mapKeys(LogAttributes)");
   });
 });

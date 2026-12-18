@@ -41,6 +41,9 @@ if (config.enabled) {
     { PinoInstrumentation },
     { RuntimeNodeInstrumentation },
     { FastifyOtelInstrumentation },
+    { AlwaysOnSampler, ParentBasedSampler },
+    { CompositePropagator, W3CBaggagePropagator, W3CTraceContextPropagator },
+    { StateBaggagePropagator, StateSampler },
   ] = await Promise.all([
     import("@opentelemetry/sdk-node"),
     import("@opentelemetry/instrumentation-http"),
@@ -48,9 +51,25 @@ if (config.enabled) {
     import("@opentelemetry/instrumentation-pino"),
     import("@opentelemetry/instrumentation-runtime-node"),
     import("@fastify/otel"),
+    import("@opentelemetry/sdk-trace"),
+    import("@opentelemetry/core"),
+    import("./state.js"),
   ]);
 
   const sdk = new NodeSDK({
+    // Every span carries the app's state (state.ts): this process's own, and what its callers sent
+    // as baggage. A sampler adds it; span processors given here would replace the exporters
+    // NodeSDK builds from OTEL_* variables.
+    sampler: new StateSampler(new ParentBasedSampler({ root: new AlwaysOnSampler() })),
+    // Trace context both ways; baggage taken in only as app state, and this process's own state
+    // sent on only when the app says (OTEL_HAKEEE_PROPAGATE_STATE=true): its calls mostly go to
+    // other parties.
+    textMapPropagator: new CompositePropagator({
+      propagators: [
+        new W3CTraceContextPropagator(),
+        new StateBaggagePropagator({ propagate: process.env.OTEL_HAKEEE_PROPAGATE_STATE === "true" }, new W3CBaggagePropagator()),
+      ],
+    }),
     instrumentations: [
       new HttpInstrumentation({
         // Live updates and the Collector's own endpoint would otherwise be spans forever.

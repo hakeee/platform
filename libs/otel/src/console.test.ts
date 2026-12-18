@@ -1,9 +1,10 @@
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
-import { context, logs, SeverityNumber, trace } from "@opentelemetry/api";
+import { context, logs, propagation, SeverityNumber, trace } from "@opentelemetry/api";
 import { InMemoryLogRecordExporter, LoggerProvider, SimpleLogRecordProcessor } from "@opentelemetry/sdk-logs";
 import { TracerProvider } from "@opentelemetry/sdk-trace";
 import { afterAll, describe, expect, it } from "vitest";
 import { installConsoleBridge, type ConsoleLike } from "./console.js";
+import { telemetryState } from "./state.js";
 
 const exporter = new InMemoryLogRecordExporter();
 const loggerProvider = new LoggerProvider({ processors: [new SimpleLogRecordProcessor({ exporter })] });
@@ -25,7 +26,8 @@ function fakeConsole() {
   const printed: [string, unknown[]][] = [];
   const make =
     (level: string) =>
-    (...args: unknown[]) => printed.push([level, args]);
+    (...args: unknown[]) =>
+      printed.push([level, args]);
   const fake: ConsoleLike = { error: make("error"), warn: make("warn"), info: make("info"), log: make("log"), debug: make("debug"), trace: make("trace") };
   return { fake, printed };
 }
@@ -77,6 +79,20 @@ describe("installConsoleBridge", () => {
       ["log", ["hello %s", "world"]],
       ["debug", ["details"]],
     ]);
+  });
+
+  it("puts the app's state on each line, the caller's from baggage too", async () => {
+    const { fake } = fakeConsole();
+    const before = exporter.getFinishedLogRecords().length;
+    const undo = installConsoleBridge({ console: fake });
+    telemetryState.set({ "vault.unlocked": false });
+    const fromBrowser = propagation.setBaggage(context.active(), propagation.createBaggage({ "app.session.logged_in": { value: "true" } }));
+    context.with(fromBrowser, () => fake.error("refused"));
+    telemetryState.clear();
+    undo();
+    await loggerProvider.forceFlush();
+    const [record] = exporter.getFinishedLogRecords().slice(before);
+    expect(record!.attributes).toMatchObject({ "app.vault.unlocked": false, "client.app.session.logged_in": "true" });
   });
 
   it("never recurses into itself, and restores the console it was given", () => {

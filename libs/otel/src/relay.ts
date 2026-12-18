@@ -58,8 +58,11 @@ function cleanAttributes(list: unknown): KeyValue[] {
   const out: KeyValue[] = [];
   for (const item of list as KeyValue[]) {
     if (out.length >= MAX_ATTRIBUTES) break;
-    if (!item || typeof item.key !== "string" || SECRET_KEY.test(item.key)) continue;
+    if (!item || typeof item.key !== "string") continue;
     const value = item.value ?? {};
+    // A key that sounds like a credential is dropped, unless its value is a yes or no: that can't be one
+    // (`app.session.logged_in`, the tab's state).
+    if (SECRET_KEY.test(item.key) && typeof value.boolValue !== "boolean") continue;
     if (typeof value.stringValue === "string") out.push({ key: item.key, value: { stringValue: value.stringValue.slice(0, MAX_STRING) } });
     else if (typeof value.boolValue === "boolean") out.push({ key: item.key, value: { boolValue: value.boolValue } });
     else if (value.intValue !== undefined && /^-?\d+$/.test(String(value.intValue))) out.push({ key: item.key, value: { intValue: value.intValue } });

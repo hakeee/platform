@@ -17,6 +17,7 @@ import {
   bucketStarts,
   compileAggregate,
   compileFacets,
+  compileStateFacets,
   facetKeys,
   compileRange,
   compileSearch,
@@ -193,10 +194,20 @@ FROM otel_traces WHERE ${trendWhere} GROUP BY name, start`,
 
         async facets(call, input) {
           const scope = scopeOf(orgOf(call));
-          const rows = await store.rows<{ key: string; value: string; count: number }>(withScope(compileFacets(input, scope ? [scope.sql] : []), scope));
-          const keys = facetKeys[input.signal];
+          type Row = { key: string; value: string; count: number };
+          const [rows, state] = await Promise.all([
+            store.rows<Row>(withScope(compileFacets(input, scope ? [scope.sql] : []), scope)),
+            store.rows<Row>(withScope(compileStateFacets(input, scope ? [scope.sql] : []), scope)),
+          ]);
+          const valuesOf = (from: readonly Row[], key: string) =>
+            from.filter((r) => r.key === key && r.value !== "").map(({ value, count }) => ({ value, count }));
+          // The app's state (`attr.app.*`, `attr.client.app.*`) after the fixed keys, in key order.
+          const stateKeys = [...new Set(state.map((r) => r.key))].sort();
           return {
-            facets: keys.map((key) => ({ key, values: rows.filter((r) => r.key === key && r.value !== "").map(({ value, count }) => ({ value, count })) })),
+            facets: [
+              ...facetKeys[input.signal].map((key) => ({ key, values: valuesOf(rows, key) })),
+              ...stateKeys.map((key) => ({ key: `attr.${key}`, values: valuesOf(state, key) })),
+            ],
           };
         },
 

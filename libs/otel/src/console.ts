@@ -12,8 +12,9 @@
  * Installed by `register` after the SDK starts; needs a logs provider (NodeSDK from
  * `OTEL_LOGS_EXPORTER=otlp`, which `configFrom` fills in) or the records go nowhere.
  */
-import { logs, SeverityNumber, type Logger } from "@opentelemetry/api";
+import { context, logs, SeverityNumber, type Logger } from "@opentelemetry/api";
 import { format } from "node:util";
+import { clientStateOf, telemetryState } from "./state.js";
 
 export type ConsoleLevel = "error" | "warn" | "info" | "log" | "debug" | "trace";
 
@@ -71,7 +72,9 @@ export function installConsoleBridge(options: ConsoleBridgeOptions = {}): () => 
         emitting = true;
         try {
           const { body, attributes } = consoleRecord(args);
-          logger.emit({ severityNumber: SEVERITIES[level].number, severityText: SEVERITIES[level].text, body, attributes });
+          // The same state the spans carry (state.ts), so a line can be filtered by it on its own.
+          const state = { ...clientStateOf(context.active()), ...telemetryState.get() };
+          logger.emit({ severityNumber: SEVERITIES[level].number, severityText: SEVERITIES[level].text, body, attributes: { ...state, ...attributes } });
         } catch {
           // A bridge must never break the call it rides on.
         } finally {
