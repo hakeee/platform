@@ -13,7 +13,10 @@ import {
   AlertDescription,
   Badge,
   Button,
+  Card,
+  CardContent,
   EmptyState,
+  Field,
   FilterChips,
   formatDuration,
   Input,
@@ -31,9 +34,11 @@ import {
   TraceWaterfall,
 } from "@hakeee/ui";
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { telemetryContract, type AggregateRow, type LogRow, type TraceSpan } from "./contract.js";
+import { telemetryContract, type AggregateRow, type AlertDto, type LogRow, type SavedDto, type TraceSpan } from "./contract.js";
 import {
   aggregateOrders,
+  alertMeasures,
+  alertWindows,
   conditionsOf,
   formatQueryText,
   isGroup,
@@ -663,6 +668,7 @@ function SearchPage({ params }: PageProps<typeof telemetryContract.pages.search>
         </div>
         <p className="text-xs text-muted-foreground">{t("search.help", { keys: keysOf(signal).join(", ") })}</p>
       </form>
+      {parsed.where && <SaveSearch signal={signal} query={q} by={grouped ? effectiveBy : null} />}
       {parsed.where && (
         <FilterBuilder signal={signal} expr={parsed.where} facetValues={facetValues} onChange={(next) => go({ q: formatQueryText(pruneEmptyExpr(next)) })} />
       )}
@@ -1085,11 +1091,280 @@ function Attributes({ title, values }: { title: string; values: Record<string, s
   );
 }
 
-/** The telemetry web module: hosts, search, service map and trace pages, and nav entries. */
+// --- saved searches ----------------------------------------------------------------------
+
+const SELECT_CLASS = "h-10 rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+const measureText = (t: T, measure: AlertDto["measure"]) => ({ count: t("measure.count"), errors: t("measure.errors"), p95: t("measure.p95") })[measure];
+
+/** The name and the alert of a saved search, new (from the search page) or one being changed. */
+function SavedForm({
+  signal,
+  query,
+  by,
+  saved,
+  onDone,
+}: {
+  signal: Signal;
+  query: string;
+  by: string | null;
+  saved?: SavedDto | undefined;
+  onDone: (saved: boolean) => void;
+}) {
+  const t = mod.useT();
+  const telemetry = mod.useModule(telemetryContract);
+  const [name, setName] = useState(saved?.name ?? query.slice(0, 120));
+  const [measure, setMeasure] = useState<AlertDto["measure"] | "">(saved?.alert?.measure ?? "");
+  const [above, setAbove] = useState(String(saved?.alert?.above ?? 0));
+  const [window, setWindow] = useState<AlertDto["window"]>(saved?.alert?.window ?? "15m");
+  const [problem, setProblem] = useState<string | null>(null);
+  const measures = alertMeasures.filter((m) => m !== "p95" || signal === "traces");
+
+  const submit = async (event: { preventDefault(): void }) => {
+    event.preventDefault();
+    setProblem(null);
+    const threshold = Number(above);
+    try {
+      await telemetry.commands.save.call({
+        ...(saved ? { id: saved.id } : {}),
+        name: name.trim() || query || "*",
+        signal,
+        query,
+        by,
+        alert: measure === "" ? null : { measure, above: Number.isFinite(threshold) && threshold >= 0 ? threshold : 0, window },
+      });
+      await telemetry.queries.saved.invalidate();
+      onDone(true);
+    } catch (error) {
+      setProblem(problemOf(t, error));
+    }
+  };
+
+  return (
+    <form onSubmit={(e) => void submit(e)} className="space-y-3" aria-label={t("save.title")}>
+      <Field label={t("save.name")}>
+        <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} required />
+      </Field>
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label={t("save.alert")}>
+          <select className={SELECT_CLASS} value={measure} onChange={(e) => setMeasure(e.target.value as AlertDto["measure"] | "")}>
+            <option value="">{t("save.alertOff")}</option>
+            {measures.map((m) => (
+              <option key={m} value={m}>
+                {measureText(t, m)}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {measure !== "" && (
+          <>
+            <Field label={t("save.above")}>
+              <Input type="number" min={0} step="any" value={above} onChange={(e) => setAbove(e.target.value)} className="w-28" />
+            </Field>
+            <Field label={t("save.window")}>
+              <select className={SELECT_CLASS} value={window} onChange={(e) => setWindow(e.target.value as AlertDto["window"])}>
+                {alertWindows.map((w) => (
+                  <option key={w} value={w}>
+                    {w}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </>
+        )}
+      </div>
+      {problem && <Problem>{problem}</Problem>}
+      <div className="flex gap-2">
+        <Button type="submit">{t("save.submit")}</Button>
+        <Button type="button" variant="secondary" onClick={() => onDone(false)}>
+          {t("save.cancel")}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** "Save search" under the query: the form opens in place, and says where the search went once saved. */
+function SaveSearch({ signal, query, by }: { signal: Signal; query: string; by: string | null }) {
+  const t = mod.useT();
+  const [open, setOpen] = useState(false);
+  const [done, setDone] = useState(false);
+  if (!open)
+    return (
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => {
+            setOpen(true);
+            setDone(false);
+          }}
+        >
+          {t("save.button")}
+        </Button>
+        {done && (
+          <span role="status" className="text-sm">
+            <Link to={telemetryContract.pages.saved} params={{}} className="underline-offset-4 hover:underline">
+              {t("save.saved")}
+            </Link>
+          </span>
+        )}
+      </div>
+    );
+  return (
+    <Card>
+      <CardContent className="pt-6">
+        <SavedForm
+          key={`${signal}:${query}`}
+          signal={signal}
+          query={query}
+          by={by}
+          onDone={(saved) => {
+            setOpen(false);
+            setDone(saved);
+          }}
+        />
+      </CardContent>
+    </Card>
+  );
+}
+
+/** A saved search's matches over the page's range, as a sparkline with the total. */
+function SavedMatches({ saved, last }: { saved: SavedDto; last: string }) {
+  const t = mod.useT();
+  const language = useLanguage();
+  const telemetry = mod.useModule(telemetryContract);
+  const where = useMemo(() => {
+    try {
+      return parseQueryText(saved.signal, saved.query);
+    } catch {
+      return undefined;
+    }
+  }, [saved.signal, saved.query]);
+  const series = telemetry.queries.series.useQuery({ signal: saved.signal, range: { last }, where: where ?? EMPTY_EXPR, buckets: 30 }, { enabled: !!where });
+  if (!series.data) return null;
+  const { stepMs, buckets } = series.data;
+  const total = buckets.reduce((sum, b) => sum + b.count, 0);
+  const failed = buckets.reduce((sum, b) => sum + b.errors, 0);
+  return (
+    <span className="inline-flex items-center gap-3 tabular-nums">
+      <Sparkline
+        values={buckets.map((b) => b.count)}
+        label={t("saved.matches")}
+        titleOf={(count, i) => t("hosts.trendPoint", { count, time: timeOf(new Date(buckets[i]?.start ?? 0).toISOString(), language) })}
+      />
+      <span>{total}</span>
+      {failed > 0 && <StatusBadge tone="error">{failed}</StatusBadge>}
+      <span className="sr-only">{stepText(stepMs)}</span>
+    </span>
+  );
+}
+
+function SavedCard({ saved, last }: { saved: SavedDto; last: string }) {
+  const t = mod.useT();
+  const language = useLanguage();
+  const telemetry = mod.useModule(telemetryContract);
+  const [editing, setEditing] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const remove = async () => {
+    await telemetry.commands.remove.call({ id: saved.id });
+    await telemetry.queries.saved.invalidate();
+  };
+  return (
+    <Card aria-label={saved.name}>
+      <CardContent className="space-y-2 pt-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <Link
+              to={telemetryContract.pages.search}
+              params={{ signal: saved.signal, q: saved.query, last, ...(saved.by ? { by: saved.by } : {}) }}
+              className="truncate font-medium underline-offset-4 hover:underline"
+            >
+              {saved.name}
+            </Link>
+            {saved.alert &&
+              (saved.state === "firing" ? <StatusBadge tone="error">{t("saved.firing")}</StatusBadge> : <StatusBadge tone="ok">{t("saved.ok")}</StatusBadge>)}
+          </div>
+          <SavedMatches saved={saved} last={last} />
+        </div>
+        <p className="break-all font-mono text-xs text-muted-foreground">
+          {saved.signal === "logs" ? `${t("search.logs")}: ` : ""}
+          {saved.query || "*"}
+        </p>
+        <p className="text-sm">
+          {saved.alert
+            ? t("saved.alert", { measure: measureText(t, saved.alert.measure), window: saved.alert.window, above: saved.alert.above })
+            : t("saved.noAlert")}
+          {saved.alert && saved.lastValue !== null && saved.checkedAt && (
+            <span className="text-muted-foreground">
+              {" · "}
+              {t("saved.now", { value: Math.round(saved.lastValue * 10) / 10, time: timeOf(saved.checkedAt, language) })}
+              {saved.state === "firing" && saved.firedAt && `, ${t("saved.firedAt", { time: timeOf(saved.firedAt, language) })}`}
+            </span>
+          )}
+        </p>
+        {editing ? (
+          <SavedForm signal={saved.signal} query={saved.query} by={saved.by} saved={saved} onDone={() => setEditing(false)} />
+        ) : (
+          <div className="flex gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
+              {t("saved.edit")}
+            </Button>
+            {removing ? (
+              <Button size="sm" variant="destructive" onClick={() => void remove()} onBlur={() => setRemoving(false)}>
+                {t("saved.remove")}?
+              </Button>
+            ) : (
+              <Button size="sm" variant="ghost" onClick={() => setRemoving(true)}>
+                {t("saved.remove")}
+              </Button>
+            )}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function SavedPage({ params }: PageProps<typeof telemetryContract.pages.saved>) {
+  const t = mod.useT();
+  const navigate = useNavigate();
+  const last = params.last ?? DEFAULT_RANGE;
+  const telemetry = mod.useModule(telemetryContract);
+  const saved = telemetry.queries.saved.useQuery({});
+  const list = [...(saved.data?.saved ?? [])].sort((a, b) => Number(b.state === "firing") - Number(a.state === "firing"));
+  return (
+    <main className="space-y-4">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-semibold">{t("saved.title")}</h1>
+          <p className="text-sm text-muted-foreground">{t("saved.intro")}</p>
+        </div>
+        <RangePicker value={last} onChange={(next) => navigate(telemetryContract.pages.saved, { last: next })} />
+      </header>
+      {saved.error ? (
+        <Problem>{problemOf(t, saved.error)}</Problem>
+      ) : !saved.data ? (
+        <p className="text-sm text-muted-foreground">{t("loading")}</p>
+      ) : list.length === 0 ? (
+        <EmptyState title={t("saved.empty")} />
+      ) : (
+        <div className="space-y-3">
+          {list.map((s) => (
+            <SavedCard key={s.id} saved={s} last={last} />
+          ))}
+        </div>
+      )}
+    </main>
+  );
+}
+
+/** The telemetry web module: hosts, search, service map, saved searches and trace pages, and nav entries. */
 export const telemetryWeb = mod.define({
-  pages: { hosts: HostsPage, search: SearchPage, map: MapPage, trace: TracePage },
+  pages: { hosts: HostsPage, search: SearchPage, map: MapPage, saved: SavedPage, trace: TracePage },
   nav: [
     { label: (t) => t("nav"), to: telemetryContract.pages.hosts, order: 95 },
     { label: (t) => t("nav.map"), to: telemetryContract.pages.map, order: 96 },
+    { label: (t) => t("nav.saved"), to: telemetryContract.pages.saved, order: 97 },
   ],
 });

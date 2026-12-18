@@ -147,7 +147,10 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   user: `hosts` with their health, `search` over spans or logs with a query model compiled to parameterized SQL (the SQL
   comes back with the rows), `aggregate` (matches grouped by a key: count, failed, avg/p50/p95/max, first, latest, the
   latest trace) and `facets` (top values per key, the search page's one-click filters), one `trace` with its logs and
-  the lines hosts wrote while it ran without a trace id (`nearby`); stores nothing; `orgAttribute` scopes rows by org when the
+  the lines hosts wrote while it ran without a trace id (`nearby`); keeps only saved searches (per org, `save`/`saved`/`remove`,
+  a saved page with each one's matches lately), some with an alert (count, failed or p95 over a window, above a number),
+  checked every minute (`checkMs`), emitting `alerted` once when one starts firing and once when it resolves, as the org
+  (userId 0): the app tells people (Lantern: push's `notify`); `orgAttribute` scopes rows by org when the
   Collector stamps one; queries as text, `parseQueryText`: `service=demo duration>250ms has:attr.x "words" -noise`;
   conditions are an `and`/`or` expression tree (`OR` and parentheses in text; the search page's layered filter builder
   edits the same tree: searchable property dropdown, operator per row, groups that match all or any),

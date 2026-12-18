@@ -286,6 +286,26 @@ GROUP BY start ORDER BY start`,
   };
 }
 
+/** What an alert measures over its window: how many matches, how many of them failed, or the spans' p95 in milliseconds. */
+export const alertMeasures = ["count", "errors", "p95"] as const;
+export type AlertMeasure = (typeof alertMeasures)[number];
+/** How far back an alert looks on each check. */
+export const alertWindows = ["5m", "15m", "1h", "6h", "1d"] as const;
+
+/** The matches of a query over a range, measured once: count, failed, and (spans) p95 in milliseconds. */
+export function compileMeasure(signal: Signal, where: Expr, r: Range, scope: string[] = []): Compiled {
+  const q = query.parse({ signal, where, range: r });
+  const params = new Params();
+  const w = compileWhere(q, params, scope);
+  const p95 = signal === "traces" ? "quantile(0.95)(Duration) / 1e6" : "0";
+  return {
+    sql: `SELECT count() AS count, countIf(${errorOf[signal]}) AS errors, ${p95} AS p95Ms
+FROM ${tableOf[signal]}
+WHERE ${w}`,
+    params: params.values,
+  };
+}
+
 export const aggregateOrders = ["count", "errors", "p95", "max", "latest"] as const;
 
 export const aggregateQuery = query.omit({ limit: true }).extend({

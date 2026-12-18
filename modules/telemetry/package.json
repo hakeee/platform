@@ -1,7 +1,7 @@
 {
   "name": "@hakeee/module-telemetry",
   "version": "0.1.0",
-  "description": "Traces, logs and metrics from ClickHouse (the OTel exporter's otel_* tables): hosts, search, one trace",
+  "description": "Traces, logs and metrics from ClickHouse (the OTel exporter's otel_* tables): hosts, search, one trace; saved searches with alerts",
   "type": "module",
   "license": "MIT",
   "exports": {
@@ -33,6 +33,7 @@
   },
   "files": [
     "dist",
+    "migrations",
     "!dist/**/*.test.*"
   ],
   "scripts": {
@@ -73,6 +74,7 @@
     "@hakeee/i18n": "^0.1.0",
     "@hakeee/module-host": "^0.3.0",
     "@hakeee/ui": "^0.2.0",
+    "drizzle-orm": "^0.45.0",
     "react": "^19.0.0",
     "zod": "^4.0.0"
   },

@@ -1,0 +1,1670 @@
+{
+  "id": "telemetry",
+  "version": 1,
+  "actions": [],
+  "operations": {
+    "hosts": {
+      "kind": "query",
+      "path": "/telemetry/rpc/hosts",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "range": {
+            "default": {
+              "last": "1h"
+            },
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "last": {
+                    "type": "string",
+                    "pattern": "^\\d{1,5}[smhd]$"
+                  }
+                },
+                "required": [
+                  "last"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "to": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  }
+                },
+                "required": [
+                  "from"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "services": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "spans": {
+                  "type": "number"
+                },
+                "requests": {
+                  "type": "number"
+                },
+                "errors": {
+                  "type": "number"
+                },
+                "p95Ms": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "logLines": {
+                  "type": "number"
+                },
+                "logErrors": {
+                  "type": "number"
+                },
+                "lastSeen": {
+                  "type": "string"
+                },
+                "trend": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "services",
+                "spans",
+                "requests",
+                "errors",
+                "p95Ms",
+                "logLines",
+                "logErrors",
+                "lastSeen",
+                "trend"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "trendStepMs": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "hosts",
+          "trendStepMs"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "search": {
+      "kind": "query",
+      "path": "/telemetry/rpc/search",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "signal": {
+            "type": "string",
+            "enum": [
+              "traces",
+              "logs"
+            ]
+          },
+          "range": {
+            "default": {
+              "last": "1h"
+            },
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "last": {
+                    "type": "string",
+                    "pattern": "^\\d{1,5}[smhd]$"
+                  }
+                },
+                "required": [
+                  "last"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "to": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  }
+                },
+                "required": [
+                  "from"
+                ]
+              }
+            ]
+          },
+          "where": {
+            "default": {
+              "and": []
+            },
+            "$ref": "#/$defs/__schema0"
+          },
+          "limit": {
+            "default": 100,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "signal"
+        ],
+        "$defs": {
+          "__schema0": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "=",
+                      "!=",
+                      "~",
+                      "!~",
+                      ">",
+                      "<",
+                      "exists"
+                    ]
+                  },
+                  "value": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "op"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "and": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/__schema0"
+                    }
+                  }
+                },
+                "required": [
+                  "and"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "or": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/__schema0"
+                    }
+                  }
+                },
+                "required": [
+                  "or"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "spans": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "time": {
+                  "type": "string"
+                },
+                "traceId": {
+                  "type": "string"
+                },
+                "spanId": {
+                  "type": "string"
+                },
+                "parentSpanId": {
+                  "type": "string"
+                },
+                "service": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "durationMs": {
+                  "type": "number"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "host": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "time",
+                "traceId",
+                "spanId",
+                "parentSpanId",
+                "service",
+                "name",
+                "kind",
+                "durationMs",
+                "status",
+                "host"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "logs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "time": {
+                  "type": "string"
+                },
+                "traceId": {
+                  "type": "string"
+                },
+                "spanId": {
+                  "type": "string"
+                },
+                "service": {
+                  "type": "string"
+                },
+                "severity": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                },
+                "host": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "time",
+                "traceId",
+                "spanId",
+                "service",
+                "severity",
+                "body",
+                "host"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "sql": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "spans",
+          "logs",
+          "sql"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "series": {
+      "kind": "query",
+      "path": "/telemetry/rpc/series",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "signal": {
+            "type": "string",
+            "enum": [
+              "traces",
+              "logs"
+            ]
+          },
+          "range": {
+            "default": {
+              "last": "1h"
+            },
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "last": {
+                    "type": "string",
+                    "pattern": "^\\d{1,5}[smhd]$"
+                  }
+                },
+                "required": [
+                  "last"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "to": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  }
+                },
+                "required": [
+                  "from"
+                ]
+              }
+            ]
+          },
+          "where": {
+            "default": {
+              "and": []
+            },
+            "$ref": "#/$defs/__schema0"
+          },
+          "buckets": {
+            "default": 60,
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 200
+          }
+        },
+        "required": [
+          "signal"
+        ],
+        "$defs": {
+          "__schema0": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "=",
+                      "!=",
+                      "~",
+                      "!~",
+                      ">",
+                      "<",
+                      "exists"
+                    ]
+                  },
+                  "value": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "op"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "and": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/__schema0"
+                    }
+                  }
+                },
+                "required": [
+                  "and"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "or": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/__schema0"
+                    }
+                  }
+                },
+                "required": [
+                  "or"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "stepMs": {
+            "type": "number"
+          },
+          "buckets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "number"
+                },
+                "count": {
+                  "type": "number"
+                },
+                "errors": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "start",
+                "count",
+                "errors"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "stepMs",
+          "buckets"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "aggregate": {
+      "kind": "query",
+      "path": "/telemetry/rpc/aggregate",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "signal": {
+            "type": "string",
+            "enum": [
+              "traces",
+              "logs"
+            ]
+          },
+          "range": {
+            "default": {
+              "last": "1h"
+            },
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "last": {
+                    "type": "string",
+                    "pattern": "^\\d{1,5}[smhd]$"
+                  }
+                },
+                "required": [
+                  "last"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "to": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  }
+                },
+                "required": [
+                  "from"
+                ]
+              }
+            ]
+          },
+          "where": {
+            "default": {
+              "and": []
+            },
+            "$ref": "#/$defs/__schema0"
+          },
+          "by": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "order": {
+            "default": "count",
+            "type": "string",
+            "enum": [
+              "count",
+              "errors",
+              "p95",
+              "max",
+              "latest"
+            ]
+          },
+          "limit": {
+            "default": 100,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "required": [
+          "signal",
+          "by"
+        ],
+        "$defs": {
+          "__schema0": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "=",
+                      "!=",
+                      "~",
+                      "!~",
+                      ">",
+                      "<",
+                      "exists"
+                    ]
+                  },
+                  "value": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "op"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "and": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/__schema0"
+                    }
+                  }
+                },
+                "required": [
+                  "and"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "or": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/__schema0"
+                    }
+                  }
+                },
+                "required": [
+                  "or"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "number"
+                },
+                "errors": {
+                  "type": "number"
+                },
+                "avgMs": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "p50Ms": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "p95Ms": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "maxMs": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "first": {
+                  "type": "string"
+                },
+                "latest": {
+                  "type": "string"
+                },
+                "latestTrace": {
+                  "type": "string"
+                },
+                "sample": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value",
+                "count",
+                "errors",
+                "avgMs",
+                "p50Ms",
+                "p95Ms",
+                "maxMs",
+                "first",
+                "latest",
+                "latestTrace",
+                "sample"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "sql": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rows",
+          "sql"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "facets": {
+      "kind": "query",
+      "path": "/telemetry/rpc/facets",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "signal": {
+            "type": "string",
+            "enum": [
+              "traces",
+              "logs"
+            ]
+          },
+          "range": {
+            "default": {
+              "last": "1h"
+            },
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "last": {
+                    "type": "string",
+                    "pattern": "^\\d{1,5}[smhd]$"
+                  }
+                },
+                "required": [
+                  "last"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "to": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  }
+                },
+                "required": [
+                  "from"
+                ]
+              }
+            ]
+          },
+          "where": {
+            "default": {
+              "and": []
+            },
+            "$ref": "#/$defs/__schema0"
+          },
+          "buckets": {
+            "default": 60,
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 200
+          }
+        },
+        "required": [
+          "signal"
+        ],
+        "$defs": {
+          "__schema0": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "=",
+                      "!=",
+                      "~",
+                      "!~",
+                      ">",
+                      "<",
+                      "exists"
+                    ]
+                  },
+                  "value": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "op"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "and": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/__schema0"
+                    }
+                  }
+                },
+                "required": [
+                  "and"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "or": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/__schema0"
+                    }
+                  }
+                },
+                "required": [
+                  "or"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "facets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "values": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "string"
+                      },
+                      "count": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "count"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "values"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "facets"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "serviceMap": {
+      "kind": "query",
+      "path": "/telemetry/rpc/serviceMap",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "range": {
+            "default": {
+              "last": "1h"
+            },
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "last": {
+                    "type": "string",
+                    "pattern": "^\\d{1,5}[smhd]$"
+                  }
+                },
+                "required": [
+                  "last"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "to": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  }
+                },
+                "required": [
+                  "from"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "external": {
+                  "type": "boolean"
+                },
+                "requests": {
+                  "type": "number"
+                },
+                "errors": {
+                  "type": "number"
+                },
+                "p95Ms": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "external",
+                "requests",
+                "errors",
+                "p95Ms"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                },
+                "calls": {
+                  "type": "number"
+                },
+                "errors": {
+                  "type": "number"
+                },
+                "p95Ms": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "from",
+                "to",
+                "calls",
+                "errors",
+                "p95Ms"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "nodes",
+          "edges"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "trace": {
+      "kind": "query",
+      "path": "/telemetry/rpc/trace",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$"
+          }
+        },
+        "required": [
+          "traceId"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "spans": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "time": {
+                  "type": "string"
+                },
+                "traceId": {
+                  "type": "string"
+                },
+                "spanId": {
+                  "type": "string"
+                },
+                "parentSpanId": {
+                  "type": "string"
+                },
+                "service": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "durationMs": {
+                  "type": "number"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "host": {
+                  "type": "string"
+                },
+                "startMs": {
+                  "type": "number"
+                },
+                "statusMessage": {
+                  "type": "string"
+                },
+                "attributes": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "resource": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "time",
+                "traceId",
+                "spanId",
+                "parentSpanId",
+                "service",
+                "name",
+                "kind",
+                "durationMs",
+                "status",
+                "host",
+                "startMs",
+                "statusMessage",
+                "attributes",
+                "resource"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "logs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "time": {
+                  "type": "string"
+                },
+                "traceId": {
+                  "type": "string"
+                },
+                "spanId": {
+                  "type": "string"
+                },
+                "service": {
+                  "type": "string"
+                },
+                "severity": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                },
+                "host": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "time",
+                "traceId",
+                "spanId",
+                "service",
+                "severity",
+                "body",
+                "host"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nearby": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "time": {
+                  "type": "string"
+                },
+                "traceId": {
+                  "type": "string"
+                },
+                "spanId": {
+                  "type": "string"
+                },
+                "service": {
+                  "type": "string"
+                },
+                "severity": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                },
+                "host": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "time",
+                "traceId",
+                "spanId",
+                "service",
+                "severity",
+                "body",
+                "host"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "spans",
+          "logs",
+          "nearby"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "saved": {
+      "kind": "query",
+      "path": "/telemetry/rpc/saved",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "saved": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "number"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "signal": {
+                  "type": "string",
+                  "enum": [
+                    "traces",
+                    "logs"
+                  ]
+                },
+                "query": {
+                  "type": "string"
+                },
+                "by": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "alert": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "measure": {
+                          "type": "string",
+                          "enum": [
+                            "count",
+                            "errors",
+                            "p95"
+                          ]
+                        },
+                        "above": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1000000000000
+                        },
+                        "window": {
+                          "type": "string",
+                          "enum": [
+                            "5m",
+                            "15m",
+                            "1h",
+                            "6h",
+                            "1d"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "measure",
+                        "above",
+                        "window"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "firing"
+                  ]
+                },
+                "lastValue": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "checkedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "firedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "signal",
+                "query",
+                "by",
+                "alert",
+                "state",
+                "lastValue",
+                "checkedAt",
+                "firedAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "saved"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "save": {
+      "kind": "command",
+      "path": "/telemetry/rpc/save",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "signal": {
+            "type": "string",
+            "enum": [
+              "traces",
+              "logs"
+            ]
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "alert": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "measure": {
+                    "type": "string",
+                    "enum": [
+                      "count",
+                      "errors",
+                      "p95"
+                    ]
+                  },
+                  "above": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1000000000000
+                  },
+                  "window": {
+                    "type": "string",
+                    "enum": [
+                      "5m",
+                      "15m",
+                      "1h",
+                      "6h",
+                      "1d"
+                    ]
+                  }
+                },
+                "required": [
+                  "measure",
+                  "above",
+                  "window"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "signal",
+          "query"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "remove": {
+      "kind": "command",
+      "path": "/telemetry/rpc/remove",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    "checkAlerts": {
+      "kind": "command",
+      "path": "/telemetry/rpc/checkAlerts",
+      "locked": true,
+      "serverOnly": true,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "checked": {
+            "type": "number"
+          },
+          "changed": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "checked",
+          "changed"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "events": {
+    "alerted": {
+      "live": false,
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "orgId": {
+            "type": "number"
+          },
+          "id": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "signal": {
+            "type": "string",
+            "enum": [
+              "traces",
+              "logs"
+            ]
+          },
+          "query": {
+            "type": "string"
+          },
+          "measure": {
+            "type": "string",
+            "enum": [
+              "count",
+              "errors",
+              "p95"
+            ]
+          },
+          "above": {
+            "type": "number"
+          },
+          "window": {
+            "type": "string",
+            "enum": [
+              "5m",
+              "15m",
+              "1h",
+              "6h",
+              "1d"
+            ]
+          },
+          "value": {
+            "type": "number"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "firing",
+              "resolved"
+            ]
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "orgId",
+          "id",
+          "name",
+          "signal",
+          "query",
+          "measure",
+          "above",
+          "window",
+          "value",
+          "state",
+          "at"
+        ]
+      }
+    }
+  }
+}

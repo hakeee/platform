@@ -1,4 +1,4 @@
-import { byLabel, click, mountWeb, submit, type, unmountWeb, until } from "@hakeee/testing/web";
+import { button, byLabel, click, mountWeb, submit, type, unmountWeb, until } from "@hakeee/testing/web";
 import { act } from "react";
 import { createTestHost } from "@hakeee/testing";
 import { afterEach, describe, expect, it } from "vitest";
@@ -38,7 +38,8 @@ function store() {
       const logs = sql.includes("FROM otel_logs");
       let rows: unknown[] = [];
       const minute = Math.floor(now / 60_000) * 60_000;
-      if (sql.includes("LEFT JOIN"))
+      if (sql.startsWith("SELECT count() AS count, countIf(")) rows = [{ count: 9, errors: 5, p95Ms: 38 }];
+      else if (sql.includes("LEFT JOIN"))
         rows = [
           { from: "demo-web", to: "demo", external: 0, calls: 195, errors: 2, p95Ms: 31 },
           { from: "demo", to: "127.0.0.1:8123", external: 1, calls: 40, errors: 0, p95Ms: 3 },
@@ -125,9 +126,17 @@ afterEach(unmountWeb);
 
 function setup(path: string) {
   const { clickhouse, asked } = store();
-  const t = createTestHost([createTelemetryServer({ clickhouse })]);
+  const t = createTestHost([createTelemetryServer({ clickhouse, checkMs: 0 })]);
   const web = mountWeb(t, { serve: [telemetryContract], modules: [telemetryWeb], path, language: "en" });
-  return { web, asked };
+  return { web, asked, telemetry: t.host.client(telemetryContract), as: t.as };
+}
+
+/** Picks an option of a native select. */
+async function choose(select: HTMLSelectElement, value: string) {
+  await act(async () => {
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
 }
 
 describe("telemetry web", () => {
@@ -258,5 +267,39 @@ describe("telemetry web", () => {
     await click(web.container.querySelector('[role=treeitem][data-error="true"]')!);
     await until(() => expect(text()).toContain("rules timed out"));
     expect(web.container.querySelector('section[aria-label="rules.catalog"]')!.textContent).toContain("hakeee.outcome");
+  });
+
+  it("saves a search with an alert, and shows it with its state on the saved page", async () => {
+    const { web, telemetry, as } = setup("/telemetry/search?signal=traces&q=host%3Ddemo");
+    await until(() => expect(web.container.textContent).toContain("Save search"));
+    await click(button("Save search"));
+    const name = byLabel<HTMLInputElement>("Name");
+    expect(name.value).toBe("host=demo");
+    await type(name, "Demo failures");
+    await choose(byLabel<HTMLSelectElement>("Alert me"), "errors");
+    await type(byLabel("is above"), "2");
+    await choose(byLabel<HTMLSelectElement>("over the last"), "5m");
+    await submit(name);
+    await until(() => expect(web.container.querySelector("[role=status]")?.textContent).toContain("Saved"));
+    expect((await telemetry.queries.saved(as(1, 1), {})).saved[0]).toMatchObject({
+      name: "Demo failures",
+      query: "host=demo",
+      alert: { measure: "errors", above: 2, window: "5m" },
+    });
+
+    // The checker finds 5 failed in the window: firing.
+    await telemetry.commands.checkAlerts(as(1, 1), {});
+    await click(web.container.querySelector("[role=status] a")!);
+    await until(() => expect(web.container.textContent).toContain("Saved searches"));
+    await until(() => expect(web.container.textContent).toContain("Firing"));
+    const text = web.container.textContent!;
+    expect(text).toContain("Demo failures");
+    expect(text).toContain("Alerts when failed matches over the last 5m is above 2");
+    expect(text).toContain("5 at the last check");
+    await until(() => expect(web.container.querySelector("svg[aria-label='Matches over the range']")).toBeTruthy());
+
+    await click(button("Remove"));
+    await click(button("Remove?"));
+    await until(() => expect(web.container.textContent).toContain("Nothing saved yet"));
   });
 });

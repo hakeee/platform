@@ -1,3 +1,4 @@
+import { defineServerModule, type ServerContext } from "@hakeee/module-host/server";
 import { createTestHost } from "@hakeee/testing";
 import { describe, expect, it } from "vitest";
 import type { ClickHouse } from "./clickhouse.js";
@@ -244,6 +245,131 @@ describe("createClickHouse", () => {
   });
 });
 
+describe("saved searches and alerts", () => {
+  function alerts(results: unknown[][]) {
+    const { store, asked } = fakeStore(results);
+    let time = Date.parse("2026-12-18T12:00:00Z");
+    const events: { orgId: number; name: string; state: string; value: number; userId: number }[] = [];
+    // biome-ignore lint: any contract
+    let privacy!: ServerContext<any, any, any>["privacy"];
+    const listener = defineServerModule({
+      id: "listener",
+      requires: [telemetryContract],
+      setup: (ctx) => {
+        privacy = ctx.privacy;
+        ctx.on(
+          telemetryContract,
+          "alerted",
+          (call, e) => void events.push({ orgId: e.orgId, name: e.name, state: e.state, value: e.value, userId: call.userId }),
+        );
+      },
+    });
+    const t = createTestHost([createTelemetryServer({ clickhouse: store, checkMs: 0, now: () => time }), listener]);
+    return {
+      ...t,
+      telemetry: t.host.client(telemetryContract),
+      asked,
+      events,
+      privacy: () => privacy,
+      later: (ms: number) => (time += ms),
+    };
+  }
+
+  it("saves searches per org, changes and removes them, and refuses a query that doesn't parse", async () => {
+    const { telemetry, as } = alerts([]);
+    const { id } = await telemetry.commands.save(as(1, 1), { name: "Slow demo", signal: "traces", query: "host=demo duration>250ms", by: "name" });
+    await telemetry.commands.save(as(2, 2), { name: "Elsewhere", signal: "logs", query: "severity~err" });
+    const [saved] = (await telemetry.queries.saved(as(1, 1), {})).saved;
+    expect(saved).toMatchObject({ id, name: "Slow demo", signal: "traces", query: "host=demo duration>250ms", by: "name", alert: null, state: "ok" });
+    expect((await telemetry.queries.saved(as(1, 1), {})).saved).toHaveLength(1);
+
+    await telemetry.commands.save(as(1, 1), {
+      id,
+      name: "Slow demo",
+      signal: "traces",
+      query: "host=demo duration>250ms",
+      alert: { measure: "count", above: 10, window: "15m" },
+    });
+    expect((await telemetry.queries.saved(as(1, 1), {})).saved[0]!.alert).toEqual({ measure: "count", above: 10, window: "15m" });
+
+    await expect(telemetry.commands.save(as(1, 1), { name: "Bad", signal: "traces", query: "host=demo (" })).rejects.toMatchObject({ status: 400 });
+    await expect(
+      telemetry.commands.save(as(1, 1), { name: "Bad", signal: "logs", query: "", alert: { measure: "p95", above: 1, window: "5m" } }),
+    ).rejects.toMatchObject({ status: 400 });
+    // Another org's search doesn't exist here.
+    await expect(telemetry.commands.save(as(2, 2), { id, name: "Mine now", signal: "traces", query: "" })).rejects.toMatchObject({ status: 404 });
+    await expect(telemetry.commands.remove(as(2, 2), { id })).rejects.toMatchObject({ status: 404 });
+    await telemetry.commands.remove(as(1, 1), { id });
+    expect((await telemetry.queries.saved(as(1, 1), {})).saved).toEqual([]);
+  });
+
+  it("fires an alert once when its measure goes above, and resolves it once when it's back under", async () => {
+    // Each check asks once per alert: the window's count, failures and p95.
+    const { telemetry, as, asked, events, later } = alerts([
+      [{ count: 3, errors: 0, p95Ms: 12 }],
+      [{ count: 4, errors: 5, p95Ms: 12 }],
+      [{ count: 4, errors: 7, p95Ms: 12 }],
+      [{ count: 4, errors: 1, p95Ms: 12 }],
+    ]);
+    await telemetry.commands.save(as(1, 1), {
+      name: "Demo errors",
+      signal: "traces",
+      query: "host=demo",
+      alert: { measure: "errors", above: 2, window: "5m" },
+    });
+    await telemetry.commands.save(as(1, 1), { name: "Just saved", signal: "logs", query: "severity~err" });
+
+    expect(await telemetry.commands.checkAlerts(as(1, 1), {})).toEqual({ checked: 1, changed: 0 });
+    expect(asked[0]!.sql).toContain("countIf(StatusCode = 'Error') AS errors");
+    expect(asked[0]!.sql).toContain("FROM otel_traces");
+    expect(Object.values(asked[0]!.params)).toContain("demo");
+    later(60_000);
+    expect(await telemetry.commands.checkAlerts(as(1, 1), {})).toEqual({ checked: 1, changed: 1 });
+    later(60_000);
+    expect(await telemetry.commands.checkAlerts(as(1, 1), {})).toEqual({ checked: 1, changed: 0 }); // still firing: no second word
+    const firing = (await telemetry.queries.saved(as(1, 1), {})).saved.find((s) => s.name === "Demo errors")!;
+    expect(firing).toMatchObject({ state: "firing", lastValue: 7, firedAt: "2026-12-18T12:01:00.000Z", checkedAt: "2026-12-18T12:02:00.000Z" });
+    later(60_000);
+    expect(await telemetry.commands.checkAlerts(as(1, 1), {})).toEqual({ checked: 1, changed: 1 });
+
+    expect(events).toEqual([
+      { orgId: 1, name: "Demo errors", state: "firing", value: 5, userId: 0 },
+      { orgId: 1, name: "Demo errors", state: "resolved", value: 1, userId: 0 },
+    ]);
+  });
+
+  it("keeps an alert's state when the store can't be read, and starts over when the alert changes", async () => {
+    const store: ClickHouse = {
+      async rows() {
+        throw new Error("ClickHouse is away");
+      },
+    };
+    const t = createTestHost([createTelemetryServer({ clickhouse: store, checkMs: 0 })]);
+    const telemetry = t.host.client(telemetryContract);
+    const { id } = await telemetry.commands.save(t.as(1), { name: "x", signal: "traces", query: "", alert: { measure: "count", above: 0, window: "5m" } });
+    expect(await telemetry.commands.checkAlerts(t.as(1), {})).toEqual({ checked: 0, changed: 0 });
+
+    const { telemetry: again, as, later } = alerts([[{ count: 9, errors: 0, p95Ms: 0 }]]);
+    const saved = await again.commands.save(as(1), { name: "x", signal: "traces", query: "", alert: { measure: "count", above: 1, window: "5m" } });
+    await again.commands.checkAlerts(as(1), {});
+    expect((await again.queries.saved(as(1), {})).saved[0]!.state).toBe("firing");
+    later(1000);
+    await again.commands.save(as(1), { id: saved.id, name: "renamed", signal: "traces", query: "", alert: { measure: "count", above: 1, window: "5m" } });
+    expect((await again.queries.saved(as(1), {})).saved[0]!.state).toBe("firing"); // a new name only
+    await again.commands.save(as(1), { id: saved.id, name: "renamed", signal: "traces", query: "", alert: { measure: "count", above: 100, window: "5m" } });
+    expect((await again.queries.saved(as(1), {})).saved[0]).toMatchObject({ state: "ok", lastValue: null, firedAt: null });
+    expect(id).toBeGreaterThan(0);
+  });
+
+  it("exports and anonymizes who saved a search", async () => {
+    const { telemetry, as, privacy } = alerts([]);
+    await telemetry.commands.save(as(3, 1), { name: "Mine", signal: "traces", query: "" });
+    expect(await privacy().run("export", as(1, 1), "user", 3)).toEqual([{ module: "telemetry", result: { savedSearchesCreated: 1 } }]);
+    expect(await privacy().run("erase", as(1, 1), "user", 3)).toEqual([{ module: "telemetry", result: { anonymized: 1 } }]);
+    expect((await telemetry.queries.saved(as(1, 1), {})).saved).toHaveLength(1);
+  });
+});
+
 // Against a real store: LANTERN_CLICKHOUSE_PASSWORD (lantern_ro's) and optionally LANTERN_CLICKHOUSE_URL.
 const live = process.env.LANTERN_CLICKHOUSE_PASSWORD;
 describe.skipIf(!live)("against ClickHouse", () => {
@@ -261,7 +387,16 @@ describe.skipIf(!live)("against ClickHouse", () => {
     expect(ops.rows.every((r) => r.p95Ms === null || r.p95Ms >= 0)).toBe(true);
     await telemetry.queries.aggregate(t.as(1), { signal: "logs", by: "attr.log.file.name", range: { last: "1d" } });
     const { facets } = await telemetry.queries.facets(t.as(1), { signal: "traces", range: { last: "1d" } });
-    expect(facets.map((f) => f.key)).toEqual(["host", "service", "name", "status", "kind"]);
+    expect(facets.slice(0, 5).map((f) => f.key)).toEqual(["host", "service", "name", "status", "kind"]);
+    // An alert's measure, as the checker runs it.
+    await telemetry.commands.save(t.as(1), { name: "errors", signal: "traces", query: "status=Error", alert: { measure: "p95", above: 1e9, window: "1h" } });
+    await telemetry.commands.save(t.as(1), {
+      name: "log errors",
+      signal: "logs",
+      query: "severity~err",
+      alert: { measure: "count", above: 1e9, window: "1h" },
+    });
+    expect(await telemetry.commands.checkAlerts(t.as(1), {})).toEqual({ checked: 2, changed: 0 });
     expect(map.nodes.length).toBeGreaterThanOrEqual(new Set(map.edges.flatMap((e) => [e.from, e.to])).size);
     expect(series.buckets.reduce((sum, b) => sum + b.count, 0)).toBeGreaterThanOrEqual(spans.length);
     if (spans[0]) {

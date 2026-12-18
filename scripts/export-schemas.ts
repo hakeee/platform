@@ -35,6 +35,7 @@ import { rulesContract } from "../modules/rules/src/contract.js";
 import { searchContract } from "../modules/search/src/contract.js";
 import { snippetsContract } from "../modules/snippets/src/contract.js";
 import { tasksContract } from "../modules/tasks/src/contract.js";
+import { telemetryContract } from "../modules/telemetry/src/contract.js";
 
 const contracts: AnyContract[] = [
   activityContract,
@@ -62,6 +63,7 @@ const contracts: AnyContract[] = [
   searchContract,
   snippetsContract,
   tasksContract,
+  telemetryContract,
 ];
 const schema = (s: unknown) => z.toJSONSchema(s as z.ZodType, { unrepresentable: "any", io: "input" });
 

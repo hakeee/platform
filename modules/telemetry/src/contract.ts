@@ -1,6 +1,6 @@
 import { defineContract } from "@hakeee/module-host";
 import { z } from "zod";
-import { aggregateOrders, aggregateQuery, query, range, seriesQuery, signals } from "./query.js";
+import { aggregateOrders, aggregateQuery, alertMeasures, alertWindows, query, range, seriesQuery, signals } from "./query.js";
 export type { Expr } from "./query.js";
 
 /** A range back from now as a page param (`15m`, `1h`, `7d`); a bad one is dropped. */
@@ -79,6 +79,32 @@ export const aggregateRow = z.object({
 });
 export type AggregateRow = z.infer<typeof aggregateRow>;
 
+/** An alert on a saved search: it fires when `measure` over the last `window` is above `above`. */
+export const alertDto = z.object({
+  measure: z.enum(alertMeasures),
+  above: z.number().min(0).max(1e12),
+  window: z.enum(alertWindows),
+});
+export type AlertDto = z.infer<typeof alertDto>;
+
+export const savedDto = z.object({
+  id: z.number(),
+  name: z.string(),
+  signal: z.enum(signals),
+  /** The query as text, as the search page writes it. */
+  query: z.string(),
+  by: z.string().nullable(),
+  alert: alertDto.nullable(),
+  /** The alert's: `firing` from the check that found it above until one finds it back under. */
+  state: z.enum(["ok", "firing"]),
+  /** The alert's measure at its last check. */
+  lastValue: z.number().nullable(),
+  checkedAt: z.string().nullable(),
+  /** When it last started firing. */
+  firedAt: z.string().nullable(),
+});
+export type SavedDto = z.infer<typeof savedDto>;
+
 export const telemetryContract = defineContract({
   id: "telemetry",
   version: 1,
@@ -131,6 +157,48 @@ export const telemetryContract = defineContract({
       output: z.object({ spans: z.array(traceSpan), logs: z.array(logRow), nearby: z.array(logRow) }),
       vault: false,
     },
+    /** The org's saved searches, with their alerts' state. */
+    saved: { input: z.object({}), output: z.object({ saved: z.array(savedDto) }), vault: false },
+  },
+  commands: {
+    /** Saves a search (or, with `id`, changes one), optionally with an alert. A query that doesn't parse is refused. */
+    save: {
+      input: z.object({
+        id: z.number().int().optional(),
+        name: z.string().trim().min(1).max(120),
+        signal: z.enum(signals),
+        query: z.string().max(2000),
+        by: z.string().max(200).nullable().optional(),
+        alert: alertDto.nullable().optional(),
+      }),
+      output: z.object({ id: z.number() }),
+      vault: false,
+    },
+    remove: { input: z.object({ id: z.number().int() }), output: z.object({}), vault: false },
+    /**
+     * Checks every alert now and emits `alerted` for each one that started or stopped firing. The server does it
+     * every minute (`checkMs`); tests call it with the clock moved on.
+     */
+    checkAlerts: { input: z.object({}), output: z.object({ checked: z.number(), changed: z.number() }), vault: false, serverOnly: true },
+  },
+  events: {
+    /**
+     * An alert started (`firing`) or stopped (`resolved`) firing: the app tells people (push's `notify`, say). Sent
+     * as the org (`userId` 0), once per change, never again while it stays the same.
+     */
+    alerted: z.object({
+      orgId: z.number(),
+      id: z.number(),
+      name: z.string(),
+      signal: z.enum(signals),
+      query: z.string(),
+      measure: z.enum(alertMeasures),
+      above: z.number(),
+      window: z.enum(alertWindows),
+      value: z.number(),
+      state: z.enum(["firing", "resolved"]),
+      at: z.string(),
+    }),
   },
   pages: {
     /** What sent telemetry lately, and how it's doing. */
@@ -153,6 +221,8 @@ export const telemetryContract = defineContract({
     },
     /** Who calls whom, as a map. */
     map: { path: "/telemetry/map", params: z.object({ last: lastParam }) },
+    /** Saved searches with their matches lately and their alerts. */
+    saved: { path: "/telemetry/saved", params: z.object({ last: lastParam }) },
     /** One trace as a waterfall, a span's attributes, and the trace's log lines. */
     trace: { path: "/telemetry/traces/:traceId", params: z.object({ traceId: z.string().regex(/^[0-9a-f]{32}$/) }) },
   },
