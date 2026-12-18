@@ -69,15 +69,5 @@ function SelectHarness() {
   const [value, setValue] = useState<ComboboxOption | null>(all[0]!);
   const [query, setQuery] = useState("");
   const options = all.filter((o) => o.label.toLowerCase().includes(query.toLowerCase()));
-  return (
-    <Combobox
-      mode="select"
-      aria-label="Client"
-      value={value}
-      onChange={setValue}
-      options={options}
-      query={query}
-      onQueryChange={setQuery}
-    />
-  );
+  return <Combobox mode="select" aria-label="Client" value={value} onChange={setValue} options={options} query={query} onQueryChange={setQuery} />;
 }

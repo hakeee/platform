@@ -204,7 +204,8 @@ export function Combobox({
   return (
     <div className={cn("relative", className)}>
       {searchInput(ariaLabel, placeholder, id)}
-      {open && optionsList("absolute z-50 mt-1 max-h-60 w-full overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md")}
+      {open &&
+        optionsList("absolute z-50 mt-1 max-h-60 w-full overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md")}
     </div>
   );
 }
