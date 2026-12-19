@@ -80,6 +80,16 @@ function timeOf(iso: string, language: string): string {
   }).format(at);
 }
 
+/** `14:05` in the browser's time zone, with the day before it when it isn't today. */
+function clockOf(iso: string, language: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return iso;
+  const today = new Date().toDateString() === at.toDateString();
+  return new Intl.DateTimeFormat(language, { ...(today ? {} : { month: "short", day: "numeric" }), hour: "2-digit", minute: "2-digit", hour12: false }).format(
+    at,
+  );
+}
+
 /** `5 min`, `30 s`, `1 h`: a bucket's length. */
 function stepText(ms: number): string {
   if (ms < 60_000) return `${ms / 1000} s`;
@@ -1213,7 +1223,7 @@ function SaveSearch({ signal, query, by }: { signal: Signal; query: string; by: 
     );
   return (
     <Card>
-      <CardContent className="pt-6">
+      <CardContent className="p-4 sm:p-4">
         <SavedForm
           key={`${signal}:${query}`}
           signal={signal}
@@ -1272,7 +1282,7 @@ function SavedCard({ saved, last }: { saved: SavedDto; last: string }) {
   };
   return (
     <Card aria-label={saved.name}>
-      <CardContent className="space-y-2 pt-6">
+      <CardContent className="space-y-2 p-4 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <Link
@@ -1298,8 +1308,11 @@ function SavedCard({ saved, last }: { saved: SavedDto; last: string }) {
           {saved.alert && saved.lastValue !== null && saved.checkedAt && (
             <span className="text-muted-foreground">
               {" · "}
-              {t("saved.now", { value: Math.round(saved.lastValue * 10) / 10, time: timeOf(saved.checkedAt, language) })}
-              {saved.state === "firing" && saved.firedAt && `, ${t("saved.firedAt", { time: timeOf(saved.firedAt, language) })}`}
+              {t("saved.now", {
+                value: saved.alert.measure === "p95" ? formatDuration(saved.lastValue) : Math.round(saved.lastValue * 10) / 10,
+                time: clockOf(saved.checkedAt, language),
+              })}
+              {saved.state === "firing" && saved.firedAt && `, ${t("saved.firedAt", { time: clockOf(saved.firedAt, language) })}`}
             </span>
           )}
         </p>
