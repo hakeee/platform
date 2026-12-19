@@ -319,8 +319,10 @@ export const aggregateQuery = query.omit({ limit: true }).extend({
   /** What to group by: a known key or an attribute (`name`, `attr.http.route`, `severity`). */
   by: z.string().min(1).max(200),
   /** Biggest first: most matches, most failed, slowest at p95 or at worst, or most recent. */
-  order: z.enum(aggregateOrders).default("count"),
+  order: z.enum([...aggregateOrders, "sum"]).default("count"),
   limit: z.number().int().min(1).max(500).default(100),
+  /** Keys whose numbers are added up per group (`attr.cost_usd`), in `sums`; `order: "sum"` sorts by the first. */
+  sum: z.array(z.string().min(1).max(200)).max(4).optional(),
 });
 export type AggregateQuery = z.input<typeof aggregateQuery>;
 
@@ -337,11 +339,17 @@ export function compileAggregate(input: AggregateQuery, scope: string[] = []): C
     q.signal === "traces"
       ? `avg(Duration) / 1e6 AS avgMs, quantile(0.5)(Duration) / 1e6 AS p50Ms, quantile(0.95)(Duration) / 1e6 AS p95Ms, max(Duration) / 1e6 AS maxMs, ''`
       : `NULL AS avgMs, NULL AS p50Ms, NULL AS p95Ms, NULL AS maxMs, argMax(substring(Body, 1, 300), Timestamp)`;
-  const order = { count: "count", errors: "errors", p95: "p95Ms", max: "maxMs", latest: "max(Timestamp)" }[q.order];
+  if (q.order === "sum" && !q.sum?.length) throw new QueryError('order "sum" needs a key to add up (sum)');
+  // Each sum key's numbers added up (what isn't a number counts as 0), as one map per group.
+  const sums = q.sum?.length
+    ? `,\n  map(${q.sum.map((key) => `${params.add(key)}, sum(toFloat64OrZero(toString(${columnOf(q.signal, key, params).sql})))`).join(", ")}) AS sums`
+    : "";
+  const order =
+    q.order === "sum" ? `sums[${params.add(q.sum![0]!)}]` : { count: "count", errors: "errors", p95: "p95Ms", max: "maxMs", latest: "max(Timestamp)" }[q.order];
   return {
     sql: `SELECT toString(${group.sql}) AS value, count() AS count, countIf(${errorOf[q.signal]}) AS errors,
   ${durations} AS sample,
-  ${iso("min(Timestamp)")} AS first, ${iso("max(Timestamp)")} AS latest, argMax(TraceId, Timestamp) AS latestTrace
+  ${iso("min(Timestamp)")} AS first, ${iso("max(Timestamp)")} AS latest, argMax(TraceId, Timestamp) AS latestTrace${sums}
 FROM ${tableOf[q.signal]}
 WHERE ${where}
 GROUP BY value ORDER BY ${order} DESC, count DESC LIMIT ${q.limit}`,

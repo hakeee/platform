@@ -296,6 +296,7 @@ FROM otel_traces WHERE ${trendWhere} GROUP BY name, start`,
                 latest: String(r.latest),
                 latestTrace: String(r.latestTrace ?? ""),
                 sample: String(r.sample ?? ""),
+                ...(r.sums ? { sums: Object.fromEntries(Object.entries(r.sums as Record<string, unknown>).map(([k, v]) => [k, Number(v)])) } : {}),
               })),
               sql: compiled.sql,
             };

@@ -79,6 +79,8 @@ export const aggregateRow = z.object({
   latestTrace: z.string(),
   /** Logs only: the latest line's text. */
   sample: z.string(),
+  /** The `sum` keys' totals for the group. */
+  sums: z.record(z.string(), z.number()).optional(),
 });
 export type AggregateRow = z.infer<typeof aggregateRow>;
 

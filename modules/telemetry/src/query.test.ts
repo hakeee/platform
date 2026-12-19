@@ -15,6 +15,16 @@ import {
   stepFor,
 } from "./query.js";
 
+describe("compileAggregate sums", () => {
+  it("adds up numbers per group and can sort by the first", () => {
+    const { sql, params } = compileAggregate({ signal: "logs", by: "attr.model", sum: ["attr.cost_usd", "attr.input_tokens"], order: "sum" });
+    expect(sql).toContain("map({p2:String}, sum(toFloat64OrZero(toString(LogAttributes[{p3:String}]))), {p4:String}, sum(toFloat64OrZero(toString(LogAttributes[{p5:String}])))) AS sums");
+    expect(sql).toContain("ORDER BY sums[{p6:String}] DESC");
+    expect(params).toMatchObject({ p2: "attr.cost_usd", p3: "cost_usd", p6: "attr.cost_usd" });
+    expect(() => compileAggregate({ signal: "logs", by: "attr.model", order: "sum" })).toThrow(/needs a key/);
+  });
+});
+
 describe("compileSearch", () => {
   it("compiles a trace search with every value as a parameter", () => {
     const { sql, params } = compileSearch({
