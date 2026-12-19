@@ -24,6 +24,11 @@
       "types": "./src/relay.ts",
       "development": "./src/relay.ts",
       "default": "./dist/relay.js"
+    },
+    "./vitest": {
+      "types": "./src/vitest.ts",
+      "development": "./src/vitest.ts",
+      "default": "./dist/vitest.js"
     }
   },
   "files": [
@@ -52,6 +57,10 @@
       "./relay": {
         "types": "./dist/relay.d.ts",
         "default": "./dist/relay.js"
+      },
+      "./vitest": {
+        "types": "./dist/vitest.d.ts",
+        "default": "./dist/vitest.js"
       }
     }
   },
@@ -78,10 +87,14 @@
     "vitest": "^5.1.0"
   },
   "peerDependencies": {
-    "fastify": "^5.5.0"
+    "fastify": "^5.5.0",
+    "vitest": "^5.0.0"
   },
   "peerDependenciesMeta": {
     "fastify": {
+      "optional": true
+    },
+    "vitest": {
       "optional": true
     }
   }

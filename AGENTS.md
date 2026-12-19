@@ -38,6 +38,8 @@ libs/       pure libraries, no database
               (`otelRelay`, mounted behind the app's login) forwards the browser's spans with the server's identity;
               `telemetryState.set({ "vault.unlocked": false })` puts the instance's state on every span as `app.*`,
               and a tab's on its server's spans as `client.app.*` (W3C baggage, `app.*` only, never sent further);
+              `./vitest`, a reporter: each test run as a trace (host `<repo>-tests`, failed, slow and flaky tests as
+              spans with file, line, expected and actual), added by `vitest.shared.ts` only when an OTLP endpoint is set;
               module-host's own spans and metrics are in its DESIGN.md "Telemetry". The viewer is Lantern (`../lantern`)
   i18n        typed catalogs (Czech plurals etc.), translated fields { cs, en }, languages as data, Intl formatting, React hooks (./react)
   business    money, VAT per date, IBAN, document numbering; country profiles ./cz (IČO, accounts, QR Platba), ./sk, ./se, ./eu (EPC QR)
