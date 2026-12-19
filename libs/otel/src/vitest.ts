@@ -11,19 +11,15 @@
  * `test.actual`, `code.file.path` and `code.line.number` on the span itself for viewers that don't show events. Failed ones are
  * spans with status Error, so they show wherever failures do.
  *
- * Resource: `service.name` vitest, `service.namespace` `<repo>-tests` (the host, beside the repo's dev servers),
- * `vcs.repository.name`, `vcs.ref.head.name` and `.revision`, `deployment.environment.name` test. The run span says
- * how many files differ from that revision (`vcs.uncommitted_files`), so a failure on uncommitted work is told
- * apart from one on a commit.
- *
- * Sent as OTLP/JSON to OTEL_EXPORTER_OTLP_TRACES_ENDPOINT or `<OTEL_EXPORTER_OTLP_ENDPOINT>/v1/traces` (headers from
- * OTEL_EXPORTER_OTLP_HEADERS) when the run ends, within 3 s; a Collector that's down never fails the tests.
+ * Resource and sending are checks.ts's: `service.name` vitest under the repo's `<repo>-checks` host (beside its dev
+ * servers and its typechecks), the checkout on the resource, and on the run span `check.kind` test, `check.package`
+ * and how many files differ from that revision (`vcs.uncommitted_files`), so a failure on uncommitted work is told
+ * apart from one on a commit. Sent when the run ends, within 3 s; a Collector that's down never fails the tests.
  */
-import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
 import type { Reporter, SerializedError, TestCase, TestModule, TestRunEndReason, TestSpecification, Vitest } from "vitest/node";
+import { attributes, checkoutOf, checkTrace, cut, hex, nanos, packageName, sendTrace, tracesEndpoint, type OtlpSpan } from "./checks.js";
+
+export { checkoutOf, tracesEndpoint };
 
 export interface OtelReporterOptions {
   /** Tests at least this slow (ms) get a span even when they pass (default 1000). */
@@ -32,89 +28,6 @@ export interface OtelReporterOptions {
   fetch?: typeof fetch;
   /** Where git and package.json are read (default the vitest root). */
   cwd?: string;
-}
-
-type Value = { stringValue: string } | { intValue: string } | { boolValue: boolean } | { doubleValue: number };
-type Attribute = { key: string; value: Value };
-interface OtlpSpan {
-  traceId: string;
-  spanId: string;
-  parentSpanId?: string;
-  name: string;
-  kind: 1;
-  startTimeUnixNano: string;
-  endTimeUnixNano: string;
-  attributes: Attribute[];
-  status: { code: 0 | 1 | 2; message?: string };
-  events?: { timeUnixNano: string; name: string; attributes: Attribute[] }[];
-}
-
-const hex = (bytes: number) => randomBytes(bytes).toString("hex");
-const nanos = (ms: number) => `${BigInt(Math.round(ms * 1000)) * 1000n}`;
-const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
-
-function attributes(values: Record<string, string | number | boolean | undefined>): Attribute[] {
-  const out: Attribute[] = [];
-  for (const [key, v] of Object.entries(values)) {
-    if (v === undefined || v === "") continue;
-    if (typeof v === "boolean") out.push({ key, value: { boolValue: v } });
-    else if (typeof v === "number") out.push({ key, value: Number.isInteger(v) ? { intValue: String(v) } : { doubleValue: v } });
-    else out.push({ key, value: { stringValue: cut(v, 4096) } });
-  }
-  return out;
-}
-
-/** OTEL_EXPORTER_OTLP_HEADERS: `a=1,b=x%2Cy`. */
-function headersOf(text: string | undefined): Record<string, string> {
-  const headers: Record<string, string> = {};
-  for (const pair of (text ?? "").split(",")) {
-    const at = pair.indexOf("=");
-    if (at > 0) headers[pair.slice(0, at).trim()] = decodeURIComponent(pair.slice(at + 1).trim());
-  }
-  return headers;
-}
-
-/** Where traces go, or undefined when telemetry is off. */
-export function tracesEndpoint(env: Record<string, string | undefined>): string | undefined {
-  if (env.OTEL_SDK_DISABLED === "true" || env.OTEL_TRACES_EXPORTER === "none") return undefined;
-  if (env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT) return env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT;
-  if (env.OTEL_EXPORTER_OTLP_ENDPOINT) return `${env.OTEL_EXPORTER_OTLP_ENDPOINT.replace(/\/$/, "")}/v1/traces`;
-  return undefined;
-}
-
-const git = (cwd: string, ...args: string[]) => {
-  try {
-    return execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000 }).trim();
-  } catch {
-    return "";
-  }
-};
-
-/** The repo, branch, revision and uncommitted files of a folder; empty strings outside git. */
-export function checkoutOf(cwd: string) {
-  const common = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir");
-  const repo = common ? (basename(common) === ".git" ? basename(dirname(common)) : basename(common, ".git")) : basename(cwd);
-  const status = common ? git(cwd, "status", "--porcelain") : "";
-  return {
-    repo,
-    branch: common ? git(cwd, "branch", "--show-current") : "",
-    revision: common ? git(cwd, "rev-parse", "--short=12", "HEAD") : "",
-    uncommitted: status ? status.split("\n").length : 0,
-  };
-}
-
-const slug = (text: string) =>
-  text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-
-function packageName(cwd: string): string {
-  try {
-    return (JSON.parse(readFileSync(join(cwd, "package.json"), "utf8")) as { name?: string }).name ?? basename(cwd);
-  } catch {
-    return basename(cwd);
-  }
 }
 
 /** A serialized value on one line, short. */
@@ -170,24 +83,8 @@ export default class OtelReporter implements Reporter {
   }
 
   async onTestRunEnd(modules: ReadonlyArray<TestModule>, unhandled: ReadonlyArray<SerializedError>, reason: TestRunEndReason) {
-    const endpoint = tracesEndpoint(this.env);
-    if (!endpoint) return;
-    const body = this.trace(modules, unhandled, reason, Date.now());
-    try {
-      const response = await this.doFetch(endpoint, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          ...headersOf(this.env.OTEL_EXPORTER_OTLP_HEADERS),
-          ...headersOf(this.env.OTEL_EXPORTER_OTLP_TRACES_HEADERS),
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(3000),
-      });
-      if (!response.ok) process.stderr.write(`@hakeee/otel/vitest: ${endpoint} answered ${response.status}; this run isn't in the viewer\n`);
-    } catch (error) {
-      process.stderr.write(`@hakeee/otel/vitest: couldn't send this run to ${endpoint} (${error instanceof Error ? error.message : String(error)})\n`);
-    }
+    if (!tracesEndpoint(this.env)) return;
+    await sendTrace(this.trace(modules, unhandled, reason, Date.now()), "@hakeee/otel/vitest", this.env, this.doFetch);
   }
 
   /** The run as one OTLP/JSON request. */
@@ -271,6 +168,9 @@ export default class OtelReporter implements Reporter {
       startTimeUnixNano: nanos(runStart),
       endTimeUnixNano: nanos(endMs),
       attributes: attributes({
+        "check.kind": "test",
+        "check.package": pkg,
+        "check.status": reason === "interrupted" ? "aborted" : failed ? "failure" : "success",
         "test.suite.name": pkg,
         "test.suite.run.status": reason === "interrupted" ? "aborted" : failed ? "failure" : "success",
         "test.passed": totals.passed,
@@ -292,25 +192,7 @@ export default class OtelReporter implements Reporter {
         : { code: 0 },
     });
 
-    return {
-      resourceSpans: [
-        {
-          resource: {
-            attributes: attributes({
-              "service.name": "vitest",
-              "service.namespace": `${slug(checkout.repo) || "tests"}-tests`,
-              "deployment.environment.name": "test",
-              "vcs.repository.name": checkout.repo,
-              "vcs.ref.head.name": checkout.branch,
-              "vcs.ref.head.revision": checkout.revision,
-              "process.runtime.name": "nodejs",
-              "process.runtime.version": process.versions.node,
-            }),
-          },
-          scopeSpans: [{ scope: { name: "@hakeee/otel/vitest" }, spans }],
-        },
-      ],
-    };
+    return checkTrace("vitest", checkout, spans);
   }
 
   private testSpan(test: TestCase, traceId: string, parentSpanId: string, file: string): OtlpSpan {

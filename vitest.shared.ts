@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 // With an OTLP endpoint set (the owner's machines), every run also goes to the telemetry viewer as a trace:
-// host `platform-tests`, failed and slow tests as spans (libs/otel/src/vitest.ts). Without one, vitest's own.
+// host `platform-checks`, failed and slow tests as spans (libs/otel/src/vitest.ts). Without one, vitest's own.
 const otel = process.env.OTEL_EXPORTER_OTLP_ENDPOINT || process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT;
 
 // Linked platform packages (module-host, vault-service) export their source under

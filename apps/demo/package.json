@@ -9,7 +9,7 @@
     "dev:api": "tsx watch --conditions=development --import @hakeee/otel/register server/main.ts",
     "dev:web": "vite",
     "build": "vite build",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "otel-tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@fastify/websocket": "^11.3.7",

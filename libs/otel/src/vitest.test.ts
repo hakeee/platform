@@ -68,7 +68,7 @@ describe("a real run", () => {
     const [resourceSpans] = received[0]!.body.resourceSpans;
     const resource = resourceSpans!.resource.attributes;
     expect(attr(resource, "service.name")).toBe("vitest");
-    expect(attr(resource, "service.namespace")).toBe("platform-tests");
+    expect(attr(resource, "service.namespace")).toBe("platform-checks");
     expect(attr(resource, "vcs.ref.head.revision")).toMatch(/^[0-9a-f]{12}$/);
 
     const spans = resourceSpans!.scopeSpans[0]!.spans;
@@ -77,6 +77,7 @@ describe("a real run", () => {
     expect(run.status).toEqual({ code: 2, message: "1 of 4 tests failed" });
     expect(attr(run.attributes, "test.passed")).toBe("3");
     expect(attr(run.attributes, "test.skipped")).toBe("1");
+    expect(attr(run.attributes, "check.kind")).toBe("test");
 
     const file = spans.find((s) => s.name === "test file sample.check.ts")!;
     expect(file.parentSpanId).toBe(run.spanId);

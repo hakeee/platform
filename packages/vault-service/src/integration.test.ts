@@ -2827,10 +2827,11 @@ describe("production posture", () => {
     vi.stubEnv("NODE_ENV", "production");
     try {
       const db = createTestDb();
-      expect(() => createAuthRoutes({ db, mode: "none", signup: "closed" })).toThrow(/mode 'none'.*allowNoLogin/);
-      expect(() => createAuthRoutes({ db, mode: "none", signup: "closed", allowNoLogin: true })).not.toThrow();
+      const postLoginRedirectUrl = "https://app.example";
+      expect(() => createAuthRoutes({ db, postLoginRedirectUrl, mode: "none", signup: "closed" })).toThrow(/mode 'none'.*allowNoLogin/);
+      expect(() => createAuthRoutes({ db, postLoginRedirectUrl, mode: "none", signup: "closed", allowNoLogin: true })).not.toThrow();
       // The acknowledgement is for none mode only: open signup still needs its own.
-      expect(() => createAuthRoutes({ db, mode: "none", allowNoLogin: true })).toThrow(/signup must be 'closed'/);
+      expect(() => createAuthRoutes({ db, postLoginRedirectUrl, mode: "none", allowNoLogin: true })).toThrow(/signup must be 'closed'/);
     } finally {
       vi.unstubAllEnvs();
     }

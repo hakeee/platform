@@ -19,6 +19,7 @@
   },
   "devDependencies": {
     "@hakeee/module-host": "workspace:*",
+    "@hakeee/otel": "workspace:*",
     "@hakeee/vault-service": "workspace:*",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^24.19.2",

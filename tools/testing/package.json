@@ -27,7 +27,7 @@
     "!dist/**/*.test.*"
   ],
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "otel-tsc -p tsconfig.json --noEmit"
   },
   "repository": {
     "type": "git",

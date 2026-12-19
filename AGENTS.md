@@ -38,8 +38,11 @@ libs/       pure libraries, no database
               (`otelRelay`, mounted behind the app's login) forwards the browser's spans with the server's identity;
               `telemetryState.set({ "vault.unlocked": false })` puts the instance's state on every span as `app.*`,
               and a tab's on its server's spans as `client.app.*` (W3C baggage, `app.*` only, never sent further);
-              `./vitest`, a reporter: each test run as a trace (host `<repo>-tests`, failed, slow and flaky tests as
+              `./vitest`, a reporter: each test run as a trace (host `<repo>-checks`, failed, slow and flaky tests as
               spans with file, line, expected and actual), added by `vitest.shared.ts` only when an OTLP endpoint is set;
+              `otel-tsc` (bin; every package's `typecheck` script): tsc with its run as a trace under the same host, a
+              span per error (file, line, code, message); both carry the revision and how many files were uncommitted,
+              so Lantern's `checks` tells whether something was broken before a change (src/checks.ts);
               module-host's own spans and metrics are in its DESIGN.md "Telemetry". The viewer is Lantern (`../lantern`)
   i18n        typed catalogs (Czech plurals etc.), translated fields { cs, en }, languages as data, Intl formatting, React hooks (./react)
   business    money, VAT per date, IBAN, document numbering; country profiles ./cz (IČO, accounts, QR Platba), ./sk, ./se, ./eu (EPC QR)
@@ -147,7 +150,7 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   `prototypes:*` minus the owner operations);
   telemetry (reads what the OpenTelemetry Collector wrote to ClickHouse, the exporter's `otel_*` tables, as a read-only
   user: `hosts` with their health, `search` over spans or logs with a query model compiled to parameterized SQL (the SQL
-  comes back with the rows), `aggregate` (matches grouped by a key: count, failed, avg/p50/p95/max, first, latest, the
+  comes back with the rows; `fields` brings chosen attributes along per row), `aggregate` (matches grouped by a key: count, failed, avg/p50/p95/max, first, latest, the
   latest trace) and `facets` (top values per key, the search page's one-click filters), one `trace` with its logs and
   the lines hosts wrote while it ran without a trace id (`nearby`); keeps only saved searches (per org, `save`/`saved`/`remove`,
   a saved page with each one's matches lately), some with an alert (count, failed or p95 over a window, above a number),

@@ -31,13 +31,17 @@
       "default": "./dist/vitest.js"
     }
   },
+  "bin": {
+    "otel-tsc": "./bin/otel-tsc.mjs"
+  },
   "files": [
+    "bin",
     "dist",
     "!dist/**/*.test.*"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "otel-tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
   "publishConfig": {

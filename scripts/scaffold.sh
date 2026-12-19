@@ -22,7 +22,7 @@ cat > "$p/package.json" <<JSON
   "files": ["dist", "migrations", "!dist/**/*.test.*"],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "otel-tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
   "publishConfig": { "exports": { $pub } },

@@ -17,6 +17,9 @@ importers:
       '@hakeee/module-host':
         specifier: workspace:*
         version: link:packages/module-host
+      '@hakeee/otel':
+        specifier: workspace:*
+        version: link:libs/otel
       '@hakeee/vault-service':
         specifier: workspace:*
         version: link:packages/vault-service

@@ -28,7 +28,7 @@
   "scripts": {
     "dev": "vite build --watch",
     "build": "vite build && tsc -p tsconfig.build.json && sed -i '/^import \"\\.\\/styles\\.css\";$/d' dist/index.d.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "otel-tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
   "dependencies": {

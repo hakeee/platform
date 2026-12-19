@@ -97,5 +97,6 @@ nix-shell shell.nix --run "pnpm --filter @hakeee/module-<name> run typecheck && 
 nix-shell shell.nix --run "pnpm --filter @hakeee/demo run typecheck"
 ```
 
-Test runs reach Lantern as host `platform-tests` when OTEL_EXPORTER_OTLP_ENDPOINT is set: `errors platform-tests`
-shows what failed, with file, line, expected and actual. Commit as one change (`<name>: …`).
+Test runs and typechecks reach Lantern as host `platform-checks` when OTEL_EXPORTER_OTLP_ENDPOINT is set: the
+`checks` tool (repo `platform`) shows each package's newest run and whether it failed before your change too;
+`errors platform-checks` shows what failed, with file, line, expected and actual. Commit as one change (`<name>: …`).
