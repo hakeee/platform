@@ -81,6 +81,8 @@ export const query = z.object({
   range: range.default({ last: "1h" }),
   where: expr.default({ and: [] }),
   limit: z.number().int().min(1).max(1000).default(100),
+  /** Search only: keys (`attr.x`, `resource.x`, `message`, …) whose values each row brings along in `fields`. */
+  fields: z.array(z.string().min(1).max(200)).max(12).optional(),
 });
 export type Query = z.input<typeof query>;
 
@@ -117,6 +119,7 @@ const columns: Record<Signal, Record<string, { sql: string; kind: "text" | "dura
     trace: { sql: "TraceId", kind: "text" },
     span: { sql: "SpanId", kind: "text" },
     parent: { sql: "ParentSpanId", kind: "text" },
+    message: { sql: "StatusMessage", kind: "text" },
     host: { sql: HOST, kind: "text" },
     namespace: { sql: "ResourceAttributes['service.namespace']", kind: "text" },
   },
@@ -231,8 +234,12 @@ export function compileSearch(input: Query, scope: string[] = []): Compiled {
   ${HOST} AS host`
       : `${iso("Timestamp")} AS time, TraceId AS traceId, SpanId AS spanId, ServiceName AS service,
   SeverityText AS severity, substring(Body, 1, 2000) AS body, ${HOST} AS host`;
+  // Asked-for values as one map per row, keys and values both parameters.
+  const fields = q.fields?.length
+    ? `,\n  map(${q.fields.map((key) => `${params.add(key)}, toString(${columnOf(q.signal, key, params).sql})`).join(", ")}) AS fields`
+    : "";
   return {
-    sql: `SELECT ${select}\nFROM ${tableOf[q.signal]}\nWHERE ${where}\nORDER BY Timestamp DESC\nLIMIT ${q.limit}`,
+    sql: `SELECT ${select}${fields}\nFROM ${tableOf[q.signal]}\nWHERE ${where}\nORDER BY Timestamp DESC\nLIMIT ${q.limit}`,
     params: params.values,
   };
 }

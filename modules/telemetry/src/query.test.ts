@@ -38,6 +38,21 @@ describe("compileSearch", () => {
     expect(params).toEqual({ p0: 900, p1: "demo", p2: 250_000_000, p3: "http.route", p4: "rules" });
   });
 
+  it("brings asked-for fields along as one map per row", () => {
+    const { sql, params } = compileSearch({ signal: "traces", fields: ["attr.check.package", "message", "resource.vcs.ref.head.revision"] });
+    expect(sql).toContain(
+      "map({p1:String}, toString(SpanAttributes[{p2:String}]), {p3:String}, toString(StatusMessage), {p4:String}, toString(ResourceAttributes[{p5:String}])) AS fields",
+    );
+    expect(params).toMatchObject({
+      p1: "attr.check.package",
+      p2: "check.package",
+      p3: "message",
+      p4: "resource.vcs.ref.head.revision",
+      p5: "vcs.ref.head.revision",
+    });
+    expect(() => compileSearch({ signal: "traces", fields: ["nope"] })).toThrow(/unknown key "nope"/);
+  });
+
   it("keeps hostile values and attribute names out of the SQL text", () => {
     const evil = "x' OR 1=1 --";
     const { sql, params } = compileSearch({ signal: "logs", where: { key: `resource.${evil}`, op: "=", value: evil } });

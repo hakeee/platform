@@ -39,6 +39,8 @@ export const spanRow = z.object({
   durationMs: z.number(),
   status: z.string(),
   host: z.string(),
+  /** The values of the search's `fields`, by key (empty when unset). */
+  fields: z.record(z.string(), z.string()).optional(),
 });
 export const logRow = z.object({
   time: z.string(),
@@ -48,6 +50,7 @@ export const logRow = z.object({
   severity: z.string(),
   body: z.string(),
   host: z.string(),
+  fields: z.record(z.string(), z.string()).optional(),
 });
 
 export const traceSpan = spanRow.extend({
