@@ -94,10 +94,14 @@ export function clientStateOf(ctx: Context): Attributes {
  * NodeSDK drop the exporters it builds from the environment.
  */
 export class StateSampler implements Sampler {
-  constructor(
-    private readonly delegate: Sampler,
-    private readonly state: TelemetryState = telemetryState,
-  ) {}
+  // Plain fields, not parameter properties: apps type-check this source with erasableSyntaxOnly.
+  private readonly delegate: Sampler;
+  private readonly state: TelemetryState;
+
+  constructor(delegate: Sampler, state: TelemetryState = telemetryState) {
+    this.delegate = delegate;
+    this.state = state;
+  }
 
   shouldSample(ctx: Context, traceId: string, name: string, kind: SpanKind, attributes: Attributes, links: Link[]): SamplingResult {
     const result = this.delegate.shouldSample(ctx, traceId, name, kind, attributes, links);
@@ -116,10 +120,13 @@ export class StateSampler implements Sampler {
  * and nothing else: a caller's state is recorded here, not passed further.
  */
 export class StateBaggagePropagator implements TextMapPropagator {
-  constructor(
-    private readonly options: { propagate: boolean; state?: TelemetryState },
-    private readonly w3c: TextMapPropagator,
-  ) {}
+  private readonly options: { propagate: boolean; state?: TelemetryState };
+  private readonly w3c: TextMapPropagator;
+
+  constructor(options: { propagate: boolean; state?: TelemetryState }, w3c: TextMapPropagator) {
+    this.options = options;
+    this.w3c = w3c;
+  }
 
   inject(ctx: Context, carrier: unknown, setter: TextMapSetter): void {
     if (!this.options.propagate) return;
