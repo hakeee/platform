@@ -210,3 +210,9 @@ compiled once by nix), or a shorter window (`-ac`), which cuts off longer turns.
 ## What's next
 
 See `ROADMAP.md`.
+
+## What agents need to know
+
+local-first AI that never touches disk (a test guards it): Ollama client, speech-to-text and a voice agent against `llama serve` (LFM3 models, `models.ini`; its own `shell.nix` pins llama.cpp), a chat agent with zod tools for any OpenAI-compatible server, decisions (LiquidAI d1). libs/ai is the drafting assistant modules use; the two overlap on Ollama and may merge
+
+(Moved here from the platform's AGENTS.md, which keeps a one-line index and the rules every package follows.)

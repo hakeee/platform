@@ -86,8 +86,8 @@ scripts/check.sh modules/<name>   # migrations up to date, tests, typecheck
   the `devhosts` tool with `dir` = the platform checkout gives the demo's host (usually `demo`); `check` with the
   new page's path shows the status, its output and any failures. If no demo runs, start one:
   `devhost -n demo -- nix-shell ../../shell.nix --run "pnpm dev"` from `apps/demo`, in the background.
-- AGENTS.md: one entry in the `modules/` list in the same style as the others (what it keeps, its options, its
-  components, which sources it is).
+- `modules/<name>/README.md` in the style of the others (what it keeps, its options, its components, which sources
+  it is), and one line in AGENTS.md's `modules/` index.
 - `pnpm schemas` (schemas/<name>.json), then `pnpm format`.
 
 ## 8. Before calling it done

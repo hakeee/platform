@@ -26,3 +26,9 @@ PORT=5300 pnpm demo   # web on 5300, API on 5301 (devhost sets PORT and DEVHOST_
   localhost: the service worker is `public/sw.js`.
 
 When you add a ui component or a module web part, add it here too.
+
+## What agents need to know
+
+every ui component and module web part against a real server with seeded data (`pnpm demo`, http://localhost:5190; `PORT` moves it, the API takes the next port); documentation and inspiration for real pages. Add new components and module parts to it (private)
+
+(Moved here from the platform's AGENTS.md, which keeps a one-line index and the rules every package follows.)

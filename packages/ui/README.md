@@ -134,3 +134,9 @@ migration, in that order (lower-risk consumer first).
 ## License
 
 MIT, see [LICENSE](./LICENSE).
+
+## What agents need to know
+
+components and platform screens (vite build; declarations from tsc); palettes (Fern & Clay, Moss, Ember) and swatch colours in its CSS; planner parts from HodyPesTracker (Timeline, editable like a calendar with onBarChange/onCreate; AvailabilityGrid, WeekGrid, AgendaList, DateNavigator, MonthGrid; Timeline `links` draw what waits for what); TraceWaterfall (a trace's spans under their parents, foldable, by service); TimeSeriesChart (stacked columns over time, tooltip, table, `onSelect` to zoom), Sparkline and ServiceMap (who calls whom in columns by call depth, labels only where they fit), in chart tokens (`--chart-1`, `--chart-critical`, checked for colour blindness and contrast in light and dark); DataTable (TanStack Table + virtual rows: sort, filters, resize, reorder, hide, pin, selection, row actions; kept as an import in dist, see vite.config.ts), Popover, DropdownMenu; BlockEditor (Notion-style blocks: / menu, markdown shortcuts, [[ page links, nesting, toggles, drag; `marks` and `onActiveChange` for several people writing at once); FormFields and FormFieldsEditor (forms as data), QrCode, Toast (ToastProvider, useToast: a no-op without a provider)
+
+(Moved here from the platform's AGENTS.md, which keeps a one-line index and the rules every package follows.)

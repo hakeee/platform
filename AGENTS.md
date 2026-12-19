@@ -12,164 +12,66 @@ still in `../ai-kit/demo`; it hasn't moved in yet.
 
 ## Layout
 
+Each package's README.md says what it does, its options, components and gotchas: read it before working on a
+package (and module-host's DESIGN.md before adding features to it). This index is only for finding the package.
+
 ```
 packages/   the platform itself
-  module-host           modules, contracts, server and web hosts, IAM (read its DESIGN.md before adding features)
-  vault-service         users, login, sessions, per-user vault (server); sealed boxes: each scope's public key
-                        (`sealPublicKey`, derived, never stored) lets anyone seal what only that scope opens unlocked (`unseal`);
-                        `./seal` is the browser-safe sealing half (HPKE over WebCrypto), CRYPTOGRAPHY.md
+  module-host           modules, contracts, server and web hosts, IAM, people, live events, observe, telemetry spans
+  vault-service         users, login, sessions, per-user vault (server); sealed boxes; ./seal for browsers
   vault-service-react   headless hooks for it
-  ai-kit                local-first AI that never touches disk (a test guards it): Ollama client, speech-to-text and a voice
-                        agent against `llama serve` (LFM3 models, `models.ini`; its own `shell.nix` pins llama.cpp), a chat
-                        agent with zod tools for any OpenAI-compatible server, decisions (LiquidAI d1). libs/ai is the
-                        drafting assistant modules use; the two overlap on Ollama and may merge
-  ui                    components and platform screens (vite build; declarations from tsc); palettes (Fern & Clay, Moss,
-                        Ember) and swatch colours in its CSS; planner parts from HodyPesTracker (Timeline, editable like a
-                        calendar with onBarChange/onCreate; AvailabilityGrid, WeekGrid, AgendaList, DateNavigator, MonthGrid; Timeline `links` draw what waits for what); TraceWaterfall (a trace's spans under their parents, foldable, by service); TimeSeriesChart (stacked columns over time, tooltip, table, `onSelect` to zoom), Sparkline and ServiceMap (who calls whom in columns by call depth, labels only where they fit), in chart tokens (`--chart-1`, `--chart-critical`, checked for colour blindness and contrast in light and dark);
-                        DataTable (TanStack Table + virtual rows: sort, filters, resize, reorder, hide, pin, selection,
-                        row actions; kept as an import in dist, see vite.config.ts), Popover, DropdownMenu; BlockEditor
-                        (Notion-style blocks: / menu, markdown shortcuts, [[ page links, nesting, toggles, drag; `marks` and
-                        `onActiveChange` for several people writing at once); FormFields
-                        and FormFieldsEditor (forms as data), QrCode, Toast (ToastProvider, useToast: a no-op without a provider)
+  ai-kit                local-first AI that never touches disk: Ollama, speech-to-text, voice and chat agents, decisions
+  ui                    components, platform screens, palettes; planner, charts, TraceWaterfall, DataTable, BlockEditor
 libs/       pure libraries, no database
-  otel        OpenTelemetry for apps: `node --import @hakeee/otel/register` starts traces, metrics and logs over OTLP
-              (HTTP, Fastify routes, fetch, pino, the runtime) when an endpoint is set, else nothing; `./web`
-              (`startWebTelemetry`) starts the browser SDK only when the server has telemetry on, and `./relay`
-              (`otelRelay`, mounted behind the app's login) forwards the browser's spans with the server's identity;
-              `telemetryState.set({ "vault.unlocked": false })` puts the instance's state on every span as `app.*`,
-              and a tab's on its server's spans as `client.app.*` (W3C baggage, `app.*` only, never sent further);
-              `./vitest`, a reporter: each test run as a trace (host `<repo>-checks`, failed, slow and flaky tests as
-              spans with file, line, expected and actual), added by `vitest.shared.ts` only when an OTLP endpoint is set;
-              `otel-tsc` (bin; every package's `typecheck` script): tsc with its run as a trace under the same host, a
-              span per error (file, line, code, message); both carry the revision and how many files were uncommitted,
-              so Lantern's `checks` tells whether something was broken before a change (src/checks.ts);
-              module-host's own spans and metrics are in its DESIGN.md "Telemetry". The viewer is Lantern (`../lantern`)
-  i18n        typed catalogs (Czech plurals etc.), translated fields { cs, en }, languages as data, Intl formatting, React hooks (./react)
-  business    money, VAT per date, IBAN, document numbering; country profiles ./cz (IČO, accounts, QR Platba), ./sk, ./se, ./eu (EPC QR)
-  export      one sheet model: CSV (formula guard, parser for imports), ./xlsx, ./pdf
-  schedule    recurrence, terms with breaks, exceptions, occurrence keys, rotas, clashes, free slots, time zones
-  ai          providers (Ollama, OpenAI-compatible, fake) and embedders for search by meaning (the same three) and an assistant: consent for cloud, timeouts, redaction, usage events;
-              `limitProvider` for a local server with one slot (colibri): one request at a time, the rest wait in order; `traceProvider` makes every model call a `chat <model>`
-              span (GenAI conventions: model, tokens, timings, never text), applied by the ai module; transcribers for
-              speech to text (`openAiCompatibleTranscriber`: `/v1/audio/transcriptions`, e.g. `llama serve` with LFM3-Omni; `wavOf`)
-  module-kit  what every module shares: orgOf, refs between modules, JSON columns; ./knowledge: the `knowledge` query a
-              knowledge source declares (passages with links), BM25 ranking over accent-folded stems, merged by rank with
-              vectors' cosine when the source has an embedder (`rankHybrid`), and the `context`
-              query a context source declares (what it says about a record, `client:4`, for AI conversations);
-              ./automation: the `automation` query and `automate` command an automation source declares (triggers from
-              its events or dates, fields with values to pick, actions with typed params), `defineAutomation` to implement them (pass `contract`: event triggers'
-              fields are checked against the event's payload, kinds taken from it);
-              ./records: the `lookup` query a module with records declares (search by name, labels for refs, as
-              the caller), `defineRecords` to implement it; fields and params name the type they hold (`ref: "project"`);
-              ./portal: the `portal` and `portalFile` queries a module declares to show the app's clients what's theirs
-              (server-only, read as the org's automation account);
-              `portalForms` and `portalSubmit` for forms the client fills in there; ./forms: form fields as data and
-              `checkAnswers` (ui's `FormFields` renders them); ./metrics: the `metrics` and `measure` queries a metrics
-              source declares (points summed by day, week or month, or a value for now, as the caller), `defineMetrics`;
-              ./knobs: the `knobs` query a module with per-person defaults declares (`defineKnobs`: choices and a
-              default), read in its web part with module-host's `useKnob` (the module's default without a provider);
-              ./suggestions: the `suggestions` query a source declares for attune (its proposals worded by it, with
-              `applySuggestion`/`revertSuggestion` commands attune calls back)
+  otel        OpenTelemetry for apps (./register, ./web, ./relay, state), checks as traces (./vitest, otel-tsc)
+  i18n        typed catalogs (Czech plurals), translated fields { cs, en }, languages, Intl formatting, ./react
+  business    money, VAT per date, IBAN, document numbering; country profiles ./cz, ./sk, ./se, ./eu
+  export      one sheet model: CSV, ./xlsx, ./pdf
+  schedule    recurrence, terms with breaks, exceptions, rotas, clashes, free slots, time zones
+  ai          providers, embedders, the drafting assistant, limitProvider, traceProvider, transcribers
+  module-kit  what modules share: orgOf, refs, JSON columns; the source contracts: ./knowledge, ./automation,
+              ./records, ./portal, ./forms, ./metrics, ./knobs, ./suggestions
 modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; migrations/ from drizzle-kit;
             web parts in src/web.tsx + strings.ts (./web), shown through contract components
-  each with a web part (./web); pages and the components other modules show:
-  every module is a context source for the ai module and an automation source for rules (calendar has only subscriptions: dates on
-  the app's own records, a lesson or a renewal, are the app's date triggers, `createRulesServer({ triggers: { x: { kind: "date", due } } })`);
-  orgs (orgs pages, OrgSwitcher; membership attributes the app declares, `createOrgsServer({ attributes })`, typed as form
-  fields, checked on save, edited on the org page and offered to rules as `attributes.<key>`), bookings (resources with capacity and opening hours, bookings about any record,
-  weekly repeats, a waitlist confirmed when a place frees up, people's clashes; the week calendar, RecordBookings,
-  MyBookings; a portal source), forms (forms people build, versioned; filled in by staff about a record or by the
-  client in the portal when asked; typed signatures and a SHA-256 per submission; RecordForms), activity (comments with
-  replies and @mentions on any record, mentions told through the app's `notify`; a record's history from the other
-  modules' events the app maps to it, `sources`; Comments, ActivityFeed), billing (invoices and credit notes for whatever
-  the app bills: price list, VAT per country and date from libs/business, numbering, payments, payment QR; the app
-  gives the customer, `customerOf`; issued invoices are kept on erasure; RecordInvoices), search (the modules'
-  `lookup` queries asked as the caller and ranked, stores nothing; CommandPalette, Ctrl+K, with the app's `hrefOf`),
-  fields (custom fields per org on the record types the app offers, as form fields; CustomFields), time (time logged
-  per person and day, on any record, or by a timer that stops into an entry; totals by person, record or day and a CSV;
-  own time, everyone's with `time:manageAll`; RecordTime), approvals (requests about any record or none, decided by
-  any or all of the people asked, with comments; the app's `kinds` bring default approvers, its `notify` tells people,
-  rules react to `approved`/`rejected`; RecordApprovals, ApprovalsBadge), reports (dashboards per org of the modules'
-  metrics, `metrics: [contracts]`, and the app's `own`; each tile measured as the viewer over a period against the span
-  before, a number or bars, CSV; MetricTile; metrics sources: billing, time, bookings, forms, approvals), snippets (the team's pages: tree, blocks, links/backlinks, favourites, per-org and
-  shared libraries, each person's private pages, pages kept for a division of the org (the app's `divisions`: their list
-  and who works in which), written together (each save says the version
-  it started from and is merged with others' block by block, `mergeContent`; who's on the page and in which block), a knowledge source searched by words and, with an `embedder`, by meaning:
-  section vectors kept per text hash and model, made when a search first meets them); SnippetPicker), notes (NotesPanel; a context source), tasks (projects, boards
-  with an editable timeline by person, column or task, tasks waiting for others (arrows, `unblocked` for rules); projects timeline; MyTasks), files (FilesPanel; uploads and downloads stream through its routes, `POST /files/upload?ref=&name=`, without the vault), messaging (outbox, templates, MessageHistory; ./smtp), calendar (subscriptions,
-  CalendarFeeds), push (an inbox per person and org of what `notify` sent: NotificationBell for the header, a
-  notifications page; the app's `kinds` of notification with each person's channels (in the app, browser, email
-  through the app's `email`) and quiet hours, NotificationSettings; PushToggle; ./sw for the app's service worker; a
-  notification given per language, `title: { en, cs }`, is written in each person's, `createPushServer({ languageOf })`),
-  profile (each person's own settings, the same in every org: their language, LanguagePicker; `ProfileLanguage` makes the
-  app follow it on every device; the `languages` query for whoever writes to people), rules (automation page: `automation: [contracts]`
-  plus the app's own triggers (events, or dates on its records) and actions, schedules, date triggers, `{last.x}` chaining; rules shown as flows with a
-  run strip, "coming up" and a map of what starts what; RecordRules: the rules naming one record, then those acting on every record of its kind (a trigger field holding the kind, `ref: "client"` or kind `ref`, that no condition narrows away); records picked by searching the modules' `lookup`; conditions fit the field's kind (a list, a person, yes/no, more or less than a
-  number, after or before a day: fields of kind `date`, timestamps compared by their day); typing `{` in a text param offers the values available there,
-  and a rule using one that won't be there is refused, src/placeholders.ts), portal (clients, who aren't users, get a
-  magic link by email, once and for 15 minutes, to the address the app has for them; a client session behind an HttpOnly
-  cookie reaches only the portal's public routes; PortalAccess for staff, PortalApp for the client's own page; sources:
-  notes (final notes for the client), messaging (emails sent to their address), files (shared on their record), plus the
-  app's sections), ai (settings, assistant
-  and prompts pages, DraftButton, AskKnowledge, Assistant: system prompts built in, from the app's tasks or written per org
-  or person, records attached as context, answers refined in turns, streamed as they are written (`/ai/stream`, `/ai/chat/stream`), conversations kept per person
-  (`keepConversationsDays`, gone with the person or a client they were about); `knowledge: [contracts]` and `context: [contracts]`
-  read as the caller, so AI sees only what the person asking may; per org, admins switch tasks and sources off (`/ai`);
-  people's own say over their details: the app's `consent: { types, of }` answers yes/no/not asked per record, the org
-  counts "not asked" as no (`optIn`, the default) or yes (`optOut`); drafts `about` a record without it are refused,
-  conversations leave it out (`withheld`), search doesn't offer it; `forget` drops the conversations about a record;
-  speaking instead of typing: `speech: { transcriber, origins }` serves a Micdrop WebSocket at `/ai/dictate` (the
-  browser's `@micdrop/web` finds the turns, each turn's PCM goes to the transcriber, text comes back, nothing kept;
-  the app registers `@fastify/websocket`), `DictateButton` beside any field, switched off per org as "dictation"),
-  attune (the app learns each person's habits from module-host's `observe` (page and command names, never contents),
-  counted per day and part of the day in their vault, and proposes one small change at a time they accept, put off or
-  decline: pin a page they open every Monday morning, a knob value they keep choosing, hide a nav entry they never
-  open; never changes anything unasked; limits built in (one open suggestion per surface, 3 a week, "not now" doubles
-  its wait, "never" is final, nothing while paused); `AttuneProvider` around the app (it also provides knobs),
-  `Suggestion`, `Pinned`, `ResumeCard` ("pick up where you left off"), `useAttunedNav`, a "what the app learned" page
-  with undo, pause and forget; metrics: accepted, undone, declined; DESIGN.md has the principles),
-  capture (a thought inbox that works offline and locked: `./offline` seals each entry on the device to the person's
-  capture scope before it's stored, `drop` takes sealed entries without the vault, `settle` opens them on unlock; the
-  app's `kinds` (idea, feeling, task) and the `captured` event route them on: a module that takes a kind reads it
-  with `get`, stores it, then `remove`s it from the inbox (Ebba's journal entries); device ids are remembered 30
-  days, so a resend after a lost reply is skipped even once the entry is gone. Sealing needs WebCrypto, which browsers
-  only give HTTPS and localhost pages: on plain HTTP the box sends with `write` and the server seals on arrival,
-  online only. CaptureBox, CaptureInbox with an `entry.actions` slot), collections (each person's own lists with fields as data, entries
-  encrypted with their vault; lookup, labels and metrics sources; a context source giving the assistant a list's
-  shape and size, never its entries; not an automation source: rules run as the org's account, which can't open a
-  person's vault; QuickAdd), prototypes (small features a model sketches from the person's ideas and habits:
-  a bundle of data pieces - a collection, quick add, chart, prompt, note, reminder, pin - installed and undone
-  as one unit through the other modules' commands as the person, or one app piece of generated code in a sandboxed
-  frame with no network, reaching data only through granted capabilities checked again as a session policy
-  (module-host); code pinned by hash; a person's own provider and key in their vault with a monthly budget; sharing
-  by description only (never data) to the app owner, who publishes a template or graduates it with a brief for a
-  coding agent; a suggestions source for attune; SketchButton, DueReminders; PROTOTYPES.md). attune, capture and
-  prototypes are neither context nor automation sources: what they hold is the person's own. Every operation of the
-  four acts on the caller's own data only (prototypes' owner operations excepted): apps grant them to everyone,
-  read-only roles included (the demo's `PersonalSpace` policy: `attune:*`, `capture:*`, `collections:*`,
-  `prototypes:*` minus the owner operations);
-  telemetry (reads what the OpenTelemetry Collector wrote to ClickHouse, the exporter's `otel_*` tables, as a read-only
-  user: `hosts` with their health, `search` over spans or logs with a query model compiled to parameterized SQL (the SQL
-  comes back with the rows; `fields` brings chosen attributes along per row), `aggregate` (matches grouped by a key: count, failed, avg/p50/p95/max, first, latest, the
-  latest trace) and `facets` (top values per key, the search page's one-click filters), one `trace` with its logs and
-  the lines hosts wrote while it ran without a trace id (`nearby`); keeps only saved searches (per org, `save`/`saved`/`remove`,
-  a saved page with each one's matches lately), some with an alert (count, failed or p95 over a window, above a number),
-  checked every minute (`checkMs`), emitting `alerted` once when one starts firing and once when it resolves, as the org
-  (userId 0): the app tells people (Lantern: push's `notify`); `orgAttribute` scopes rows by org when the
-  Collector stamps one; queries as text, `parseQueryText`: `service=demo duration>250ms has:attr.x "words" -noise`;
-  conditions are an `and`/`or` expression tree (`OR` and parentheses in text; the search page's layered filter builder
-  edits the same tree: searchable property dropdown, operator per row, groups that match all or any),
-  `series` counts matches per clean time step (the search's histogram, a column zooms in), hosts carry a requests `trend`,
-  `serviceMap` joins client spans to the requests they started (or names the peer that sends none: sqlite, ClickHouse);
-  pages: hosts, search with the query in the address (facet chips, removable filter chips, grouped results), a service map, a trace as ui's TraceWaterfall with a span's attributes and its (plus nearby) log lines; the
-  demo reads its own telemetry with `LANTERN_CLICKHOUSE_PASSWORD`; Lantern, `../lantern`, is its app)
-apps/demo   every ui component and module web part against a real server with seeded data (`pnpm demo`, http://localhost:5190; `PORT` moves it, the API takes the next port);
-            documentation and inspiration for real pages. Add new components and module parts to it (private)
-tools/testing   createTestHost: in-memory SQLite, migrations, users with unlockable vaults; ./web (mountWeb; `refresh()` stands in for
-                live events) and ./dom for web parts (happy-dom's document, storage and DOM classes as globals) (private)
-scripts/    scaffold.sh, new-module.sh, generate.sh (migrations), check.sh (one package), export-schemas.ts
+  orgs        organizations, OrgSwitcher, membership attributes the app declares
+  bookings    resources, opening hours, bookings about any record, repeats, waitlist; a portal source
+  forms       forms people build, filled in by staff or by the client in the portal, signatures
+  activity    comments with replies and @mentions, a record's history from the modules' events
+  billing     invoices and credit notes, VAT per country and date, numbering, payments, payment QR
+  search      the modules' `lookup` queries ranked, stores nothing; CommandPalette (Ctrl+K)
+  fields      custom fields per org on the app's record types
+  time        time logged per person and day on any record, timers, totals, CSV
+  approvals   requests about any record, decided by any or all asked; `approved`/`rejected` for rules
+  reports     dashboards per org of the modules' metrics sources; MetricTile
+  snippets    the team's pages: blocks, links, written together, private and division pages, search by meaning
+  notes       NotesPanel on any record
+  tasks       projects, boards, an editable timeline, tasks waiting for others
+  files       uploads and downloads on records, streamed through its routes
+  messaging   outbox, templates, MessageHistory; ./smtp
+  calendar    calendar feed subscriptions (CalendarFeeds)
+  push        an inbox per person of what `notify` sent, channels, quiet hours, browser push (./sw)
+  profile     each person's own settings across orgs: their language
+  rules       automations: triggers (events, dates), conditions, actions, schedules, `{placeholders}`
+  portal      clients' own page by magic link: their notes, emails, files and the app's sections
+  ai          assistant, drafts, prompts, conversations, consent per record, dictation (Micdrop)
+  attune      learns each person's habits and proposes one small change at a time
+  capture     a thought inbox that works offline and locked (sealed on the device)
+  collections each person's own lists, encrypted with their vault; QuickAdd
+  prototypes  small features a model sketches for one person, installed and undone as a unit (PROTOTYPES.md)
+  telemetry   OpenTelemetry data from ClickHouse: hosts, search, aggregate, traces, saved searches with alerts
+apps/demo   every ui component and module web part against a real server with seeded data (`pnpm demo`) (private)
+tools/testing   createTestHost, ./web (mountWeb) and ./dom for tests (private)
+scripts/    scaffold.sh, new-module.sh, generate.sh (migrations), check.sh (one package), affected.mjs, pre-commit.mjs
 schemas/    JSON Schema of every contract (generated: `pnpm schemas`), for backends in other languages
 ```
+
+Every module has a web part with pages and the components other modules show. Every module is a context source for
+the ai module and an automation source for rules (calendar has only subscriptions: dates on the app's own records,
+a lesson or a renewal, are the app's date triggers, `createRulesServer({ triggers: { x: { kind: "date", due } } })`).
+attune, capture and prototypes are neither context nor automation sources: what they hold is the person's own.
+Every operation of attune, capture, collections and prototypes acts on the caller's own data only (prototypes'
+owner operations excepted): apps grant them to everyone, read-only roles included (the demo's `PersonalSpace`
+policy: `attune:*`, `capture:*`, `collections:*`, `prototypes:*` minus the owner operations).
 
 ## Rules for shared code
 

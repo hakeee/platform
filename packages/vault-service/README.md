@@ -547,3 +547,9 @@ SQLite database and owns everything else in it.
 ## License
 
 MIT, see [LICENSE](./LICENSE).
+
+## What agents need to know
+
+users, login, sessions, per-user vault (server); sealed boxes: each scope's public key (`sealPublicKey`, derived, never stored) lets anyone seal what only that scope opens unlocked (`unseal`); `./seal` is the browser-safe sealing half (HPKE over WebCrypto), CRYPTOGRAPHY.md
+
+(Moved here from the platform's AGENTS.md, which keeps a one-line index and the rules every package follows.)

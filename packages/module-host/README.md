@@ -57,3 +57,9 @@ See `ROADMAP.md`.
 ## License
 
 MIT, see [LICENSE](./LICENSE).
+
+## What agents need to know
+
+modules, contracts, server and web hosts, IAM (read its DESIGN.md before adding features)
+
+(Moved here from the platform's AGENTS.md, which keeps a one-line index and the rules every package follows.)
