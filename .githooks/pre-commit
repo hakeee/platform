@@ -1,0 +1,3 @@
+#!/bin/sh
+# Prettier and the typecheck of what's staged: scripts/pre-commit.mjs. Skip once with git commit --no-verify.
+exec node "$(git rev-parse --show-toplevel)/scripts/pre-commit.mjs"

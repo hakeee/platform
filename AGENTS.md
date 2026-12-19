@@ -202,11 +202,16 @@ nix-shell shell.nix --run "pnpm install"
 nix-shell shell.nix --run "pnpm -r run typecheck && pnpm -r run test && pnpm -r run build"
 scripts/new-module.sh <name> "<description>"     # a module package (then: pnpm install)
 scripts/check.sh modules/<name>                  # migrations + tests + typecheck for one package
+node scripts/affected.mjs typecheck test         # only the packages a change touches (+ dependents), failures only
+                                                 # (--since master, --staged, --all; full output in $TMPDIR)
 scripts/generate.sh [module...]                  # drizzle-kit migrations after a schema change
 pnpm schemas                                     # schemas/<module>.json
 pnpm format                                      # Prettier over the repo (CI runs format:check)
 ```
 
+- Commits run `.githooks/pre-commit` (`git config core.hooksPath .githooks`): Prettier on the staged files and the
+  typecheck of the packages they touch (`scripts/pre-commit.mjs`, also used by Lantern, HodnyPes and Ebba). Commit
+  work in progress with `--no-verify`.
 - Formatting is Prettier's (`.prettierrc.json`, 160 columns): run `pnpm format` before committing instead of
   formatting by hand. Generated files (migrations, schemas, the lockfile) and Markdown are left alone
   (`.prettierignore`). The commit that first formatted everything is in `.git-blame-ignore-revs`.
