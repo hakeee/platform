@@ -106,7 +106,8 @@ function changedFiles() {
 
 function affectedPackages() {
   if (values.all) return packages;
-  const files = changedFiles();
+  // Docs change no build, typecheck or test.
+  const files = changedFiles().filter((f) => !/\.(md|txt)$/i.test(f));
   // The deepest package folder holding each file; a root file (lockfile, shared config) touches every package.
   const direct = new Set();
   for (const file of files) {
@@ -183,6 +184,7 @@ let failed = 0;
 for (const script of scripts) {
   const withScript = list.filter((p) => p.scripts[script]);
   if (!withScript.length) {
+    if (values.quiet) continue;
     process.stdout.write(`${script}: no affected package has it${list.length ? ` (${list.length} affected)` : " (the change touches no package)"}\n`);
     continue;
   }
