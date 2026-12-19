@@ -258,7 +258,7 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
   character by character: two people typing in one block at once, the later save's text wins (presence shows who's in
   which block, kept in one server process's memory). Undo works within a block only.
 - Publishing (GitHub repo, first releases). web's link mode and Ebba already use `packages/*` (2026-12-02), but
-  web's release installs still use the old repos' tarballs until then. Ebba's `modules/ai` still links `../ai-kit`.
+  web's release installs still use the old repos' tarballs until then. Ebba's `modules/ai` uses `packages/ai-kit` (2026-12-19).
   ai-kit's demo is still to move.
 - Attune, capture, collections (2026-12-13): Ebba's capture screen uses `capture` (kinds `journal`, moved into its
   journal by its app module, and `idea`, kept in an "Ideas" inbox); its old plain-text IndexedDB queue is only

@@ -1,9 +1,12 @@
 import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { checksHost, parseDiagnostics } from "./checks.js";
+import { checksHost, duplicateCopies, duplicatesText, parseDiagnostics } from "./checks.js";
 
 type Attr = { key: string; value: Record<string, unknown> };
 type Span = { name: string; spanId: string; parentSpanId?: string; status: { code: number; message?: string }; attributes: Attr[] };
@@ -96,5 +99,49 @@ describe("otel-tsc", () => {
     const typo = errors.find((s) => s.name.startsWith("TS2339"))!;
     expect(attr(typo.attributes, "code.line.number")).toBe("5");
     expect(typo.status.message).toContain("nmae");
+  });
+});
+
+describe("duplicateCopies", () => {
+  // An app with its own zod, linking a platform package (outside its node_modules) that brings another zod as a
+  // peer from its own tree, and a registry package (in .pnpm) whose zod pnpm resolved: only the link counts.
+  const root = mkdtempSync(join(tmpdir(), "one-copy-"));
+  const write = (path: string, json: object) => {
+    mkdirSync(join(root, path), { recursive: true });
+    writeFileSync(join(root, path, "package.json"), JSON.stringify(json));
+  };
+  write("app", { name: "app", dependencies: { zod: "4", react: "19", "@hakeee/module-notes": "link:../platform/notes", "@hakeee/ui": "1" } });
+  write("app/node_modules/zod", { name: "zod" });
+  write("app/node_modules/react", { name: "react" });
+  write("platform/notes", { name: "@hakeee/module-notes", peerDependencies: { zod: "4", react: "19" } });
+  write("platform/node_modules/zod", { name: "zod" });
+  write("app/node_modules/.pnpm/ui/node_modules/@hakeee/ui", { name: "@hakeee/ui", peerDependencies: { zod: "4" } });
+  write("app/node_modules/.pnpm/ui/node_modules/zod", { name: "zod" });
+  mkdirSync(join(root, "app/node_modules/@hakeee"));
+  symlinkSync(join(root, "platform/notes"), join(root, "app/node_modules/@hakeee/module-notes"));
+  symlinkSync(join(root, "app/node_modules/.pnpm/ui/node_modules/@hakeee/ui"), join(root, "app/node_modules/@hakeee/ui"));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it("finds a library reached twice through a linked package, and names who reaches which", () => {
+    const found = duplicateCopies(join(root, "app"));
+    expect(found).toEqual([
+      {
+        name: "zod",
+        copies: [
+          { dir: realpathSync(join(root, "app/node_modules/zod")), from: ["app"] },
+          { dir: realpathSync(join(root, "platform/node_modules/zod")), from: ["@hakeee/module-notes"] },
+        ],
+      },
+    ]);
+    expect(duplicatesText(found, join(root, "app"))).toContain(
+      "2 copies of zod are reached from here:\n  node_modules/zod  (app)\n  ../platform/node_modules/zod  (@hakeee/module-notes)",
+    );
+  });
+
+  it("is quiet when everything shares one copy", () => {
+    rmSync(join(root, "platform/node_modules/zod"), { recursive: true });
+    mkdirSync(join(root, "platform/node_modules"), { recursive: true });
+    symlinkSync(join(root, "app/node_modules/zod"), join(root, "platform/node_modules/zod"));
+    expect(duplicateCopies(join(root, "app"))).toEqual([]);
   });
 });

@@ -9,7 +9,10 @@
  *
  *   otel-tsc -p tsconfig.json --noEmit     tsc with the same arguments, its output unchanged, and the run as a
  *                                          trace: a `tsc <package>` span and a span per error (file, line, code,
- *                                          message; the first 100). Exits with tsc's code.
+ *                                          message; the first 100). Exits with tsc's code. It also fails when the
+ *                                          package reaches two copies of a library that must be one (drizzle-orm,
+ *                                          zod, react, fastify, module-host: `duplicateCopies`), which otherwise shows
+ *                                          as hundreds of baffling type errors; OTEL_TSC_DUPLICATES=warn only warns.
  *
  * Sent as OTLP/JSON to OTEL_EXPORTER_OTLP_TRACES_ENDPOINT or `<OTEL_EXPORTER_OTLP_ENDPOINT>/v1/traces` (headers
  * from OTEL_EXPORTER_OTLP_HEADERS) within 3 s; nothing when no endpoint is set, and a Collector that's down never
@@ -17,8 +20,8 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, join, relative } from "node:path";
 
 export type Env = Record<string, string | undefined>;
 type Value = { stringValue: string } | { intValue: string } | { boolValue: boolean } | { doubleValue: number };
@@ -187,6 +190,103 @@ export function parseDiagnostics(output: string): Diagnostic[] {
   return found;
 }
 
+// ── One copy ─────────────────────────────────────────────────────────────────
+
+/** Libraries an app and the platform packages it links must share: two copies break types (and React at runtime). */
+export const ONE_COPY = [
+  "drizzle-orm",
+  "better-sqlite3",
+  "zod",
+  "react",
+  "react-dom",
+  "fastify",
+  "@tanstack/react-query",
+  "@hakeee/module-host",
+  "@hakeee/i18n",
+];
+
+interface Manifest {
+  name?: string;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+}
+
+const manifest = (dir: string): Manifest | undefined => {
+  try {
+    return JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Manifest;
+  } catch {
+    return undefined;
+  }
+};
+
+/** Where `name` resolves from `dir` the way Node does (node_modules of the folder and each one above), as a real path. */
+function resolvePackage(dir: string, name: string): string | undefined {
+  for (let d = dir; ; d = dirname(d)) {
+    const candidate = join(d, "node_modules", name);
+    if (existsSync(join(candidate, "package.json"))) return realpathSync(candidate);
+    if (dirname(d) === d) return undefined;
+  }
+}
+
+export interface Duplicate {
+  name: string;
+  /** Each copy's folder and the packages that reach it. */
+  copies: { dir: string; from: string[] }[];
+}
+
+/**
+ * The libraries of `ONE_COPY` that a package reaches as more than one copy: its own, and those of the @hakeee/*
+ * packages it links from source (a link, a workspace: their own node_modules resolve their peers). Packages
+ * installed from a registry or tarball are left alone: pnpm resolves their peers with the app's.
+ */
+export function duplicateCopies(dir: string, names: readonly string[] = ONE_COPY): Duplicate[] {
+  const copies = new Map<string, Map<string, Set<string>>>();
+  const visited = new Set<string>();
+  const visit = (at: string, own: boolean, depth: number) => {
+    const real = realpathSync(at);
+    if (visited.has(real) || depth > 4) return;
+    visited.add(real);
+    const pkg = manifest(real);
+    if (!pkg) return;
+    const declared = { ...pkg.dependencies, ...pkg.peerDependencies, ...(own ? pkg.devDependencies : {}) };
+    for (const name of names) {
+      if (!(name in declared)) continue;
+      const found = resolvePackage(real, name);
+      if (!found) continue;
+      const byCopy = copies.get(name) ?? new Map<string, Set<string>>();
+      copies.set(name, byCopy);
+      const from = byCopy.get(found) ?? new Set<string>();
+      byCopy.set(found, from);
+      from.add(pkg.name ?? basename(real));
+    }
+    for (const dep of Object.keys(declared)) {
+      if (!dep.startsWith("@hakeee/")) continue;
+      const found = resolvePackage(real, dep);
+      // Linked from source (not a store copy under node_modules/.pnpm): its peers resolve from its own tree.
+      if (found && !found.includes("/node_modules/.pnpm/")) visit(found, false, depth + 1);
+    }
+  };
+  visit(dir, true, 0);
+  const found: Duplicate[] = [];
+  for (const [name, byCopy] of copies)
+    if (byCopy.size > 1) found.push({ name, copies: [...byCopy].map(([copyDir, from]) => ({ dir: copyDir, from: [...from].sort() })) });
+  return found;
+}
+
+export function duplicatesText(duplicates: Duplicate[], cwd: string): string {
+  const lines = duplicates.flatMap((d) => [
+    `otel-tsc: ${d.copies.length} copies of ${d.name} are reached from here:`,
+    ...d.copies.map((c) => `  ${relative(cwd, c.dir) || "."}  (${c.from.join(", ")})`),
+  ]);
+  return [
+    ...lines,
+    "  Their types don't mix (expect many errors naming the same type twice) and at runtime they are separate libraries.",
+    "  Make the app use the platform's copy: a pnpm override (Ebba's pnpm-workspace.yaml) or web's .pnpmfile.cjs link mode.",
+    "",
+  ].join("\n");
+}
+
 export interface TypecheckRun {
   pkg: string;
   args: string[];
@@ -197,6 +297,7 @@ export interface TypecheckRun {
   endMs: number;
   /** The output's last lines, for a failure tsc didn't word as diagnostics (a bad flag, a missing tsconfig). */
   tail?: string;
+  duplicates?: Duplicate[];
 }
 
 const MAX_ERROR_SPANS = 100;
@@ -206,6 +307,7 @@ export function typecheckTrace(run: TypecheckRun) {
   const runId = hex(8);
   const files = new Set(run.diagnostics.map((d) => d.file));
   const failed = run.exitCode !== 0 || run.diagnostics.length > 0;
+  const twice = (run.duplicates ?? []).map((d) => d.name);
   const spans: OtlpSpan[] = [
     {
       traceId,
@@ -222,15 +324,23 @@ export function typecheckTrace(run: TypecheckRun) {
         "tsc.errors": run.diagnostics.length,
         "tsc.files_with_errors": files.size,
         "process.exit.code": run.exitCode,
+        "check.duplicates": twice.join(","),
         "vcs.uncommitted_files": run.checkout.uncommitted,
       }),
       status: !failed
         ? { code: 0 }
         : {
             code: 2,
-            message: run.diagnostics.length
-              ? `${plural(run.diagnostics.length, "type error")} in ${plural(files.size, "file")}`
-              : cut(`tsc exited with ${run.exitCode}${run.tail ? `: ${run.tail}` : ""}`, 500),
+            message: [
+              twice.length ? `two copies of ${twice.join(", ")}` : "",
+              run.diagnostics.length
+                ? `${plural(run.diagnostics.length, "type error")} in ${plural(files.size, "file")}`
+                : twice.length && run.exitCode === 1
+                  ? ""
+                  : cut(`tsc exited with ${run.exitCode}${run.tail ? `: ${run.tail}` : ""}`, 500),
+            ]
+              .filter(Boolean)
+              .join("; "),
           },
     },
   ];
@@ -258,6 +368,12 @@ export async function typecheck(args: string[], options: { env?: Env; cwd?: stri
   const cwd = options.cwd ?? process.cwd();
   const tscArgs = process.stdout.isTTY && !args.some((a) => a.startsWith("--pretty")) ? [...args, "--pretty"] : args;
   const startMs = Date.now();
+  let duplicates: Duplicate[] = [];
+  try {
+    duplicates = duplicateCopies(cwd);
+  } catch (error) {
+    process.stderr.write(`otel-tsc: couldn't look for duplicate libraries (${error instanceof Error ? error.message : String(error)})\n`);
+  }
   let output = "";
   const exitCode = await new Promise<number>((resolve) => {
     const child = spawn("tsc", tscArgs, { cwd, env: env as NodeJS.ProcessEnv, stdio: ["inherit", "pipe", "pipe"] });
@@ -275,14 +391,17 @@ export async function typecheck(args: string[], options: { env?: Env; cwd?: stri
     });
     child.on("close", (code, signal) => resolve(code ?? (signal ? 128 : 1)));
   });
-  if (!tracesEndpoint(env)) return exitCode;
+  // After tsc's output, so it's the last thing read.
+  if (duplicates.length) process.stderr.write(duplicatesText(duplicates, cwd));
+  const code = duplicates.length && env.OTEL_TSC_DUPLICATES !== "warn" ? exitCode || 1 : exitCode;
+  if (!tracesEndpoint(env)) return code;
   const diagnostics = parseDiagnostics(output);
   const tail = output.replace(ansi, "").trim().split("\n").slice(-3).join(" ").trim();
   await sendTrace(
-    typecheckTrace({ pkg: packageName(cwd), args, checkout: checkoutOf(cwd), diagnostics, exitCode, startMs, endMs: Date.now(), tail }),
+    typecheckTrace({ pkg: packageName(cwd), args, checkout: checkoutOf(cwd), diagnostics, exitCode: code, startMs, endMs: Date.now(), tail, duplicates }),
     "otel-tsc",
     env,
     options.fetch,
   );
-  return exitCode;
+  return code;
 }
