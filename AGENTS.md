@@ -1,12 +1,13 @@
 # AGENTS.md
 
 The shared platform for the owner's apps (HodyPesTracker in `../web`, Ebba in `../Ebba`, and the next ones): one
-pnpm workspace, each package released on its own as a GitHub release tarball. Not on GitHub yet (meant to be the
-public `hakeee/platform`). The plan behind it is `../web/apps/hodypes/UNIFIED.md` §12.
+pnpm workspace, each package released on its own as a GitHub release tarball. Public at
+https://github.com/hakeee/platform since 2026-12-20. The plan behind it is `../web/apps/hodypes/UNIFIED.md` §12.
 
 module-host, vault-service, ui and ai-kit were imported with their history (`git log -- packages/module-host`). Their old
 repos (`../module-host`, `../vault-service`, `../ui`, `../ai-kit`) are frozen: web (link mode) and Ebba use `packages/*` here,
-and web's release installs use the old repos' tarballs until this repo is published. Change things here, not there.
+and web's release installs still use the old repos' tarballs (this repo's own releases exist since 2026-12-20). Change
+things here, not there.
 Ebba's Docker build copies this whole repo in (`.dockerignore` keeps `node_modules` out). ai-kit's browser demo is
 still in `../ai-kit/demo`; it hasn't moved in yet.
 
@@ -129,7 +130,7 @@ pnpm format                                      # Prettier over the repo (CI ru
 
 Each package has its own version. Bump it, commit, tag `<name>-v<version>` (the package name without `@hakeee/`:
 `module-host-v0.2.0`, `ui-v0.2.0`, `module-messaging-v0.1.0`; `vault-service-v<x>` releases both vault-service
-packages, keep their versions equal) and push the tag. CI tests, packs and creates the release; it's never
+packages, keep their versions equal) and push the tag (one tag per push: GitHub starts no workflow for a push of more than three tags). CI tests, packs and creates the release; it's never
 replaced, since apps' lockfiles hold the hashes. Release URLs:
 `https://github.com/hakeee/platform/releases/download/<tag>/hakeee-<name>-<version>.tgz`.
 A package's `workspace:*` dependencies become the exact version when packed, so release those first (modules need
@@ -164,9 +165,10 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
   would use module-kit's `rankHybrid` the same way. Pages are written together block by block, not
   character by character: two people typing in one block at once, the later save's text wins (presence shows who's in
   which block, kept in one server process's memory). Undo works within a block only.
-- Publishing (GitHub repo, first releases). web's link mode and Ebba already use `packages/*` (2026-12-02), but
-  web's release installs still use the old repos' tarballs until then. Ebba's `modules/ai` uses `packages/ai-kit` (2026-12-19).
-  ai-kit's demo is still to move.
+- Published 2026-12-20: every package has its first release. web's link mode and Ebba use `packages/*`; web's release
+  installs still use the old repos' tarballs, and moving them to this repo's releases is next. Ebba's `modules/ai` uses
+  `packages/ai-kit` (2026-12-19). ai-kit's demo is still to move. Releases carry no SBOM yet: cyclonedx-npm runs
+  `npm ls`, which refuses pnpm's workspace links (the step is best-effort, so the release goes on without it).
 - Attune, capture, collections (2026-12-13): Ebba's capture screen uses `capture` (kinds `journal`, moved into its
   journal by its app module, and `idea`, kept in an "Ideas" inbox); its old plain-text IndexedDB queue is only
   drained. No module declares knobs yet (tasks' default view would be the first). Collections are personal only;
