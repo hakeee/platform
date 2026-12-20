@@ -281,7 +281,7 @@ describe("tasks web", () => {
     expect(bar(`${late.id}-2`).textContent).toContain("po termínu");
     expect(bar(`${mine.id}-1`).textContent).toContain("Napsat plán");
     expect(bar("project").textContent).toContain("Jarní kurz");
-    expect(document.querySelector('[data-timeline-row="person:2"]')!.textContent).toContain("Tereza");
+    await until(() => expect(document.querySelector('[data-timeline-row="person:2"]')!.textContent).toContain("Tereza"));
     expect(text()).toContain("1 úkol bez termínu se nezobrazuje.");
     await click(bar(`${mine.id}-1`).querySelector("button")!);
     await until(() => expect(byLabel<HTMLInputElement>("Název").value).toBe("Napsat plán"));
@@ -361,7 +361,7 @@ describe("tasks web", () => {
       await draw(row("person:2"), column(2), column(4));
       await until(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Nový úkol"));
       const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
-      expect(dialog.textContent).toContain("Tereza");
+      await until(() => expect(dialog.textContent).toContain("Tereza"));
       expect(byLabel<HTMLInputElement>("Začátek", dialog).value).toBe(day(2));
       await type(byLabel("Název", dialog), "Objednat haly");
       await submit(byLabel("Název", dialog));

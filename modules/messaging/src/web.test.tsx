@@ -89,7 +89,8 @@ describe("outbox", () => {
     expect(row(note.id).textContent).toContain("Odesláno");
     expect(row(note.id).textContent).toContain("napsal(a) vy");
     expect(row(invite.id).textContent).toContain("Selhalo");
-    expect(row(invite.id).textContent).toContain("napsal(a) Tereza");
+    // Names load on their own (<PersonName>): "#3" until then.
+    await until(() => expect(row(invite.id).textContent).toContain("napsal(a) Tereza"));
     expect(row(invite.id).textContent).toContain("Chyba: connect ECONNREFUSED");
     expect(row(invite.id).textContent).toContain("Komu: Jana <jana@example.com>");
 

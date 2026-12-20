@@ -185,8 +185,8 @@ describe("pages", () => {
     await web.refresh();
     await until(() => expect(block("b").textContent).toContain("Postup: krok 1"));
     expect(field().value).toBe("Úvod a cíl");
-    expect(page().querySelector("[data-presence]")?.textContent).toContain("Také tu je:User 3");
-    expect(block("b").querySelector("[data-mark]")?.textContent).toBe("User 3");
+    await until(() => expect(page().querySelector("[data-presence]")?.textContent).toContain("Také tu je:User 3"));
+    await until(() => expect(block("b").querySelector("[data-mark]")?.textContent).toBe("User 3"));
 
     // Jan's save keeps Tereza's block.
     await until(async () => {

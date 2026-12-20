@@ -293,7 +293,7 @@ describe("rules page", () => {
     await until(() => expect(text()).toContain("Hotovo vlastníkovi"));
     const [saved] = await rules.queries.list(as(2, 1), {});
     expect(saved!.actions).toEqual([{ type: "jobs.notify", params: { people: ["{ownerId}", "3"], body: "Práce {jobId} je hotová", urgent: "true" } }]);
-    expect(rule(saved!.id).textContent).toContain("Upozornit lidiKomu: {ownerId}, User 3 · Text: Práce {jobId} je hotová · Naléhavé: Ano");
+    await until(() => expect(rule(saved!.id).textContent).toContain("Upozornit lidiKomu: {ownerId}, User 3 · Text: Práce {jobId} je hotová · Naléhavé: Ano"));
   });
 
   it("picks a condition's value to fit the field: a person, values from the field's list", async () => {
@@ -320,7 +320,7 @@ describe("rules page", () => {
       { path: "ownerId", op: "eq", value: 3 },
       { path: "size", op: "in", value: ["s", "l"] },
     ]);
-    expect(rule(saved!.id).querySelector('[data-step="if"]')?.textContent).toContain("Vlastník je User 3, Velikost je jedno z Malá, Velká");
+    await until(() => expect(rule(saved!.id).querySelector('[data-step="if"]')?.textContent).toContain("Vlastník je User 3, Velikost je jedno z Malá, Velká"));
   });
 
   it("compares numbers and days, offering only the comparisons that fit the field", async () => {
