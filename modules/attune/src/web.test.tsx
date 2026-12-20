@@ -4,7 +4,7 @@ import { defineServerModule } from "@hakeee/module-host/server";
 import { useKnob, webModule } from "@hakeee/module-host/web";
 import { defineKnobs, knobsQuery } from "@hakeee/module-kit/knobs";
 import { createTestHost } from "@hakeee/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { attuneContract } from "./contract.js";
 import { addDays } from "./detect.js";
@@ -61,10 +61,15 @@ const appWeb = app.define({
   nav: [{ label: "Home", to: appContract.pages.home }],
 });
 
-afterEach(unmountWeb);
+afterEach(() => {
+  unmountWeb();
+  vi.useRealTimers();
+});
 
 function setup() {
   const clock = Date.parse(`${TODAY}T08:00:00Z`);
+  // The browser part reports its own day (`new Date()`): it has to be the server's, or its visits fall outside the window.
+  vi.useFakeTimers({ toFake: ["Date"], now: clock });
   const t = createTestHost([appServer, createAttuneServer({ knobs: [appContract], now: () => clock })]);
   t.unlock(1);
   const attune = t.host.client(attuneContract);

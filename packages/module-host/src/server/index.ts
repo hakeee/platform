@@ -396,6 +396,9 @@ export interface ServerHostOptions {
   prepareVault?: (sessionId: string) => Promise<void>;
   /** Observability for the job runner - e.g. log jobs waiting on a locked vault. */
   onJob?: (event: JobEvent) => void;
+  /** The job queue's clock: when a queued job is due and what `jobs.runDue()` counts as now (default `Date.now`).
+   *  Tests with a fake clock pass it, so a job a handler queues is due at the test's time, not the machine's. */
+  now?: () => number;
   /** Who's around right now - drives `schedules`. E.g. vault-service's `sessionCache.unlockedSessions()`. */
   activeCallers?: () => readonly Caller[];
   /** Serve this host's operations to other processes at `internalRoutes` (mounted by you, private network only). */
@@ -560,6 +563,7 @@ export function migrateModules(db: ModuleDb, modules: readonly AnyServerModule[]
 }
 
 export function createServerHost(options: ServerHostOptions): ServerHost {
+  const clock = options.now ?? Date.now;
   // Production posture enforced at construction: fail-closed authorization and
   // origin-checked live sockets are not optional on the internet.
   if (process.env.NODE_ENV === "production") {
@@ -802,7 +806,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
     else if (liveMode) for (const userId of new Set(liveTo ?? [caller.userId])) publishLive(userId, { type: "event", contract: contract.id, event, payload });
   };
 
-  async function enqueueFor(runtime: Runtime, caller: Caller, name: string, payload: unknown, enqueueOptions: EnqueueOptions, at = Date.now()) {
+  async function enqueueFor(runtime: Runtime, caller: Caller, name: string, payload: unknown, enqueueOptions: EnqueueOptions, at = clock()) {
     const { module } = runtime;
     const schema = (module.def.jobs ?? {})[name];
     if (!schema) throw new Error(`"${module.id}" has no job "${name}"`);
@@ -1113,11 +1117,11 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
 
   const jobRunner: JobRunner = {
     async runDue({ now, limit = Number.POSITIVE_INFINITY } = {}) {
-      await runSchedules(now ?? Date.now());
+      await runSchedules(now ?? clock());
       if (jobModules.length === 0) return 0;
       let ran = 0;
       while (ran < limit) {
-        const at = now ?? Date.now();
+        const at = now ?? clock();
         const row = jobs().claimNext(jobModules, at);
         if (!row) break;
         await runJob(row, at);

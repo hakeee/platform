@@ -426,6 +426,9 @@ defineServerModule({
   modules trigger work through commands or events.
 - **Runner:** `host.jobs.start({ pollMs })`, or `host.jobs.runDue()` in
   tests. Jobs run one at a time.
+  - Tests with a fake clock give it to the host (`now: () => clock`, also
+    `createTestHost`'s option), so a job a handler queues is due at the
+    test's time, not the machine's.
   - If the job's session vault is locked, the job waits (deferred 30s, not
     counted as an attempt).
   - Failures retry with backoff (1s, 2s, 4s…) up to `maxAttempts`

@@ -33,6 +33,8 @@ export function createTestHost(
     /** Who's around, for module `schedules` (`host.jobs.runDue()` enqueues them). */
     activeCallers?: Parameters<typeof createServerHost>[0]["activeCallers"];
     onOperation?: Parameters<typeof createServerHost>[0]["onOperation"];
+    /** The job queue's clock, for tests with a fake one (`now: () => clock`). */
+    now?: () => number;
   } = {},
 ) {
   const sqlite = new Database(":memory:");
@@ -63,6 +65,7 @@ export function createTestHost(
     ...(options.authorize ? { authorize: options.authorize } : {}),
     ...(options.activeCallers ? { activeCallers: options.activeCallers } : {}),
     ...(options.onOperation ? { onOperation: options.onOperation } : {}),
+    ...(options.now ? { now: options.now } : {}),
   });
   host.migrate();
   return {

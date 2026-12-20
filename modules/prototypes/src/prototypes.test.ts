@@ -98,7 +98,7 @@ function setup(
       }),
       coordinator,
     ],
-    { activeCallers: () => active, onOperation: (e) => void events.push(e) },
+    { activeCallers: () => active, onOperation: (e) => void events.push(e), now: () => clock },
   );
   [1, 2].forEach(t.unlock);
   const me = t.as(1, 1);
