@@ -92,9 +92,10 @@ describe("attune web", () => {
     mountWeb(t, { serve: [attuneContract, appContract], modules: [appWeb, attuneWeb], path: "/home" });
 
     await until(() => button("Pin it"));
-    expect(document.body.textContent).toContain("Pin Client 4 here?");
+    // A place's label loads on its own (the app's label query); until then it reads as the module's nav label.
+    await until(() => expect(document.body.textContent).toContain("Pin Client 4 here?"));
     expect(document.body.textContent).toContain("You've opened it Monday mornings in 5 of the last 6 weeks.");
-    expect(document.querySelector('[aria-label="Pick up where you left off"]')?.textContent).toContain("Client 4");
+    await until(() => expect(document.querySelector('[aria-label="Pick up where you left off"]')?.textContent).toContain("Client 4"));
 
     await click(button("Pin it"));
     const pinned = await until(() => document.querySelector('[aria-label="Pinned"]') ?? Promise.reject(new Error("no pins yet")));
@@ -135,7 +136,7 @@ describe("attune web", () => {
     const web = mountWeb(t, { serve: [attuneContract, appContract], modules: [appWeb, attuneWeb], path: "/attune" });
     await until(() => button("Undo"));
     expect(document.body.textContent).toContain("Nothing changes until you say yes");
-    expect(document.querySelector('[aria-label="Changes in place"]')?.textContent).toContain("Client 4");
+    await until(() => expect(document.querySelector('[aria-label="Changes in place"]')?.textContent).toContain("Client 4"));
     expect(document.querySelector('[aria-label="What it noticed"]')?.textContent).toContain("42 days you used the app");
 
     await click(button("Undo"));
