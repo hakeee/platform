@@ -10,7 +10,8 @@
 // Works in any pnpm workspace of the owner's (platform, Lantern, HodnyPes, Ebba): it reads pnpm-workspace.yaml's
 // package globs and each package's scripts itself and runs them with the package's and the root's
 // node_modules/.bin on PATH, as pnpm would, so it needs no pnpm (git hooks, outside nix-shell). Packages without
-// the script are skipped. The full output is in $TMPDIR/affected-<repo>-<script>.log.
+// the script are skipped. The full output is in /tmp/affected-<repo>-<script>.log (not $TMPDIR: nix-shell deletes its
+// own when it exits, taking the log with it).
 
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -141,13 +142,16 @@ const binPath = (dir) => {
   return [...bins, process.env.PATH].join(delimiter);
 };
 
+const withoutForceColor = ({ FORCE_COLOR, ...env }) => env;
+
 function run(pkg, script) {
   return new Promise((resolve) => {
     const started = Date.now();
     let output = "";
     const child = spawn("sh", ["-c", pkg.scripts[script]], {
       cwd: pkg.dir,
-      env: { ...process.env, PATH: binPath(pkg.dir), FORCE_COLOR: "0", npm_lifecycle_event: script, npm_package_name: pkg.name },
+      // NO_COLOR, not FORCE_COLOR=0: tsc 7 colors its output when FORCE_COLOR is set at all.
+      env: { ...withoutForceColor(process.env), PATH: binPath(pkg.dir), NO_COLOR: "1", npm_lifecycle_event: script, npm_package_name: pkg.name },
       stdio: ["ignore", "pipe", "pipe"],
     });
     child.stdout.on("data", (c) => (output += c));
@@ -158,11 +162,37 @@ function run(pkg, script) {
 
 async function runAll(script, list) {
   const jobs = Math.max(1, Number(values.jobs) || Math.min(8, Math.ceil(cpus().length / 2)));
-  const queue = [...list];
+  // A build reads the dist/ of the packages it depends on (ui only exports dist/), so builds go in dependency order,
+  // as `pnpm -r` does; typechecks and tests read sources and all start at once.
+  const ordered = /build|pack/.test(script);
+  const inRun = new Set(list);
+  const pending = [...list];
+  const done = new Set();
   const results = [];
+  let running = 0;
+  let wake = () => {};
+  const ready = (p) => !ordered || p.deps.every((d) => !inRun.has(byName.get(d)) || done.has(byName.get(d)));
   await Promise.all(
     Array.from({ length: jobs }, async () => {
-      for (let pkg = queue.shift(); pkg; pkg = queue.shift()) results.push(await run(pkg, script));
+      while (pending.length) {
+        // Nothing ready and nothing running is a dependency cycle (a devDependency both ways): take the next one anyway.
+        const index = Math.max(0, pending.findIndex(ready));
+        if (!ready(pending[index]) && running > 0) {
+          await new Promise((resolve) => {
+            const previous = wake;
+            wake = () => (previous(), resolve());
+          });
+          continue;
+        }
+        const [pkg] = pending.splice(index, 1);
+        running++;
+        results.push(await run(pkg, script));
+        running--;
+        done.add(pkg);
+        const waiting = wake;
+        wake = () => {};
+        waiting();
+      }
     }),
   );
   return results.sort((a, b) => a.pkg.rel.localeCompare(b.pkg.rel));
@@ -189,7 +219,7 @@ for (const script of scripts) {
     continue;
   }
   const results = await runAll(script, withScript);
-  const log = join(tmpdir(), `affected-${repo}-${script}.log`);
+  const log = join(existsSync("/tmp") ? "/tmp" : tmpdir(), `affected-${repo}-${script}.log`);
   writeFileSync(log, results.map((r) => `=== ${r.pkg.name} (${r.pkg.rel}) ${script}: exit ${r.code}, ${r.ms} ms\n${r.output}`).join("\n"));
   const bad = results.filter((r) => r.code !== 0);
   failed += bad.length;

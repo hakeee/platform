@@ -74,7 +74,8 @@ describe("otel-tsc", () => {
     await new Promise<void>((resolve) => collector.listen(0, "127.0.0.1", resolve));
     const child = spawn(process.execPath, [fileURLToPath(new URL("../bin/otel-tsc.mjs", import.meta.url)), "-p", "tsconfig.json"], {
       cwd: fileURLToPath(new URL("../test-fixtures/tsc/", import.meta.url)),
-      env: { ...process.env, OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${(collector.address() as AddressInfo).port}` },
+      // Plain output whatever the caller's terminal asked for (tsc 7 colors it when FORCE_COLOR is set at all).
+      env: { ...process.env, NO_COLOR: "1", OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${(collector.address() as AddressInfo).port}` },
       stdio: ["ignore", "pipe", "pipe"],
     });
     child.stdout.on("data", (chunk) => (output += chunk));

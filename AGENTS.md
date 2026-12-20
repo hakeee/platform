@@ -105,7 +105,7 @@ nix-shell shell.nix --run "pnpm -r run typecheck && pnpm -r run test && pnpm -r 
 scripts/new-module.sh <name> "<description>"     # a module package (then: pnpm install)
 scripts/check.sh modules/<name>                  # migrations + tests + typecheck for one package
 node scripts/affected.mjs typecheck test         # only the packages a change touches (+ dependents), failures only
-                                                 # (--since master, --staged, --all; full output in $TMPDIR)
+                                                 # (--since master, --staged, --all; full output in /tmp)
 scripts/generate.sh [module...]                  # drizzle-kit migrations after a schema change
 pnpm schemas                                     # schemas/<module>.json
 pnpm format                                      # Prettier over the repo (CI runs format:check)
