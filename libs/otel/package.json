@@ -80,7 +80,8 @@
     "@opentelemetry/instrumentation-undici": "^0.36.1",
     "@opentelemetry/resources": "~3.1.2",
     "@opentelemetry/sdk-node": "^0.302.0",
-    "@opentelemetry/sdk-trace": "~3.1.2"
+    "@opentelemetry/sdk-trace": "~3.1.2",
+    "web-vitals": "^6.2.3"
   },
   "devDependencies": {
     "@opentelemetry/context-async-hooks": "3.1.2",

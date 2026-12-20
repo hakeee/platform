@@ -23,7 +23,7 @@ packages/   the platform itself
   ai-kit                local-first AI that never touches disk: Ollama, speech-to-text, voice and chat agents, decisions
   ui                    components, platform screens, palettes; planner, charts, TraceWaterfall, DataTable, BlockEditor
 libs/       pure libraries, no database
-  otel        OpenTelemetry for apps (./register, ./web, ./relay, state), checks as traces (./vitest, otel-tsc)
+  otel        OpenTelemetry for apps (./register, ./web with web vitals, ./relay, state), checks as traces (./vitest, otel-tsc)
   i18n        typed catalogs (Czech plurals), translated fields { cs, en }, languages, Intl formatting, ./react
   business    money, VAT per date, IBAN, document numbering; country profiles ./cz, ./sk, ./se, ./eu
   export      one sheet model: CSV, ./xlsx, ./pdf

@@ -13,6 +13,12 @@
  * `errors: true` also records uncaught errors and rejections, as a `browser.error` span with
  * the error's class, its message (cut to 300 characters) and its stack.
  *
+ * `vitals: true` (the default) records the page's Core Web Vitals with Google's `web-vitals`, loaded only
+ * when telemetry is on: a `web-vital <LCP|INP|CLS|FCP|TTFB>` span per measurement whose duration is the
+ * measured time (so a viewer's p95 by name or by `url.path` is the page's p95), with `web_vital.value`,
+ * `web_vital.rating` (good, needs-improvement, poor) and `url.path`. CLS has no unit: a zero-length span
+ * with its score in `web_vital.value`. LCP, CLS and INP are final when the tab is hidden, and are sent then.
+ *
  * `telemetryState.set({ "vault.unlocked": false })` puts the tab's state on every span and, as
  * baggage, on the server's spans of its calls (`client.app.vault.unlocked`): state.ts.
  */
@@ -26,6 +32,8 @@ export interface WebTelemetryOptions {
   url: string;
   /** Record uncaught errors and unhandled rejections (default true). */
   errors?: boolean;
+  /** Record Core Web Vitals: LCP, INP, CLS, FCP, TTFB (default true). */
+  vitals?: boolean;
   /** Extra resource attributes; the relay replaces anything that names the service or host. */
   attributes?: Attributes;
   fetch?: typeof fetch;
@@ -114,6 +122,21 @@ export async function startWebTelemetry(options: WebTelemetryOptions): Promise<W
     });
   }
 
+  if (options.vitals !== false && target.document) {
+    // Reported late (LCP, CLS and INP when the tab is hidden): flush right away then, the tab may be going.
+    const report = (metric: VitalMetric) => {
+      recordVital(metric, target.location?.pathname);
+      if (target.document?.visibilityState === "hidden") void provider.forceFlush();
+    };
+    void import("web-vitals")
+      .then(({ onLCP, onINP, onCLS, onFCP, onTTFB }) => {
+        for (const on of [onLCP, onINP, onCLS, onFCP, onTTFB]) on(report);
+      })
+      .catch(() => {
+        /* without web-vitals, no vitals */
+      });
+  }
+
   return {
     flush: () => provider.forceFlush(),
     async shutdown() {
@@ -136,4 +159,35 @@ export function recordError(error: unknown): void {
   if (error instanceof Error && error.stack) span.setAttribute("exception.stacktrace", error.stack.slice(0, 4000));
   span.setStatus({ code: SpanStatusCode.ERROR, message: type });
   span.end();
+}
+
+/** What `web-vitals` reports (the part recorded). */
+export interface VitalMetric {
+  name: string;
+  value: number;
+  rating: string;
+  id?: string;
+  navigationType?: string;
+}
+
+/**
+ * A Core Web Vital as a `web-vital <name>` span ending now: timings (LCP, INP, FCP, TTFB, in ms) last as long as
+ * the value, CLS (a score) is zero-length.
+ */
+export function recordVital(metric: VitalMetric, path?: string): void {
+  const end = Date.now();
+  const timing = metric.name !== "CLS";
+  const span = trace.getTracer("@hakeee/otel/web").startSpan(`web-vital ${metric.name}`, {
+    kind: SpanKind.INTERNAL,
+    startTime: timing ? end - Math.max(0, metric.value) : end,
+    attributes: {
+      "web_vital.name": metric.name,
+      "web_vital.value": Math.round(metric.value * 1000) / 1000,
+      "web_vital.rating": metric.rating,
+      ...(metric.navigationType ? { "web_vital.navigation_type": metric.navigationType } : {}),
+      ...(metric.id ? { "web_vital.id": metric.id } : {}),
+      ...(path ? { "url.path": path } : {}),
+    },
+  });
+  span.end(end);
 }
