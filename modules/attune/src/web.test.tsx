@@ -68,8 +68,6 @@ afterEach(() => {
 
 function setup() {
   const clock = Date.parse(`${TODAY}T08:00:00Z`);
-  // The browser part reports its own day (`new Date()`): it has to be the server's, or its visits fall outside the window.
-  vi.useFakeTimers({ toFake: ["Date"], now: clock });
   const t = createTestHost([appServer, createAttuneServer({ knobs: [appContract], now: () => clock })]);
   t.unlock(1);
   const attune = t.host.client(attuneContract);
@@ -107,6 +105,9 @@ describe("attune web", () => {
   });
 
   it("learns from what the browser opens, and gives modules their knob values", async () => {
+    // The browser part reports its own day (`new Date()`): it has to be the server's, or its visit to /home falls
+    // outside the window. Only here: elsewhere that visit would join the Monday-morning routine the tests set up.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(`${TODAY}T08:00:00Z`) });
     const t = setup();
     // The person kept choosing the list view; accepted, it's the board's default for them.
     await t.record([0, 2, 4].map((n) => ({ day: addDays(TODAY, -n - 7), part: 2, kind: "choice" as const, ref: "app.view=list", count: 1 })));
