@@ -32,9 +32,10 @@ jobs:
       - name: No critical advisories in production dependencies
         run: pnpm audit --prod --audit-level=critical
       - run: pnpm format:check
+      # Build first: ui only exports dist/, which the modules' web parts read when they typecheck and test.
+      - run: pnpm -r run build
       - run: pnpm -r run typecheck
       - run: pnpm -r run test
-      - run: pnpm -r run build
       - name: Contract schemas are up to date
         run: pnpm schemas && git diff --exit-code schemas
       - name: Release
