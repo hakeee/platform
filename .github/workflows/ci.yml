@@ -49,6 +49,7 @@ jobs:
           names=("$name")
           if [ "$name" = vault-service ]; then names+=(vault-service-react); fi
           mkdir -p "$RUNNER_TEMP/out"
+          filters=()
           for n in "${names[@]}"; do
             dir=$(for f in packages/*/package.json libs/*/package.json modules/*/package.json; do
               [ "$(jq -r .name "$f")" = "@hakeee/$n" ] && dirname "$f"; done || true)
@@ -59,18 +60,16 @@ jobs:
               echo "::error::$dir/package.json says $actual, the tag says $version"; exit 1
             fi
             (cd "$dir" && pnpm pack --pack-destination "$RUNNER_TEMP/out")
+            filters+=(--filter "@hakeee/$n")
           done
-          (cd "$RUNNER_TEMP/out" && sha256sum --tag *.tgz > SHA256SUMS)
+          # A CycloneDX SBOM per package: its production dependencies as locked (pnpm's own, from the lockfile).
+          pnpm sbom --sbom-format cyclonedx --prod "${filters[@]}" --out "$RUNNER_TEMP/out/%s-%v.cdx.json"
+          (cd "$RUNNER_TEMP/out" && sha256sum --tag *.tgz *.cdx.json > SHA256SUMS)
           # A release is never replaced: apps' lockfiles hold each tarball's integrity hash.
-          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/out/*.tgz "$RUNNER_TEMP"/out/SHA256SUMS --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/out/*.tgz "$RUNNER_TEMP"/out/*.cdx.json "$RUNNER_TEMP"/out/SHA256SUMS \
+            --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
       - name: Attest build provenance
         if: startsWith(github.ref, 'refs/tags/')
         uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
         with:
           subject-path: ${{ runner.temp }}/out/*.tgz
-      - name: SBOM (best-effort)
-        if: startsWith(github.ref, 'refs/tags/')
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: pnpm dlx @cyclonedx/cyclonedx-npm@7.0.1 --output-reproducible --output-file "$RUNNER_TEMP/out/sbom.cdx.json" && gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/out/sbom.cdx.json"
