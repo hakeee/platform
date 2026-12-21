@@ -92,6 +92,21 @@ function ClientLoginPage() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(
-  location.pathname.startsWith("/portal") ? <Portal /> : location.pathname.startsWith("/client-login") ? <ClientLoginPage /> : <App />,
-);
+// One root per container, reused when Vite re-executes this entry during an
+// HMR update instead of reloading: a second createRoot() on a container the
+// first root still owns leaves two roots deleting each other's DOM children,
+// which fails commits with
+// "removeChild: The node to be removed is not a child of this node".
+const container = document.getElementById("root")!;
+type RootHolder = { [key: symbol]: ReturnType<typeof createRoot> | undefined };
+const rootKey = Symbol.for("hakeee.auth-demo.root");
+const holder = container as unknown as RootHolder;
+const root = holder[rootKey] ?? createRoot(container);
+holder[rootKey] = root;
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    delete holder[rootKey];
+    root.unmount();
+  });
+}
+root.render(location.pathname.startsWith("/portal") ? <Portal /> : location.pathname.startsWith("/client-login") ? <ClientLoginPage /> : <App />);

@@ -119,4 +119,22 @@ function Portal() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<StrictMode>{location.pathname.startsWith("/portal") ? <Portal /> : <App />}</StrictMode>);
+// One root per container, reused when Vite re-executes this entry during an
+// HMR update (the module web parts are not Fast Refresh boundaries, so their
+// updates invalidate up to here instead of reloading): a second createRoot()
+// on a container the first root still owns leaves two roots deleting each
+// other's DOM children, which fails commits with
+// "removeChild: The node to be removed is not a child of this node".
+const container = document.getElementById("root")!;
+type RootHolder = { [key: symbol]: ReturnType<typeof createRoot> | undefined };
+const rootKey = Symbol.for("hakeee.demo.root");
+const holder = container as unknown as RootHolder;
+const root = holder[rootKey] ?? createRoot(container);
+holder[rootKey] = root;
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    delete holder[rootKey];
+    root.unmount();
+  });
+}
+root.render(<StrictMode>{location.pathname.startsWith("/portal") ? <Portal /> : <App />}</StrictMode>);
