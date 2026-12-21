@@ -6,10 +6,9 @@ https://github.com/hakeee/platform since 2026-12-20. The plan behind it is `../w
 
 module-host, vault-service, ui and ai-kit were imported with their history (`git log -- packages/module-host`). Their old
 repos (`../module-host`, `../vault-service`, `../ui`, `../ai-kit`) are frozen: web (link mode) and Ebba use `packages/*` here,
-and web's release installs use this repo's releases (on its `wip/platform-monorepo` branch until that merges). Change
-things here, not there.
-Ebba's Docker build copies this whole repo in (`.dockerignore` keeps `node_modules` out). ai-kit's browser demo is
-still in `../ai-kit/demo`; it hasn't moved in yet.
+and web's release installs use this repo's releases. Change things here, not there.
+Ebba's Docker build copies this whole repo in (`.dockerignore` keeps `node_modules` out). ai-kit's browser demo moved
+in as `apps/ai-kit-demo` (2026-12-21).
 
 ## Layout
 
@@ -61,6 +60,7 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   prototypes  small features a model sketches for one person, installed and undone as a unit (PROTOTYPES.md)
   telemetry   OpenTelemetry data from ClickHouse: hosts, search, aggregate, traces, saved searches with alerts
 apps/demo   every ui component and module web part against a real server with seeded data (`pnpm demo`) (private)
+apps/ai-kit-demo   ai-kit against local models: assistant, speech to text, model comparison, decisions (`pnpm ai-demo`)
 tools/testing   createTestHost, ./web (mountWeb) and ./dom for tests (private)
 scripts/    scaffold.sh, new-module.sh, generate.sh (migrations), check.sh (one package), affected.mjs, pre-commit.mjs
 schemas/    JSON Schema of every contract (generated: `pnpm schemas`), for backends in other languages
@@ -167,7 +167,7 @@ modules): release it before module-host 0.3.0, and apps using `./web` from relea
   which block, kept in one server process's memory). Undo works within a block only.
 - Published 2026-12-20: every package has its first release, each with a CycloneDX SBOM (`pnpm sbom`, production
   dependencies; the first releases' were attached afterwards). web's link mode and Ebba use `packages/*`; web's release
-  installs moved to this repo's releases on its `wip/platform-monorepo` branch. Ebba's `modules/ai` uses
+  installs use this repo's releases (merged into its main 2026-12-21). Ebba's `modules/ai` uses
   `packages/ai-kit` (2026-12-19).
 - Attune, capture, collections (2026-12-13): Ebba's capture screen uses `capture` (kinds `journal`, moved into its
   journal by its app module, and `idea`, kept in an "Ideas" inbox); its old plain-text IndexedDB queue is only

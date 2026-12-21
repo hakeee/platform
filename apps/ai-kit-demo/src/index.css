@@ -1,0 +1,10 @@
+@import "tailwindcss";
+
+/* Follow the OS theme for the page itself (and native controls), not just the text. */
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  @apply bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100;
+}

@@ -184,8 +184,8 @@ about 1 s after. Don't commit a buffer that holds only silence: the
 model invents a word. Check `createPauseDetector().hasPendingSpeech`
 first.
 
-A browser demo of all of it is still in the old `../ai-kit/demo`; it
-hasn't moved into the platform repo yet.
+A browser demo of all of it is `apps/ai-kit-demo` (`pnpm ai-demo` under devhost, with this package's `pnpm llama`
+router running; its README says how).
 
 ## Speech to text for apps: the Whisper server
 
