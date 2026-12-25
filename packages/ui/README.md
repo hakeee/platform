@@ -91,6 +91,10 @@ loads them.
     `UnlockProvider` / `useUnlock` / `LockedNotice`, `SecurityPage`
     (two-step login, passkeys, recovery key, vault passphrase, login
     password) and its cards.
+  - `PlatformApp shell={(account) => …}` draws your own frame (header, nav,
+    `<RouterOutlet>`) instead of the built-in one, and keeps the login gate,
+    invites, unlock dialog and live connection. `account` has `unlocked`,
+    `unlock()`, `lock()` and `logOut()` for your account menu.
   - Two-step login (vault-service `mfa`): `PlatformApp` shows
     `MfaVerifyScreen` after the password, or `MfaSetupScreen` when a factor
     is required and missing (authenticator app with a QR code, or a login

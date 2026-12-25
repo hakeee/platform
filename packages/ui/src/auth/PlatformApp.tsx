@@ -47,6 +47,23 @@ export interface PlatformAppProps {
    * (they set it when something first needs the vault, or via Unlock).
    */
   askForPassphrase?: boolean;
+  /**
+   * The app's own frame around its pages (its header, nav and a `<RouterOutlet>`), instead of the built-in one. It's
+   * rendered once someone is logged in, inside the host, access and unlock providers; login, two-step login, invites
+   * and the live connection stay this component's. `title`, `themeToggle`, `palettes` and `mobileNav` then do nothing.
+   */
+  shell?: (account: AccountActions) => ReactNode;
+}
+
+/** What an app's own `shell` needs for its account menu. */
+export interface AccountActions {
+  /** The vault is open: what's encrypted with it can be read. */
+  unlocked: boolean;
+  /** Opens the unlock dialog (or, the first time, the one to choose a passphrase). */
+  unlock(): void;
+  lock(): void;
+  /** Ends the login and forgets this account's data in the page. */
+  logOut(): void;
 }
 
 /**
@@ -70,6 +87,7 @@ export function PlatformApp({
   // safe-area), never the wrapped desktop header. `mobileNav={false}` opts out.
   mobileNav = true,
   askForPassphrase = true,
+  shell: ownShell,
 }: PlatformAppProps) {
   const gate = useVaultGate();
   const queryClient = useQueryClient();
@@ -136,13 +154,18 @@ export function PlatformApp({
       const shell = (
         <Unlocking vault={vault} securityPage={securityPage} askForPassphrase={askForPassphrase}>
           <ConfirmProvider>
-            <Shell
-              title={title}
-              unlocked={vault.unlocked}
-              themeToggle={themeToggle}
-              palettes={palettes}
-              mobileTabs={mobileNav === false ? undefined : mobileNav === true ? 4 : (mobileNav.tabs ?? 4)}
-            />
+            <Account unlocked={vault.unlocked}>
+              {ownShell ??
+                ((account) => (
+                  <Shell
+                    title={title}
+                    account={account}
+                    themeToggle={themeToggle}
+                    palettes={palettes}
+                    mobileTabs={mobileNav === false ? undefined : mobileNav === true ? 4 : (mobileNav.tabs ?? 4)}
+                  />
+                ))}
+            </Account>
           </ConfirmProvider>
         </Unlocking>
       );
@@ -175,28 +198,14 @@ function Unlocking({
   );
 }
 
-function Shell({
-  title,
-  unlocked,
-  themeToggle,
-  palettes,
-  mobileTabs,
-}: {
-  title: ReactNode;
-  unlocked: boolean;
-  themeToggle: boolean;
-  palettes?: PaletteOption[];
-  /** Set: phone layout with this many bottom tabs. */
-  mobileTabs?: number;
-}) {
+/** The live connection and the account's actions, whichever frame is drawn. */
+function Account({ unlocked, children }: { unlocked: boolean; children: (account: AccountActions) => ReactNode }) {
   const logout = useLogout();
   const lock = useLockVault();
   const unlock = useUnlock();
   const refresh = useRefreshVaultState();
   const queryClient = useQueryClient();
   const host = useWebHost();
-  const nav = useNav();
-  const go = useNavigateHref();
   // Module data from this account must not show up for the next login, and
   // the next login shouldn't land on a page this account happened to be on.
   const logOut = () =>
@@ -208,12 +217,34 @@ function Shell({
         else host.history.push("/");
       },
     });
+  return (
+    <>
+      {/* Also reports locks from elsewhere (another tab, the idle timeout) right away. */}
+      <LiveConnection onVaultChange={(nowUnlocked) => nowUnlocked !== unlocked && refresh()} />
+      {children({ unlocked, unlock: unlock.open, lock: () => lock.mutate(), logOut })}
+    </>
+  );
+}
 
+function Shell({
+  title,
+  account: { unlocked, unlock, lock, logOut },
+  themeToggle,
+  palettes,
+  mobileTabs,
+}: {
+  title: ReactNode;
+  account: AccountActions;
+  themeToggle: boolean;
+  palettes?: PaletteOption[];
+  /** Set: phone layout with this many bottom tabs. */
+  mobileTabs?: number;
+}) {
+  const nav = useNav();
+  const go = useNavigateHref();
   const mobile = mobileTabs !== undefined;
   return (
     <div className={cn("min-h-dvh", mobile && "pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0")}>
-      {/* Also reports locks from elsewhere (another tab, the idle timeout) right away. */}
-      <LiveConnection onVaultChange={(nowUnlocked) => nowUnlocked !== unlocked && refresh()} />
       {/* Wraps instead of overflowing when an app has more nav entries than fit on one line. */}
       <header
         className={cn(
@@ -238,11 +269,11 @@ function Shell({
           {palettes && palettes.length > 0 && <PaletteSelect palettes={palettes} />}
           {themeToggle && <ThemeToggle />}
           {unlocked ? (
-            <Button type="button" variant="secondary" size="sm" onClick={() => lock.mutate()}>
+            <Button type="button" variant="secondary" size="sm" onClick={lock}>
               Lock
             </Button>
           ) : (
-            <Button type="button" size="sm" onClick={unlock.open}>
+            <Button type="button" size="sm" onClick={unlock}>
               Unlock
             </Button>
           )}
@@ -258,8 +289,8 @@ function Shell({
           unlocked={unlocked}
           themeToggle={themeToggle}
           palettes={palettes}
-          onLock={() => lock.mutate()}
-          onUnlock={unlock.open}
+          onLock={lock}
+          onUnlock={unlock}
           onLogOut={logOut}
         />
       )}
