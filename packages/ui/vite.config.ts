@@ -30,6 +30,7 @@ export default defineConfig({
       external: (id) =>
         ["react", "react-dom", "react/jsx-runtime", "@tanstack/react-query"].includes(id) ||
         id.startsWith("@tanstack/react-table") ||
+        id.startsWith("@hakeee/i18n") ||
         id.startsWith("@hakeee/module-host") ||
         id.startsWith("@hakeee/vault-service-react"),
     },

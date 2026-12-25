@@ -10,6 +10,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Alert, AlertDescription, Button, Input } from "../index.js";
 
 export { emailChangeTokenFrom, emailLoginTokenFrom, emailVerificationTokenFrom, passwordResetTokenFrom } from "./emailLink.js";
+import { useText, type Say, type Text } from "./text.js";
 
 function Frame({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -22,13 +23,13 @@ function Frame({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function linkError(error: Error | null, what: string): string | null {
+function linkError(t: Say, error: Error | null, otherwise: Text): string | null {
   if (!error) return null;
-  if (error instanceof ApiError && error.status === 404) return "This link has expired or was already used. Ask for a new one.";
-  if (error instanceof ApiError && error.status === 429) return "Too many tries. Wait a few minutes.";
-  if (error instanceof ApiError && error.status === 400) return `${error.message[0]?.toUpperCase() ?? ""}${error.message.slice(1)}.`;
-  if (error instanceof ApiError && error.status === 409) return "An account with that email already exists.";
-  return `Couldn't ${what} - try again.`;
+  if (error instanceof ApiError && error.status === 404) return t("This link has expired or was already used. Ask for a new one.");
+  if (error instanceof ApiError && error.status === 429) return t("Too many tries. Wait a few minutes.");
+  if (error instanceof ApiError && error.status === 400) return t.server(error.message);
+  if (error instanceof ApiError && error.status === 409) return t("An account with that email already exists.");
+  return t(otherwise);
 }
 
 /**
@@ -37,6 +38,7 @@ function linkError(error: Error | null, what: string): string | null {
  * recovery key restores that).
  */
 export function ResetPasswordScreen({ token, onDone }: { token: string; onDone: () => void }) {
+  const t = useText();
   const minLength = useAuthStatus().data?.passwordMinLength ?? 8;
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
@@ -48,14 +50,16 @@ export function ResetPasswordScreen({ token, onDone }: { token: string; onDone: 
     if (password.length >= minLength && password === repeat) reset.mutate({ token, password });
   }
 
-  const error = linkError(reset.error, "reset your password");
+  const error = linkError(t, reset.error, "Couldn't reset your password - try again.");
   return (
-    <Frame title="Reset your password">
+    <Frame title={t("Reset your password")}>
       {reset.isSuccess ? (
         <>
-          <p className="text-sm text-muted-foreground">Your login password is changed. Your vault passphrase is unchanged — log in, then unlock as usual.</p>
+          <p className="text-sm text-muted-foreground">
+            {t("Your login password is changed. Your vault passphrase is unchanged — log in, then unlock as usual.")}
+          </p>
           <Button type="button" onClick={onDone}>
-            Go to the login page
+            {t("Go to the login page")}
           </Button>
         </>
       ) : (
@@ -65,26 +69,26 @@ export function ResetPasswordScreen({ token, onDone }: { token: string; onDone: 
             autoFocus
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder={`New password (at least ${minLength} characters)`}
-            aria-label="New password"
+            placeholder={t("New password (at least {min} characters)", { min: minLength })}
+            aria-label={t("New password")}
             autoComplete="new-password"
           />
           <Input
             type="password"
             value={repeat}
             onChange={(e) => setRepeat(e.target.value)}
-            placeholder="Repeat it"
-            aria-label="Repeat new password"
+            placeholder={t("Repeat it")}
+            aria-label={t("Repeat new password")}
             autoComplete="new-password"
           />
-          {mismatch && <p className="text-sm text-destructive">The passwords don't match.</p>}
+          {mismatch && <p className="text-sm text-destructive">{t("The passwords don't match.")}</p>}
           {error && (
             <Alert variant="destructive">
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
           <Button type="submit" disabled={reset.isPending || password.length < minLength || password !== repeat}>
-            {reset.isPending ? "Saving…" : "Set new password"}
+            {reset.isPending ? t("Saving…") : t("Set new password")}
           </Button>
         </form>
       )}
@@ -94,27 +98,28 @@ export function ResetPasswordScreen({ token, onDone }: { token: string; onDone: 
 
 /** Where an email-verification link lands: one tap proves the address. */
 export function VerifyEmailScreen({ token, onDone }: { token: string; onDone: () => void }) {
+  const t = useText();
   const confirm = useConfirmEmailVerification();
-  const error = linkError(confirm.error, "verify your email");
+  const error = linkError(t, confirm.error, "Couldn't verify your email - try again.");
   return (
-    <Frame title="Verify your email">
+    <Frame title={t("Verify your email")}>
       {confirm.isSuccess ? (
         <>
-          <p className="text-sm text-muted-foreground">Your email is verified.</p>
+          <p className="text-sm text-muted-foreground">{t("Your email is verified.")}</p>
           <Button type="button" onClick={onDone}>
-            Continue
+            {t("Continue")}
           </Button>
         </>
       ) : (
         <>
-          <p className="text-sm text-muted-foreground">Tap below to prove this address is yours.</p>
+          <p className="text-sm text-muted-foreground">{t("Tap below to prove this address is yours.")}</p>
           {error && (
             <Alert variant="destructive">
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
           <Button type="button" autoFocus onClick={() => confirm.mutate({ token })} disabled={confirm.isPending}>
-            {confirm.isPending ? "Verifying…" : "Verify email"}
+            {confirm.isPending ? t("Verifying…") : t("Verify email")}
           </Button>
         </>
       )}
@@ -127,27 +132,28 @@ export function VerifyEmailScreen({ token, onDone }: { token: string; onDone: ()
  * always) — or brings up the second step when the account has (or must have) one.
  */
 export function EmailLoginScreen({ token, onDone }: { token: string; onDone: () => void }) {
+  const t = useText();
   const confirm = useConfirmEmailLogin();
-  const error = linkError(confirm.error, "sign you in");
+  const error = linkError(t, confirm.error, "Couldn't sign you in - try again.");
   return (
-    <Frame title="Sign in">
+    <Frame title={t("Sign in")}>
       {confirm.isSuccess ? (
         <>
-          <p className="text-sm text-muted-foreground">You're signed in. Unlock your vault as usual — your passphrase, passkey or recovery key.</p>
+          <p className="text-sm text-muted-foreground">{t("You're signed in. Unlock your vault as usual — your passphrase, passkey or recovery key.")}</p>
           <Button type="button" onClick={onDone}>
-            Continue
+            {t("Continue")}
           </Button>
         </>
       ) : (
         <>
-          <p className="text-sm text-muted-foreground">Tap below to sign in from this link. It works once.</p>
+          <p className="text-sm text-muted-foreground">{t("Tap below to sign in from this link. It works once.")}</p>
           {error && (
             <Alert variant="destructive">
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
           <Button type="button" autoFocus onClick={() => confirm.mutate({ token })} disabled={confirm.isPending}>
-            {confirm.isPending ? "Signing in…" : "Sign me in"}
+            {confirm.isPending ? t("Signing in…") : t("Sign me in")}
           </Button>
         </>
       )}
@@ -157,27 +163,28 @@ export function EmailLoginScreen({ token, onDone }: { token: string; onDone: () 
 
 /** Where an email-change link (sent to the new address) lands: one tap moves the account. */
 export function EmailChangeScreen({ token, onDone }: { token: string; onDone: () => void }) {
+  const t = useText();
   const confirm = useConfirmEmailChange();
-  const error = linkError(confirm.error, "change your email");
+  const error = linkError(t, confirm.error, "Couldn't change your email - try again.");
   return (
-    <Frame title="Change your email">
+    <Frame title={t("Change your email")}>
       {confirm.isSuccess ? (
         <>
-          <p className="text-sm text-muted-foreground">Your account now uses the new email. Other logins were ended — log in again if needed.</p>
+          <p className="text-sm text-muted-foreground">{t("Your account now uses the new email. Other logins were ended — log in again if needed.")}</p>
           <Button type="button" onClick={onDone}>
-            Continue
+            {t("Continue")}
           </Button>
         </>
       ) : (
         <>
-          <p className="text-sm text-muted-foreground">Tap below to move your account to this email address.</p>
+          <p className="text-sm text-muted-foreground">{t("Tap below to move your account to this email address.")}</p>
           {error && (
             <Alert variant="destructive">
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
           <Button type="button" autoFocus onClick={() => confirm.mutate({ token })} disabled={confirm.isPending}>
-            {confirm.isPending ? "Changing…" : "Use this email"}
+            {confirm.isPending ? t("Changing…") : t("Use this email")}
           </Button>
         </>
       )}

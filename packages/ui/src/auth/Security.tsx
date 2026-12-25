@@ -46,20 +46,22 @@ import { clearRecovered, wasRecovered } from "./recovered.js";
 import { AddPasskey } from "./AddPasskey.js";
 import { TwoStepLoginCard } from "./TwoStep.js";
 import { LockedNotice } from "./Unlock.js";
+import { useText, type Say } from "./text.js";
 
 /**
  * Two-step login (works locked: it's about logging in, not the vault), then
  * the ways this account can unlock its vault, which need it unlocked.
  */
 export function SecurityPage() {
+  const t = useText();
   return (
     <main className="flex flex-col items-center gap-4 p-6">
-      <h1 className="w-full max-w-xl text-2xl font-semibold">Security</h1>
+      <h1 className="w-full max-w-xl text-2xl font-semibold">{t("Security")}</h1>
       <EmailCard />
       <SessionsCard />
       <ApiTokensCard />
       <TwoStepLoginCard />
-      <WhenUnlocked fallback={<LockedNotice what="your passkeys, recovery key and passphrase settings" />}>
+      <WhenUnlocked fallback={<LockedNotice what={t("your passkeys, recovery key and passphrase settings")} />}>
         <UnlockedSecurityCards />
       </WhenUnlocked>
     </main>
@@ -67,6 +69,7 @@ export function SecurityPage() {
 }
 
 function UnlockedSecurityCards() {
+  const t = useText();
   const methods = useVaultMethods();
   const list = methods.data?.methods ?? [];
   const passkeys = list.filter((m) => m.method === "passkey");
@@ -76,7 +79,7 @@ function UnlockedSecurityCards() {
     <>
       {methods.isError && (
         <Alert variant="destructive" className="max-w-xl">
-          <AlertDescription>Couldn't load your unlock methods.</AlertDescription>
+          <AlertDescription>{t("Couldn't load your unlock methods.")}</AlertDescription>
         </Alert>
       )}
       <PasskeysCard passkeys={passkeys} loading={methods.isPending} />
@@ -88,6 +91,7 @@ function UnlockedSecurityCards() {
 }
 
 export function PassphraseCard() {
+  const t = useText();
   const [recovered] = useState(wasRecovered);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -109,15 +113,15 @@ export function PassphraseCard() {
   return (
     <Card className="w-full max-w-xl">
       <CardHeader>
-        <CardTitle>Passphrase</CardTitle>
-        <CardDescription>Always works, on any device. If you forget it, only your recovery key gets you back in.</CardDescription>
+        <CardTitle>{t("Passphrase")}</CardTitle>
+        <CardDescription>{t("Always works, on any device. If you forget it, only your recovery key gets you back in.")}</CardDescription>
       </CardHeader>
       <CardContent>
         <PolicyGate action="vault:changePassphrase">
           <form onSubmit={submit} className="flex flex-col gap-3">
             {recovered && !change.isSuccess && (
               <Alert variant="destructive">
-                <AlertDescription>You unlocked with your recovery key. Choose a new passphrase now.</AlertDescription>
+                <AlertDescription>{t("You unlocked with your recovery key. Choose a new passphrase now.")}</AlertDescription>
               </Alert>
             )}
             <Input
@@ -125,30 +129,28 @@ export function PassphraseCard() {
               autoFocus={recovered}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="New passphrase (at least 8 characters)"
+              placeholder={t("New passphrase (at least 8 characters)")}
               autoComplete="new-password"
             />
             <Input
               type="password"
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
-              placeholder="Repeat new passphrase"
+              placeholder={t("Repeat new passphrase")}
               autoComplete="new-password"
             />
-            {mismatch && <p className="text-sm text-destructive">The passphrases don't match.</p>}
+            {mismatch && <p className="text-sm text-destructive">{t("The passphrases don't match.")}</p>}
             {change.isError && (
               <Alert variant="destructive">
                 <AlertDescription>
-                  {change.error instanceof ApiError && change.error.status === 400
-                    ? `${change.error.message[0]?.toUpperCase() ?? ""}${change.error.message.slice(1)}.`
-                    : "Couldn't change it - try again."}
+                  {change.error instanceof ApiError && change.error.status === 400 ? t.server(change.error.message) : t("Couldn't change it - try again.")}
                 </AlertDescription>
               </Alert>
             )}
-            {change.isSuccess && <p className="text-sm text-muted-foreground">Passphrase changed. The old one no longer works.</p>}
+            {change.isSuccess && <p className="text-sm text-muted-foreground">{t("Passphrase changed. The old one no longer works.")}</p>}
             <div>
               <Button type="submit" variant="secondary" disabled={change.isPending || password.length < 8 || password !== confirm}>
-                {change.isPending ? "Changing…" : "Change passphrase"}
+                {change.isPending ? t("Changing…") : t("Change passphrase")}
               </Button>
             </div>
           </form>
@@ -159,27 +161,28 @@ export function PassphraseCard() {
 }
 
 export function PasskeysCard({ passkeys, loading }: { passkeys: VaultMethod[]; loading: boolean }) {
+  const t = useText();
   const revoke = useRevokeVaultMethod();
   const [removing, setRemoving] = useState<VaultMethod | null>(null);
 
   return (
     <Card className="w-full max-w-xl">
       <CardHeader>
-        <CardTitle>Passkeys</CardTitle>
-        <CardDescription>Unlock with this device's fingerprint, face or PIN instead of typing the passphrase. Add one per device.</CardDescription>
+        <CardTitle>{t("Passkeys")}</CardTitle>
+        <CardDescription>{t("Unlock with this device's fingerprint, face or PIN instead of typing the passphrase. Add one per device.")}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {!loading && passkeys.length === 0 && <p className="text-sm text-muted-foreground">No passkeys yet.</p>}
+        {!loading && passkeys.length === 0 && <p className="text-sm text-muted-foreground">{t("No passkeys yet.")}</p>}
         {passkeys.map((m) => (
           <div key={m.id} className="flex items-center justify-between gap-3 border-b border-border pb-3 last:border-0">
             <div className="flex flex-col">
-              <span className="text-sm font-medium">{m.label ?? "Passkey"}</span>
+              <span className="text-sm font-medium">{m.label ?? t("Passkey")}</span>
               <span className="text-xs text-muted-foreground">
-                Added {formatDate(m.createdAt)} · {m.lastUsedAt ? `last used ${formatDate(m.lastUsedAt)}` : "never used"}
+                {t("Added {date}", { date: t.date(m.createdAt) })} · {m.lastUsedAt ? t("last used {date}", { date: t.date(m.lastUsedAt) }) : t("never used")}
               </span>
             </div>
             <Button type="button" variant="secondary" size="sm" onClick={() => setRemoving(m)}>
-              Remove
+              {t("Remove")}
             </Button>
           </div>
         ))}
@@ -191,17 +194,19 @@ export function PasskeysCard({ passkeys, loading }: { passkeys: VaultMethod[]; l
       <Dialog open={removing !== null} onOpenChange={(open) => !open && setRemoving(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Remove passkey?</DialogTitle>
-            <DialogDescription>“{removing?.label ?? "Passkey"}” will no longer unlock your vault. Your data isn't affected.</DialogDescription>
+            <DialogTitle>{t("Remove passkey?")}</DialogTitle>
+            <DialogDescription>
+              {t("“{name}” will no longer unlock your vault. Your data isn't affected.", { name: removing?.label ?? t("Passkey") })}
+            </DialogDescription>
           </DialogHeader>
           {revoke.isError && (
             <Alert variant="destructive">
-              <AlertDescription>Couldn't remove it - try again.</AlertDescription>
+              <AlertDescription>{t("Couldn't remove it - try again.")}</AlertDescription>
             </Alert>
           )}
           <DialogFooter>
             <Button type="button" variant="secondary" onClick={() => setRemoving(null)}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button
               type="button"
@@ -209,7 +214,7 @@ export function PasskeysCard({ passkeys, loading }: { passkeys: VaultMethod[]; l
               disabled={revoke.isPending}
               onClick={() => removing && revoke.mutate(removing.id, { onSuccess: () => setRemoving(null) })}
             >
-              Remove
+              {t("Remove")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -219,6 +224,7 @@ export function PasskeysCard({ passkeys, loading }: { passkeys: VaultMethod[]; l
 }
 
 export function RecoveryKeyCard({ existing, loading }: { existing: VaultMethod | undefined; loading: boolean }) {
+  const t = useText();
   // The key exists only in this component's state until it's saved: the
   // server stores it wrapped and can never show it again.
   const [key, setKey] = useState<string | null>(null);
@@ -248,20 +254,20 @@ export function RecoveryKeyCard({ existing, loading }: { existing: VaultMethod |
   return (
     <Card className="w-full max-w-xl">
       <CardHeader>
-        <CardTitle>Recovery key</CardTitle>
-        <CardDescription>Unlocks your vault if you forget the passphrase. Store it offline: printed, or in a password manager.</CardDescription>
+        <CardTitle>{t("Recovery key")}</CardTitle>
+        <CardDescription>{t("Unlocks your vault if you forget the passphrase. Store it offline: printed, or in a password manager.")}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {!loading && !existing && recoveryAllowed && (
           <Alert variant="destructive">
-            <AlertDescription>You don't have one. If you forget your passphrase, your data can't be recovered.</AlertDescription>
+            <AlertDescription>{t("You don't have one. If you forget your passphrase, your data can't be recovered.")}</AlertDescription>
           </Alert>
         )}
-        {existing && <p className="text-sm text-muted-foreground">Created {formatDate(existing.createdAt)}.</p>}
+        {existing && <p className="text-sm text-muted-foreground">{t("Created {date}.", { date: t.date(existing.createdAt) })}</p>}
         <PolicyGate action="vault:setRecoveryKey">
           <div>
             <Button type="button" variant={existing ? "secondary" : "default"} disabled={loading} onClick={start}>
-              {existing ? "Replace recovery key" : "Create recovery key"}
+              {existing ? t("Replace recovery key") : t("Create recovery key")}
             </Button>
           </div>
         </PolicyGate>
@@ -270,33 +276,33 @@ export function RecoveryKeyCard({ existing, loading }: { existing: VaultMethod |
       <Dialog open={key !== null} onOpenChange={(open) => !open && close()}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Your recovery key</DialogTitle>
+            <DialogTitle>{t("Your recovery key")}</DialogTitle>
             <DialogDescription>
-              This is the only time it's shown.
-              {existing && " Saving it replaces your current recovery key, which stops working."}
+              {t("This is the only time it's shown.")}
+              {existing && ` ${t("Saving it replaces your current recovery key, which stops working.")}`}
             </DialogDescription>
           </DialogHeader>
           <code className="select-all break-all rounded-md border border-border bg-muted p-3 text-center font-mono text-sm">{key}</code>
           <div className="flex items-center gap-3">
             <Button type="button" variant="secondary" size="sm" onClick={copy}>
-              {copied ? "Copied" : "Copy"}
+              {copied ? t("Copied") : t("Copy")}
             </Button>
           </div>
           <div className="flex items-center gap-2">
             <Checkbox id="recovery-saved" checked={saved} onCheckedChange={(v) => setSaved(v === true)} />
-            <Label htmlFor="recovery-saved">I've stored it somewhere safe</Label>
+            <Label htmlFor="recovery-saved">{t("I've stored it somewhere safe")}</Label>
           </div>
           {register.isError && (
             <Alert variant="destructive">
-              <AlertDescription>Couldn't save it - try again.</AlertDescription>
+              <AlertDescription>{t("Couldn't save it - try again.")}</AlertDescription>
             </Alert>
           )}
           <DialogFooter>
             <Button type="button" variant="secondary" onClick={close}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button type="button" disabled={!saved || register.isPending} onClick={() => key && register.mutate(key, { onSuccess: close })}>
-              {register.isPending ? "Saving…" : "Save recovery key"}
+              {register.isPending ? t("Saving…") : t("Save recovery key")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -311,6 +317,7 @@ export function RecoveryKeyCard({ existing, loading }: { existing: VaultMethod |
  * Without neither route on the server the card says so instead of failing.
  */
 export function EmailCard() {
+  const t = useText();
   const status = useAuthStatus().data;
   const verify = useRequestEmailVerification();
   const change = useRequestEmailChange();
@@ -328,53 +335,56 @@ export function EmailCard() {
   return (
     <Card className="w-full max-w-xl">
       <CardHeader>
-        <CardTitle>Email</CardTitle>
+        <CardTitle>{t("Email")}</CardTitle>
         <CardDescription>
-          {status.email}
-          {status.emailVerified ? " — verified." : " — not verified yet. Verify it so password resets reach you."}
+          {t(status.emailVerified ? "{email} — verified." : "{email} — not verified yet. Verify it so password resets reach you.", { email: status.email })}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {unavailable ? (
-          <p className="text-sm text-muted-foreground">Email links aren't enabled on this server.</p>
+          <p className="text-sm text-muted-foreground">{t("Email links aren't enabled on this server.")}</p>
         ) : (
           <>
             {!status.emailVerified && (
               <>
-                {verify.isSuccess && <p className="text-sm text-muted-foreground">We sent a verification link to {status.email}.</p>}
+                {verify.isSuccess && <p className="text-sm text-muted-foreground">{t("We sent a verification link to {email}.", { email: status.email })}</p>}
                 {verify.isError && (
                   <Alert variant="destructive">
-                    <AlertDescription>Couldn't send it — try again.</AlertDescription>
+                    <AlertDescription>{t("Couldn't send it — try again.")}</AlertDescription>
                   </Alert>
                 )}
                 <div>
                   <Button type="button" variant="secondary" onClick={() => verify.mutate()} disabled={verify.isPending}>
-                    {verify.isPending ? "Sending…" : "Send verification link"}
+                    {verify.isPending ? t("Sending…") : t("Send verification link")}
                   </Button>
                 </div>
               </>
             )}
             <PolicyGate action="auth:changeEmail">
               <form onSubmit={submit} className="flex flex-col gap-3 border-t border-border pt-3">
-                <Input type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="New email" autoComplete="email" />
+                <Input type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder={t("New email")} autoComplete="email" />
                 <Input
                   type="password"
                   value={current}
                   onChange={(e) => setCurrent(e.target.value)}
-                  placeholder="Current password"
+                  placeholder={t("Current password")}
                   autoComplete="current-password"
                 />
-                {change.isSuccess && <p className="text-sm text-muted-foreground">We sent a link to {newEmail} — open it there to finish the change.</p>}
+                {change.isSuccess && (
+                  <p className="text-sm text-muted-foreground">{t("We sent a link to {email} — open it there to finish the change.", { email: newEmail })}</p>
+                )}
                 {change.isError && (
                   <Alert variant="destructive">
                     <AlertDescription>
-                      {change.error instanceof ApiError && change.error.status === 401 ? "That's not your current password." : "Couldn't send it — try again."}
+                      {change.error instanceof ApiError && change.error.status === 401
+                        ? t("That's not your current password.")
+                        : t("Couldn't send it — try again.")}
                     </AlertDescription>
                   </Alert>
                 )}
                 <div>
                   <Button type="submit" disabled={change.isPending || !newEmail || !current}>
-                    {change.isPending ? "Sending…" : "Send link to new email"}
+                    {change.isPending ? t("Sending…") : t("Send link to new email")}
                   </Button>
                 </div>
               </form>
@@ -387,16 +397,17 @@ export function EmailCard() {
 }
 
 /** Device label for a session row: the browser's own string, trimmed to its first part. */
-function deviceLabel(session: SessionInfo): string {
-  if (session.current) return "This device";
+function deviceLabel(t: Say, session: SessionInfo): string {
+  if (session.current) return t("This device");
   const ua = session.userAgent?.trim();
-  if (!ua) return "Another device";
+  if (!ua) return t("Another device");
   const first = ua.split("(")[0]?.trim().replace(/\s+/g, " ");
-  return first ? first.slice(0, 60) : "Another device";
+  return first ? first.slice(0, 60) : t("Another device");
 }
 
 /** Live logins (devices): sign one out, or everywhere else at once. Works locked - it's about logging in. */
 export function SessionsCard() {
+  const t = useText();
   const status = useAuthStatus().data;
   const sessions = useSessions({ enabled: status?.mode !== "none" && status?.authenticated === true });
   const revoke = useRevokeSession();
@@ -415,25 +426,25 @@ export function SessionsCard() {
   return (
     <Card className="w-full max-w-xl">
       <CardHeader>
-        <CardTitle>Sessions</CardTitle>
-        <CardDescription>Devices signed in to your account. Signing one out ends that login (and locks its vault).</CardDescription>
+        <CardTitle>{t("Sessions")}</CardTitle>
+        <CardDescription>{t("Devices signed in to your account. Signing one out ends that login (and locks its vault).")}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {sessions.isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
-        {!sessions.isPending && list.length === 0 && <p className="text-sm text-muted-foreground">No active sessions found.</p>}
+        {sessions.isPending && <p className="text-sm text-muted-foreground">{t("Loading…")}</p>}
+        {!sessions.isPending && list.length === 0 && <p className="text-sm text-muted-foreground">{t("No active sessions found.")}</p>}
         {list.map((session) => (
           <div key={session.id} className="flex items-center justify-between gap-3 border-b border-border pb-3 last:border-0 last:pb-0">
             <div className="min-w-0">
-              <span className="text-sm font-medium">{deviceLabel(session)}</span>
+              <span className="text-sm font-medium">{deviceLabel(t, session)}</span>
               <span className="block text-xs text-muted-foreground line-clamp-2 sm:truncate">
-                Signed in {formatDate(session.authAt)} · last seen {formatDate(session.lastSeenAt)}
+                {t("Signed in {date}", { date: t.date(session.authAt) })} · {t("last seen {date}", { date: t.date(session.lastSeenAt) })}
                 {session.ip ? ` · ${session.ip}` : ""}
-                {session.current ? " · this device" : ""}
+                {session.current ? ` · ${t("this device")}` : ""}
               </span>
             </div>
             {!session.current && (
               <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => setConfirming({ kind: "one", session })}>
-                Sign out
+                {t("Sign out")}
               </Button>
             )}
           </div>
@@ -441,7 +452,7 @@ export function SessionsCard() {
         {list.length > 1 && (
           <div>
             <Button type="button" variant="secondary" disabled={busy} onClick={() => setConfirming({ kind: "others" })}>
-              Sign out everywhere else
+              {t("Sign out everywhere else")}
             </Button>
           </div>
         )}
@@ -449,24 +460,24 @@ export function SessionsCard() {
       <Dialog open={confirming !== null} onOpenChange={(open) => !open && setConfirming(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{confirming?.kind === "others" ? "Sign out everywhere else?" : "Sign out this device?"}</DialogTitle>
+            <DialogTitle>{confirming?.kind === "others" ? t("Sign out everywhere else?") : t("Sign out this device?")}</DialogTitle>
             <DialogDescription>
               {confirming?.kind === "others"
-                ? "Every other login ends right away. This device stays signed in."
-                : "That login ends right away, and its vault locks. Anything unsaved there is lost."}
+                ? t("Every other login ends right away. This device stays signed in.")
+                : t("That login ends right away, and its vault locks. Anything unsaved there is lost.")}
             </DialogDescription>
           </DialogHeader>
           {revoke.isError || revokeOthers.isError ? (
             <Alert variant="destructive">
-              <AlertDescription>Couldn't sign out — try again.</AlertDescription>
+              <AlertDescription>{t("Couldn't sign out — try again.")}</AlertDescription>
             </Alert>
           ) : null}
           <DialogFooter>
             <Button type="button" variant="secondary" onClick={() => setConfirming(null)}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button type="button" variant="destructive" disabled={busy} onClick={confirm}>
-              {busy ? "Signing out…" : "Sign out"}
+              {busy ? t("Signing out…") : t("Sign out")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -481,6 +492,7 @@ export function SessionsCard() {
  * non-vault operations. A created token's secret is shown once.
  */
 export function ApiTokensCard() {
+  const t = useText();
   const status = useAuthStatus().data;
   const tokens = useApiTokens({ enabled: status?.mode !== "none" && status?.authenticated === true });
   const create = useCreateApiToken();
@@ -509,16 +521,17 @@ export function ApiTokensCard() {
   return (
     <Card className="w-full max-w-xl">
       <CardHeader>
-        <CardTitle>API tokens</CardTitle>
+        <CardTitle>{t("API tokens")}</CardTitle>
         <CardDescription>
-          For scripts and integrations: a token acts with your permissions, without a vault. Keep it secret — revoke it here if it leaks. Creating one asks for
-          your login password, and changing that password revokes every token.
+          {t(
+            "For scripts and integrations: a token acts with your permissions, without a vault. Keep it secret — revoke it here if it leaks. Creating one asks for your login password, and changing that password revokes every token.",
+          )}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {created ? (
           <>
-            <p className="text-sm text-muted-foreground">This is the only time the token is shown. Store it somewhere safe now.</p>
+            <p className="text-sm text-muted-foreground">{t("This is the only time the token is shown. Store it somewhere safe now.")}</p>
             <code className="select-all break-all rounded-md border border-border bg-muted p-3 text-center font-mono text-sm">{created}</code>
             <div>
               <Button
@@ -529,7 +542,7 @@ export function ApiTokensCard() {
                   create.reset();
                 }}
               >
-                Done — I've stored it
+                {t("Done — I've stored it")}
               </Button>
             </div>
           </>
@@ -540,43 +553,43 @@ export function ApiTokensCard() {
                 className="min-w-0 flex-1"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Token name (e.g. laptop script)"
-                aria-label="Token name"
+                placeholder={t("Token name (e.g. laptop script)")}
+                aria-label={t("Token name")}
               />
               <Input
                 type="password"
                 className="min-w-0 flex-1"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Login password"
-                aria-label="Login password"
+                placeholder={t("Login password")}
+                aria-label={t("Login password")}
                 autoComplete="current-password"
               />
               <Button type="submit" disabled={create.isPending || !name.trim()}>
-                {create.isPending ? "Creating…" : "Create token"}
+                {create.isPending ? t("Creating…") : t("Create token")}
               </Button>
             </form>
           </PolicyGate>
         )}
         {create.isError && !created && (
           <Alert variant="destructive">
-            <AlertDescription>Couldn't create the token — try again.</AlertDescription>
+            <AlertDescription>{t("Couldn't create the token — try again.")}</AlertDescription>
           </Alert>
         )}
-        {tokens.isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
-        {!tokens.isPending && list.length === 0 && <p className="text-sm text-muted-foreground">No API tokens yet.</p>}
+        {tokens.isPending && <p className="text-sm text-muted-foreground">{t("Loading…")}</p>}
+        {!tokens.isPending && list.length === 0 && <p className="text-sm text-muted-foreground">{t("No API tokens yet.")}</p>}
         {list.map((token) => (
           <div key={token.id} className="flex items-center justify-between gap-3 border-b border-border pb-3 last:border-0 last:pb-0">
             <div className="min-w-0">
               <span className="text-sm font-medium">{token.name}</span>
               <span className="block text-xs text-muted-foreground line-clamp-2 sm:truncate">
-                Created {formatDate(token.createdAt)}
-                {token.lastUsedAt ? ` · last used ${formatDate(token.lastUsedAt)}` : " · never used"}
-                {token.expiresAt ? ` · expires ${formatDate(token.expiresAt)}` : ""}
+                {t("Created {date}", { date: t.date(token.createdAt) })}
+                {` · ${token.lastUsedAt ? t("last used {date}", { date: t.date(token.lastUsedAt) }) : t("never used")}`}
+                {token.expiresAt ? ` · ${t("expires {date}", { date: t.date(token.expiresAt) })}` : ""}
               </span>
             </div>
             <Button type="button" variant="secondary" size="sm" disabled={revoke.isPending} onClick={() => setRevoking(token)}>
-              Revoke
+              {t("Revoke")}
             </Button>
           </div>
         ))}
@@ -584,17 +597,17 @@ export function ApiTokensCard() {
       <Dialog open={revoking !== null} onOpenChange={(open) => !open && setRevoking(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Revoke this token?</DialogTitle>
-            <DialogDescription>“{revoking?.name}” stops working right away. Anything using it loses access.</DialogDescription>
+            <DialogTitle>{t("Revoke this token?")}</DialogTitle>
+            <DialogDescription>{t("“{name}” stops working right away. Anything using it loses access.", { name: revoking?.name ?? "" })}</DialogDescription>
           </DialogHeader>
           {revoke.isError && (
             <Alert variant="destructive">
-              <AlertDescription>Couldn't revoke it — try again.</AlertDescription>
+              <AlertDescription>{t("Couldn't revoke it — try again.")}</AlertDescription>
             </Alert>
           )}
           <DialogFooter>
             <Button type="button" variant="secondary" onClick={() => setRevoking(null)}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button
               type="button"
@@ -602,7 +615,7 @@ export function ApiTokensCard() {
               disabled={revoke.isPending}
               onClick={() => revoking && revoke.mutate(revoking.id, { onSuccess: () => setRevoking(null) })}
             >
-              {revoke.isPending ? "Revoking…" : "Revoke"}
+              {revoke.isPending ? t("Revoking…") : t("Revoke")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -613,6 +626,7 @@ export function ApiTokensCard() {
 
 /** The password you log in with (single mode) - separate from the vault passphrase. */
 export function LoginPasswordCard() {
+  const t = useText();
   const mode = useAuthStatus().data?.mode;
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -627,8 +641,8 @@ export function LoginPasswordCard() {
   return (
     <Card className="w-full max-w-xl">
       <CardHeader>
-        <CardTitle>Login password</CardTitle>
-        <CardDescription>What you log in with. Change it if someone gave you a temporary one. Your vault passphrase stays the same.</CardDescription>
+        <CardTitle>{t("Login password")}</CardTitle>
+        <CardDescription>{t("What you log in with. Change it if someone gave you a temporary one. Your vault passphrase stays the same.")}</CardDescription>
       </CardHeader>
       <CardContent>
         <PolicyGate action="auth:changePassword">
@@ -637,31 +651,31 @@ export function LoginPasswordCard() {
               type="password"
               value={current}
               onChange={(e) => setCurrent(e.target.value)}
-              placeholder="Current password"
+              placeholder={t("Current password")}
               autoComplete="current-password"
             />
             <Input
               type="password"
               value={next}
               onChange={(e) => setNext(e.target.value)}
-              placeholder="New password (at least 8 characters)"
+              placeholder={t("New password (at least 8 characters)")}
               autoComplete="new-password"
             />
             {change.isError && (
               <Alert variant="destructive">
                 <AlertDescription>
                   {change.error instanceof ApiError && change.error.status === 401
-                    ? "That's not your current password."
+                    ? t("That's not your current password.")
                     : change.error instanceof ApiError && change.error.status === 400
-                      ? `${change.error.message[0]?.toUpperCase() ?? ""}${change.error.message.slice(1)}.`
-                      : "Couldn't change it - try again."}
+                      ? t.server(change.error.message)
+                      : t("Couldn't change it - try again.")}
                 </AlertDescription>
               </Alert>
             )}
-            {change.isSuccess && <p className="text-sm text-muted-foreground">Login password changed.</p>}
+            {change.isSuccess && <p className="text-sm text-muted-foreground">{t("Login password changed.")}</p>}
             <div>
               <Button type="submit" variant="secondary" disabled={change.isPending || !current || next.length < 8}>
-                Change login password
+                {t("Change login password")}
               </Button>
             </div>
           </form>
@@ -677,12 +691,9 @@ export function LoginPasswordCard() {
  * permissions load, so a feature doesn't flash its "not allowed" note.
  */
 function PolicyGate({ action, children }: { action: string; children: ReactNode }) {
+  const t = useText();
   const state = useAccessState(action);
   if (state === "loading") return null;
-  if (state === "denied") return <p className="text-sm text-muted-foreground">Your organization's policy doesn't allow this.</p>;
+  if (state === "denied") return <p className="text-sm text-muted-foreground">{t("Your organization's policy doesn't allow this.")}</p>;
   return <>{children}</>;
-}
-
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }

@@ -1294,6 +1294,9 @@ importers:
         specifier: ^3.7.1
         version: 3.7.1
     devDependencies:
+      '@hakeee/i18n':
+        specifier: workspace:*
+        version: link:../../libs/i18n
       '@hakeee/module-host':
         specifier: workspace:*
         version: link:../module-host

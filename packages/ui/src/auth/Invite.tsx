@@ -3,6 +3,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Alert, AlertDescription, Button, Input } from "../index.js";
 
 export { inviteTokenFrom } from "./inviteLink.js";
+import { useText } from "./text.js";
 
 /**
  * Where an invite link lands. Single mode: choose a login password (then,
@@ -22,6 +23,7 @@ export function InviteScreen({
   /** Leave the invite page (accepted, or giving up on it). */
   onDone: () => void;
 }) {
+  const t = useText();
   const invite = useInvite(token);
   const logout = useLogout();
 
@@ -29,16 +31,16 @@ export function InviteScreen({
   if (invite.isError) {
     const gone = invite.error instanceof ApiError && invite.error.status === 404;
     return (
-      <Frame title={gone ? "This invite link doesn't work" : "Couldn't open the invite"}>
+      <Frame title={gone ? t("This invite link doesn't work") : t("Couldn't open the invite")}>
         <p className="text-sm text-muted-foreground">
           {gone
-            ? "It has expired or was already used. Ask whoever invited you for a new one."
+            ? t("It has expired or was already used. Ask whoever invited you for a new one.")
             : invite.error instanceof ApiError && invite.error.status === 429
-              ? "Too many tries. Wait a few minutes."
-              : "Can't reach the server - try again."}
+              ? t("Too many tries. Wait a few minutes.")
+              : t("Can't reach the server - try again.")}
         </p>
         <Button type="button" variant="secondary" onClick={onDone}>
-          Go to the login page
+          {t("Go to the login page")}
         </Button>
       </Frame>
     );
@@ -47,22 +49,22 @@ export function InviteScreen({
 
   if (loggedIn) {
     return (
-      <Frame title="You're already logged in">
-        <p className="text-sm text-muted-foreground">This invite is for {email}. To accept it, log out of the account you're using first.</p>
+      <Frame title={t("You're already logged in")}>
+        <p className="text-sm text-muted-foreground">{t("This invite is for {email}. To accept it, log out of the account you're using first.", { email })}</p>
         <div className="flex flex-wrap gap-2">
           <Button type="button" disabled={logout.isPending} onClick={() => logout.mutate()}>
-            Log out
+            {t("Log out")}
           </Button>
           <Button type="button" variant="secondary" onClick={onDone}>
-            Back to the app
+            {t("Back to the app")}
           </Button>
         </div>
       </Frame>
     );
   }
   return (
-    <Frame title={`Welcome${displayName && displayName !== email ? `, ${displayName}` : ""}`}>
-      <p className="text-sm text-muted-foreground">You've been invited as {email}.</p>
+    <Frame title={displayName && displayName !== email ? t("Welcome, {name}", { name: displayName }) : t("Welcome")}>
+      <p className="text-sm text-muted-foreground">{t("You've been invited as {email}.", { email })}</p>
       {mode === "oidc" ? <OidcAccept token={token} provider={oidcProvider} /> : <PasswordAccept token={token} email={email} onDone={onDone} />}
     </Frame>
   );
@@ -80,20 +82,22 @@ function Frame({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function OidcAccept({ token, provider }: { token: string; provider: string }) {
+  const t = useText();
   const url = useInviteStartUrl(token);
   return (
     <>
       <p className="text-sm text-muted-foreground">
-        Log in with {provider} to finish. If you don't have a login there yet, check your email for how to set one up.
+        {t("Log in with {provider} to finish. If you don't have a login there yet, check your email for how to set one up.", { provider })}
       </p>
       <Button type="button" onClick={() => window.location.assign(url)}>
-        Continue with {provider}
+        {t("Continue with {provider}", { provider })}
       </Button>
     </>
   );
 }
 
 function PasswordAccept({ token, email, onDone }: { token: string; email: string; onDone: () => void }) {
+  const t = useText();
   const minLength = useAuthStatus().data?.passwordMinLength ?? 8;
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
@@ -107,13 +111,13 @@ function PasswordAccept({ token, email, onDone }: { token: string; email: string
 
   const error =
     accept.error instanceof ApiError && accept.error.status === 429
-      ? "Too many tries. Wait a few minutes."
+      ? t("Too many tries. Wait a few minutes.")
       : accept.error instanceof ApiError && accept.error.status === 404
-        ? "This invite link has expired or was already used. Ask for a new one."
+        ? t("This invite link has expired or was already used. Ask for a new one.")
         : accept.error instanceof ApiError && accept.error.status === 400
-          ? `${accept.error.message[0]?.toUpperCase() ?? ""}${accept.error.message.slice(1)}.`
+          ? t.server(accept.error.message)
           : accept.isError
-            ? "Couldn't accept the invite - try again."
+            ? t("Couldn't accept the invite - try again.")
             : null;
 
   return (
@@ -125,26 +129,26 @@ function PasswordAccept({ token, email, onDone }: { token: string; email: string
         autoFocus
         value={password}
         onChange={(e) => setPassword(e.target.value)}
-        placeholder={`Choose a password (at least ${minLength} characters)`}
-        aria-label="Choose a password"
+        placeholder={t("Choose a password (at least {min} characters)", { min: minLength })}
+        aria-label={t("Choose a password")}
         autoComplete="new-password"
       />
       <Input
         type="password"
         value={repeat}
         onChange={(e) => setRepeat(e.target.value)}
-        placeholder="Repeat it"
-        aria-label="Repeat password"
+        placeholder={t("Repeat it")}
+        aria-label={t("Repeat password")}
         autoComplete="new-password"
       />
-      {mismatch && <p className="text-sm text-destructive">The passwords don't match.</p>}
+      {mismatch && <p className="text-sm text-destructive">{t("The passwords don't match.")}</p>}
       {error && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
       <Button type="submit" disabled={accept.isPending || password.length < minLength || password !== repeat}>
-        {accept.isPending ? "Saving…" : "Set password and continue"}
+        {accept.isPending ? t("Saving…") : t("Set password and continue")}
       </Button>
     </form>
   );

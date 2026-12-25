@@ -42,20 +42,22 @@ import {
 } from "../index.js";
 import { deviceLabel } from "./AddPasskey.js";
 import { copySecretThenClear } from "./clipboard.js";
+import { useText, type Say } from "./text.js";
 
 /** The server's message for a refused step, or something readable for the rest. */
-function stepError(error: unknown, fallback = "Something went wrong - try again."): string | null {
+function stepError(t: Say, error: unknown, fallback: string = t("Something went wrong - try again.")): string | null {
   if (!error) return null;
   if (error instanceof ApiError) {
-    if (error.status === 429) return "Too many failed attempts. Wait a few minutes and try again.";
-    if (error.status === 400 || error.status === 401 || error.status === 409) return `${error.message[0]?.toUpperCase() ?? ""}${error.message.slice(1)}.`;
+    if (error.status === 429) return t("Too many failed attempts. Wait a few minutes and try again.");
+    if (error.status === 400 || error.status === 401 || error.status === 409) return t.server(error.message);
   }
-  if (error instanceof Error && error.name === "NotAllowedError") return "The passkey prompt was cancelled or timed out.";
+  if (error instanceof Error && error.name === "NotAllowedError") return t("The passkey prompt was cancelled or timed out.");
   return fallback;
 }
 
 function ErrorNote({ error, fallback }: { error: unknown; fallback?: string }) {
-  const text = stepError(error, fallback);
+  const t = useText();
+  const text = stepError(t, error, fallback);
   if (!text) return null;
   return (
     <Alert variant="destructive">
@@ -65,7 +67,8 @@ function ErrorNote({ error, fallback }: { error: unknown; fallback?: string }) {
 }
 
 /** Recovery codes, shown once, with a confirmation before moving on. */
-export function RecoveryCodes({ codes, onDone, doneLabel = "Done" }: { codes: string[]; onDone: () => void; doneLabel?: string }) {
+export function RecoveryCodes({ codes, onDone, doneLabel }: { codes: string[]; onDone: () => void; doneLabel?: string }) {
+  const t = useText();
   const [saved, setSaved] = useState(false);
   const text = codes.join("\n");
   function download() {
@@ -77,9 +80,11 @@ export function RecoveryCodes({ codes, onDone, doneLabel = "Done" }: { codes: st
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">
-        If you lose your phone or passkey, each of these logs you in once. This is the only time they're shown: store them in a password manager or print them.
+        {t(
+          "If you lose your phone or passkey, each of these logs you in once. This is the only time they're shown: store them in a password manager or print them.",
+        )}
       </p>
-      <ul className="grid grid-cols-2 gap-2 rounded-md border border-border bg-muted p-3 font-mono text-sm" aria-label="Recovery codes">
+      <ul className="grid grid-cols-2 gap-2 rounded-md border border-border bg-muted p-3 font-mono text-sm" aria-label={t("Recovery codes")}>
         {codes.map((code) => (
           <li key={code} className="select-all text-center">
             {code}
@@ -88,19 +93,19 @@ export function RecoveryCodes({ codes, onDone, doneLabel = "Done" }: { codes: st
       </ul>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="secondary" size="sm" onClick={() => void copySecretThenClear(text)}>
-          Copy
+          {t("Copy")}
         </Button>
         <Button type="button" variant="secondary" size="sm" onClick={download}>
-          Download
+          {t("Download")}
         </Button>
       </div>
       <div className="flex items-center gap-2">
         <Checkbox id="recovery-codes-saved" checked={saved} onCheckedChange={(v) => setSaved(v === true)} />
-        <Label htmlFor="recovery-codes-saved">I've stored them somewhere safe</Label>
+        <Label htmlFor="recovery-codes-saved">{t("I've stored them somewhere safe")}</Label>
       </div>
       <div>
         <Button type="button" disabled={!saved} onClick={onDone}>
-          {doneLabel}
+          {doneLabel ?? t("Done")}
         </Button>
       </div>
     </div>
@@ -109,6 +114,7 @@ export function RecoveryCodes({ codes, onDone, doneLabel = "Done" }: { codes: st
 
 /** Adds an authenticator app: QR code (or the key typed in), then a code from the app proves it works. */
 function TotpEnrol({ password, onEnrolled }: { password?: string; onEnrolled: (result: MfaEnrolled) => void }) {
+  const t = useText();
   const start = useStartTotpSetup();
   const confirm = useConfirmTotp();
   const [code, setCode] = useState("");
@@ -122,11 +128,11 @@ function TotpEnrol({ password, onEnrolled }: { password?: string; onEnrolled: (r
   if (!start.data) {
     return (
       <div className="flex flex-col gap-3">
-        <p className="text-sm text-muted-foreground">Use an app like Aegis, 2FAS, Google Authenticator, or your password manager.</p>
+        <p className="text-sm text-muted-foreground">{t("Use an app like Aegis, 2FAS, Google Authenticator, or your password manager.")}</p>
         <ErrorNote error={start.error} />
         <div>
           <Button type="button" disabled={start.isPending} onClick={() => start.mutate()}>
-            {start.isPending ? "Preparing…" : "Show QR code"}
+            {start.isPending ? t("Preparing…") : t("Show QR code")}
           </Button>
         </div>
       </div>
@@ -134,12 +140,12 @@ function TotpEnrol({ password, onEnrolled }: { password?: string; onEnrolled: (r
   }
   return (
     <form onSubmit={submit} className="flex flex-col gap-3">
-      <p className="text-sm text-muted-foreground">Scan this with your authenticator app, then type the 6-digit code it shows.</p>
+      <p className="text-sm text-muted-foreground">{t("Scan this with your authenticator app, then type the 6-digit code it shows.")}</p>
       <div className="flex justify-center">
-        <QrCode text={start.data.uri} label="QR code for your authenticator app" />
+        <QrCode text={start.data.uri} label={t("QR code for your authenticator app")} />
       </div>
       <details className="text-sm">
-        <summary className="cursor-pointer text-muted-foreground">Can't scan it? Type this key instead</summary>
+        <summary className="cursor-pointer text-muted-foreground">{t("Can't scan it? Type this key instead")}</summary>
         <CopyField className="mt-2" value={start.data.secret.replace(/(.{4})/g, "$1 ").trim()} />
       </details>
       <Input
@@ -147,15 +153,15 @@ function TotpEnrol({ password, onEnrolled }: { password?: string; onEnrolled: (r
         autoComplete="one-time-code"
         pattern="[0-9 ]*"
         maxLength={7}
-        placeholder="6-digit code"
+        placeholder={t("6-digit code")}
         value={code}
         onChange={(e) => setCode(e.target.value)}
-        aria-label="Code from your authenticator app"
+        aria-label={t("Code from your authenticator app")}
       />
       <ErrorNote error={confirm.error} />
       <div>
         <Button type="submit" disabled={confirm.isPending || code.replace(/\s/g, "").length !== 6}>
-          {confirm.isPending ? "Checking…" : "Confirm"}
+          {confirm.isPending ? t("Checking…") : t("Confirm")}
         </Button>
       </div>
     </form>
@@ -164,18 +170,21 @@ function TotpEnrol({ password, onEnrolled }: { password?: string; onEnrolled: (r
 
 /** Adds a login passkey. Any authenticator works, password managers included (no PRF needed, unlike vault passkeys). */
 function PasskeyEnrol({ password, onEnrolled }: { password?: string; onEnrolled: (result: MfaEnrolled) => void }) {
+  const t = useText();
   const register = useRegisterLoginPasskey();
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm text-muted-foreground">Your device, a security key or a password manager like Bitwarden asks to save a passkey for this site.</p>
-      <ErrorNote error={register.error} fallback="Couldn't add the passkey - try again." />
+      <p className="text-sm text-muted-foreground">
+        {t("Your device, a security key or a password manager like Bitwarden asks to save a passkey for this site.")}
+      </p>
+      <ErrorNote error={register.error} fallback={t("Couldn't add the passkey - try again.")} />
       <div>
         <Button
           type="button"
           disabled={register.isPending}
           onClick={() => register.mutate({ label: deviceLabel(), ...(password !== undefined ? { password } : {}) }, { onSuccess: onEnrolled })}
         >
-          {register.isPending ? "Waiting for passkey…" : "Add passkey"}
+          {register.isPending ? t("Waiting for passkey…") : t("Add passkey")}
         </Button>
       </div>
     </div>
@@ -183,6 +192,7 @@ function PasskeyEnrol({ password, onEnrolled }: { password?: string; onEnrolled:
 }
 
 function LoginStepFrame({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
+  const t = useText();
   const logout = useLogout();
   return (
     <main className="flex min-h-dvh flex-col items-center p-6 py-10">
@@ -197,7 +207,7 @@ function LoginStepFrame({ title, description, children }: { title: string; descr
           className="self-start bg-transparent text-sm text-muted-foreground underline-offset-4 hover:underline"
           onClick={() => logout.mutate()}
         >
-          Cancel and log out
+          {t("Cancel and log out")}
         </button>
       </div>
     </main>
@@ -208,25 +218,26 @@ type Method = "totp" | "passkey" | "recovery";
 
 /** The second step of a login: a code from the authenticator app, a passkey, or a recovery code. */
 export function MfaVerifyScreen() {
+  const t = useText();
   const status = useMfaStatus();
   const kinds = status.data?.kinds ?? [];
   const preferred: Method = kinds.includes("totp") ? "totp" : kinds.includes("passkey") ? "passkey" : "recovery";
   const [picked, setPicked] = useState<Method | null>(null);
   const method = picked ?? preferred;
   const others = (["totp", "passkey", "recovery"] as const).filter((m) => m !== method && kinds.includes(m));
-  const otherLabel: Record<Method, string> = { totp: "Use your authenticator app", passkey: "Use a passkey", recovery: "Use a recovery code" };
+  const otherLabel: Record<Method, string> = { totp: t("Use your authenticator app"), passkey: t("Use a passkey"), recovery: t("Use a recovery code") };
 
   if (status.isPending) return null;
   if (status.isError)
     return (
-      <LoginStepFrame title="Two-step login" description="This step expired - log in again.">
+      <LoginStepFrame title={t("Two-step login")} description={t("This step expired - log in again.")}>
         <Button type="button" onClick={() => window.location.assign("/")}>
-          Back to log in
+          {t("Back to log in")}
         </Button>
       </LoginStepFrame>
     );
   return (
-    <LoginStepFrame title="Two-step login" description="Your password was right. Now confirm it's you.">
+    <LoginStepFrame title={t("Two-step login")} description={t("Your password was right. Now confirm it's you.")}>
       {method === "totp" && <VerifyTotp />}
       {method === "passkey" && <VerifyPasskey />}
       {method === "recovery" && <VerifyRecovery />}
@@ -244,6 +255,7 @@ export function MfaVerifyScreen() {
 }
 
 function VerifyTotp() {
+  const t = useText();
   const verify = useVerifyTotp();
   const [code, setCode] = useState("");
   return (
@@ -260,32 +272,34 @@ function VerifyTotp() {
         autoComplete="one-time-code"
         pattern="[0-9 ]*"
         maxLength={7}
-        placeholder="6-digit code from your app"
+        placeholder={t("6-digit code from your app")}
         value={code}
         onChange={(e) => setCode(e.target.value)}
-        aria-label="Code from your authenticator app"
+        aria-label={t("Code from your authenticator app")}
       />
       <ErrorNote error={verify.error} />
       <Button type="submit" disabled={verify.isPending || code.replace(/\s/g, "").length !== 6}>
-        {verify.isPending ? "Checking…" : "Continue"}
+        {verify.isPending ? t("Checking…") : t("Continue")}
       </Button>
     </form>
   );
 }
 
 function VerifyPasskey() {
+  const t = useText();
   const verify = useVerifyLoginPasskey();
   return (
     <div className="flex flex-col gap-3">
-      <ErrorNote error={verify.error} fallback="That passkey didn't work - try again." />
+      <ErrorNote error={verify.error} fallback={t("That passkey didn't work - try again.")} />
       <Button type="button" autoFocus disabled={verify.isPending} onClick={() => verify.mutate()}>
-        {verify.isPending ? "Waiting for passkey…" : "Use passkey"}
+        {verify.isPending ? t("Waiting for passkey…") : t("Use passkey")}
       </Button>
     </div>
   );
 }
 
 function VerifyRecovery() {
+  const t = useText();
   const verify = useVerifyRecoveryCode();
   const [code, setCode] = useState("");
   return (
@@ -296,7 +310,7 @@ function VerifyRecovery() {
         verify.mutate(code, { onSuccess: () => setCode(""), onError: () => setCode("") });
       }}
     >
-      <p className="text-sm text-muted-foreground">Each recovery code works once. Afterwards, check your two-step login on the Security page.</p>
+      <p className="text-sm text-muted-foreground">{t("Each recovery code works once. Afterwards, check your two-step login on the Security page.")}</p>
       <Input
         autoFocus
         type="password"
@@ -305,11 +319,11 @@ function VerifyRecovery() {
         className="font-mono"
         value={code}
         onChange={(e) => setCode(e.target.value)}
-        aria-label="Recovery code"
+        aria-label={t("Recovery code")}
       />
       <ErrorNote error={verify.error} />
       <Button type="submit" disabled={verify.isPending || code.replace(/[\s-]/g, "").length < 10}>
-        {verify.isPending ? "Checking…" : "Continue"}
+        {verify.isPending ? t("Checking…") : t("Continue")}
       </Button>
     </form>
   );
@@ -317,6 +331,7 @@ function VerifyRecovery() {
 
 /** Right after the password, when this account must have two-step login and has no factor yet. */
 export function MfaSetupScreen() {
+  const t = useText();
   const refresh = useRefreshVaultState();
   const [method, setMethod] = useState<"totp" | "passkey" | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
@@ -325,28 +340,28 @@ export function MfaSetupScreen() {
 
   if (codes) {
     return (
-      <LoginStepFrame title="Save your recovery codes">
-        <RecoveryCodes codes={codes} onDone={refresh} doneLabel="Continue" />
+      <LoginStepFrame title={t("Save your recovery codes")}>
+        <RecoveryCodes codes={codes} onDone={refresh} doneLabel={t("Continue")} />
       </LoginStepFrame>
     );
   }
   return (
     <LoginStepFrame
-      title="Set up two-step login"
-      description="This account needs a second step when you log in, besides your password. Pick one; you can add more later."
+      title={t("Set up two-step login")}
+      description={t("This account needs a second step when you log in, besides your password. Pick one; you can add more later.")}
     >
       <div className="flex flex-col gap-2">
         <ChoiceTile
           icon={<Smartphone className="h-5 w-5" />}
-          title="Authenticator app"
-          detail="A 6-digit code from an app on your phone"
+          title={t("Authenticator app")}
+          detail={t("A 6-digit code from an app on your phone")}
           selected={method === "totp"}
           onClick={() => setMethod("totp")}
         />
         <ChoiceTile
           icon={<KeyRound className="h-5 w-5" />}
-          title="Passkey"
-          detail="Your device, a security key or a password manager"
+          title={t("Passkey")}
+          detail={t("Your device, a security key or a password manager")}
           selected={method === "passkey"}
           onClick={() => setMethod("passkey")}
         />
@@ -361,6 +376,7 @@ type CardAction = { kind: "totp" } | { kind: "passkey" } | { kind: "recovery" } 
 
 /** Security page: your second factors (email + password logins only; with OIDC, the identity provider handles this). */
 export function TwoStepLoginCard() {
+  const t = useText();
   const mode = useAuthStatus().data?.mode;
   const status = useMfaStatus({ enabled: mode === "single" });
   const [action, setAction] = useState<CardAction | null>(null);
@@ -370,52 +386,52 @@ export function TwoStepLoginCard() {
   const factors = status.data?.factors ?? [];
   const primary = factors.filter((f) => f.kind !== "recovery");
   const recovery = factors.find((f) => f.kind === "recovery");
-  const kindLabel = (f: MfaFactor) => (f.kind === "totp" ? "Authenticator app" : "Passkey");
+  const kindLabel = (f: MfaFactor) => (f.kind === "totp" ? t("Authenticator app") : t("Passkey"));
 
   return (
     <Card className="w-full max-w-xl">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">Two-step login {status.data?.required && <Badge variant="secondary">required</Badge>}</CardTitle>
-        <CardDescription>After your password, a code from your phone or a passkey. Someone who learns your password still can't log in.</CardDescription>
+        <CardTitle className="flex items-center gap-2">Two-step login {status.data?.required && <Badge variant="secondary">{t("required")}</Badge>}</CardTitle>
+        <CardDescription>{t("After your password, a code from your phone or a passkey. Someone who learns your password still can't log in.")}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {status.isError && <ErrorNote error={status.error} fallback="Couldn't load your two-step login." />}
+        {status.isError && <ErrorNote error={status.error} fallback={t("Couldn't load your two-step login.")} />}
         {status.data && primary.length === 0 && (
-          <p className="text-sm text-muted-foreground">{status.data.required ? "You'll be asked to set it up at your next login." : "Not set up."}</p>
+          <p className="text-sm text-muted-foreground">{status.data.required ? t("You'll be asked to set it up at your next login.") : t("Not set up.")}</p>
         )}
         {primary.map((f) => (
           <div key={f.id} className="flex items-center justify-between gap-3 border-b border-border pb-3">
             <div className="flex flex-col">
               <span className="text-sm font-medium">{f.label ?? kindLabel(f)}</span>
               <span className="text-xs text-muted-foreground">
-                {f.label && f.label !== kindLabel(f) ? `${kindLabel(f)} · ` : ""}added {formatDate(f.createdAt)} ·{" "}
-                {f.lastUsedAt ? `last used ${formatDate(f.lastUsedAt)}` : "never used"}
+                {f.label && f.label !== kindLabel(f) ? `${kindLabel(f)} · ` : ""}
+                {t("added {date}", { date: t.date(f.createdAt) })} · {f.lastUsedAt ? t("last used {date}", { date: t.date(f.lastUsedAt) }) : t("never used")}
               </span>
             </div>
             <Button type="button" variant="secondary" size="sm" onClick={() => setAction({ kind: "remove", factor: f })}>
-              Remove
+              {t("Remove")}
             </Button>
           </div>
         ))}
         {recovery && (
           <div className="flex items-center justify-between gap-3 border-b border-border pb-3">
             <div className="flex flex-col">
-              <span className="text-sm font-medium">Recovery codes</span>
+              <span className="text-sm font-medium">{t("Recovery codes")}</span>
               <span className={(recovery.remaining ?? 0) <= 2 ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
-                {recovery.remaining ?? 0} of 10 left
+                {t("{left} of 10 left", { left: recovery.remaining ?? 0 })}
               </span>
             </div>
             <Button type="button" variant="secondary" size="sm" onClick={() => setAction({ kind: "recovery" })}>
-              New codes
+              {t("New codes")}
             </Button>
           </div>
         )}
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="secondary" size="sm" onClick={() => setAction({ kind: "totp" })}>
-            Add authenticator app
+            {t("Add authenticator app")}
           </Button>
           <Button type="button" variant="secondary" size="sm" onClick={() => setAction({ kind: "passkey" })}>
-            Add passkey
+            {t("Add passkey")}
           </Button>
         </div>
       </CardContent>
@@ -426,26 +442,29 @@ export function TwoStepLoginCard() {
 
 /** Every change asks for the login password: a session left open somewhere shouldn't be enough to swap someone's second factor. */
 function TwoStepDialog({ action, onClose }: { action: CardAction; onClose: () => void }) {
+  const t = useText();
   const [password, setPassword] = useState("");
   const [codes, setCodes] = useState<string[] | null>(null);
   const [added, setAdded] = useState(false);
   const newCodes = useNewRecoveryCodes();
   const remove = useRemoveMfaFactor();
   const enrolled = (result: MfaEnrolled) => (result.recoveryCodes ? setCodes(result.recoveryCodes) : setAdded(true));
-  const title = { totp: "Add an authenticator app", passkey: "Add a passkey", recovery: "New recovery codes", remove: "Remove this factor?" }[action.kind];
+  const title = { totp: t("Add an authenticator app"), passkey: t("Add a passkey"), recovery: t("New recovery codes"), remove: t("Remove this factor?") }[
+    action.kind
+  ];
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{codes ? "Your recovery codes" : added ? "Added" : title}</DialogTitle>
+          <DialogTitle>{codes ? t("Your recovery codes") : added ? t("Added") : title}</DialogTitle>
           {!codes && !added && (
             <DialogDescription>
               {action.kind === "recovery"
-                ? "Your current codes stop working."
+                ? t("Your current codes stop working.")
                 : action.kind === "remove"
-                  ? `“${action.factor.label ?? "This factor"}” will no longer work for logging in.`
-                  : "Confirm with your login password first."}
+                  ? t("“{name}” will no longer work for logging in.", { name: action.factor.label ?? t("This factor") })
+                  : t("Confirm with your login password first.")}
             </DialogDescription>
           )}
         </DialogHeader>
@@ -453,10 +472,10 @@ function TwoStepDialog({ action, onClose }: { action: CardAction; onClose: () =>
           <RecoveryCodes codes={codes} onDone={onClose} />
         ) : added ? (
           <>
-            <p className="text-sm text-muted-foreground">You can use it at your next login.</p>
+            <p className="text-sm text-muted-foreground">{t("You can use it at your next login.")}</p>
             <DialogFooter>
               <Button type="button" onClick={onClose}>
-                Done
+                {t("Done")}
               </Button>
             </DialogFooter>
           </>
@@ -465,7 +484,7 @@ function TwoStepDialog({ action, onClose }: { action: CardAction; onClose: () =>
             <Input
               type="password"
               autoFocus
-              placeholder="Login password"
+              placeholder={t("Login password")}
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -477,14 +496,14 @@ function TwoStepDialog({ action, onClose }: { action: CardAction; onClose: () =>
                 <ErrorNote error={newCodes.error} />
                 <DialogFooter>
                   <Button type="button" variant="secondary" onClick={onClose}>
-                    Cancel
+                    {t("Cancel")}
                   </Button>
                   <Button
                     type="button"
                     disabled={!password || newCodes.isPending}
                     onClick={() => newCodes.mutate({ password }, { onSuccess: (r) => setCodes(r.recoveryCodes) })}
                   >
-                    Create new codes
+                    {t("Create new codes")}
                   </Button>
                 </DialogFooter>
               </>
@@ -494,7 +513,7 @@ function TwoStepDialog({ action, onClose }: { action: CardAction; onClose: () =>
                 <ErrorNote error={remove.error} />
                 <DialogFooter>
                   <Button type="button" variant="secondary" onClick={onClose}>
-                    Cancel
+                    {t("Cancel")}
                   </Button>
                   <Button
                     type="button"
@@ -502,7 +521,7 @@ function TwoStepDialog({ action, onClose }: { action: CardAction; onClose: () =>
                     disabled={!password || remove.isPending}
                     onClick={() => remove.mutate({ id: action.factor.id, password }, { onSuccess: onClose })}
                   >
-                    Remove
+                    {t("Remove")}
                   </Button>
                 </DialogFooter>
               </>
@@ -512,8 +531,4 @@ function TwoStepDialog({ action, onClose }: { action: CardAction; onClose: () =>
       </DialogContent>
     </Dialog>
   );
-}
-
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }

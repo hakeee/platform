@@ -91,6 +91,8 @@ loads them.
     `UnlockProvider` / `useUnlock` / `LockedNotice`, `SecurityPage`
     (two-step login, passkeys, recovery key, vault passphrase, login
     password) and its cards.
+  - The screens are in English and Czech (`src/auth/text.ts`, the English text is the key) and follow the app's
+    `<LanguageProvider>` from `@hakeee/i18n/react`; without one, English. `@hakeee/i18n` is a peer.
   - `PlatformApp shell={(account) => …}` draws your own frame (header, nav,
     `<RouterOutlet>`) instead of the built-in one, and keeps the login gate,
     invites, unlock dialog and live connection. `account` has `unlocked`,

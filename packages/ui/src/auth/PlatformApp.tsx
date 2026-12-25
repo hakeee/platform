@@ -13,6 +13,7 @@ import { inviteTokenFrom } from "./inviteLink.js";
 import { ChangePasswordScreen, LoginScreen } from "./Login.js";
 import { MfaSetupScreen, MfaVerifyScreen } from "./TwoStep.js";
 import { UnlockProvider, useUnlock, type VaultInfo } from "./Unlock.js";
+import { useText } from "./text.js";
 
 export interface PlatformAppProps {
   /**
@@ -89,6 +90,7 @@ export function PlatformApp({
   askForPassphrase = true,
   shell: ownShell,
 }: PlatformAppProps) {
+  const t = useText();
   const gate = useVaultGate();
   const queryClient = useQueryClient();
   // An invite link (`/invite/<token>`) shows its own screen until it's accepted or left.
@@ -120,13 +122,13 @@ export function PlatformApp({
     setLoginToken(null);
   };
   if (gate.status === "pending") return null;
-  if (gate.status === "offline") return <main className="p-6">Can't reach the server.</main>;
+  if (gate.status === "offline") return <main className="p-6">{t("Can't reach the server.")}</main>;
   if (gate.status === "error")
     return (
       <main className="flex min-h-dvh flex-col items-center justify-center gap-3 p-6">
-        <p>Something went wrong checking your session.</p>
+        <p>{t("Something went wrong checking your session.")}</p>
         <Button type="button" onClick={gate.retry}>
-          Try again
+          {t("Try again")}
         </Button>
       </main>
     );
@@ -240,6 +242,7 @@ function Shell({
   /** Set: phone layout with this many bottom tabs. */
   mobileTabs?: number;
 }) {
+  const t = useText();
   const nav = useNav();
   const go = useNavigateHref();
   const mobile = mobileTabs !== undefined;
@@ -270,15 +273,15 @@ function Shell({
           {themeToggle && <ThemeToggle />}
           {unlocked ? (
             <Button type="button" variant="secondary" size="sm" onClick={lock}>
-              Lock
+              {t("Lock")}
             </Button>
           ) : (
             <Button type="button" size="sm" onClick={unlock}>
-              Unlock
+              {t("Unlock")}
             </Button>
           )}
           <Button type="button" variant="secondary" size="sm" onClick={logOut}>
-            Log out
+            {t("Log out")}
           </Button>
         </div>
       </header>
@@ -294,7 +297,10 @@ function Shell({
           onLogOut={logOut}
         />
       )}
-      <RouterOutlet notFound={<main className="p-6">Nothing here.</main>} forbidden={<main className="p-6">You don't have access to this page.</main>} />
+      <RouterOutlet
+        notFound={<main className="p-6">{t("Nothing here.")}</main>}
+        forbidden={<main className="p-6">{t("You don't have access to this page.")}</main>}
+      />
     </div>
   );
 }
@@ -323,6 +329,7 @@ function MobileNav({
   onUnlock(): void;
   onLogOut(): void;
 }) {
+  const t = useText();
   const nav = useNav();
   const go = useNavigateHref();
   const [moreOpen, setMoreOpen] = useState(false);
@@ -341,12 +348,12 @@ function MobileNav({
         <span className="font-semibold">{title}</span>
         {!unlocked && (
           <Button type="button" size="sm" onClick={onUnlock}>
-            <LockOpen className="h-4 w-4" /> Unlock
+            <LockOpen className="h-4 w-4" /> {t("Unlock")}
           </Button>
         )}
       </header>
       <nav
-        aria-label="Main"
+        aria-label={t("Main")}
         className="fixed inset-x-0 bottom-0 z-40 flex border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
       >
         {shown.map((item) => {
@@ -360,13 +367,13 @@ function MobileNav({
         })}
         <button type="button" onClick={() => setMoreOpen(true)} className={tabClass(moreActive)} aria-haspopup="dialog">
           <Ellipsis className="h-5 w-5" />
-          <span>More</span>
+          <span>{t("More")}</span>
         </button>
       </nav>
       <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
         <SheetContent>
           <SheetHeader>
-            <SheetTitle>More</SheetTitle>
+            <SheetTitle>{t("More")}</SheetTitle>
           </SheetHeader>
           {rest.length > 0 && (
             <div className="flex flex-col">
@@ -395,7 +402,7 @@ function MobileNav({
           )}
           {(themeToggle || (palettes && palettes.length > 0)) && (
             <div className="flex items-center justify-between gap-2 border-t border-border pt-4">
-              <span className="text-sm text-muted-foreground">Appearance</span>
+              <span className="text-sm text-muted-foreground">{t("Appearance")}</span>
               <div className="flex items-center gap-2">
                 {palettes && palettes.length > 0 && <PaletteSelect palettes={palettes} />}
                 {themeToggle && <ThemeToggle />}
@@ -405,15 +412,15 @@ function MobileNav({
           <div className="grid grid-cols-2 gap-2 border-t border-border pt-4">
             {unlocked ? (
               <Button type="button" variant="secondary" onClick={() => (onLock(), setMoreOpen(false))}>
-                <Lock className="h-4 w-4" /> Lock
+                <Lock className="h-4 w-4" /> {t("Lock")}
               </Button>
             ) : (
               <Button type="button" onClick={() => (onUnlock(), setMoreOpen(false))}>
-                <LockOpen className="h-4 w-4" /> Unlock
+                <LockOpen className="h-4 w-4" /> {t("Unlock")}
               </Button>
             )}
             <Button type="button" variant="secondary" onClick={onLogOut}>
-              <LogOut className="h-4 w-4" /> Log out
+              <LogOut className="h-4 w-4" /> {t("Log out")}
             </Button>
           </div>
         </SheetContent>

@@ -17,6 +17,7 @@ import {
 } from "../index.js";
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { markRecovered } from "./recovered.js";
+import { useText, type Say } from "./text.js";
 
 export interface VaultInfo {
   unlocked: boolean;
@@ -69,17 +70,18 @@ export function UnlockProvider({
 }
 
 /** A page section's fallback while locked. */
-export function LockedNotice({ what = "this" }: { what?: string }) {
+export function LockedNotice({ what }: { what?: string }) {
+  const t = useText();
   const unlock = useUnlock();
   return (
     <Card className="w-full max-w-xl">
       <CardHeader>
-        <CardTitle>Locked</CardTitle>
-        <CardDescription>Unlock your vault to see {what}.</CardDescription>
+        <CardTitle>{t("Locked")}</CardTitle>
+        <CardDescription>{t("Unlock your vault to see {what}.", { what: what ?? t("this") })}</CardDescription>
       </CardHeader>
       <CardContent>
         <Button type="button" onClick={unlock.open}>
-          Unlock
+          {t("Unlock")}
         </Button>
       </CardContent>
     </Card>
@@ -87,6 +89,7 @@ export function LockedNotice({ what = "this" }: { what?: string }) {
 }
 
 function UnlockForm({ vault, onRecovered }: { vault: VaultInfo; onRecovered?: () => void }) {
+  const t = useText();
   const [useRecovery, setUseRecovery] = useState(false);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -102,28 +105,28 @@ function UnlockForm({ vault, onRecovered }: { vault: VaultInfo; onRecovered?: ()
 
   const error =
     unlock.error instanceof ApiError && unlock.error.status === 401
-      ? "That's not the right passphrase."
+      ? t("That's not the right passphrase.")
       : unlock.error instanceof ApiError && unlock.error.status === 429
-        ? "Too many failed attempts. Wait a few minutes and try again."
+        ? t("Too many failed attempts. Wait a few minutes and try again.")
         : unlock.error instanceof ApiError && unlock.error.status === 400
-          ? `${unlock.error.message[0]?.toUpperCase() ?? ""}${unlock.error.message.slice(1)}.`
+          ? t.server(unlock.error.message)
           : unlock.isError
-            ? "Couldn't reach the server - try again."
-            : passkeyError(passkey.error);
+            ? t("Couldn't reach the server - try again.")
+            : passkeyError(t, passkey.error);
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3">
       <DialogHeader>
-        <DialogTitle>{vault.hasVault ? "Unlock" : "Choose a passphrase"}</DialogTitle>
+        <DialogTitle>{vault.hasVault ? t("Unlock") : t("Choose a passphrase")}</DialogTitle>
         <DialogDescription>
           {vault.hasVault
-            ? "Your data is encrypted. Unlock it for this session."
-            : "It encrypts your data. Pick one you'll remember; a recovery key (Security page) is the only backup."}
+            ? t("Your data is encrypted. Unlock it for this session.")
+            : t("It encrypts your data. Pick one you'll remember; a recovery key (Security page) is the only backup.")}
         </DialogDescription>
       </DialogHeader>
       {vault.hasPasskey && (
         <Button type="button" disabled={passkey.isPending} onClick={() => passkey.mutate()}>
-          {passkey.isPending ? "Waiting for passkey…" : "Unlock with passkey"}
+          {passkey.isPending ? t("Waiting for passkey…") : t("Unlock with passkey")}
         </Button>
       )}
       <Input
@@ -131,8 +134,8 @@ function UnlockForm({ vault, onRecovered }: { vault: VaultInfo; onRecovered?: ()
         autoFocus={!vault.hasPasskey}
         value={password}
         onChange={(e) => setPassword(e.target.value)}
-        placeholder={vault.hasVault ? "Passphrase" : "Passphrase (at least 8 characters)"}
-        aria-label={vault.hasVault ? "Passphrase" : "New passphrase"}
+        placeholder={vault.hasVault ? t("Passphrase") : t("Passphrase (at least 8 characters)")}
+        aria-label={vault.hasVault ? t("Passphrase") : t("New passphrase")}
         aria-invalid={unlock.isError || undefined}
         autoComplete={vault.hasVault ? "current-password" : "new-password"}
       />
@@ -141,13 +144,13 @@ function UnlockForm({ vault, onRecovered }: { vault: VaultInfo; onRecovered?: ()
           type="password"
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
-          placeholder="Repeat the passphrase"
-          aria-label="Repeat the passphrase"
+          placeholder={t("Repeat the passphrase")}
+          aria-label={t("Repeat the passphrase")}
           aria-invalid={(confirm !== "" && confirm !== password) || undefined}
           autoComplete="new-password"
         />
       )}
-      {!vault.hasVault && confirm !== "" && confirm !== password && <p className="text-sm text-destructive">The passphrases don't match.</p>}
+      {!vault.hasVault && confirm !== "" && confirm !== password && <p className="text-sm text-destructive">{t("The passphrases don't match.")}</p>}
       {error && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
@@ -158,11 +161,11 @@ function UnlockForm({ vault, onRecovered }: { vault: VaultInfo; onRecovered?: ()
         variant={vault.hasPasskey ? "secondary" : "default"}
         disabled={unlock.isPending || !password || (!vault.hasVault && password !== confirm)}
       >
-        {unlock.isPending ? "Unlocking…" : vault.hasVault ? "Unlock" : "Set passphrase"}
+        {unlock.isPending ? t("Unlocking…") : vault.hasVault ? t("Unlock") : t("Set passphrase")}
       </Button>
       {vault.hasRecoveryKey && (
         <Button type="button" variant="link" size="sm" onClick={() => setUseRecovery(true)}>
-          Forgot your passphrase? Use your recovery key
+          {t("Forgot your passphrase? Use your recovery key")}
         </Button>
       )}
     </form>
@@ -170,6 +173,7 @@ function UnlockForm({ vault, onRecovered }: { vault: VaultInfo; onRecovered?: ()
 }
 
 function RecoveryUnlock({ onBack, onRecovered }: { onBack: () => void; onRecovered?: () => void }) {
+  const t = useText();
   const [key, setKey] = useState("");
   const unlock = useUnlockWithRecoveryKey();
 
@@ -189,18 +193,18 @@ function RecoveryUnlock({ onBack, onRecovered }: { onBack: () => void; onRecover
 
   const error =
     unlock.error instanceof ApiError && unlock.error.status === 401
-      ? "That recovery key doesn't match."
+      ? t("That recovery key doesn't match.")
       : unlock.error instanceof ApiError && unlock.error.status === 429
-        ? "Too many failed attempts. Wait a few minutes and try again."
+        ? t("Too many failed attempts. Wait a few minutes and try again.")
         : unlock.isError
-          ? "Couldn't reach the server - try again."
+          ? t("Couldn't reach the server - try again.")
           : null;
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3">
       <DialogHeader>
-        <DialogTitle>Recovery key</DialogTitle>
-        <DialogDescription>Enter the recovery key you saved. Dashes and spaces don't matter.</DialogDescription>
+        <DialogTitle>{t("Recovery key")}</DialogTitle>
+        <DialogDescription>{t("Enter the recovery key you saved. Dashes and spaces don't matter.")}</DialogDescription>
       </DialogHeader>
       <Input
         autoFocus
@@ -218,19 +222,19 @@ function RecoveryUnlock({ onBack, onRecovered }: { onBack: () => void; onRecover
         </Alert>
       )}
       <Button type="submit" disabled={unlock.isPending || !key.trim()}>
-        {unlock.isPending ? "Unlocking…" : "Unlock"}
+        {unlock.isPending ? t("Unlocking…") : t("Unlock")}
       </Button>
       <Button type="button" variant="link" size="sm" onClick={onBack}>
-        Back
+        {t("Back")}
       </Button>
     </form>
   );
 }
 
-function passkeyError(error: Error | null): string | null {
+function passkeyError(t: Say, error: Error | null): string | null {
   if (!error) return null;
-  if (error instanceof PasskeyUnsupportedError) return error.message;
+  if (error instanceof PasskeyUnsupportedError) return t.server(error.message);
   if (error.name === "NotAllowedError") return null; // dismissed the browser prompt
-  if (error instanceof ApiError && error.status === 401) return "That passkey didn't unlock this vault.";
-  return "Passkey unlock failed - use your passphrase.";
+  if (error instanceof ApiError && error.status === 401) return t("That passkey didn't unlock this vault.");
+  return t("Passkey unlock failed - use your passphrase.");
 }

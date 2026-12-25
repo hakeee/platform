@@ -49,6 +49,7 @@
     "tailwind-merge": "^3.7.1"
   },
   "peerDependencies": {
+    "@hakeee/i18n": "^0.1.0",
     "@hakeee/module-host": "*",
     "@hakeee/vault-service-react": "*",
     "@tanstack/react-query": "^5.0.0",
@@ -56,6 +57,7 @@
     "react-dom": ">=18"
   },
   "devDependencies": {
+    "@hakeee/i18n": "workspace:*",
     "@hakeee/module-host": "workspace:*",
     "@hakeee/vault-service-react": "workspace:*",
     "@tailwindcss/vite": "^4.0.0",
@@ -77,6 +79,9 @@
     "vitest": "^5.0.4"
   },
   "peerDependenciesMeta": {
+    "@hakeee/i18n": {
+      "optional": true
+    },
     "@hakeee/module-host": {
       "optional": true
     },
