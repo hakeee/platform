@@ -44,6 +44,11 @@ export interface MessagingOptions extends ModuleOptions {
   senderOf: (orgId: number) => { from: string; replyTo?: string; vars?: Readonly<Record<string, string>> };
   /** Send in the background (a timer and after each send). Off in tests: call `deliver`. Default on. */
   autoSend?: boolean;
+  /**
+   * Another process on this database sends (the app runs twice, e.g. a pilot release beside the normal one): this one only
+   * queues, also on `retry` and `deliver`, so nothing goes out twice.
+   */
+  sendElsewhere?: boolean;
   /** Sent emails not tied to a person are deleted after this many days. Default 90. */
   unlinkedRetentionDays?: number;
   /** Privacy: which subject type is the client (`client:<id>`). Default `client`. */
@@ -167,7 +172,7 @@ export function createMessagingServer(options: MessagingOptions) {
       let sending: Promise<{ sent: number; failed: number }> | null = null;
       /** Sends what's due, one at a time. Overlapping calls share one run. */
       const pump = () => {
-        if (!options.transport) return Promise.resolve({ sent: 0, failed: 0 });
+        if (!options.transport || options.sendElsewhere) return Promise.resolve({ sent: 0, failed: 0 });
         // Cleared in .finally (not inside the run): a run with nothing to send finishes synchronously.
         sending ??= (async () => {
           const result = { sent: 0, failed: 0 };

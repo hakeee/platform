@@ -24,7 +24,7 @@ const templates = {
 let privacy: ServerContext<any, any, any>["privacy"];
 const coordinator = defineServerModule({ id: "coord", setup: (ctx) => void (privacy = ctx.privacy) });
 
-function setup(transport: Transport | null) {
+function setup(transport: Transport | null, sendElsewhere = false) {
   let clock = Date.UTC(2026, 10, 30);
   const t = createTestHost([
     createMessagingServer({
@@ -33,6 +33,7 @@ function setup(transport: Transport | null) {
       transport,
       senderOf: (orgId) => ({ from: orgId === 2 ? "events@b.example" : "info@a.example", vars: { business: orgId === 2 ? "B Events" : "A Training" } }),
       autoSend: false,
+      sendElsewhere,
       now: () => clock,
     }),
     coordinator,
@@ -114,6 +115,16 @@ describe("messaging", () => {
     expect(await messaging.commands.deliver(as(1, 1), {})).toEqual({ sent: 0, failed: 0 }); // not due yet
     advance(61_000);
     expect(await messaging.commands.deliver(as(1, 1), {})).toEqual({ sent: 1, failed: 0 });
+  });
+
+  it("only queues when another process on the database sends", async () => {
+    const { sent, transport } = recorder();
+    const { messaging, as } = setup(transport, true);
+    const input = { to: "a@example.com", template: "note", language: "en", vars: { name: "A", note: "x" } };
+    expect((await messaging.commands.send(as(1, 1), input)).status).toBe("queued");
+    expect(await messaging.commands.deliver(as(1, 1), {})).toEqual({ sent: 0, failed: 0 });
+    expect(sent).toEqual([]);
+    expect((await messaging.queries.messages(as(1, 1), {}))[0]!.status).toBe("queued");
   });
 
   it("lets each org override templates, but never with a secret in the subject", async () => {
