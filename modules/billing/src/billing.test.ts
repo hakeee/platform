@@ -194,7 +194,9 @@ describe("billing as a source", () => {
     ]);
 
     await billing.commands.saveDraft(as(3, 1), { about: "client:4", lines: [lesson] });
-    expect(await privacy!.run("erase", as(1), "client", 4)).toEqual([{ module: "billing", result: { removed: 1, keptForAccounting: 1 } }]);
+    expect(await privacy!.run("erase", as(1), "client", 4)).toEqual([
+      { module: "billing", result: { removed: 1, kept: [{ count: 1, why: expect.stringContaining("accounting") }] } },
+    ]);
   });
 });
 

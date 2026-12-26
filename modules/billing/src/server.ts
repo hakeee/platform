@@ -448,7 +448,7 @@ export function createBillingServer(options: BillingOptions = {}) {
             .where(and(eq(billingInvoice.about, about), eq(billingInvoice.status, "draft")))
             .run().changes;
           const kept = db.select().from(billingInvoice).where(eq(billingInvoice.about, about)).all().length;
-          return { removed, keptForAccounting: kept };
+          return { removed, kept: kept ? [{ count: kept, why: "invoices are accounting records, kept for as long as the law says" }] : [] };
         },
       });
       ctx.privacy.handle("user", {
