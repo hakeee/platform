@@ -6,6 +6,8 @@ export const partDto = z.object({
   source: z.string().min(1).max(40),
   /** Values per field (`{ who: ["me"], course: ["3", "4"] }`). A field left out or empty is everything. */
   picks: z.record(z.string().max(40), z.array(z.string().min(1).max(100)).max(100)),
+  /** What each event says besides its title and time, of the source's `details`. Left out: the source's own choice. */
+  details: z.array(z.string().min(1).max(40)).max(30).optional(),
 });
 export type FeedPart = z.infer<typeof partDto>;
 
@@ -33,6 +35,8 @@ export const sourceDto = z.object({
       initial: z.array(z.string()),
     }),
   ),
+  /** What its events can also say ("Trainer", "Notes"); `initial`: they do unless someone switches it off. */
+  details: z.array(z.object({ key: z.string(), label: z.string(), initial: z.boolean() })),
 });
 export type FeedSource = z.infer<typeof sourceDto>;
 
@@ -65,10 +69,15 @@ export const calendarContract = defineContract({
     mine: { input: z.object({}), output: z.array(feedDto), vault: false },
     /** What links can be made of, as the caller. */
     sources: { input: z.object({ language: z.string().max(10).optional() }), output: z.array(sourceDto), vault: false },
-    /** What a link with these parts would have in it: how many events, and the next few. */
+    /** What a link with these parts would have in it: how many events, and the next few as they'd read. */
     preview: {
       input: z.object({ parts }),
-      output: z.object({ count: z.number(), next: z.array(z.object({ date: z.string(), time: z.string().nullable(), summary: z.string() })) }),
+      output: z.object({
+        count: z.number(),
+        next: z.array(
+          z.object({ date: z.string(), time: z.string().nullable(), summary: z.string(), description: z.string().nullable(), url: z.string().nullable() }),
+        ),
+      }),
       vault: false,
     },
   },

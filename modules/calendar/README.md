@@ -22,7 +22,9 @@ createCalendarServer({
         },
         course: { label: …, all: …, choices: … }, // { value, label, archived? }
       },
-      events: (owner, picks, orgId) => [{ uid, date, time, durationMinutes, summary }], // or { allDay: true }
+      details: { trainer: { label: …, initial: true }, notes: { label: … } }, // what events can also say
+      // `details` is the Set of those switched on. An all-day event has { allDay: true } instead of a time.
+      events: (owner, picks, orgId, details) => [{ uid, date, time, durationMinutes, summary, location, description, url }],
     },
   },
   ownerActive: (userId) => …, // disabled accounts' links stop
@@ -33,6 +35,10 @@ createCalendarServer({
 - Events are computed as the link's owner, through IAM. Call other modules with `owner`: a link never shows more than
   the person may see. Its session is never unlocked, so only `vault: false` operations run.
 - `choices` is asked at every fetch too: a pick that's no longer offered gives nothing, it never widens the link.
+- What events say besides title and time is each person's choice per part (`details`): `initial` ones are on until they
+  switch them off, on links made before the detail existed too. Leave `initial` out for what a leaked link shouldn't tell.
+- `url` is the page an event is on (absolute). It's written as the event's `URL` and at the end of its description, since
+  Google Calendar drops `URL` from subscribed calendars.
 - Only a hash of the token is stored, so an address is shown once. `update` changes what's in a link and keeps its
   address; `renew` gives it a new one, and the old stops.
 - Web: the page `feeds`, `CalendarLinks` (the same, as a section for settings) and

@@ -196,6 +196,15 @@ function FeedForm({ feed, onSave, onCancel }: { feed?: Feed; onSave: (draft: Dra
                 }}
               />
             ))}
+            {!!source?.details.length && (
+              <Chips
+                label={t("details")}
+                hint={t("detailsHint")}
+                choices={source.details.map((d) => ({ value: d.key, label: d.label }))}
+                on={part.details ?? source.details.filter((d) => d.initial).map((d) => d.key)}
+                onChange={(details) => change(index, { ...part, details })}
+              />
+            )}
           </fieldset>
         );
       })}
@@ -216,7 +225,7 @@ function FeedForm({ feed, onSave, onCancel }: { feed?: Feed; onSave: (draft: Dra
           {preview.next.length ? (
             <>
               <p className="text-muted-foreground">{t("previewNext")}</p>
-              <ul>
+              <ul className="space-y-1.5">
                 {preview.next.map((e, i) => (
                   <li key={i}>
                     <span className="tabular-nums text-muted-foreground">
@@ -224,6 +233,15 @@ function FeedForm({ feed, onSave, onCancel }: { feed?: Feed; onSave: (draft: Dra
                       {e.time && ` ${e.time}`}
                     </span>{" "}
                     {e.summary}
+                    {e.url && (
+                      <>
+                        {" "}
+                        <a href={e.url} target="_blank" rel="noreferrer" className="text-muted-foreground underline">
+                          {t("openEvent")}
+                        </a>
+                      </>
+                    )}
+                    {e.description && <span className="block whitespace-pre-line pl-3 text-muted-foreground">{e.description}</span>}
                   </li>
                 ))}
               </ul>
@@ -253,21 +271,46 @@ function Picks({ field, picked, onChange }: { field: FeedSource["fields"][number
   const gone = picked.filter((v) => !field.choices.some((c) => c.value === v)).map((value) => ({ value, label: "?" }));
   if (!offered.length && !gone.length) return null;
   return (
-    <div role="group" aria-label={field.label} className="space-y-1.5">
+    <Chips
+      label={field.label}
+      hint={picked.length ? undefined : t("nothingPicked", { all: field.all })}
+      choices={[...offered, ...gone]}
+      on={picked}
+      onChange={onChange}
+    />
+  );
+}
+
+/** Things to switch on and off under a label. */
+function Chips({
+  label,
+  hint,
+  choices,
+  on,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  choices: readonly { value: string; label: string }[];
+  on: readonly string[];
+  onChange: (on: string[]) => void;
+}) {
+  return (
+    <div role="group" aria-label={label} className="space-y-1.5">
       <p className="text-sm font-medium">
-        {field.label}
-        {!picked.length && <span className="font-normal text-muted-foreground"> · {t("nothingPicked", { all: field.all })}</span>}
+        {label}
+        {hint && <span className="font-normal text-muted-foreground"> · {hint}</span>}
       </p>
       <div className="flex max-h-44 flex-wrap gap-1.5 overflow-y-auto">
-        {[...offered, ...gone].map((c) => {
-          const on = picked.includes(c.value);
+        {choices.map((c) => {
+          const pressed = on.includes(c.value);
           return (
             <button
               key={c.value}
               type="button"
-              aria-pressed={on}
-              onClick={() => onChange(on ? picked.filter((v) => v !== c.value) : [...picked, c.value])}
-              className={`rounded-full border px-3 py-1 text-sm transition-colors ${on ? "border-primary bg-primary/10 font-medium" : "text-muted-foreground hover:bg-accent"}`}
+              aria-pressed={pressed}
+              onClick={() => onChange(pressed ? on.filter((v) => v !== c.value) : [...on, c.value])}
+              className={`rounded-full border px-3 py-1 text-sm transition-colors ${pressed ? "border-primary bg-primary/10 font-medium" : "text-muted-foreground hover:bg-accent"}`}
             >
               {c.label}
             </button>

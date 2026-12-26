@@ -50,6 +50,15 @@
                         "maxLength": 100
                       }
                     }
+                  },
+                  "details": {
+                    "maxItems": 30,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40
+                    }
                   }
                 },
                 "required": [
@@ -160,12 +169,36 @@
                 ],
                 "additionalProperties": false
               }
+            },
+            "details": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "initial": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "key",
+                  "label",
+                  "initial"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
             "source",
             "label",
-            "fields"
+            "fields",
+            "details"
           ],
           "additionalProperties": false
         }
@@ -207,6 +240,15 @@
                       "maxLength": 100
                     }
                   }
+                },
+                "details": {
+                  "maxItems": 30,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  }
                 }
               },
               "required": [
@@ -243,12 +285,26 @@
                 },
                 "summary": {
                   "type": "string"
+                },
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
                 "date",
                 "time",
-                "summary"
+                "summary",
+                "description",
+                "url"
               ],
               "additionalProperties": false
             }
@@ -302,6 +358,15 @@
                       "maxLength": 100
                     }
                   }
+                },
+                "details": {
+                  "maxItems": 30,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  }
                 }
               },
               "required": [
@@ -353,6 +418,15 @@
                           "minLength": 1,
                           "maxLength": 100
                         }
+                      }
+                    },
+                    "details": {
+                      "maxItems": 30,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40
                       }
                     }
                   },
@@ -437,6 +511,15 @@
                       "maxLength": 100
                     }
                   }
+                },
+                "details": {
+                  "maxItems": 30,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  }
                 }
               },
               "required": [
@@ -484,6 +567,15 @@
                       "minLength": 1,
                       "maxLength": 100
                     }
+                  }
+                },
+                "details": {
+                  "maxItems": 30,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
                   }
                 }
               },
@@ -568,6 +660,15 @@
                           "minLength": 1,
                           "maxLength": 100
                         }
+                      }
+                    },
+                    "details": {
+                      "maxItems": 30,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40
                       }
                     }
                   },

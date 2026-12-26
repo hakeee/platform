@@ -34,7 +34,8 @@ async function setup() {
             who: { label: "Who", all: "Everyone", initial: ["me"], choices: () => [{ value: "me", label: { en: "Me", cs: "Já" } }] },
             course: { label: "Course", all: "All courses", choices: () => courses.map((c) => ({ value: c, label: `Course ${c}`, archived: c === "9" })) },
           },
-          events: (owner, picks) =>
+          details: { trainer: { label: { en: "Trainer", cs: "Trenér" }, initial: true }, notes: { label: "Notes" } },
+          events: (owner, picks, _orgId, details) =>
             SESSIONS.filter((s) => (!picks.who || s.who === owner.userId) && (!picks.course || picks.course.includes(s.course))).map((s) => ({
               uid: `s${s.id}@test`,
               date: s.date,
@@ -42,6 +43,8 @@ async function setup() {
               durationMinutes: 60,
               summary: s.summary,
               location: "Hall 1",
+              description: [details.has("trainer") && `Trainer: ${s.who}`, details.has("notes") && "Bring treats"].filter(Boolean).join("\n"),
+              url: `https://app.example/s?key=${s.id}`,
             })),
         },
         holidays: { label: "Holidays", events: () => [{ uid: "h1@test", date: "2026-12-24", allDay: true, summary: "Closed" }] },
@@ -116,9 +119,9 @@ describe("calendar links", () => {
     expect(await calendar.queries.preview(as(2, 1), { parts: [sessions(), { source: "holidays", picks: {} }] })).toEqual({
       count: 4,
       next: [
-        { date: "2026-12-02", time: "18:00", summary: "Agility with 3" },
-        { date: "2026-12-03", time: "18:00", summary: "Puppies; group B" },
-        { date: "2026-12-24", time: null, summary: "Closed" },
+        { date: "2026-12-02", time: "18:00", summary: "Agility with 3", description: "Trainer: 3", url: "https://app.example/s?key=2" },
+        { date: "2026-12-03", time: "18:00", summary: "Puppies; group B", description: "Trainer: 2", url: "https://app.example/s?key=3" },
+        { date: "2026-12-24", time: null, summary: "Closed", description: null, url: null },
       ],
     });
     const [first] = await calendar.queries.sources(as(2, 1), { language: "cs" });
@@ -128,6 +131,24 @@ describe("calendar links", () => {
       fields: [{ key: "who", initial: ["me"], choices: [{ value: "me", label: "Já" }] }, {}],
     });
     expect(await calendar.queries.sources(as(4, 1), {})).toEqual([]);
+  });
+
+  it("says the details that are switched on in each event, and links to its page", async () => {
+    const { calendar, as, app } = await setup();
+    const text = async (details?: string[]) => {
+      const { path } = await calendar.commands.create(as(2, 1), { name: "x", parts: [{ ...sessions({ course: ["9"] }), ...(details ? { details } : {}) }] });
+      return (await app.inject(`/p${path}`)).body.replaceAll("\r\n ", "");
+    };
+    const usual = await text();
+    expect(usual).toContain("URL:https://app.example/s?key=3\r\n");
+    expect(usual).toContain("DESCRIPTION:Trainer: 2\\n\\nhttps://app.example/s?key=3\r\n");
+    expect(await text(["trainer", "notes"])).toContain("DESCRIPTION:Trainer: 2\\nBring treats\\n\\nhttps");
+    expect(await text([])).toContain("DESCRIPTION:https://app.example/s?key=3\r\n");
+    await expect(text(["pay"])).rejects.toThrow(/no detail "pay"/);
+    expect((await calendar.queries.sources(as(2, 1), { language: "cs" }))[0]!.details).toEqual([
+      { key: "trainer", label: "Trenér", initial: true },
+      { key: "notes", label: "Notes", initial: false },
+    ]);
   });
 
   it("refuses what isn't offered, to anyone who isn't allowed too", async () => {

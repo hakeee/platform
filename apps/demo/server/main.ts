@@ -683,7 +683,8 @@ const host = createServerHost({
                 (await host.client(tasksContract).queries.projects({ ...owner, orgId }, {})).map((p) => ({ value: String(p.id), label: p.name })),
             },
           },
-          events: async (owner, picks, orgId) => {
+          details: { description: { label: { en: "Description", cs: "Popis" }, initial: true } },
+          events: async (owner, picks, orgId, details) => {
             const call = { ...owner, orgId };
             const tasks = host.client(tasksContract).queries;
             const mine = picks.whose ? new Set((await tasks.mine(call, {})).map((t) => t.id)) : null;
@@ -692,7 +693,14 @@ const host = createServerHost({
             return boards
               .flatMap((b) => b.tasks)
               .filter((t) => t.dueDate && (!mine || mine.has(t.id)))
-              .map((t) => ({ uid: `task-${t.id}@demo`, date: t.dueDate!, allDay: true as const, summary: t.title }));
+              .map((t) => ({
+                uid: `task-${t.id}@demo`,
+                date: t.dueDate!,
+                allDay: true as const,
+                summary: t.title,
+                url: `${WEB_ORIGIN}/tasks/projects/${t.projectId}`,
+                ...(details.has("description") && t.description ? { description: t.description } : {}),
+              }));
           },
         },
       },

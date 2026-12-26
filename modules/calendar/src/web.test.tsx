@@ -46,8 +46,17 @@ async function setup(path: string) {
               ],
             },
           },
-          events: (_o, picks) => [
-            { uid: "a@test", date: "2026-12-01", time: "18:00", durationMinutes: 60, summary: "Agility" },
+          details: { trainer: { label: "Trenér", initial: true }, notes: { label: "Poznámky" } },
+          events: (_o, picks, _orgId, details) => [
+            {
+              uid: "a@test",
+              date: "2026-12-01",
+              time: "18:00",
+              durationMinutes: 60,
+              summary: "Agility",
+              description: [details.has("trainer") && "Učí Petr", details.has("notes") && "Vzít pamlsky"].filter(Boolean).join("\n"),
+              url: "https://app.example/a",
+            },
             ...(picks.who ? [] : [{ uid: "b@test", date: "2026-12-02", time: "18:00", durationMinutes: 60, summary: "Cizí hodina" }]),
           ],
         },
@@ -79,6 +88,15 @@ describe("calendar subscriptions page", () => {
     await until(() => expect(text()).toContain("1 událost"));
     expect(text()).not.toContain("Loňský");
 
+    // What each event says is theirs to choose, and shown as it will read.
+    expect(text()).toContain("Učí Petr");
+    expect(text()).not.toContain("Vzít pamlsky");
+    expect(document.querySelector('a[href="https://app.example/a"]')).not.toBeNull();
+    await click(button("Poznámky"));
+    await click(button("Trenér"));
+    await until(() => expect(text()).toContain("Vzít pamlsky"));
+    await until(() => expect(text()).not.toContain("Učí Petr"));
+
     await click(button("Já"));
     await until(() => expect(text()).toContain("Cizí hodina"));
     expect(byLabel<HTMLInputElement>("Název").value).toBe("Hodiny: Všichni");
@@ -107,7 +125,7 @@ describe("calendar subscriptions page", () => {
 
     const [feed] = await calendar.queries.mine(as(2, 1), {});
     expect(feed!.parts).toEqual([
-      { source: "sessions", picks: { course: ["7"] } },
+      { source: "sessions", picks: { course: ["7"] }, details: ["notes"] },
       { source: "holidays", picks: {} },
     ]);
     const row = () => document.querySelector(`[data-feed="${feed!.id}"]`)!;

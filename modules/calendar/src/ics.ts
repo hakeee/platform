@@ -88,7 +88,9 @@ export function buildCalendar({
     }
     if (e.cancelled) lines.push("STATUS:CANCELLED");
     lines.push(`SUMMARY:${escapeText(e.summary)}`);
-    if (e.description) lines.push(`DESCRIPTION:${escapeText(e.description)}`);
+    // The address is in the text too: Google Calendar leaves URL out of subscribed calendars.
+    const text = [e.description, e.url].filter(Boolean).join("\n\n");
+    if (text) lines.push(`DESCRIPTION:${escapeText(text)}`);
     if (e.url) lines.push(`URL:${e.url}`);
     lines.push("END:VEVENT");
   }

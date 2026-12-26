@@ -39,11 +39,27 @@ export interface FeedField {
   initial?: readonly string[];
 }
 
+/** Something a source's events can also say ("Trainer", "Notes"); the person switches it on or off per link. */
+export interface FeedDetail {
+  label: Label;
+  /** On unless they switch it off. Leave it out for what a link that leaks shouldn't say by itself. */
+  initial?: boolean;
+}
+
 export interface FeedSourceDef {
   label: Label;
   fields?: Readonly<Record<string, FeedField>>;
-  /** The events, computed as the owner (call other modules with `owner`, so IAM applies). A field without picks is left out of `picks`. */
-  events: (owner: Caller, picks: Readonly<Partial<Record<string, readonly string[]>>>, orgId: number) => readonly IcsEvent[] | Promise<readonly IcsEvent[]>;
+  details?: Readonly<Record<string, FeedDetail>>;
+  /**
+   * The events, computed as the owner (call other modules with `owner`, so IAM applies). A field without picks is left out of `picks`.
+   * `details` has the keys switched on. An event's `url` is the page it's on, absolute: calendar apps show it as its link.
+   */
+  events: (
+    owner: Caller,
+    picks: Readonly<Partial<Record<string, readonly string[]>>>,
+    orgId: number,
+    details: ReadonlySet<string>,
+  ) => readonly IcsEvent[] | Promise<readonly IcsEvent[]>;
 }
 
 export interface CalendarOptions extends ModuleOptions {
@@ -90,7 +106,9 @@ export function createCalendarServer(options: CalendarOptions) {
             if (values.some((v) => !known.has(v))) throw new OperationError(404, "not found");
             picks[key] = [...new Set(values)];
           }
-          out.push({ source: part.source, picks });
+          const unknown = part.details?.find((d) => !Object.hasOwn(def.details ?? {}, d));
+          if (unknown !== undefined) throw new OperationError(400, `"${part.source}" has no detail "${unknown}"`);
+          out.push({ source: part.source, picks, ...(part.details ? { details: [...new Set(part.details)] } : {}) });
         }
         return out;
       };
@@ -112,7 +130,8 @@ export function createCalendarServer(options: CalendarOptions) {
             picks[key] = still;
           }
           if (nothing) continue;
-          for (const e of await def.events(owner, picks, orgId)) if (!events.has(e.uid)) events.set(e.uid, e);
+          const details = Object.entries(def.details ?? {}).flatMap(([key, d]) => ((part.details ? part.details.includes(key) : d.initial) ? [key] : []));
+          for (const e of await def.events(owner, picks, orgId, new Set(details))) if (!events.has(e.uid)) events.set(e.uid, e);
         }
         return [...events.values()];
       };
@@ -190,6 +209,7 @@ export function createCalendarServer(options: CalendarOptions) {
                     initial: [...(f.initial ?? [])],
                   })),
                 ),
+                details: Object.entries(def.details ?? {}).map(([key, d]) => ({ key, label: say(d.label, language), initial: !!d.initial })),
               })),
             );
           },
@@ -199,7 +219,7 @@ export function createCalendarServer(options: CalendarOptions) {
             const today = todayIn(options.timeZoneOf(orgId), now());
             const next = events
               .filter((e) => e.date >= today && !e.cancelled)
-              .map((e) => ({ date: e.date, time: "time" in e ? e.time : null, summary: e.summary }))
+              .map((e) => ({ date: e.date, time: "time" in e ? e.time : null, summary: e.summary, description: e.description ?? null, url: e.url ?? null }))
               .sort((a, b) => `${a.date} ${a.time ?? ""}`.localeCompare(`${b.date} ${b.time ?? ""}`))
               .slice(0, 5);
             return { count: events.length, next };
