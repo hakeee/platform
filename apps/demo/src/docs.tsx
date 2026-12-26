@@ -146,16 +146,21 @@ createServerHost({ modules: [iam.module, ...], authorize: iam.authorize });`,
   {
     id: "calendar",
     name: "@hakeee/module-calendar",
-    what: "Calendar subscriptions (ICS) behind secret links; the app decides what each kind of feed contains.",
+    what: "Calendar subscriptions (ICS) behind secret links: everyone arranges as many as they like from the app's sources, and decides what's in each.",
     pages: [{ page: calendarContract.pages.feeds, label: "Calendar subscriptions" }],
     components: [
       {
         name: "CalendarFeeds",
         what: "Subscribe to one record (a course, a project).",
-        code: '<mod.Component of={calendarContract.components.CalendarFeeds} kind="project" param="4" />',
+        code: '<mod.Component of={calendarContract.components.CalendarFeeds} name="Website" parts={[{ source: "tasks", picks: { project: ["4"] } }]} />',
+      },
+      {
+        name: "CalendarLinks",
+        what: "All of one's links: arrange, change, stop. For the app's settings.",
+        code: "<mod.Component of={calendarContract.components.CalendarLinks} />",
       },
     ],
-    server: "createCalendarServer({ kinds: { mine: { label, name, events } }, timeZoneOf })",
+    server: "createCalendarServer({ sources: { sessions: { label, fields: { who: { label, all, choices } }, events } }, timeZoneOf })",
     notes: ["Needs createWebHost({ publicUrl }) and host.publicRoutes mounted outside the login."],
   },
   {

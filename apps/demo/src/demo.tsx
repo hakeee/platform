@@ -469,11 +469,11 @@ function SettingsPage() {
       </section>
       {project && (
         <section className="space-y-3">
-          <Code>{`<mod.Component of={calendarContract.components.CalendarFeeds} kind="project" param={String(project.id)} title="…" />`}</Code>
+          <Code>{`<mod.Component of={calendarContract.components.CalendarFeeds} name={project.name} parts={[{ source: "tasks", picks: { project: [String(project.id)] } }]} title="…" />`}</Code>
           <demo.Component
             of={calendarContract.components.CalendarFeeds}
-            kind="project"
-            param={String(project.id)}
+            name={project.name}
+            parts={[{ source: "tasks", picks: { project: [String(project.id)] } }]}
             title={`Due dates of “${project.name}” in your calendar`}
           />
         </section>

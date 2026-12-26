@@ -1,8 +1,9 @@
-import { button, byLabel, click, mountWeb, unmountWeb, until } from "@hakeee/testing/web";
+import { button, byLabel, click, mountWeb, type, unmountWeb, until } from "@hakeee/testing/web";
 import { defineContract } from "@hakeee/module-host";
 import { createWebHost, memoryHistory, webModule, type PageProps } from "@hakeee/module-host/web";
 import { createTestHost } from "@hakeee/testing";
 import Fastify from "fastify";
+import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { calendarContract } from "./contract.js";
@@ -15,7 +16,11 @@ const courses = webModule({ contract: coursesContract, requires: [calendarContra
 const coursesWeb = courses.define({
   pages: {
     detail: ({ params }: PageProps<typeof coursesContract.pages.detail>) => (
-      <courses.Component of={calendarContract.components.CalendarFeeds} kind="course" param={String(params.id)} />
+      <courses.Component
+        of={calendarContract.components.CalendarFeeds}
+        name={`Kurz ${params.id}`}
+        parts={[{ source: "sessions", picks: { course: [String(params.id)] } }]}
+      />
     ),
   },
 });
@@ -26,14 +31,27 @@ async function setup(path: string) {
   const t = createTestHost([
     createCalendarServer({
       timeZoneOf: () => "Europe/Prague",
-      kinds: {
-        mine: {
-          label: "Můj rozvrh",
-          name: () => "Můj rozvrh",
-          events: () => [{ uid: "a@test", date: "2026-12-01", time: "18:00", durationMinutes: 60, summary: "Agility" }],
+      now: () => Date.UTC(2026, 10, 30),
+      sources: {
+        sessions: {
+          label: { en: "Sessions", cs: "Hodiny" },
+          fields: {
+            who: { label: "Kdo", all: "Všichni", initial: ["me"], choices: () => [{ value: "me", label: "Já" }] },
+            course: {
+              label: "Kurz",
+              all: "Všechny kurzy",
+              choices: () => [
+                { value: "7", label: "Štěňata" },
+                { value: "9", label: "Loňský", archived: true },
+              ],
+            },
+          },
+          events: (_o, picks) => [
+            { uid: "a@test", date: "2026-12-01", time: "18:00", durationMinutes: 60, summary: "Agility" },
+            ...(picks.who ? [] : [{ uid: "b@test", date: "2026-12-02", time: "18:00", durationMinutes: 60, summary: "Cizí hodina" }]),
+          ],
         },
-        all: { label: "Celý klub", name: () => "Celý klub", events: () => [] },
-        course: { label: "Kurz", needsParam: true, allowed: (_o, param) => param === "7", name: (_o, p) => `Kurz ${p}`, events: () => [] },
+        holidays: { label: "Svátky", events: () => [{ uid: "h@test", date: "2026-12-24", allDay: true, summary: "Zavřeno" }] },
       },
     }),
   ]);
@@ -43,24 +61,43 @@ async function setup(path: string) {
   return { ...t, app, web, calendar: t.host.client(calendarContract) };
 }
 
+const select = (element: HTMLSelectElement, value: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(element, value);
+    element.dispatchEvent(new Event("change", { bubbles: true }));
+  });
 const text = () => document.body.textContent ?? "";
 const shownLink = () => byLabel<HTMLInputElement>("Kopírovat").value;
 
 describe("calendar subscriptions page", () => {
-  it("creates a feed of the chosen kind, shows its working link once, and revokes it", async () => {
+  it("arranges a link, shows its address once, changes it and stops it", async () => {
     const { app, web, calendar, as } = await setup("/calendar/subscriptions");
     await until(() => expect(text()).toContain("Zatím žádné odběry."));
-    // Kinds needing a choice aren't offered here.
-    expect(Array.from(document.querySelectorAll("option")).map((o) => o.textContent)).toEqual(["Můj rozvrh", "Celý klub"]);
+    await click(button("Sestavit odkaz"));
+    // It starts with the source's own picks, is named after them, and says what's in it.
+    await until(() => expect(byLabel<HTMLInputElement>("Název").value).toBe("Hodiny: Já"));
+    await until(() => expect(text()).toContain("1 událost"));
+    expect(text()).not.toContain("Loňský");
 
+    await click(button("Já"));
+    await until(() => expect(text()).toContain("Cizí hodina"));
+    expect(byLabel<HTMLInputElement>("Název").value).toBe("Hodiny: Všichni");
+    await click(button("Štěňata"));
+    await click(button("+ Přidat do odkazu ještě něco"));
+    const second = document.querySelectorAll("fieldset")[1]!;
+    await select(second.querySelector("select")!, "holidays");
+    await until(() => expect(text()).toContain("3 události"));
+    await type(byLabel<HTMLInputElement>("Název"), "Štěňata a svátky");
     await click(button("Vytvořit odkaz k odběru"));
+
     await until(() => expect(text()).toContain("Váš nový odkaz k odběru"));
     const url = shownLink();
     expect(url).toMatch(/^http:\/\/localhost\/p\/calendar\/[\w-]+\.ics$/);
     expect(document.querySelector<HTMLAnchorElement>('a[href^="webcal:"]')!.href).toBe(url.replace("http:", "webcal:"));
     const ics = await app.inject(new URL(url).pathname);
-    expect(ics.body).toContain("SUMMARY:Agility");
-    await until(() => expect(text()).toContain("Můj rozvrh"));
+    expect(ics.body).toContain("X-WR-CALNAME:Štěňata a svátky");
+    expect(ics.body).toContain("SUMMARY:Zavřeno");
+    await until(() => expect(text()).toContain("Hodiny: Štěňata + Svátky"));
 
     await click(button("Hotovo"));
     expect(text()).not.toContain("Váš nový odkaz");
@@ -69,18 +106,34 @@ describe("calendar subscriptions page", () => {
     expect(text()).not.toContain(new URL(url).pathname);
 
     const [feed] = await calendar.queries.mine(as(2, 1), {});
-    await click(button("Zrušit", document.querySelector(`[data-feed="${feed!.id}"]`)!));
-    expect(text()).toContain("Zrušit Můj rozvrh?");
+    expect(feed!.parts).toEqual([
+      { source: "sessions", picks: { course: ["7"] } },
+      { source: "holidays", picks: {} },
+    ]);
+    const row = () => document.querySelector(`[data-feed="${feed!.id}"]`)!;
+    await click(button("Změnit", row()));
+    await click(button("Vyřadit", document.querySelectorAll("fieldset")[1]!));
+    await click(button("Uložit", row()));
+    await until(() => expect(text()).toContain("Uloženo."));
+    expect((await app.inject(new URL(url).pathname)).body).not.toContain("SUMMARY:Zavřeno");
+
+    await click(button("Nová adresa", row()));
+    await click(button("Vytvořit novou adresu"));
+    await until(() => expect(text()).toContain("Váš nový odkaz k odběru"));
+    expect(shownLink()).not.toBe(url);
+    expect((await app.inject(new URL(url).pathname)).statusCode).toBe(404);
+
+    await click(button("Zrušit", row()));
+    expect(text()).toContain("Zrušit Štěňata a svátky?");
     await click(button("Zrušit odběr"));
     await until(() => expect(text()).toContain("Zatím žádné odběry."));
-    expect((await app.inject(new URL(url).pathname)).statusCode).toBe(404);
   });
 });
 
 describe("CalendarFeeds", () => {
-  it("subscribes to one record and lists only its feeds", async () => {
+  it("subscribes to one record and lists only the links with it", async () => {
     const { calendar, as } = await setup("/courses/7");
-    await calendar.commands.create(as(2, 1), { kind: "mine" });
+    await calendar.commands.create(as(2, 1), { name: "Můj rozvrh", parts: [{ source: "sessions", picks: { who: ["me"] } }] });
     await until(() => expect(text()).toContain("Odběr do kalendáře"));
     await click(button("Vytvořit odkaz k odběru"));
     await until(() => expect(text()).toContain("Kurz 7"));

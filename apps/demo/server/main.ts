@@ -666,26 +666,34 @@ const host = createServerHost({
     }),
     createCalendarServer({
       timeZoneOf: () => "Europe/Prague",
-      kinds: {
+      sources: {
         tasks: {
-          label: "My tasks with a due date",
-          name: () => "My tasks",
-          events: async (owner, _param, orgId) =>
-            (await host.client(tasksContract).queries.mine({ ...owner, orgId }, {}))
-              .filter((t) => t.dueDate)
-              .map((t) => ({ uid: `task-${t.id}@demo`, date: t.dueDate!, allDay: true as const, summary: t.title })),
-        },
-        project: {
-          label: "One project's due dates",
-          needsParam: true,
-          allowed: async (owner, param, orgId) =>
-            (await host.client(tasksContract).queries.projects({ ...owner, orgId }, {})).some((p) => String(p.id) === param),
-          name: async (owner, param, orgId) =>
-            (await host.client(tasksContract).queries.projects({ ...owner, orgId }, {})).find((p) => String(p.id) === param)?.name ?? "Project",
-          events: async (owner, param, orgId) =>
-            (await host.client(tasksContract).queries.board({ ...owner, orgId }, { projectId: Number(param) })).tasks
-              .filter((t) => t.dueDate)
-              .map((t) => ({ uid: `task-${t.id}@demo`, date: t.dueDate!, allDay: true as const, summary: t.title })),
+          label: { en: "Tasks with a due date", cs: "Úkoly s termínem" },
+          fields: {
+            whose: {
+              label: { en: "Whose", cs: "Čí" },
+              all: { en: "Everyone's", cs: "Všech" },
+              initial: ["me"],
+              choices: () => [{ value: "me", label: { en: "Mine", cs: "Moje" } }],
+            },
+            project: {
+              label: { en: "Project", cs: "Projekt" },
+              all: { en: "All projects", cs: "Všechny projekty" },
+              choices: async (owner, orgId) =>
+                (await host.client(tasksContract).queries.projects({ ...owner, orgId }, {})).map((p) => ({ value: String(p.id), label: p.name })),
+            },
+          },
+          events: async (owner, picks, orgId) => {
+            const call = { ...owner, orgId };
+            const tasks = host.client(tasksContract).queries;
+            const mine = picks.whose ? new Set((await tasks.mine(call, {})).map((t) => t.id)) : null;
+            const projects = picks.project?.map(Number) ?? (await tasks.projects(call, {})).map((p) => p.id);
+            const boards = await Promise.all(projects.map((projectId) => tasks.board(call, { projectId })));
+            return boards
+              .flatMap((b) => b.tasks)
+              .filter((t) => t.dueDate && (!mine || mine.has(t.id)))
+              .map((t) => ({ uid: `task-${t.id}@demo`, date: t.dueDate!, allDay: true as const, summary: t.title }));
+          },
         },
       },
     }),

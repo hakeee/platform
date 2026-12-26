@@ -1,6 +1,6 @@
 {
   "id": "calendar",
-  "version": 1,
+  "version": 2,
   "actions": [],
   "operations": {
     "mine": {
@@ -22,14 +22,42 @@
             "id": {
               "type": "number"
             },
-            "kind": {
+            "name": {
               "type": "string"
             },
-            "param": {
-              "type": "string"
-            },
-            "label": {
-              "type": "string"
+            "parts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  },
+                  "picks": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 40
+                    },
+                    "additionalProperties": {
+                      "maxItems": 100,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "source",
+                  "picks"
+                ],
+                "additionalProperties": false
+              }
             },
             "createdAt": {
               "type": "string"
@@ -43,9 +71,8 @@
           },
           "required": [
             "id",
-            "kind",
-            "param",
-            "label",
+            "name",
+            "parts",
             "createdAt",
             "lastUsedAt"
           ],
@@ -53,15 +80,20 @@
         }
       }
     },
-    "kinds": {
+    "sources": {
       "kind": "query",
-      "path": "/calendar/rpc/kinds",
+      "path": "/calendar/rpc/sources",
       "locked": true,
       "serverOnly": false,
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
-        "properties": {}
+        "properties": {
+          "language": {
+            "type": "string",
+            "maxLength": 10
+          }
+        }
       },
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -69,23 +101,164 @@
         "items": {
           "type": "object",
           "properties": {
-            "kind": {
+            "source": {
               "type": "string"
             },
             "label": {
               "type": "string"
             },
-            "needsParam": {
-              "type": "boolean"
+            "fields": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "all": {
+                    "type": "string"
+                  },
+                  "choices": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "value": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "archived": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "label",
+                        "archived"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "initial": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "key",
+                  "label",
+                  "all",
+                  "choices",
+                  "initial"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
-            "kind",
+            "source",
             "label",
-            "needsParam"
+            "fields"
           ],
           "additionalProperties": false
         }
+      }
+    },
+    "preview": {
+      "kind": "query",
+      "path": "/calendar/rpc/preview",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "parts": {
+            "minItems": 1,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "picks": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "additionalProperties": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  }
+                }
+              },
+              "required": [
+                "source",
+                "picks"
+              ]
+            }
+          }
+        },
+        "required": [
+          "parts"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number"
+          },
+          "next": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "time": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "summary": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "date",
+                "time",
+                "summary"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "count",
+          "next"
+        ],
+        "additionalProperties": false
       }
     },
     "create": {
@@ -97,17 +270,50 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
-          "kind": {
+          "name": {
             "type": "string",
-            "maxLength": 40
-          },
-          "param": {
-            "type": "string",
+            "minLength": 1,
             "maxLength": 100
+          },
+          "parts": {
+            "minItems": 1,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "picks": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "additionalProperties": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  }
+                }
+              },
+              "required": [
+                "source",
+                "picks"
+              ]
+            }
           }
         },
         "required": [
-          "kind"
+          "name",
+          "parts"
         ]
       },
       "output": {
@@ -120,14 +326,42 @@
               "id": {
                 "type": "number"
               },
-              "kind": {
+              "name": {
                 "type": "string"
               },
-              "param": {
-                "type": "string"
-              },
-              "label": {
-                "type": "string"
+              "parts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "source": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40
+                    },
+                    "picks": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "additionalProperties": {
+                        "maxItems": 100,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "picks"
+                  ],
+                  "additionalProperties": false
+                }
               },
               "createdAt": {
                 "type": "string"
@@ -141,9 +375,223 @@
             },
             "required": [
               "id",
-              "kind",
-              "param",
-              "label",
+              "name",
+              "parts",
+              "createdAt",
+              "lastUsedAt"
+            ],
+            "additionalProperties": false
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "feed",
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "update": {
+      "kind": "command",
+      "path": "/calendar/rpc/update",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "parts": {
+            "minItems": 1,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "picks": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "additionalProperties": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  }
+                }
+              },
+              "required": [
+                "source",
+                "picks"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "picks": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "additionalProperties": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  }
+                }
+              },
+              "required": [
+                "source",
+                "picks"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "parts",
+          "createdAt",
+          "lastUsedAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "renew": {
+      "kind": "command",
+      "path": "/calendar/rpc/renew",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "feed": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "number"
+              },
+              "name": {
+                "type": "string"
+              },
+              "parts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "source": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40
+                    },
+                    "picks": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "additionalProperties": {
+                        "maxItems": 100,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "picks"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "lastUsedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "parts",
               "createdAt",
               "lastUsedAt"
             ],

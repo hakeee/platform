@@ -20,7 +20,7 @@ modules built on them. One repo, separately released packages.
 | `@hakeee/module-tasks` | Projects, kanban boards, subtasks, Excel/CSV import |
 | `@hakeee/module-files` | File storage by hash, links to records, quotas |
 | `@hakeee/module-messaging` | Email outbox with templates per language and org, retries |
-| `@hakeee/module-calendar` | ICS feeds behind secret links |
+| `@hakeee/module-calendar` | ICS links each person arranges from the app's sources, behind secret addresses |
 | `@hakeee/module-push` | Web Push |
 | `@hakeee/module-rules` | Automation: every module's events, dates and schedules → conditions → chained actions |
 | `@hakeee/module-ai` | AI drafting per org with recorded consent and a usage log |

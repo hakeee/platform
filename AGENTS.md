@@ -48,7 +48,7 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   tasks       projects, boards, an editable timeline, tasks waiting for others
   files       uploads and downloads on records, streamed through its routes
   messaging   outbox, templates, MessageHistory; ./smtp
-  calendar    calendar feed subscriptions (CalendarFeeds)
+  calendar    calendar links (ICS): each person arranges their own from the app's sources (CalendarLinks, CalendarFeeds)
   push        an inbox per person of what `notify` sent, channels, quiet hours, browser push (./sw)
   profile     each person's own settings across orgs: their language
   rules       automations: triggers (events, dates), conditions, actions, schedules, `{placeholders}`

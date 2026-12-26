@@ -398,7 +398,7 @@ export async function seed(host: ServerHost, _iam: Iam, sessionOf: (userId: numb
   });
 
   // --- calendar, rules, AI ---
-  await host.client(calendarContract).commands.create(owner, { kind: "tasks" });
+  await host.client(calendarContract).commands.create(owner, { name: "My tasks", parts: [{ source: "tasks", picks: { whose: ["me"] } }] });
   const rules = host.client(rulesContract);
   await rules.commands.save(owner, {
     name: "Email the office when a client gets a document",
