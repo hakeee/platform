@@ -24,20 +24,26 @@ const templates = {
 let privacy: ServerContext<any, any, any>["privacy"];
 const coordinator = defineServerModule({ id: "coord", setup: (ctx) => void (privacy = ctx.privacy) });
 
-function setup(transport: Transport | null, sendElsewhere = false) {
+// Where a test asks for it: user 1 manages emails, the others only work with them.
+const onlyFirstManages = async (caller: { userId: number }, action: string) => action !== "messaging:manage" || caller.userId === 1;
+
+function setup(transport: Transport | null, sendElsewhere = false, authorize?: typeof onlyFirstManages) {
   let clock = Date.UTC(2026, 10, 30);
-  const t = createTestHost([
-    createMessagingServer({
-      templates,
-      languages: ["cs", "en"],
-      transport,
-      senderOf: (orgId) => ({ from: orgId === 2 ? "events@b.example" : "info@a.example", vars: { business: orgId === 2 ? "B Events" : "A Training" } }),
-      autoSend: false,
-      sendElsewhere,
-      now: () => clock,
-    }),
-    coordinator,
-  ]);
+  const t = createTestHost(
+    [
+      createMessagingServer({
+        templates,
+        languages: ["cs", "en"],
+        transport,
+        senderOf: (orgId) => ({ from: orgId === 2 ? "events@b.example" : "info@a.example", vars: { business: orgId === 2 ? "B Events" : "A Training" } }),
+        autoSend: false,
+        sendElsewhere,
+        now: () => clock,
+      }),
+      coordinator,
+    ],
+    authorize ? { authorize: authorize as never } : {},
+  );
   return { ...t, messaging: t.host.client(messagingContract), advance: (ms: number) => (clock += ms) };
 }
 
@@ -57,6 +63,27 @@ const recorder = () => {
 };
 
 describe("messaging", () => {
+  it("leaves the wording to managers, and shows others their own emails and a record's, never someone's account emails", async () => {
+    const { messaging, as } = setup(null, false, onlyFirstManages);
+    const wording = { key: "invite", language: "en", subject: "Hi", body: "https://elsewhere.example/?t={link}" };
+    await expect(messaging.commands.saveTemplate(as(3, 1), wording)).rejects.toMatchObject({ status: 403 });
+    await expect(messaging.commands.resetTemplate(as(3, 1), { key: "invite", language: "en" })).rejects.toMatchObject({ status: 403 });
+    expect((await messaging.commands.saveTemplate(as(1, 1), wording)).custom).toBe(true);
+
+    const send = (by: number, more: { ref?: string; about?: string }) =>
+      messaging.commands.send(as(by, 1), { to: "x@example.com", template: "note", language: "en", vars: { name: "X", note: "Y" }, ...more });
+    const account = await send(1, { ref: "user:2" });
+    const client = await send(1, { about: "client:4" });
+    const own = await send(3, {});
+    const ids = async (user: number, by: object) => (await messaging.queries.messages(as(user, 1), by)).map((m) => m.id);
+    expect(await ids(1, {})).toEqual([own.id, client.id, account.id]);
+    expect(await ids(3, {})).toEqual([own.id]);
+    expect(await ids(3, { about: "client:4" })).toEqual([client.id]);
+    expect(await ids(3, { ref: "user:2" })).toEqual([]);
+    expect(await messaging.queries.context(as(3, 1), { refs: ["user:2"], language: "en" })).toEqual([]);
+    await expect(messaging.commands.retry(as(3, 1), { id: account.id })).rejects.toMatchObject({ status: 404 });
+  });
+
   it("renders per org and language, hides secrets from the subject and wipes them once sent", async () => {
     const { sent, transport } = recorder();
     const { messaging, as } = setup(transport);

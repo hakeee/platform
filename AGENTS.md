@@ -89,6 +89,9 @@ policy: `attune:*`, `capture:*`, `collections:*`, `prototypes:*` minus the owner
   its UI strings as an `@hakeee/i18n` catalog in at least `en` and `cs` (`webModule({ strings })`, `mod.useT()`,
   nav `label: (t) => t("nav")`); apps reword them with `createWebHost({ strings })` (module-host DESIGN.md
   "Module strings").
+- **A module guards its own administration.** What only admins should do (settings, wording, automations, everyone's data) needs a declared
+  action (`actions: ["manage"]`) checked with `ctx.can` in the handler. Don't leave it to apps to deny the operation by name: one that
+  forgets has a hole. Apps' everyday roles deny `*:manage*`.
 - **Peers, one copy.** Modules list module-host, drizzle and zod as peer dependencies; here they resolve from the
   root's devDependencies (`autoInstallPeers: false`, so a package needing a peer lists it as a devDependency).
   Packages depend on each other with `workspace:*`. The lockfile keeps one copy of fastify, drizzle-orm,

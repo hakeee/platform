@@ -84,7 +84,10 @@ export const memberFacts = z.object({
 export const orgsContract = defineContract({
   id: "orgs",
   version: 2,
-  /** Reading and changing any org, not just your own memberships. */
+  /**
+   * Reading and changing orgs, their divisions and members. Checked by the module with the caller's roles in the org being
+   * changed: held everywhere it means every org, held in one org only that one.
+   */
   actions: ["manageAll"],
   queries: {
     /** The orgs the caller belongs to (all of them with `orgs:manageAll`), with their divisions and the caller's membership. */

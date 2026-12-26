@@ -63,6 +63,35 @@ describe("orgs", () => {
   });
 });
 
+describe("who may change an org", () => {
+  it("is whoever manages that org, whichever one they're in", async () => {
+    // User 2 is an admin in org 1 only (a role there), user 3 a member with every operation allowed by name.
+    const roles = async (caller: { userId: number; orgId?: number }, action: string) =>
+      action !== "orgs:manageAll" || caller.userId === 1 || (caller.userId === 2 && caller.orgId === 1);
+    const t = createTestHost([createOrgsServer()], { authorize: roles as never });
+    const orgs = t.host.client(orgsContract);
+    const a = await orgs.commands.create(t.as(1), { slug: "a", name: "A" });
+    const b = await orgs.commands.create(t.as(1), { slug: "b", name: "B" });
+    expect(a.id).toBe(1);
+    for (const userId of [2, 3]) await orgs.commands.saveMember(t.as(1), { orgId: a.id, userId });
+
+    const admin = t.as(2, a.id);
+    expect((await orgs.commands.update(admin, { orgId: a.id, name: "A2" })).name).toBe("A2");
+    // The other org doesn't exist for them, from either side.
+    for (const call of [admin, t.as(2, b.id)]) {
+      await expect(orgs.commands.update(call, { orgId: b.id, archived: true })).rejects.toMatchObject({ status: 404 });
+      await expect(orgs.commands.saveMember(call, { orgId: b.id, userId: 2 })).rejects.toMatchObject({ status: 404 });
+      expect((await orgs.queries.mine(call, {})).map((m) => m.org.slug)).toEqual(["a"]);
+    }
+    const member = t.as(3, a.id);
+    await expect(orgs.commands.create(member, { slug: "c", name: "C" })).rejects.toMatchObject({ status: 403 });
+    await expect(orgs.commands.update(member, { orgId: a.id, name: "Mine" })).rejects.toMatchObject({ status: 403 });
+    await expect(orgs.commands.saveDivision(member, { orgId: a.id, name: { en: "X" } })).rejects.toMatchObject({ status: 403 });
+    await expect(orgs.commands.saveMember(member, { orgId: a.id, userId: 3, attributes: {} })).rejects.toMatchObject({ status: 403 });
+    await expect(orgs.commands.removeMember(member, { orgId: a.id, userId: 2 })).rejects.toMatchObject({ status: 403 });
+  });
+});
+
 describe("orgs for rules and AI", () => {
   it("announces people joining and leaving, and tells AI about a member and an org", async () => {
     const { orgs, as } = setup();

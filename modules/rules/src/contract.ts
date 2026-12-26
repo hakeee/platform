@@ -113,6 +113,8 @@ const language = z.string().regex(/^[a-z]{2,3}$/);
  */
 export const rulesContract = defineContract({
   id: "rules",
+  /** Writing, switching and removing rules: they run as the org's own account, so whoever writes one can do what it can. */
+  actions: ["manage"],
   version: 2,
   queries: {
     /** Every trigger and action on offer, in `language` (default English). */
@@ -141,6 +143,7 @@ export const rulesContract = defineContract({
     },
   },
   commands: {
+    /** Needs `rules:manage`, as do `setEnabled` and `remove`. */
     save: { input: z.object({ id: z.number().optional(), ...ruleInput }), output: ruleDto, vault: false },
     setEnabled: { input: z.object({ id: z.number(), enabled: z.boolean() }), output: ruleDto, vault: false },
     remove: { input: z.object({ id: z.number() }), output: z.object({ removed: z.boolean() }), vault: false },

@@ -186,7 +186,7 @@ describe("templates", () => {
   });
 
   it("shows templates read-only to people who may not change them", async () => {
-    const { mount } = setup("/messages/templates", null, (_caller, action) => !["messaging:saveTemplate", "messaging:resetTemplate"].includes(action));
+    const { mount } = setup("/messages/templates", null, (_caller, action) => action !== "messaging:manage");
     mount();
     await until(() => expect(byLabel<HTMLInputElement>("Předmět").readOnly).toBe(true));
     expect(document.querySelector('button[type="submit"]')).toBeNull();

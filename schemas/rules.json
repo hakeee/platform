@@ -1,7 +1,9 @@
 {
   "id": "rules",
   "version": 2,
-  "actions": [],
+  "actions": [
+    "rules:manage"
+  ],
   "operations": {
     "catalog": {
       "kind": "query",

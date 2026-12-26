@@ -264,13 +264,16 @@ describe("rules page", () => {
   });
 
   it("shows rules read-only to people who may not change them", async () => {
-    const { rules, as, web } = setup((caller, action) => caller.userId === 1 || action !== "rules:save");
+    const { rules, as, web } = setup((caller, action) => caller.userId === 1 || action !== "rules:manage");
     await rules.commands.save(as(1, 1), {
       name: "Vše",
       trigger: "docs.attached",
       conditions: [],
       actions: [{ type: "email", params: { to: "x", text: "y" } }],
     });
+    const [rule] = await rules.queries.list(as(1, 1), {});
+    await expect(rules.commands.setEnabled(as(2, 1), { id: rule!.id, enabled: false })).rejects.toMatchObject({ status: 403 });
+    await expect(rules.commands.remove(as(2, 1), { id: rule!.id })).rejects.toMatchObject({ status: 403 });
     web.remount();
     await until(() => expect(text()).toContain("Vše"));
     expect(text()).not.toContain("Nové pravidlo");

@@ -135,10 +135,15 @@ export function createOrgsServer(options: OrgsOptions = {}) {
         }));
       };
       const memberOf = (orgId: number, userId: number) => membersWhere(and(eq(orgsMember.orgId, orgId), eq(orgsMember.userId, userId))!)[0] ?? null;
-      const manager = (call: Caller) => ctx.can(call, "orgs:manageAll");
-      /** Members read their org; managers read every org. */
+      /** Whether the caller manages this org: asked with their roles there, not in the org they're in now (admins of one aren't of the others). */
+      const manages = (call: Caller, orgId: number) => ctx.can({ ...call, orgId }, "orgs:manageAll");
+      /** Members read their org; managers read the orgs they manage. */
       const mayRead = async (call: Caller, orgId: number) => {
-        if (!memberOf(orgId, call.userId) && !(await manager(call))) throw new OperationError(404, "no such org");
+        if (!memberOf(orgId, call.userId) && !(await manages(call, orgId))) throw new OperationError(404, "no such org");
+      };
+      const requireManage = async (call: Caller, orgId: number) => {
+        await mayRead(call, orgId);
+        if (!(await manages(call, orgId))) throw new OperationError(403, "changing an organization needs orgs:manageAll in it");
       };
       const changed = (call: Caller, orgId: number) => ctx.emit(call, "changed", { orgId });
       const facts = (call: Caller, m: Member) => ({
@@ -180,16 +185,12 @@ export function createOrgsServer(options: OrgsOptions = {}) {
         erase: (_call, userId) => ({ removed: db.delete(orgsMember).where(eq(orgsMember.userId, userId)).run().changes }),
       });
 
-      const visibleOrgs = async (call: Caller) =>
-        orgsByIds(
-          (await manager(call))
-            ? db
-                .select({ id: orgsOrg.id })
-                .from(orgsOrg)
-                .all()
-                .map((o) => o.id)
-            : membersWhere(eq(orgsMember.userId, call.userId)).map((m) => m.orgId),
-        );
+      /** The orgs the caller belongs to or manages. */
+      const visibleOrgs = async (call: Caller) => {
+        const ids = new Set(membersWhere(eq(orgsMember.userId, call.userId)).map((m) => m.orgId));
+        for (const { id } of db.select({ id: orgsOrg.id }).from(orgsOrg).all()) if (!ids.has(id) && (await manages(call, id))) ids.add(id);
+        return orgsByIds([...ids]);
+      };
       const records = defineRecords<Caller>({
         org: {
           label: { en: "Organization", cs: "Organizace" },
@@ -208,14 +209,7 @@ export function createOrgsServer(options: OrgsOptions = {}) {
           lookup: records.lookup,
           mine: async (call, { includeArchived }) => {
             const memberships = membersWhere(eq(orgsMember.userId, call.userId));
-            const ids = (await manager(call))
-              ? db
-                  .select({ id: orgsOrg.id })
-                  .from(orgsOrg)
-                  .all()
-                  .map((o) => o.id)
-              : memberships.map((m) => m.orgId);
-            return orgsByIds(ids)
+            return (await visibleOrgs(call))
               .filter((o) => includeArchived || !o.archived)
               .sort((a, b) => a.name.localeCompare(b.name))
               .map((org) => ({ org, membership: memberships.find((m) => m.orgId === org.id) ?? null }));
@@ -239,7 +233,7 @@ export function createOrgsServer(options: OrgsOptions = {}) {
               if (!r || !/^\d+$/.test(r.id)) continue;
               if (r.type === "user") {
                 const orgId = orgOf(call);
-                if (!memberOf(orgId, call.userId) && !(await manager(call))) continue;
+                if (!memberOf(orgId, call.userId) && !(await manages(call, orgId))) continue;
                 const m = memberOf(orgId, Number(r.id));
                 if (!m) continue;
                 const org = orgOrThrow(orgId);
@@ -263,7 +257,7 @@ export function createOrgsServer(options: OrgsOptions = {}) {
                 });
               } else if (r.type === "org") {
                 const orgId = Number(r.id);
-                if (!memberOf(orgId, call.userId) && !(await manager(call))) continue;
+                if (!memberOf(orgId, call.userId) && !(await manages(call, orgId))) continue;
                 const org = orgsByIds([orgId])[0];
                 if (!org) continue;
                 items.push({
@@ -289,6 +283,7 @@ export function createOrgsServer(options: OrgsOptions = {}) {
         },
         commands: {
           create: async (call, { slug, name, kind, settings }) => {
+            if (!(await ctx.can(call, "orgs:manageAll"))) throw new OperationError(403, "adding an organization needs orgs:manageAll");
             if (db.select().from(orgsOrg).where(eq(orgsOrg.slug, slug)).get()) throw new OperationError(409, "that address is taken");
             const row = db
               .insert(orgsOrg)
@@ -299,6 +294,7 @@ export function createOrgsServer(options: OrgsOptions = {}) {
             return orgOrThrow(row.id);
           },
           update: async (call, { orgId, slug, name, kind, settings, archived }) => {
+            await requireManage(call, orgId);
             orgOrThrow(orgId);
             if (
               slug &&
@@ -324,6 +320,7 @@ export function createOrgsServer(options: OrgsOptions = {}) {
             return orgOrThrow(orgId);
           },
           saveDivision: async (call, { orgId, id, name, color, sort, archived }) => {
+            await requireManage(call, orgId);
             orgOrThrow(orgId);
             const values = {
               name: JSON.stringify(name),
@@ -350,6 +347,7 @@ export function createOrgsServer(options: OrgsOptions = {}) {
             return divisionsOf([orgId]).find((d) => d.id === divisionId)!;
           },
           saveMember: async (call, { orgId, userId, attributes, divisionIds, activeFrom, activeTo }) => {
+            await requireManage(call, orgId);
             const org = orgOrThrow(orgId);
             if (divisionIds?.some((d) => !org.divisions.some((x) => x.id === d))) throw new OperationError(400, "a division of another org");
             if (activeFrom && activeTo && activeTo < activeFrom) throw new OperationError(400, "the membership ends before it starts");
@@ -377,6 +375,7 @@ export function createOrgsServer(options: OrgsOptions = {}) {
             return saved;
           },
           removeMember: async (call, { orgId, userId }) => {
+            await requireManage(call, orgId);
             const before = memberOf(orgId, userId);
             const removed =
               db

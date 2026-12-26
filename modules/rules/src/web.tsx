@@ -258,7 +258,8 @@ function RulesPage() {
   const rules = mod.useModule(rulesContract);
   const list = rules.queries.list.useQuery({});
   const catalog = rules.queries.catalog.useQuery({ language });
-  const mayEdit = useCan("rules:save");
+  const manage = useCan("rules:manage");
+  const mayEdit = useCan("rules:save") && manage;
   const [editing, setEditing] = useState<Rule | "new" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [view, setView] = useState<"list" | "map">("list");

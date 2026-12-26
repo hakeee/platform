@@ -1,7 +1,9 @@
 {
   "id": "messaging",
   "version": 2,
-  "actions": [],
+  "actions": [
+    "messaging:manage"
+  ],
   "operations": {
     "status": {
       "kind": "query",

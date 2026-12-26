@@ -240,8 +240,9 @@ function TemplatesPage() {
 function TemplateEditor({ template }: { template: MessageTemplate }) {
   const t = mod.useT();
   const messaging = mod.useModule(messagingContract);
-  const mayEdit = useCan("messaging:saveTemplate");
-  const mayReset = useCan("messaging:resetTemplate");
+  const manage = useCan("messaging:manage");
+  const mayEdit = useCan("messaging:saveTemplate") && manage;
+  const mayReset = useCan("messaging:resetTemplate") && manage;
   const { run, problem } = useRunner();
   const [subject, setSubject] = useState(template.subject);
   const [body, setBody] = useState(template.body);

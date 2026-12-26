@@ -81,9 +81,17 @@ export const messageFacts = z.object({
 export const messagingContract = defineContract({
   id: "messaging",
   version: 2,
+  /**
+   * Rewording templates (they carry invite and password links, so whoever words them can send those elsewhere) and seeing every
+   * email of the org. The module checks it itself; the operations' own actions alone aren't enough.
+   */
+  actions: ["manage"],
   queries: {
     status: { input: z.object({}), output: z.object({ configured: z.boolean(), from: z.string().nullable() }), vault: false },
-    /** Newest first, in the caller's org. */
+    /**
+     * Newest first, in the caller's org: all of them with `messaging:manage`. Without it, the emails the caller caused, and those
+     * about a person or record they name (`about`, `ref`), never account emails and notifications to others.
+     */
     messages: {
       input: z.object({ about: ref.optional(), ref: ref.optional(), status: messageStatus.optional(), limit: z.number().int().min(1).max(500).optional() }),
       output: z.array(messageDto),
@@ -118,13 +126,14 @@ export const messagingContract = defineContract({
     },
     /** Ties earlier emails about `ref` (a booking request) to the person they turned out to be. */
     link: { input: z.object({ ref, about: ref }), output: z.object({ linked: z.number() }), vault: false, serverOnly: true },
+    /** Needs `messaging:manage`, as does `resetTemplate`. */
     saveTemplate: {
       input: z.object({ key: z.string().max(60), language, subject: z.string().trim().min(1).max(200), body: z.string().trim().min(1).max(10_000) }),
       output: templateDto,
       vault: false,
     },
     resetTemplate: { input: z.object({ key: z.string().max(60), language }), output: templateDto, vault: false },
-    /** A held or failed message, again now. */
+    /** A held or failed message the caller may see, again now. */
     retry: { input: z.object({ id: z.number() }), output: messageDto, vault: false },
     /** Sends what's due now (the background timer does this too). */
     deliver: { input: z.object({}), output: z.object({ sent: z.number(), failed: z.number() }), vault: false, serverOnly: true },

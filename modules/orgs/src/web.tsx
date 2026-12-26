@@ -95,7 +95,8 @@ function OrgsPage() {
   const orgs = mod.useModule(orgsContract);
   const [includeArchived, setIncludeArchived] = useState(false);
   const mine = orgs.queries.mine.useQuery({ includeArchived });
-  const mayCreate = useCan("orgs:create");
+  const manage = useCan("orgs:manageAll");
+  const mayCreate = useCan("orgs:create") && manage;
 
   return (
     <main className="space-y-6">
@@ -199,7 +200,8 @@ function OrgPage({ params }: PageProps<typeof orgsContract.pages.detail>) {
 function Details({ org }: { org: Org }) {
   const t = mod.useT();
   const orgs = mod.useModule(orgsContract);
-  const mayUpdate = useCan("orgs:update");
+  const manage = useCan("orgs:manageAll");
+  const mayUpdate = useCan("orgs:update") && manage;
   const { run, problem } = useRunner();
   const [name, setName] = useState(org.name);
   const [slug, setSlug] = useState(org.slug);
@@ -289,7 +291,8 @@ function Divisions({ org }: { org: Org }) {
   const t = mod.useT();
   const { language, fallbacks } = useLanguageSettings();
   const orgs = mod.useModule(orgsContract);
-  const mayEdit = useCan("orgs:saveDivision");
+  const manage = useCan("orgs:manageAll");
+  const mayEdit = useCan("orgs:saveDivision") && manage;
   const { run, problem } = useRunner();
   const [editing, setEditing] = useState<number | null>(null);
   const members = orgs.queries.members.useQuery({ orgId: org.id }).data ?? [];
@@ -357,8 +360,9 @@ function Members({ org }: { org: Org }) {
   const language = useLanguage();
   const fields = orgs.queries.attributeFields.useQuery({ language }).data ?? [];
   const people = usePeople();
-  const mayEdit = useCan("orgs:saveMember");
-  const mayRemove = useCan("orgs:removeMember");
+  const manage = useCan("orgs:manageAll");
+  const mayEdit = useCan("orgs:saveMember") && manage;
+  const mayRemove = useCan("orgs:removeMember") && manage;
   const { run, problem } = useRunner();
   const [adding, setAdding] = useState("");
   const list = members.data ?? [];

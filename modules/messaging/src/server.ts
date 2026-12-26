@@ -2,7 +2,7 @@ import { OperationError, type Client } from "@hakeee/module-host";
 import { defineServerModule, type Caller } from "@hakeee/module-host/server";
 import { iso, isoOrNull, json, resolveOptions, type ModuleOptions } from "@hakeee/module-kit";
 import { defineAutomation, type Label } from "@hakeee/module-kit/automation";
-import { and, desc, eq, inArray, isNull, lt, lte, or, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lt, lte, or, type SQL } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { messagingContract, type Message, type MessageTemplate } from "./contract.js";
 import * as schema from "./schema.js";
@@ -156,6 +156,19 @@ export function createMessagingServer(options: MessagingOptions) {
         return db.delete(messagingMessage).where(inArray(messagingMessage.id, ids)).run().changes;
       };
       const changed = (call: Caller) => ctx.emit(call, "changed", {});
+      const manager = (call: Caller) => ctx.can(call, "messaging:manage");
+      const requireManage = async (call: Caller) => {
+        if (!(await manager(call))) throw new OperationError(403, "wording emails needs messaging:manage");
+      };
+      /**
+       * Emails the caller may see: all with `manage`, else the ones they caused. `named`: they ask by person, record or id, so those
+       * about somebody count too; account emails and notifications to others (about nobody) never do.
+       */
+      const visible = async (call: Caller, named: boolean) => {
+        if (await manager(call)) return undefined;
+        const own = eq(messagingMessage.createdBy, call.userId);
+        return named ? or(own, isNotNull(messagingMessage.subjectRef)) : own;
+      };
       const facts = (r: Row) => ({
         orgId: r.orgId,
         messageId: r.id,
@@ -358,7 +371,8 @@ export function createMessagingServer(options: MessagingOptions) {
       return {
         queries: {
           status: (call) => ({ configured: options.transport !== null, from: options.senderOf(orgOf(call)).from }),
-          messages: (call, { about, ref, status, limit = 200 }) => {
+          messages: async (call, { about, ref, status, limit = 200 }) => {
+            const seen = await visible(call, !!(about || ref));
             const rows = db
               .select()
               .from(messagingMessage)
@@ -368,6 +382,7 @@ export function createMessagingServer(options: MessagingOptions) {
                   about ? eq(messagingMessage.subjectRef, about) : undefined,
                   ref ? eq(messagingMessage.ref, ref) : undefined,
                   status ? eq(messagingMessage.status, status) : undefined,
+                  seen,
                 ),
               )
               .orderBy(desc(messagingMessage.id))
@@ -397,13 +412,14 @@ export function createMessagingServer(options: MessagingOptions) {
                 date: iso(r.sentAt ?? r.createdAt),
               }));
           },
-          context: (call, { refs = [], language }) => {
+          context: async (call, { refs = [], language }) => {
             const cs = language === "cs";
+            const seen = await visible(call, true);
             return [...new Set(refs)].flatMap((ref) => {
               const rows = db
                 .select()
                 .from(messagingMessage)
-                .where(and(eq(messagingMessage.orgId, orgOf(call)), or(eq(messagingMessage.subjectRef, ref), eq(messagingMessage.ref, ref))))
+                .where(and(eq(messagingMessage.orgId, orgOf(call)), or(eq(messagingMessage.subjectRef, ref), eq(messagingMessage.ref, ref)), seen))
                 .orderBy(desc(messagingMessage.id))
                 .limit(10)
                 .all();
@@ -470,6 +486,7 @@ export function createMessagingServer(options: MessagingOptions) {
             return { linked };
           },
           saveTemplate: async (call, { key, language, subject, body }) => {
+            await requireManage(call);
             checkLanguage(language);
             const problem = templateProblem(subject, def(key).secret);
             if (problem) throw new OperationError(400, problem);
@@ -485,6 +502,7 @@ export function createMessagingServer(options: MessagingOptions) {
             return templateOf(orgId, key, language);
           },
           resetTemplate: async (call, { key, language }) => {
+            await requireManage(call);
             def(key);
             const orgId = orgOf(call);
             db.delete(messagingTemplate)
@@ -497,7 +515,7 @@ export function createMessagingServer(options: MessagingOptions) {
             const row = db
               .select()
               .from(messagingMessage)
-              .where(and(eq(messagingMessage.id, id), eq(messagingMessage.orgId, orgOf(call))))
+              .where(and(eq(messagingMessage.id, id), eq(messagingMessage.orgId, orgOf(call)), await visible(call, true)))
               .get();
             if (!row) throw new OperationError(404, "no such message");
             if (row.status === "sent" || row.status === "queued") throw new OperationError(409, `already ${row.status}`);

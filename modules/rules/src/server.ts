@@ -558,6 +558,10 @@ export function createRulesServer(options: RulesOptions) {
         erase: (_call, userId) => ({ anonymized: db.update(rulesRule).set({ createdBy: null }).where(eq(rulesRule.createdBy, userId)).run().changes }),
       });
 
+      const requireManage = async (call: Caller) => {
+        if (!(await ctx.can(call, "rules:manage"))) throw new OperationError(403, "changing rules needs rules:manage");
+      };
+
       return {
         queries: {
           catalog: (call, { language }) => catalogFor(call, language ?? "en"),
@@ -627,6 +631,7 @@ export function createRulesServer(options: RulesOptions) {
         },
         commands: {
           save: async (call, { id, name, trigger, timing, conditions, actions }) => {
+            await requireManage(call);
             const checked = await validate(call, trigger, timing, actions);
             const time = now();
             const values = {
@@ -651,6 +656,7 @@ export function createRulesServer(options: RulesOptions) {
             return toDto(row);
           },
           setEnabled: async (call, { id, enabled }) => {
+            await requireManage(call);
             ruleFor(call, id);
             const row = db
               .update(rulesRule)
@@ -662,6 +668,7 @@ export function createRulesServer(options: RulesOptions) {
             return toDto(row);
           },
           remove: async (call, { id }) => {
+            await requireManage(call);
             ruleFor(call, id);
             db.delete(rulesRule).where(eq(rulesRule.id, id)).run();
             await ctx.emit(call, "changed", {});

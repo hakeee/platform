@@ -138,21 +138,8 @@ const iam = createIam({
           {
             effect: "allow",
             actions: ["*"],
-            notActions: [
-              "iam:*",
-              "*:manage*",
-              "orgs:create",
-              "orgs:update",
-              "orgs:saveDivision",
-              "orgs:saveMember",
-              "orgs:removeMember",
-              "rules:save",
-              "rules:setEnabled",
-              "rules:remove",
-              "messaging:saveTemplate",
-              "messaging:resetTemplate",
-              "ai:saveSettings",
-            ],
+            // The modules check their own `manage` actions, so this covers what they keep for admins.
+            notActions: ["iam:*", "*:manage*"],
           },
         ],
       },
