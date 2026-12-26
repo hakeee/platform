@@ -375,7 +375,7 @@ in
         INVITE_LANGUAGE = "cs";
       };
       description = ''
-        More of the server's settings (app/server/config.ts, mail.ts), as environment variables. Not for
+        More of the server's settings (app-kit's src/config.ts and src/mail.ts list them), as environment variables. Not for
         secrets: these end up in the Nix store. The api refuses to start with unsafe ones and says why.
       '';
     };
@@ -405,7 +405,8 @@ in
         default = true;
         description = ''
           Caddy's global `servers` timeouts (10 s for request headers, 2 min idle), so clients can't hold
-          connections open by sending slowly. Turn off if the host's Caddy config already has a `servers` block.
+          connections open by sending slowly. Caddy takes one such block only: turn this off if the host's config
+          already has a `servers` block, and in every app on it but one.
         '';
       };
     };

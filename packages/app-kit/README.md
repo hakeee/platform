@@ -51,4 +51,5 @@ shop = pkgs.callPackage "${kit}/package.nix" { name = "shop"; description = "…
 nixosModules.shop = import "${kit}/module.nix" { inherit self; name = "shop"; title = "Shop"; port = 3310; apiPaths = [ "/orders/*" ]; };
 ```
 
-Two apps on one server need different `port`s: a pilot takes the one after it.
+Two apps on one server need different `port`s (a pilot takes the one after it), and `caddy.serverTimeouts = false` in all but one:
+Caddy refuses a second global `servers` block.
