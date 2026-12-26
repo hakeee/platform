@@ -8,6 +8,13 @@
       "when": 1796764379624,
       "tag": "0000_fantastic_sir_ram",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798277921848,
+      "tag": "0001_aberrant_dreadnoughts",
+      "breakpoints": true
     }
   ]
 }

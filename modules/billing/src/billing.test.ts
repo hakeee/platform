@@ -226,4 +226,64 @@ describe("billing metrics", () => {
     expect((await billing.queries.measure(as(3, 1), { metric: "overdue", ...week })).total).toBe(1904);
     await expect(billing.queries.measure(as(3, 1), { metric: "nope", ...week })).rejects.toThrow(/no metric/);
   });
+
+  it("keeps a logo per org, writes invoices as PDFs with it, and emails them through the app", async () => {
+    const mails: { to: string; language: string; filename: string }[] = [];
+    const t = createTestHost(
+      [
+        createBillingServer({
+          access: { client: () => true },
+          customerOf: () => ({ name: "Žofie Dvořáčková", email: "zofie@example.com", language: "cs" }),
+          send: (_call, m) => void mails.push({ to: m.to, language: m.language, filename: m.file.filename }),
+        }),
+      ],
+      { authorize: authorize as never },
+    );
+    const billing = t.host.client(billingContract);
+    await billing.commands.saveSettings(t.as(1, 1), { name: "Studio Praha s.r.o.", iban: "CZ6508000000192000145399", footer: "Zapsáno v OR" });
+    // A 1x1 PNG.
+    const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    await expect(billing.commands.setLogo(t.as(3, 1), { dataUrl: png })).rejects.toThrow(/billing:manage/);
+    await expect(billing.commands.setLogo(t.as(1, 1), { dataUrl: `data:image/png;base64,${btoa("<svg onload=alert(1)>")}` })).rejects.toThrow(/PNG or JPEG/);
+    // It says PNG and starts like one, but isn't.
+    const broken = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(40)]).toString("base64");
+    await expect(billing.commands.setLogo(t.as(1, 1), { dataUrl: `data:image/png;base64,${broken}` })).rejects.toThrow(/can't be read/);
+    expect((await billing.commands.setLogo(t.as(1, 1), { dataUrl: png })).dataUrl).toBe(png);
+    expect((await billing.queries.logo(t.as(1, 2), {})).dataUrl).toBeNull();
+
+    const draft = await billing.commands.saveDraft(t.as(1, 1), { about: "client:4", lines: [{ ...lesson, vatRate: 0, ref: "entry:12" }] });
+    const pdf = await billing.queries.pdf(t.as(1, 1), { id: draft.id });
+    expect(pdf.filename).toBe(`draft-${draft.id}.pdf`);
+    expect(Buffer.from(pdf.base64, "base64").subarray(0, 5).toString()).toBe("%PDF-");
+    await expect(billing.commands.send(t.as(1, 1), { id: draft.id })).rejects.toThrow(/issue it/);
+    const issued = await billing.commands.issue(t.as(1, 1), { id: draft.id });
+    expect(await billing.commands.send(t.as(1, 1), { id: draft.id })).toMatchObject({ sentTo: "zofie@example.com" });
+    await billing.commands.send(t.as(1, 1), { id: draft.id, to: "other@example.com" });
+    expect(mails).toEqual([
+      { to: "zofie@example.com", language: "cs", filename: `${issued.number}.pdf` },
+      { to: "other@example.com", language: "cs", filename: `${issued.number}.pdf` },
+    ]);
+    expect((await billing.commands.setLogo(t.as(1, 1), { dataUrl: null })).dataUrl).toBeNull();
+  });
+
+  it("knows which of the app's records are on an invoice, until it's removed, voided or credited", async () => {
+    const { billing, as, seller } = setup();
+    await seller();
+    const billed = async (...refs: string[]) => (await billing.queries.billed(as(1, 1), { refs })).map((b) => b.ref);
+    const draft = async (ref: string) => billing.commands.saveDraft(as(1, 1), { about: "client:4", lines: [{ ...lesson, ref }] });
+    const removed = await draft("entry:1");
+    const voided = await draft("entry:2");
+    const credited = await draft("entry:3");
+    expect(await billed("entry:1", "entry:2", "entry:3", "entry:4")).toEqual(["entry:1", "entry:2", "entry:3"]);
+    expect(await billing.queries.billed(as(1, 2), { refs: ["entry:1"] })).toEqual([]);
+    await billing.commands.removeDraft(as(1, 1), { id: removed.id });
+    await billing.commands.issue(as(1, 1), { id: voided.id });
+    await billing.commands.void(as(1, 1), { id: voided.id });
+    await billing.commands.issue(as(1, 1), { id: credited.id });
+    const note = await billing.commands.credit(as(1, 1), { invoiceId: credited.id });
+    // The credit note is only a draft: the lesson is still billed.
+    expect(await billed("entry:1", "entry:2", "entry:3")).toEqual(["entry:3"]);
+    await billing.commands.issue(as(1, 1), { id: note.id });
+    expect(await billed("entry:1", "entry:2", "entry:3")).toEqual([]);
+  });
 });

@@ -17,7 +17,7 @@ import "@hakeee/business/se";
 import "@hakeee/business/sk";
 import { OperationError, type Client } from "@hakeee/module-host";
 import { defineServerModule, type Caller } from "@hakeee/module-host/server";
-import { iso, json, parseRef, resolveOptions, type ModuleOptions, type RefAccess } from "@hakeee/module-kit";
+import { iso, isoOrNull, json, parseRef, resolveOptions, type ModuleOptions, type RefAccess } from "@hakeee/module-kit";
 import { defineAutomation, type FieldSpec, type Label } from "@hakeee/module-kit/automation";
 import type { ContextItem } from "@hakeee/module-kit/knowledge";
 import { defineMetrics } from "@hakeee/module-kit/metrics";
@@ -25,9 +25,10 @@ import { defineRecords, matchesQuery } from "@hakeee/module-kit/records";
 import { and, desc, eq, gte, inArray, lte, max, ne } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { billingContract, type Customer, type Invoice, type Item, type LineInput, type Settings } from "./contract.js";
+import { checkLogo, invoicePdf } from "./pdf.js";
 import * as schema from "./schema.js";
 
-const { billingSettings, billingItem, billingInvoice, billingPayment } = schema;
+const { billingSettings, billingLogo, billingItem, billingInvoice, billingPayment } = schema;
 type InvoiceRow = typeof billingInvoice.$inferSelect;
 const L = (en: string, cs: string): Label => ({ en, cs });
 const today = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -42,6 +43,16 @@ export interface BillingOptions extends ModuleOptions {
   access?: Readonly<Record<string, RefAccess>>;
   /** The customer's details for a record, so a new invoice for `client:4` fills them in. */
   customerOf?: (ref: { type: string; id: string }, orgId: number) => Customer | null | Promise<Customer | null>;
+  /**
+   * Emails an invoice to the customer (the app's mail module), its PDF attached. `language` is the customer's. Without it, invoices
+   * are downloaded or printed.
+   */
+  send?: (
+    call: Caller,
+    mail: { invoice: Invoice; to: string; language: string; file: { filename: string; mimeType: string; base64: string } },
+  ) => void | Promise<void>;
+  /** The language of invoices to customers without one. Default `en`. */
+  defaultLanguage?: string;
   /** The country new orgs start with. Default `CZ`. */
   country?: string;
   /** Privacy: which `about` type is the client subject. Default `client`. */
@@ -144,10 +155,44 @@ export function createBillingServer(options: BillingOptions = {}) {
             notes: r.notes,
             reference: r.number ? r.number.replace(/\D/g, "").slice(-10) || null : null,
             createdAt: iso(r.createdAt),
+            sentAt: isoOrNull(r.sentAt),
+            sentTo: r.sentTo,
           };
         });
       };
       const dto = (r: InvoiceRow) => dtos([r])[0]!;
+      /** The payment QR code's text for what's still due, or null (no IBAN, nothing due). */
+      const qrText = (i: Invoice, orgId: number): string | null => {
+        const s = settingsOf(orgId);
+        if (i.due <= 0 || !i.seller.iban) return null;
+        const request = {
+          iban: normalizeIban(i.seller.iban),
+          ...(i.seller.bic ? { bic: i.seller.bic } : {}),
+          amount: i.due,
+          currency: i.currency,
+          reference: i.reference,
+          message: i.number ?? undefined,
+          dueDate: i.dueDate,
+          recipient: i.seller.name,
+        };
+        try {
+          const profile = country(s.country);
+          return profile.paymentQr && profile.currency === i.currency ? profile.paymentQr(request) : i.currency === "EUR" ? epcQr(request) : null;
+        } catch {
+          return null;
+        }
+      };
+      const logoOf = (orgId: number) => db.select().from(billingLogo).where(eq(billingLogo.orgId, orgId)).get();
+      const logoUrl = (orgId: number) => {
+        const logo = logoOf(orgId);
+        return logo ? `data:${logo.mimeType};base64,${logo.data.toString("base64")}` : null;
+      };
+      const languageOf = (i: Invoice) => i.customer.language || (options.defaultLanguage ?? "en");
+      const fileOf = async (r: InvoiceRow, language?: string) => {
+        const invoice = dto(r);
+        const data = await invoicePdf(invoice, { language: language ?? languageOf(invoice), logo: logoOf(r.orgId) ?? null, qr: qrText(invoice, r.orgId) });
+        return { filename: `${invoice.number ?? `draft-${invoice.id}`}.pdf`, mimeType: "application/pdf", base64: Buffer.from(data).toString("base64") };
+      };
       const rowFor = (call: Caller, id: number) => {
         const r = db
           .select()
@@ -461,26 +506,27 @@ export function createBillingServer(options: BillingOptions = {}) {
               .map((p) => ({ id: p.id, invoiceId: p.invoiceId, amount: p.amount, date: p.date, note: p.note, recordedBy: p.recordedBy }));
             return { invoice: dto(r), payments };
           },
-          paymentQr: async (call, { id }) => {
-            const i = dto(await invoiceFor(call, id));
-            const s = settingsOf(orgOf(call));
-            if (i.due <= 0 || !i.seller.iban) return { text: null };
-            const request = {
-              iban: normalizeIban(i.seller.iban),
-              ...(i.seller.bic ? { bic: i.seller.bic } : {}),
-              amount: i.due,
-              currency: i.currency,
-              reference: i.reference,
-              message: i.number ?? undefined,
-              dueDate: i.dueDate,
-              recipient: i.seller.name,
-            };
-            try {
-              const profile = country(s.country);
-              return { text: profile.paymentQr && profile.currency === i.currency ? profile.paymentQr(request) : i.currency === "EUR" ? epcQr(request) : null };
-            } catch {
-              return { text: null };
-            }
+          paymentQr: async (call, { id }) => ({ text: qrText(dto(await invoiceFor(call, id)), orgOf(call)) }),
+          logo: (call) => ({ dataUrl: logoUrl(orgOf(call)) }),
+          pdf: async (call, { id, language }) => fileOf(await invoiceFor(call, id), language),
+          canSend: () => ({ canSend: !!options.send }),
+          billed: async (call, { refs }) => {
+            const wanted = new Set(refs);
+            if (!wanted.size) return [];
+            const all = db
+              .select()
+              .from(billingInvoice)
+              .where(and(eq(billingInvoice.orgId, orgOf(call)), ne(billingInvoice.status, "void")))
+              .all();
+            // An issued credit note takes its invoice's lines back.
+            const credited = new Set(all.flatMap((r) => (r.kind === "credit" && r.status !== "draft" && r.creditFor !== null ? [r.creditFor] : [])));
+            const live = await readable(
+              call,
+              all.filter((r) => r.kind === "invoice" && !credited.has(r.id)),
+            );
+            return live.flatMap((r) =>
+              json<LineInput[]>(r.lines, []).flatMap((l) => (l.ref && wanted.has(l.ref) ? [{ ref: l.ref, invoiceId: r.id, number: r.number }] : [])),
+            );
           },
           summary: async (call) => {
             const list = dtos(
@@ -580,6 +626,42 @@ export function createBillingServer(options: BillingOptions = {}) {
               .run();
             await changed(call);
             return next;
+          },
+          setLogo: async (call, { dataUrl }) => {
+            await mayManage(call);
+            const orgId = orgOf(call);
+            if (dataUrl === null) db.delete(billingLogo).where(eq(billingLogo.orgId, orgId)).run();
+            else {
+              const parts = /^data:image\/(?:png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl);
+              const data = Buffer.from(parts?.[1] ?? "", "base64");
+              // By its first bytes, not by what the browser called it.
+              const mimeType = data.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+                ? ("image/png" as const)
+                : data.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))
+                  ? ("image/jpeg" as const)
+                  : null;
+              if (!mimeType) throw new OperationError(400, "the logo must be a PNG or JPEG image");
+              if (data.length > 300_000) throw new OperationError(400, "the logo is too big (300 kB at most)");
+              // A file that only looks like an image would break every invoice after this.
+              await checkLogo({ mimeType, data }).catch(() => {
+                throw new OperationError(400, "the logo can't be read");
+              });
+              db.insert(billingLogo).values({ orgId, mimeType, data }).onConflictDoUpdate({ target: billingLogo.orgId, set: { mimeType, data } }).run();
+            }
+            await changed(call);
+            return { dataUrl: logoUrl(orgId) };
+          },
+          send: async (call, { id, to }) => {
+            const r = await invoiceFor(call, id, "write");
+            if (!options.send) throw new OperationError(409, "this app can't email invoices");
+            if (r.status !== "issued" && r.status !== "paid") throw new OperationError(409, r.status === "draft" ? "issue it before sending it" : "it's void");
+            const invoice = dto(r);
+            const address = to ?? invoice.customer.email;
+            if (!address) throw new OperationError(409, "the customer has no email address");
+            await options.send(call, { invoice, to: address, language: languageOf(invoice), file: await fileOf(r) });
+            const row = db.update(billingInvoice).set({ sentAt: now(), sentTo: address }).where(eq(billingInvoice.id, id)).returning().get();
+            await changed(call);
+            return dto(row);
           },
           saveItem: async (call, { id, archived, ...values }) => {
             await mayManage(call);

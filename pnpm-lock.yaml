@@ -569,9 +569,15 @@ importers:
       '@hakeee/business':
         specifier: workspace:*
         version: link:../../libs/business
+      '@hakeee/export':
+        specifier: workspace:*
+        version: link:../../libs/export
       '@hakeee/module-kit':
         specifier: workspace:*
         version: link:../../libs/module-kit
+      qrcode-generator:
+        specifier: 2.0.4
+        version: 2.0.4
     devDependencies:
       '@hakeee/i18n':
         specifier: workspace:*

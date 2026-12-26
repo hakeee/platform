@@ -1,9 +1,16 @@
-import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { blob, index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 /** The seller's details and numbering, one row per org. */
 export const billingSettings = sqliteTable("billing_settings", {
   orgId: integer("org_id").primaryKey(),
   data: text("data").notNull(),
+});
+
+/** The logo on an org's invoices: always the current one, also on invoices issued before it. */
+export const billingLogo = sqliteTable("billing_logo", {
+  orgId: integer("org_id").primaryKey(),
+  mimeType: text("mime_type", { enum: ["image/png", "image/jpeg"] }).notNull(),
+  data: blob("data", { mode: "buffer" }).notNull(),
 });
 
 export const billingItem = sqliteTable(
@@ -42,6 +49,8 @@ export const billingInvoice = sqliteTable(
     seller: text("seller"),
     creditFor: integer("credit_for"),
     notes: text("notes").notNull().default(""),
+    sentAt: integer("sent_at"),
+    sentTo: text("sent_to"),
     createdBy: integer("created_by"),
     createdAt: integer("created_at").notNull(),
     issuedAt: integer("issued_at"),

@@ -90,7 +90,9 @@
   },
   "dependencies": {
     "@hakeee/business": "workspace:*",
-    "@hakeee/module-kit": "workspace:*"
+    "@hakeee/export": "workspace:*",
+    "@hakeee/module-kit": "workspace:*",
+    "qrcode-generator": "2.0.4"
   },
   "devDependencies": {
     "@hakeee/i18n": "workspace:*",

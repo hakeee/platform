@@ -475,6 +475,18 @@ const host = createServerHost({
         const c = CLIENTS.find((x) => String(x.id) === ref.id);
         return c ? { name: c.name, email: c.email } : null;
       },
+      send: async (call, { invoice, to, language, file }) => {
+        await host.client(messagingContract).commands.send(call, {
+          to,
+          toName: invoice.customer.name,
+          template: "invoice",
+          language,
+          vars: { name: invoice.customer.name, number: invoice.number ?? "" },
+          about: invoice.about,
+          ref: `invoice:${invoice.id}`,
+          attachments: [{ filename: file.filename, contentType: file.mimeType, base64: file.base64 }],
+        });
+      },
     }),
     // Comments with @mentions on clients and tasks, and each client's history from the other modules' events.
     createActivityServer({
@@ -595,6 +607,14 @@ const host = createServerHost({
           defaults: {
             en: { subject: "Notes from today, {name}", body: "Hello {name},\n\n{note}\n\n{business}" },
             cs: { subject: "Poznámky z dneška, {name}", body: "Dobrý den, {name},\n\n{note}\n\n{business}" },
+          },
+        },
+        invoice: {
+          label: "Invoice",
+          placeholders: ["name", "number", "business"],
+          defaults: {
+            en: { subject: "Invoice {number}", body: "Hello {name},\n\nyour invoice {number} is attached.\n\n{business}" },
+            cs: { subject: "Faktura {number}", body: "Dobrý den, {name},\n\nv příloze posíláme fakturu {number}.\n\n{business}" },
           },
         },
         digest: {

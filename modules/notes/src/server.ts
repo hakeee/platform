@@ -165,8 +165,17 @@ export function createNotesServer(options: NotesOptions) {
                 .filter((r) => r.visibility === "private" && r.authorId === call.userId)
                 .map((r) => ({ ...toDto(r, call.vault!.decryptString(CONTEXT, r.ciphertext!)) }))
             : [];
-          const lockedPrivate = rows.filter((r) => r.visibility === "private").length - own.length;
-          return rows.length ? { notes: [...visible.map(shared), ...own], privateNotesOtherAuthors: lockedPrivate } : undefined;
+          const lockedPrivate = rows.filter((r) => r.visibility === "private" && !own.some((o) => o.id === r.id));
+          // Whom to ask to release theirs.
+          const by = new Map<number, number>();
+          for (const r of lockedPrivate) if (r.authorId !== null) by.set(r.authorId, (by.get(r.authorId) ?? 0) + 1);
+          return rows.length
+            ? {
+                notes: [...visible.map(shared), ...own],
+                privateNotesOtherAuthors: lockedPrivate.length,
+                privateNotesBy: [...by].map(([authorId, count]) => ({ authorId, count })),
+              }
+            : undefined;
         },
         erase: (_call, clientId) => ({
           removed: db
@@ -176,9 +185,22 @@ export function createNotesServer(options: NotesOptions) {
         }),
       });
       ctx.privacy.handle("user", {
-        export: (_call, userId) => {
+        export: (call, userId) => {
           const rows = db.select().from(notesNote).where(eq(notesNote.authorId, userId)).all();
-          return rows.length ? { notesWritten: rows.length, private: rows.filter((r) => r.visibility === "private").length } : undefined;
+          if (!rows.length) return undefined;
+          // Their private notes are readable only when they ask for this themselves, unlocked.
+          const vault = call.userId === userId ? call.vault : undefined;
+          return {
+            notesWritten: rows.length,
+            private: rows.filter((r) => r.visibility === "private").length,
+            ...(vault
+              ? {
+                  privateNotes: rows
+                    .filter((r) => r.visibility === "private")
+                    .map((r) => ({ target: r.target, createdAt: iso(r.createdAt), text: vault.decryptString(CONTEXT, r.ciphertext!) })),
+                }
+              : {}),
+          };
         },
         // Private notes are unreadable without the author: they go. Shared ones stay with the record, without the author.
         erase: (_call, userId) => {

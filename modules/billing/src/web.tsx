@@ -6,7 +6,7 @@
  * <mod.Component of={billingContract.components.RecordInvoices} about={`client:${id}`} />
  * ```
  */
-import { formatDate, formatMoney } from "@hakeee/i18n";
+import { formatDate, formatMoney, languages } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
 import { Link, ModuleRpcError, PersonName, useCan, useNavigate, webModule, type PageProps } from "@hakeee/module-host/web";
 import {
@@ -15,6 +15,7 @@ import {
   Badge,
   Button,
   Checkbox,
+  downloadBase64,
   EmptyState,
   Field,
   Input,
@@ -217,6 +218,16 @@ function DraftEditor({ invoice }: { invoice: Invoice }) {
               <Input value={customer.email ?? ""} onChange={(e) => setCustomer({ ...customer, email: e.target.value })} maxLength={320} />
             </Field>
           </div>
+          <Field label={t("language")}>
+            <select className={selectClass} value={customer.language ?? ""} onChange={(e) => setCustomer({ ...customer, language: e.target.value })}>
+              <option value="">–</option>
+              {languages(billingStrings.languages).map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          </Field>
         </div>
         <div className="space-y-3">
           <h2 className="font-semibold">&nbsp;</h2>
@@ -394,6 +405,9 @@ function IssuedInvoice({
   const api = mod.useModule(billingContract);
   const go = useNavigate();
   const manager = useCan("billing:manage");
+  const logo = api.queries.logo.useQuery({}).data?.dataUrl;
+  const canSend = api.queries.canSend.useQuery({}).data?.canSend ?? false;
+  const [to, setTo] = useState<string | null>(null);
   const qr = api.queries.paymentQr.useQuery({ id: i.id }, { enabled: i.due > 0 });
   const [payment, setPayment] = useState({ amount: i.due, date: todayIso(), note: "" });
   const [confirmVoid, setConfirmVoid] = useState(false);
@@ -408,6 +422,7 @@ function IssuedInvoice({
   return (
     <div className="space-y-6">
       <article className="space-y-6 rounded-lg border bg-card p-6 print:border-0 print:p-0" aria-label={i.number ?? ""}>
+        {logo && <img src={logo} alt={i.seller.name} className="max-h-16 max-w-52 object-contain" />}
         <header className="flex flex-wrap items-baseline gap-3">
           <h1 className="text-2xl font-semibold">
             {i.kind === "credit" ? t("creditNote") : t("invoice")} {i.number}
@@ -529,6 +544,14 @@ function IssuedInvoice({
       </article>
 
       <div className="flex flex-wrap gap-2 print:hidden">
+        {canSend && i.status !== "void" && (
+          <Button onClick={() => setTo(to === null ? (i.customer.email ?? "") : null)} aria-expanded={to !== null}>
+            {t("send")}
+          </Button>
+        )}
+        <Button variant="secondary" onClick={() => void run(async () => downloadBase64(await api.queries.pdf.fetch({ id: i.id })))}>
+          {t("download")}
+        </Button>
         <Button variant="secondary" onClick={() => window.print()}>
           {t("print")}
         </Button>
@@ -556,6 +579,24 @@ function IssuedInvoice({
             </Button>
           ))}
       </div>
+
+      {to !== null && (
+        <form
+          className="flex flex-wrap items-end gap-2 print:hidden"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(() => api.commands.send.call({ id: i.id, to })).then((r) => r && setTo(null));
+          }}
+        >
+          <Field label={t("sendTo")}>
+            <Input type="email" required value={to} onChange={(e) => setTo(e.target.value)} maxLength={320} className="w-72" autoFocus />
+          </Field>
+          <Button type="submit">{t("send")}</Button>
+        </form>
+      )}
+      {i.sentAt && (
+        <p className="text-sm text-muted-foreground print:hidden">{t("sentOn", { date: formatDate(i.sentAt.slice(0, 10), language), to: i.sentTo ?? "" })}</p>
+      )}
 
       <section className="space-y-3 print:hidden" aria-label={t("payments")}>
         <h2 className="text-lg font-semibold">{t("payments")}</h2>
@@ -608,6 +649,7 @@ function SettingsPage() {
     <main className="space-y-8">
       <h1 className="text-2xl font-semibold">{t("settings.title")}</h1>
       {settings.data && <SettingsForm key={JSON.stringify(settings.data)} settings={settings.data} />}
+      <LogoForm />
       <PriceList />
     </main>
   );
@@ -684,6 +726,56 @@ function SettingsForm({ settings }: { settings: Settings }) {
         </div>
       )}
     </form>
+  );
+}
+
+/** The logo on every invoice. */
+function LogoForm() {
+  const t = mod.useT();
+  const api = mod.useModule(billingContract);
+  const may = useCan("billing:manage");
+  const logo = api.queries.logo.useQuery({}).data?.dataUrl ?? null;
+  const [tooBig, setTooBig] = useState(false);
+  const { run, problem } = useRun();
+  const pick = async (file: File | undefined) => {
+    setTooBig(!!file && file.size > 300_000);
+    if (!file || file.size > 300_000) return;
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => reject(reader.error ?? new Error("unreadable"));
+      reader.readAsDataURL(file);
+    });
+    await run(() => api.commands.setLogo.call({ dataUrl }));
+  };
+  if (!may && !logo) return null;
+  return (
+    <section className="max-w-2xl space-y-3" aria-label={t("logo.title")}>
+      <h2 className="text-lg font-semibold">{t("logo.title")}</h2>
+      <p className="text-sm text-muted-foreground">{t("logo.hint")}</p>
+      {logo && <img src={logo} alt={t("logo.title")} className="max-h-20 max-w-64 rounded border bg-white object-contain p-2" />}
+      {may && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Input
+            type="file"
+            accept="image/png,image/jpeg"
+            aria-label={t("logo.pick")}
+            className="w-72"
+            onChange={(e) => {
+              void pick(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+          {logo && (
+            <Button variant="ghost" onClick={() => void run(() => api.commands.setLogo.call({ dataUrl: null }))}>
+              {t("logo.remove")}
+            </Button>
+          )}
+        </div>
+      )}
+      {tooBig && <p className="text-sm text-destructive">{t("logo.tooBig")}</p>}
+      {problem}
+    </section>
   );
 }
 

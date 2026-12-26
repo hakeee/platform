@@ -247,6 +247,10 @@
                 "vatId": {
                   "type": "string",
                   "maxLength": 40
+                },
+                "language": {
+                  "type": "string",
+                  "maxLength": 5
                 }
               },
               "required": [
@@ -293,6 +297,11 @@
                     "type": "number",
                     "minimum": 0,
                     "maximum": 100
+                  },
+                  "ref": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "pattern": "^[a-z][a-z0-9-]*:[^\\s:]+$"
                   },
                   "base": {
                     "type": "number"
@@ -404,6 +413,18 @@
             },
             "createdAt": {
               "type": "string"
+            },
+            "sentAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "sentTo": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -428,7 +449,9 @@
             "creditFor",
             "notes",
             "reference",
-            "createdAt"
+            "createdAt",
+            "sentAt",
+            "sentTo"
           ],
           "additionalProperties": false
         }
@@ -512,6 +535,10 @@
                   "vatId": {
                     "type": "string",
                     "maxLength": 40
+                  },
+                  "language": {
+                    "type": "string",
+                    "maxLength": 5
                   }
                 },
                 "required": [
@@ -558,6 +585,11 @@
                       "type": "number",
                       "minimum": 0,
                       "maximum": 100
+                    },
+                    "ref": {
+                      "type": "string",
+                      "maxLength": 120,
+                      "pattern": "^[a-z][a-z0-9-]*:[^\\s:]+$"
                     },
                     "base": {
                       "type": "number"
@@ -669,6 +701,18 @@
               },
               "createdAt": {
                 "type": "string"
+              },
+              "sentAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sentTo": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -693,7 +737,9 @@
               "creditFor",
               "notes",
               "reference",
-              "createdAt"
+              "createdAt",
+              "sentAt",
+              "sentTo"
             ],
             "additionalProperties": false
           },
@@ -775,6 +821,151 @@
           "text"
         ],
         "additionalProperties": false
+      }
+    },
+    "logo": {
+      "kind": "query",
+      "path": "/billing/rpc/logo",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dataUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "dataUrl"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "pdf": {
+      "kind": "query",
+      "path": "/billing/rpc/pdf",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 5
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "base64": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename",
+          "mimeType",
+          "base64"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "canSend": {
+      "kind": "query",
+      "path": "/billing/rpc/canSend",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "canSend": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "canSend"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "billed": {
+      "kind": "query",
+      "path": "/billing/rpc/billed",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "refs": {
+            "maxItems": 1000,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 120,
+              "pattern": "^[a-z][a-z0-9-]*:[^\\s:]+$"
+            }
+          }
+        },
+        "required": [
+          "refs"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string"
+            },
+            "invoiceId": {
+              "type": "number"
+            },
+            "number": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "ref",
+            "invoiceId",
+            "number"
+          ],
+          "additionalProperties": false
+        }
       }
     },
     "summary": {
@@ -1609,6 +1800,338 @@
         "additionalProperties": false
       }
     },
+    "setLogo": {
+      "kind": "command",
+      "path": "/billing/rpc/setLogo",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dataUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 420000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "dataUrl"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dataUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "dataUrl"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "send": {
+      "kind": "command",
+      "path": "/billing/rpc/send",
+      "locked": true,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "to": {
+            "type": "string",
+            "maxLength": 320,
+            "format": "email",
+            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "invoice",
+              "credit"
+            ]
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "issued",
+              "paid",
+              "void"
+            ]
+          },
+          "about": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "address": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "email": {
+                "type": "string",
+                "maxLength": 320
+              },
+              "companyId": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "vatId": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "language": {
+                "type": "string",
+                "maxLength": 5
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "issueDate": {
+            "type": "string"
+          },
+          "taxableDate": {
+            "type": "string"
+          },
+          "dueDate": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "quantity": {
+                  "type": "number",
+                  "minimum": -100000,
+                  "maximum": 100000
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "unitPrice": {
+                  "type": "number",
+                  "minimum": -100000000,
+                  "maximum": 100000000
+                },
+                "vatRate": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "ref": {
+                  "type": "string",
+                  "maxLength": 120,
+                  "pattern": "^[a-z][a-z0-9-]*:[^\\s:]+$"
+                },
+                "base": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "text",
+                "quantity",
+                "unit",
+                "unitPrice",
+                "vatRate",
+                "base"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "base": {
+            "type": "number"
+          },
+          "vat": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "byRate": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rate": {
+                  "type": "number"
+                },
+                "base": {
+                  "type": "number"
+                },
+                "vat": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "rate",
+                "base",
+                "vat"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "paid": {
+            "type": "number"
+          },
+          "due": {
+            "type": "number"
+          },
+          "seller": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "address": {
+                "type": "string"
+              },
+              "companyId": {
+                "type": "string"
+              },
+              "vatId": {
+                "type": "string"
+              },
+              "vatPayer": {
+                "type": "boolean"
+              },
+              "iban": {
+                "type": "string"
+              },
+              "bic": {
+                "type": "string"
+              },
+              "footer": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "address",
+              "companyId",
+              "vatId",
+              "vatPayer",
+              "iban",
+              "bic",
+              "footer"
+            ],
+            "additionalProperties": false
+          },
+          "creditFor": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": "string"
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "sentAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sentTo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "number",
+          "status",
+          "about",
+          "customer",
+          "issueDate",
+          "taxableDate",
+          "dueDate",
+          "currency",
+          "lines",
+          "base",
+          "vat",
+          "total",
+          "byRate",
+          "paid",
+          "due",
+          "seller",
+          "creditFor",
+          "notes",
+          "reference",
+          "createdAt",
+          "sentAt",
+          "sentTo"
+        ],
+        "additionalProperties": false
+      }
+    },
     "saveItem": {
       "kind": "command",
       "path": "/billing/rpc/saveItem",
@@ -1731,6 +2254,10 @@
               "vatId": {
                 "type": "string",
                 "maxLength": 40
+              },
+              "language": {
+                "type": "string",
+                "maxLength": 5
               }
             },
             "required": [
@@ -1778,6 +2305,11 @@
                   "type": "number",
                   "minimum": 0,
                   "maximum": 100
+                },
+                "ref": {
+                  "type": "string",
+                  "maxLength": 120,
+                  "pattern": "^[a-z][a-z0-9-]*:[^\\s:]+$"
                 }
               },
               "required": [
@@ -1852,6 +2384,10 @@
               "vatId": {
                 "type": "string",
                 "maxLength": 40
+              },
+              "language": {
+                "type": "string",
+                "maxLength": 5
               }
             },
             "required": [
@@ -1898,6 +2434,11 @@
                   "type": "number",
                   "minimum": 0,
                   "maximum": 100
+                },
+                "ref": {
+                  "type": "string",
+                  "maxLength": 120,
+                  "pattern": "^[a-z][a-z0-9-]*:[^\\s:]+$"
                 },
                 "base": {
                   "type": "number"
@@ -2009,6 +2550,18 @@
           },
           "createdAt": {
             "type": "string"
+          },
+          "sentAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sentTo": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -2033,7 +2586,9 @@
           "creditFor",
           "notes",
           "reference",
-          "createdAt"
+          "createdAt",
+          "sentAt",
+          "sentTo"
         ],
         "additionalProperties": false
       }
@@ -2144,6 +2699,10 @@
               "vatId": {
                 "type": "string",
                 "maxLength": 40
+              },
+              "language": {
+                "type": "string",
+                "maxLength": 5
               }
             },
             "required": [
@@ -2190,6 +2749,11 @@
                   "type": "number",
                   "minimum": 0,
                   "maximum": 100
+                },
+                "ref": {
+                  "type": "string",
+                  "maxLength": 120,
+                  "pattern": "^[a-z][a-z0-9-]*:[^\\s:]+$"
                 },
                 "base": {
                   "type": "number"
@@ -2301,6 +2865,18 @@
           },
           "createdAt": {
             "type": "string"
+          },
+          "sentAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sentTo": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -2325,7 +2901,9 @@
           "creditFor",
           "notes",
           "reference",
-          "createdAt"
+          "createdAt",
+          "sentAt",
+          "sentTo"
         ],
         "additionalProperties": false
       }
@@ -2420,6 +2998,10 @@
               "vatId": {
                 "type": "string",
                 "maxLength": 40
+              },
+              "language": {
+                "type": "string",
+                "maxLength": 5
               }
             },
             "required": [
@@ -2466,6 +3048,11 @@
                   "type": "number",
                   "minimum": 0,
                   "maximum": 100
+                },
+                "ref": {
+                  "type": "string",
+                  "maxLength": 120,
+                  "pattern": "^[a-z][a-z0-9-]*:[^\\s:]+$"
                 },
                 "base": {
                   "type": "number"
@@ -2577,6 +3164,18 @@
           },
           "createdAt": {
             "type": "string"
+          },
+          "sentAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sentTo": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -2601,7 +3200,9 @@
           "creditFor",
           "notes",
           "reference",
-          "createdAt"
+          "createdAt",
+          "sentAt",
+          "sentTo"
         ],
         "additionalProperties": false
       }
@@ -2681,6 +3282,10 @@
               "vatId": {
                 "type": "string",
                 "maxLength": 40
+              },
+              "language": {
+                "type": "string",
+                "maxLength": 5
               }
             },
             "required": [
@@ -2727,6 +3332,11 @@
                   "type": "number",
                   "minimum": 0,
                   "maximum": 100
+                },
+                "ref": {
+                  "type": "string",
+                  "maxLength": 120,
+                  "pattern": "^[a-z][a-z0-9-]*:[^\\s:]+$"
                 },
                 "base": {
                   "type": "number"
@@ -2838,6 +3448,18 @@
           },
           "createdAt": {
             "type": "string"
+          },
+          "sentAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sentTo": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -2862,7 +3484,9 @@
           "creditFor",
           "notes",
           "reference",
-          "createdAt"
+          "createdAt",
+          "sentAt",
+          "sentTo"
         ],
         "additionalProperties": false
       }
@@ -2942,6 +3566,10 @@
               "vatId": {
                 "type": "string",
                 "maxLength": 40
+              },
+              "language": {
+                "type": "string",
+                "maxLength": 5
               }
             },
             "required": [
@@ -2988,6 +3616,11 @@
                   "type": "number",
                   "minimum": 0,
                   "maximum": 100
+                },
+                "ref": {
+                  "type": "string",
+                  "maxLength": 120,
+                  "pattern": "^[a-z][a-z0-9-]*:[^\\s:]+$"
                 },
                 "base": {
                   "type": "number"
@@ -3099,6 +3732,18 @@
           },
           "createdAt": {
             "type": "string"
+          },
+          "sentAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sentTo": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3123,7 +3768,9 @@
           "creditFor",
           "notes",
           "reference",
-          "createdAt"
+          "createdAt",
+          "sentAt",
+          "sentTo"
         ],
         "additionalProperties": false
       }
@@ -3203,6 +3850,10 @@
               "vatId": {
                 "type": "string",
                 "maxLength": 40
+              },
+              "language": {
+                "type": "string",
+                "maxLength": 5
               }
             },
             "required": [
@@ -3249,6 +3900,11 @@
                   "type": "number",
                   "minimum": 0,
                   "maximum": 100
+                },
+                "ref": {
+                  "type": "string",
+                  "maxLength": 120,
+                  "pattern": "^[a-z][a-z0-9-]*:[^\\s:]+$"
                 },
                 "base": {
                   "type": "number"
@@ -3360,6 +4016,18 @@
           },
           "createdAt": {
             "type": "string"
+          },
+          "sentAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sentTo": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3384,7 +4052,9 @@
           "creditFor",
           "notes",
           "reference",
-          "createdAt"
+          "createdAt",
+          "sentAt",
+          "sentTo"
         ],
         "additionalProperties": false
       }

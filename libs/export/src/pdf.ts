@@ -16,7 +16,47 @@ export interface PdfOptions {
   landscape?: boolean;
 }
 
+export { rgb, type PDFDocument, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
+
 const A4: [number, number] = [595.28, 841.89];
+/** An A4 page in points, upright. */
+export const A4_SIZE = { width: A4[0], height: A4[1] };
+
+/** An empty document with DejaVu Sans, for a layout of its own (an invoice) instead of `toPdf`'s tables. */
+export async function openPdf(title: string): Promise<{ doc: PDFDocument; regular: PDFFont; bold: PDFFont }> {
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  doc.setTitle(title);
+  const regular = await doc.embedFont(fontFile("DejaVuSans.ttf"), { subset: true });
+  const bold = await doc.embedFont(fontFile("DejaVuSans-Bold.ttf"), { subset: true });
+  return { doc, regular, bold };
+}
+
+/** Splits text into lines that fit `width`: at words, inside a word only when it's longer than a line. Newlines stay. */
+export function wrapText(text: string, font: PDFFont, size: number, width: number): string[] {
+  const lines: string[] = [];
+  const fits = (t: string) => font.widthOfTextAtSize(t, size) <= width;
+  for (const paragraph of text.split(/\r?\n/)) {
+    let line = "";
+    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+      const longer = line ? `${line} ${word}` : word;
+      if (fits(longer)) {
+        line = longer;
+        continue;
+      }
+      if (line) lines.push(line);
+      line = word;
+      while (!fits(line) && line.length > 1) {
+        let cut = line.length - 1;
+        while (cut > 1 && !fits(line.slice(0, cut))) cut--;
+        lines.push(line.slice(0, cut));
+        line = line.slice(cut);
+      }
+    }
+    lines.push(line);
+  }
+  return lines;
+}
 const MARGIN = 40;
 const SIZE = 9;
 const ROW = 14;
@@ -35,11 +75,7 @@ function fit(text: string, font: PDFFont, width: number): string {
  * so Czech, Slovak, Swedish and most European text renders.
  */
 export async function toPdf(sheets: readonly Sheet[], options: PdfOptions): Promise<Uint8Array> {
-  const doc = await PDFDocument.create();
-  doc.registerFontkit(fontkit);
-  doc.setTitle(options.title);
-  const regular = await doc.embedFont(fontFile("DejaVuSans.ttf"), { subset: true });
-  const bold = await doc.embedFont(fontFile("DejaVuSans-Bold.ttf"), { subset: true });
+  const { doc, regular, bold } = await openPdf(options.title);
   const [w, h] = options.landscape ? [A4[1], A4[0]] : A4;
   const format = options.format ?? ((v: Cell) => (v === null ? "" : String(v)));
   let page: PDFPage = doc.addPage([w, h]);

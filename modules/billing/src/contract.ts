@@ -47,6 +47,8 @@ export const lineInput = z.object({
   unitPrice: money,
   /** Percent; must be one of the country's rates on the taxable date when the seller pays VAT. */
   vatRate: z.number().min(0).max(100),
+  /** What it bills, as the app names it (`entry:12`): never shown, and `billed` says which of them are on an invoice. */
+  ref: ref.optional(),
 });
 export type LineInput = z.infer<typeof lineInput>;
 
@@ -56,6 +58,8 @@ export const customer = z.object({
   email: z.string().max(320).optional(),
   companyId: z.string().max(40).optional(),
   vatId: z.string().max(40).optional(),
+  /** The language they get their invoice in (its PDF and email). */
+  language: z.string().max(5).optional(),
 });
 export type Customer = z.infer<typeof customer>;
 
@@ -90,6 +94,9 @@ export const invoiceDto = z.object({
   /** The payment reference (the number's digits: a Czech variable symbol). */
   reference: z.string().nullable(),
   createdAt: z.string(),
+  /** When it was last sent by email, and where. */
+  sentAt: z.string().nullable(),
+  sentTo: z.string().nullable(),
 });
 export type Invoice = z.infer<typeof invoiceDto>;
 
@@ -157,6 +164,22 @@ export const billingContract = defineContract({
     invoice: { input: z.object({ id: z.number() }), output: z.object({ invoice: invoiceDto, payments: z.array(paymentDto) }), vault: false },
     /** The payment QR code's text for what's still due, or null (no IBAN, nothing due). */
     paymentQr: { input: z.object({ id: z.number() }), output: z.object({ text: z.string().nullable() }), vault: false },
+    /** The logo on the invoices, as a data URL. */
+    logo: { input: z.object({}), output: z.object({ dataUrl: z.string().nullable() }), vault: false },
+    /** An invoice as a PDF with the logo and the payment QR code, in the customer's language (or `language`). A draft is marked as one. */
+    pdf: {
+      input: z.object({ id: z.number(), language: z.string().max(5).optional() }),
+      output: z.object({ filename: z.string(), mimeType: z.string(), base64: z.string() }),
+      vault: false,
+    },
+    /** Whether this app can email invoices. */
+    canSend: { input: z.object({}), output: z.object({ canSend: z.boolean() }), vault: false },
+    /** Which of these (`lines[].ref`) are on an invoice: drafts count, void and credited invoices don't. */
+    billed: {
+      input: z.object({ refs: z.array(ref).max(1000) }),
+      output: z.array(z.object({ ref: z.string(), invoiceId: z.number(), number: z.string().nullable() })),
+      vault: false,
+    },
     /** What's outstanding in this org, in its currency. */
     summary: {
       input: z.object({}),
@@ -175,6 +198,10 @@ export const billingContract = defineContract({
   },
   commands: {
     saveSettings: { input: settingsDto.partial(), output: settingsDto, vault: false },
+    /** The logo: a PNG or JPEG as a data URL, 300 kB at most; null removes it. Needs `billing:manage`. */
+    setLogo: { input: z.object({ dataUrl: z.string().max(420_000).nullable() }), output: z.object({ dataUrl: z.string().nullable() }), vault: false },
+    /** Emails an issued invoice with its PDF, to the customer's address or `to`, through the app (`createBillingServer({ send })`). */
+    send: { input: z.object({ id: z.number(), to: z.email().max(320).optional() }), output: invoiceDto, vault: false },
     saveItem: {
       input: z.object({
         id: z.number().optional(),
@@ -231,7 +258,7 @@ export const billingContract = defineContract({
     RecordInvoices: component<RecordInvoicesProps>(),
   },
   events: {
-    changed: { payload: z.object({}), live: true, invalidates: ["settings", "items", "invoices", "invoice", "summary", "paymentQr"] },
+    changed: { payload: z.object({}), live: true, invalidates: ["settings", "items", "invoices", "invoice", "summary", "paymentQr", "logo", "billed"] },
     issued: invoiceFacts,
     /** Paid in full. */
     paid: invoiceFacts,
