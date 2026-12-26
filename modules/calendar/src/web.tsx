@@ -9,11 +9,11 @@
  * <mod.Component of={calendarContract.components.CalendarFeeds} name={course.name} parts={[{ source: "sessions", picks: { course: [String(course.id)] } }]} />
  * ```
  */
-import { formatDate, formatDateTime } from "@hakeee/i18n";
+import { formatDate, formatDateTime, deviceTimeZone } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
-import { ModuleRpcError, useWebHost, webModule } from "@hakeee/module-host/web";
-import { Alert, AlertDescription, Button, CopyField, Field, Input } from "@hakeee/ui";
-import { useState, type ReactNode } from "react";
+import { useWebHost, webModule, problemOf } from "@hakeee/module-host/web";
+import { Alert, AlertDescription, Button, CopyField, Field, Input, Problem } from "@hakeee/ui";
+import { useState } from "react";
 import { calendarContract, type CalendarFeedsProps, type Feed, type FeedPart, type FeedSource } from "./contract.js";
 import { calendarStrings } from "./strings.js";
 
@@ -21,19 +21,13 @@ export { calendarStrings } from "./strings.js";
 
 const mod = webModule({ contract: calendarContract, strings: calendarStrings });
 type T = ReturnType<typeof mod.useT>;
-const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-function problemText(t: T, error: unknown): string {
-  return error instanceof ModuleRpcError && (error.status === 404 || error.status === 400) ? t("error.notFound") : t("error.other");
-}
-
-function Problem({ children }: { children: ReactNode }) {
-  return children ? (
-    <Alert variant="destructive">
-      <AlertDescription>{children}</AlertDescription>
-    </Alert>
-  ) : null;
-}
+const problemText = (t: T, error: unknown) =>
+  problemOf(error, {
+    404: t("error.notFound"),
+    400: t("error.notFound"),
+    other: t("error.other"),
+  });
 
 /** Making, changing and stopping links, with the one-time address of the last one made. */
 function useFeeds() {
@@ -326,7 +320,7 @@ function FeedList({ feeds, list }: { feeds: Feeds; list: readonly Feed[] }) {
   const language = useLanguage();
   const sources = useSources();
   const [open, setOpen] = useState<{ id: number; what: "edit" | "renew" | "revoke" | "saved" } | null>(null);
-  const when = (iso: string) => formatDateTime(iso, language, timeZone());
+  const when = (iso: string) => formatDateTime(iso, language, deviceTimeZone());
   return (
     <ul className="divide-y rounded-lg border">
       {list.map((feed) => {

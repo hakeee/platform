@@ -38,7 +38,7 @@ separate stylesheets.
 ## What's here (v0.1)
 
 `Button`, `Input`, `Card` (+ `CardHeader`/`Title`/`Description`/`Content`/
-`Footer`), `Badge`, `Alert` (+ `AlertTitle`/`AlertDescription`), `Dialog`
+`Footer`), `Badge`, `Alert` (+ `AlertTitle`/`AlertDescription`; `Problem`, an error box that is only there while it has something to say), `Dialog`
 (+ `DialogTrigger`/`Content`/`Header`/`Footer`/`Title`/`Description`) -
 chosen because both consumer apps' *existing* screens already use
 something shaped exactly like these, not from shadcn's full catalog.

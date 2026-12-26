@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   addDays,
+  addMonths,
+  monthEnd,
   datesIn,
   findClashes,
   freeStarts,
@@ -101,5 +103,16 @@ describe("clashes and free time", () => {
     expect(new Date(zonedToUtc("2026-07-01", "18:00", "Europe/Prague")).toISOString()).toBe("2026-07-01T16:00:00.000Z");
     expect(new Date(zonedToUtc("2026-12-01", "18:00", "Europe/Prague")).toISOString()).toBe("2026-12-01T17:00:00.000Z");
     expect(todayIn("Europe/Prague", Date.UTC(2026, 10, 30, 23, 30))).toBe("2026-12-01");
+  });
+});
+
+describe("months", () => {
+  it("move by whole months without spilling over, and know their last day", () => {
+    expect(addMonths("2027-01-31", 1)).toBe("2027-02-28");
+    expect(addMonths("2028-01-31", 1)).toBe("2028-02-29");
+    expect(addMonths("2026-11-05", 3)).toBe("2027-02-05");
+    expect(addMonths("2026-01-15", -1)).toBe("2025-12-15");
+    expect(monthEnd("2026-12")).toBe("2026-12-31");
+    expect(monthEnd("2028-02-10")).toBe("2028-02-29");
   });
 });

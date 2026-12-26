@@ -13,7 +13,7 @@
  */
 import { formatDateTime, languages as languageInfo, pick } from "@hakeee/i18n";
 import { useLanguage, useLanguageSettings } from "@hakeee/i18n/react";
-import { Link, ModuleRpcError, PersonName, useCan, useMe, useNavigate, useWebHost, webModule, type PageProps } from "@hakeee/module-host/web";
+import { Link, PersonName, useCan, useMe, useNavigate, useWebHost, webModule, problemOf, useRun, type PageProps } from "@hakeee/module-host/web";
 import {
   Alert,
   AlertDescription,
@@ -31,6 +31,7 @@ import {
   PopoverContent,
   PopoverTrigger,
   SegmentedControl,
+  Problem,
   type BlockEditorLabels,
   type EditorBlock,
 } from "@hakeee/ui";
@@ -80,22 +81,13 @@ const ICONS = [
   "📦",
 ];
 
-function problemText(t: T, error: unknown): string {
-  if (error instanceof ModuleRpcError) {
-    if (error.status === 403) return t("error.forbidden");
-    if (error.status === 404) return t("error.notFound");
-    if (error.status === 400) return /under itself|same library/.test(error.message) ? t("error.place") : t("error.invalid");
-  }
-  return t("error.other");
-}
-
-function Problem({ children }: { children: ReactNode }) {
-  return children ? (
-    <Alert variant="destructive">
-      <AlertDescription>{children}</AlertDescription>
-    </Alert>
-  ) : null;
-}
+const problemText = (t: T, error: unknown) =>
+  problemOf(error, {
+    403: t("error.forbidden"),
+    404: t("error.notFound"),
+    400: (m) => (/under itself|same library/.test(m) ? t("error.place") : t("error.invalid")),
+    other: t("error.other"),
+  });
 
 /** A page's title in the user's language (or another it has), or "Untitled". */
 /** The divisions pages can be kept for (none without the app's `divisions`). */
@@ -111,24 +103,15 @@ function useTitle() {
 }
 
 /** Runs a command, refreshes the list and keeps the last refusal to show. */
-function useRun() {
+function useRunner() {
   const t = mod.useT();
   const snippets = mod.useModule(snippetsContract);
-  const [problem, setProblem] = useState<string | null>(null);
-  const run = async <R,>(action: () => Promise<R>): Promise<R | undefined> => {
-    setProblem(null);
-    try {
-      return await action();
-    } catch (error) {
-      setProblem(problemText(t, error));
-      return undefined;
-    } finally {
-      await snippets.queries.list.invalidate();
-    }
-  };
-  return { run, problem };
+  return useRun(
+    (error) => problemText(t, error),
+    () => snippets.queries.list.invalidate(),
+  );
 }
-type Run = ReturnType<typeof useRun>["run"];
+type Run = ReturnType<typeof useRunner>["run"];
 
 // --- the tree --------------------------------------------------------------------------
 
@@ -486,7 +469,7 @@ function Layout({ current, children }: { current?: number; children(pages: reado
   const snippets = mod.useModule(snippetsContract);
   const manageShared = useCan("snippets:manageShared");
   const list = snippets.queries.list.useQuery({ includeArchived: true });
-  const { run, problem } = useRun();
+  const { run, problem } = useRunner();
   return (
     <div className="grid gap-6 md:grid-cols-[15rem_minmax(0,1fr)]">
       <aside className={current === undefined ? "" : "max-md:hidden"}>

@@ -89,8 +89,9 @@
     "zod": "^4.0.0"
   },
   "dependencies": {
+    "@hakeee/export": "workspace:*",
     "@hakeee/module-kit": "workspace:*",
-    "@hakeee/export": "workspace:*"
+    "@hakeee/schedule": "workspace:*"
   },
   "devDependencies": {
     "@hakeee/i18n": "workspace:*",

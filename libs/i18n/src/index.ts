@@ -209,6 +209,9 @@ export function formatDateTime(instant: string | number | Date, language: string
   return new Intl.DateTimeFormat(localeOf(language), { dateStyle: "medium", timeStyle: "short", timeZone }).format(new Date(instant));
 }
 
+/** The time zone of the device this runs on (a browser: the person's own), for `formatDateTime`. */
+export const deviceTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
 /** Weekday names, Monday first (index 0 = Monday). */
 export function weekdayNames(language: string, width: "long" | "short" = "long"): string[] {
   const f = new Intl.DateTimeFormat(localeOf(language), { weekday: width, timeZone: "UTC" });

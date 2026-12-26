@@ -8,11 +8,11 @@
  * <mod.Component of={messagingContract.components.MessageHistory} about={`client:${id}`} />
  * ```
  */
-import { formatDateTime, languages as languageInfo } from "@hakeee/i18n";
+import { formatDateTime, languages as languageInfo, deviceTimeZone } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
-import { ModuleRpcError, PersonName, useCan, webModule } from "@hakeee/module-host/web";
-import { Alert, AlertDescription, Badge, Button, Field, Input, StatusBadge, Textarea, type StatusTone } from "@hakeee/ui";
-import { useRef, useState, type ReactNode, type SubmitEvent } from "react";
+import { PersonName, useCan, webModule, problemOf, useRun } from "@hakeee/module-host/web";
+import { Alert, AlertDescription, Badge, Button, Field, Input, StatusBadge, Textarea, Problem, type StatusTone } from "@hakeee/ui";
+import { useRef, useState, type SubmitEvent } from "react";
 import { messagingContract, type Message, type MessageHistoryProps, type MessageStatus, type MessageTemplate } from "./contract.js";
 import { messagingStrings } from "./strings.js";
 
@@ -23,42 +23,23 @@ type T = ReturnType<typeof mod.useT>;
 
 const STATUSES: readonly MessageStatus[] = ["queued", "sent", "failed", "held"];
 const TONES: Record<MessageStatus, StatusTone> = { queued: "busy", sent: "ok", failed: "error", held: "warn" };
-const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-function problemText(t: T, error: unknown): string {
-  if (error instanceof ModuleRpcError) {
-    if (error.status === 400 && /subject/.test(error.message)) return t("error.secretInSubject");
-    if (error.status === 409) return /mail server/.test(error.message) ? t("error.notConfigured") : t("error.already");
-    if (error.status === 404) return t("error.notFound");
-    if (error.status === 403) return t("error.forbidden");
-  }
-  return t("error.other");
-}
-
-function Problem({ children }: { children: ReactNode }) {
-  return children ? (
-    <Alert variant="destructive">
-      <AlertDescription>{children}</AlertDescription>
-    </Alert>
-  ) : null;
-}
+const problemText = (t: T, error: unknown) =>
+  problemOf(error, {
+    400: (m) => (/subject/.test(m) ? t("error.secretInSubject") : undefined),
+    409: (m) => (/mail server/.test(m) ? t("error.notConfigured") : t("error.already")),
+    404: t("error.notFound"),
+    403: t("error.forbidden"),
+    other: t("error.other"),
+  });
 
 function useRunner() {
   const t = mod.useT();
-  const messaging = mod.useModule(messagingContract);
-  const [problem, setProblem] = useState<string | null>(null);
-  const run = async <R,>(action: () => Promise<R>): Promise<R | undefined> => {
-    setProblem(null);
-    try {
-      return await action();
-    } catch (error) {
-      setProblem(problemText(t, error));
-      return undefined;
-    } finally {
-      await messaging.invalidateAll();
-    }
-  };
-  return { run, problem };
+  const api = mod.useModule(messagingContract);
+  return useRun(
+    (error) => problemText(t, error),
+    () => api.invalidateAll(),
+  );
 }
 
 // --- messages -------------------------------------------------------------------------
@@ -87,7 +68,7 @@ function MessageItem({ message: m, run }: { message: Message; run: ReturnType<ty
   const messaging = mod.useModule(messagingContract);
   const mayRetry = useCan("messaging:retry");
   const [open, setOpen] = useState(false);
-  const when = (iso: string) => formatDateTime(iso, language, timeZone());
+  const when = (iso: string) => formatDateTime(iso, language, deviceTimeZone());
   return (
     <li className="space-y-1 p-3 text-sm" data-message={m.id}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

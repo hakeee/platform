@@ -8,10 +8,10 @@
  * <mod.Component of={notesContract.components.NotesPanel} target={`client:${id}`} visibilities={["staff", "client", "private"]} />
  * ```
  */
-import { formatDateTime } from "@hakeee/i18n";
+import { formatDateTime, deviceTimeZone } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
-import { ModuleRpcError, PersonName, useCan, useMe, useVaultUnlocked, webModule } from "@hakeee/module-host/web";
-import { Alert, AlertDescription, Badge, Button, SegmentedControl, Textarea } from "@hakeee/ui";
+import { PersonName, useCan, useMe, useVaultUnlocked, webModule, problemOf } from "@hakeee/module-host/web";
+import { Badge, Button, SegmentedControl, Textarea, Problem } from "@hakeee/ui";
 import { useState, type SubmitEvent } from "react";
 import { notesContract, type Note, type NotesPanelProps, type Visibility } from "./contract.js";
 import { notesStrings } from "./strings.js";
@@ -21,13 +21,12 @@ export { notesStrings } from "./strings.js";
 const mod = webModule({ contract: notesContract, strings: notesStrings });
 type T = ReturnType<typeof mod.useT>;
 
-const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-function problemText(t: T, error: unknown): string {
-  if (error instanceof ModuleRpcError && error.status === 403) return t("error.forbidden");
-  if (error instanceof ModuleRpcError && error.status === 404) return t("error.notFound");
-  return t("error.other");
-}
+const problemText = (t: T, error: unknown) =>
+  problemOf(error, {
+    403: t("error.forbidden"),
+    404: t("error.notFound"),
+    other: t("error.other"),
+  });
 
 /** Lists, writes and edits the notes on one record. */
 export function NotesPanel({ target, visibilities = ["staff", "private"], title }: NotesPanelProps) {
@@ -65,18 +64,12 @@ export function NotesPanel({ target, visibilities = ["staff", "private"], title 
 
       <NewNote target={target} visibilities={visibilities} run={run} />
 
-      {problem && (
-        <Alert variant="destructive">
-          <AlertDescription>{problem}</AlertDescription>
-        </Alert>
-      )}
+      <Problem>{problem}</Problem>
 
       {list.isPending ? (
         <p className="text-sm text-muted-foreground">{t("loading")}</p>
       ) : list.isError ? (
-        <Alert variant="destructive">
-          <AlertDescription>{problemText(t, list.error)}</AlertDescription>
-        </Alert>
+        <Problem>{problemText(t, list.error)}</Problem>
       ) : items.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("empty")}</p>
       ) : (
@@ -163,7 +156,7 @@ function NoteItem({ note, text, run }: { note: Note; text: string | null; run: R
   const notes = mod.useModule(notesContract);
   const [editing, setEditing] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const when = (iso: string) => formatDateTime(iso, language, timeZone());
+  const when = (iso: string) => formatDateTime(iso, language, deviceTimeZone());
   const isPrivate = note.visibility === "private";
   const readable = text !== null;
   const me = useMe();

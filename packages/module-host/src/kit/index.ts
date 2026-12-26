@@ -8,6 +8,9 @@
  */
 import type { FastifyBaseLogger, FastifyInstance, FastifyRequest, FastifyServerOptions } from "fastify";
 
+/** The key for an app's own per-address limits: an IPv6 network counts as one address (`ipBucket(request.ip)`). */
+export { ipBucket } from "../server/ipBucket.js";
+
 type Env = Readonly<Record<string, string | undefined>>;
 
 const list = (value: string | undefined) =>

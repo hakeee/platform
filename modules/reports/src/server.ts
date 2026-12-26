@@ -1,3 +1,4 @@
+import { addDays, addMonths, monthEnd } from "@hakeee/schedule";
 import { OperationError, type AnyContract } from "@hakeee/module-host";
 import { defineServerModule, type Caller } from "@hakeee/module-host/server";
 import { toCsv } from "@hakeee/export";
@@ -34,16 +35,7 @@ export interface ReportsOptions extends ModuleOptions {
 const DAY = 86_400_000;
 const ms = (d: string) => Date.parse(`${d}T00:00:00Z`);
 const day = (t: number) => new Date(t).toISOString().slice(0, 10);
-const addDays = (d: string, n: number) => day(ms(d) + n * DAY);
-/** `date` moved by whole months, the day kept or clamped to the month's end. */
-const addMonths = (d: string, n: number) => {
-  const [y, m, dd] = d.split("-").map(Number) as [number, number, number];
-  const first = new Date(Date.UTC(y, m - 1 + n, 1));
-  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
-  return day(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), Math.min(dd, last)));
-};
 const monthStart = (d: string) => `${d.slice(0, 7)}-01`;
-const monthEnd = (d: string) => addDays(addMonths(monthStart(d), 1), -1);
 
 /**
  * A period's days up to `today` and the span just before it to compare

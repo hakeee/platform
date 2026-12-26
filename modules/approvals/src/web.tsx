@@ -9,8 +9,8 @@
  */
 import { formatDate } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
-import { Link, ModuleRpcError, PersonName, useCan, useMe, usePeople, webModule } from "@hakeee/module-host/web";
-import { Alert, AlertDescription, Badge, Button, Checkbox, Field, Input, SegmentedControl, StatusBadge, Textarea, type StatusTone } from "@hakeee/ui";
+import { Link, PersonName, useCan, useMe, usePeople, webModule, problemOf } from "@hakeee/module-host/web";
+import { Badge, Button, Checkbox, Field, Input, SegmentedControl, StatusBadge, Textarea, Problem, type StatusTone } from "@hakeee/ui";
 import { useState } from "react";
 import { approvalsContract, type RecordApprovalsProps, type Request, type Status } from "./contract.js";
 import { approvalsStrings } from "./strings.js";
@@ -21,20 +21,12 @@ const mod = webModule({ contract: approvalsContract, strings: approvalsStrings }
 type T = ReturnType<typeof mod.useT>;
 
 const problemText = (t: T, error: unknown) =>
-  error instanceof ModuleRpcError && error.status === 403
-    ? t("error.forbidden")
-    : error instanceof ModuleRpcError && error.status === 409
-      ? t("error.conflict")
-      : t("error.other");
+  problemOf(error, {
+    403: t("error.forbidden"),
+    409: t("error.conflict"),
+    other: t("error.other"),
+  });
 const TONE: Record<Status, StatusTone> = { pending: "warn", approved: "ok", rejected: "error", cancelled: "idle" };
-
-function Problem({ text }: { text: string | null }) {
-  return text ? (
-    <Alert variant="destructive">
-      <AlertDescription>{text}</AlertDescription>
-    </Alert>
-  ) : null;
-}
 
 /** One request: what, who asked, who's asked and what they decided; deciding it, or withdrawing it. */
 function RequestCard({ request: r }: { request: Request }) {
@@ -96,7 +88,7 @@ function RequestCard({ request: r }: { request: Request }) {
           {t("withdraw")}
         </Button>
       )}
-      <Problem text={problem} />
+      <Problem>{problem}</Problem>
     </article>
   );
 }
@@ -186,7 +178,7 @@ function AskForm({ about, kind: fixedKind, onDone }: { about?: string; kind?: st
           ]}
         />
       )}
-      <Problem text={problem} />
+      <Problem>{problem}</Problem>
       <div className="flex gap-2">
         <Button type="submit">{t("send")}</Button>
         <Button type="button" variant="ghost" onClick={onDone}>

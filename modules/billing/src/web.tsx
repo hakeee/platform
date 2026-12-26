@@ -8,10 +8,8 @@
  */
 import { formatDate, formatMoney, languages } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
-import { Link, ModuleRpcError, PersonName, useCan, useNavigate, webModule, type PageProps } from "@hakeee/module-host/web";
+import { Link, PersonName, useCan, useNavigate, webModule, problemOf, useRun, type PageProps } from "@hakeee/module-host/web";
 import {
-  Alert,
-  AlertDescription,
   Badge,
   Button,
   Checkbox,
@@ -25,8 +23,9 @@ import {
   StatTile,
   Textarea,
   todayIso,
+  Problem,
 } from "@hakeee/ui";
-import { useState, type ReactNode, type SubmitEvent } from "react";
+import { useState, type SubmitEvent } from "react";
 import { billingContract, type Customer, type Invoice, type LineInput, type RecordInvoicesProps, type Settings } from "./contract.js";
 import { billingStrings } from "./strings.js";
 
@@ -37,32 +36,16 @@ type T = ReturnType<typeof mod.useT>;
 const selectClass = "h-10 rounded-md border border-input bg-background px-2 text-sm";
 
 function problemText(t: T, error: unknown): string {
-  if (error instanceof ModuleRpcError && error.status === 403) return t("error.forbidden");
-  if (error instanceof ModuleRpcError && (error.status === 409 || error.status === 400))
-    return error.message ? `${t("error.conflict")} (${error.message})` : t("error.conflict");
-  return t("error.other");
+  const conflict = (message: string) => (message ? `${t("error.conflict")} (${message})` : t("error.conflict"));
+  return problemOf(error, { 403: t("error.forbidden"), 409: conflict, 400: conflict, other: t("error.other") });
 }
-function useRun() {
+function useRunner() {
   const t = mod.useT();
   const api = mod.useModule(billingContract);
-  const [problem, setProblem] = useState<string | null>(null);
-  const run = async <R,>(action: () => Promise<R>): Promise<R | undefined> => {
-    setProblem(null);
-    try {
-      const r = await action();
-      await api.invalidateAll();
-      return r;
-    } catch (error) {
-      setProblem(problemText(t, error));
-      return undefined;
-    }
-  };
-  const shown: ReactNode = problem && (
-    <Alert variant="destructive">
-      <AlertDescription>{problem}</AlertDescription>
-    </Alert>
+  return useRun(
+    (error) => problemText(t, error),
+    () => api.invalidateAll(),
   );
-  return { run, problem: shown };
 }
 const isOverdue = (i: Invoice) => i.due > 0 && i.dueDate < todayIso();
 
@@ -109,7 +92,7 @@ function InvoicesPage() {
   const [filter, setFilter] = useState<"all" | "draft" | "issued" | "overdue" | "paid">("all");
   const summary = api.queries.summary.useQuery({});
   const invoices = api.queries.invoices.useQuery(filter === "all" ? {} : filter === "overdue" ? { overdue: true } : { status: filter });
-  const { run, problem } = useRun();
+  const { run, problem } = useRunner();
   const s = summary.data;
   return (
     <main className="space-y-4">
@@ -125,7 +108,7 @@ function InvoicesPage() {
           {t("newInvoice")}
         </Button>
       </div>
-      {problem}
+      <Problem>{problem}</Problem>
       {s && (
         <div className="grid gap-3 sm:grid-cols-3">
           <StatTile label={t("outstanding")} value={formatMoney(s.outstanding, s.currency, language)} />
@@ -186,7 +169,7 @@ function DraftEditor({ invoice }: { invoice: Invoice }) {
   const [confirming, setConfirming] = useState(false);
   const rates = api.queries.vatRates.useQuery({ date: dates.taxableDate });
   const vatPayer = invoice.seller.vatPayer;
-  const { run, problem } = useRun();
+  const { run, problem } = useRunner();
   const defaultRate = rates.data?.[0] ?? 0;
   const base = lines.reduce((s, l) => s + Math.round(l.quantity * l.unitPrice * 100), 0) / 100;
   const vat = vatPayer ? lines.reduce((s, l) => s + Math.round(Math.round(l.quantity * l.unitPrice * 100) * (l.vatRate / 100)), 0) / 100 : 0;
@@ -353,7 +336,7 @@ function DraftEditor({ invoice }: { invoice: Invoice }) {
       <Field label={t("notes")}>
         <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} />
       </Field>
-      {problem}
+      <Problem>{problem}</Problem>
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="secondary" disabled={!usable} onClick={() => void save().then((r) => r && setSaved(true))}>
           {t("save")}
@@ -411,7 +394,7 @@ function IssuedInvoice({
   const qr = api.queries.paymentQr.useQuery({ id: i.id }, { enabled: i.due > 0 });
   const [payment, setPayment] = useState({ amount: i.due, date: todayIso(), note: "" });
   const [confirmVoid, setConfirmVoid] = useState(false);
-  const { run, problem } = useRun();
+  const { run, problem } = useRunner();
   const money = (n: number) => formatMoney(n, i.currency, language);
   const submit = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -634,7 +617,7 @@ function IssuedInvoice({
           </form>
         )}
       </section>
-      {problem}
+      <Problem>{problem}</Problem>
     </div>
   );
 }
@@ -661,7 +644,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const may = useCan("billing:manage");
   const [form, setForm] = useState(settings);
   const [saved, setSaved] = useState(false);
-  const { run, problem } = useRun();
+  const { run, problem } = useRunner();
   const text = (key: keyof Settings, label: string, hint?: string) => (
     <Field label={label} hint={hint}>
       <Input value={String(form[key])} disabled={!may} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
@@ -714,7 +697,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
         {text("creditNumberFormat", t("settings.creditNumbering"))}
       </div>
       {text("footer", t("settings.footer"))}
-      {problem}
+      <Problem>{problem}</Problem>
       {may && (
         <div className="flex items-center gap-3">
           <Button type="submit">{t("save")}</Button>
@@ -736,7 +719,7 @@ function LogoForm() {
   const may = useCan("billing:manage");
   const logo = api.queries.logo.useQuery({}).data?.dataUrl ?? null;
   const [tooBig, setTooBig] = useState(false);
-  const { run, problem } = useRun();
+  const { run, problem } = useRunner();
   const pick = async (file: File | undefined) => {
     setTooBig(!!file && file.size > 300_000);
     if (!file || file.size > 300_000) return;
@@ -774,7 +757,7 @@ function LogoForm() {
         </div>
       )}
       {tooBig && <p className="text-sm text-destructive">{t("logo.tooBig")}</p>}
-      {problem}
+      <Problem>{problem}</Problem>
     </section>
   );
 }
@@ -787,7 +770,7 @@ function PriceList() {
   const items = api.queries.items.useQuery({ includeArchived: true });
   const settings = api.queries.settings.useQuery({});
   const [draft, setDraft] = useState({ name: "", unit: "", unitPrice: 0, vatRate: 21 });
-  const { run, problem } = useRun();
+  const { run, problem } = useRunner();
   const currency = settings.data?.currency ?? "CZK";
   return (
     <section className="max-w-2xl space-y-3" aria-label={t("items.title")}>
@@ -836,7 +819,7 @@ function PriceList() {
           </Button>
         </form>
       )}
-      {problem}
+      <Problem>{problem}</Problem>
     </section>
   );
 }
@@ -850,7 +833,7 @@ export function RecordInvoices({ about, title }: RecordInvoicesProps) {
   const api = mod.useModule(billingContract);
   const go = useNavigate();
   const invoices = api.queries.invoices.useQuery({ about });
-  const { run, problem } = useRun();
+  const { run, problem } = useRunner();
   const list = invoices.data ?? [];
   const due = list.reduce((s, i) => s + Math.round(i.due * 100), 0) / 100;
   return (
@@ -871,7 +854,7 @@ export function RecordInvoices({ about, title }: RecordInvoicesProps) {
           {t("newInvoice")}
         </Button>
       </div>
-      {problem}
+      <Problem>{problem}</Problem>
       {invoices.isSuccess && <InvoiceRows invoices={list} />}
     </section>
   );

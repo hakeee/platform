@@ -6,11 +6,11 @@
  * next runs of schedules and date rules. Install `rulesWeb` with the app's
  * web modules.
  */
-import { formatDateTime } from "@hakeee/i18n";
+import { formatDateTime, deviceTimeZone } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
-import { Link, ModuleRpcError, useCan, usePeople, webModule } from "@hakeee/module-host/web";
+import { Link, useCan, usePeople, webModule, problemOf } from "@hakeee/module-host/web";
 import type { AutomationField, AutomationParam } from "@hakeee/module-kit/automation";
-import { Alert, AlertDescription, Badge, Button, Checkbox, Field, Input, StatusBadge, Textarea, type StatusTone } from "@hakeee/ui";
+import { Badge, Button, Checkbox, Field, Input, StatusBadge, Textarea, Problem, type StatusTone } from "@hakeee/ui";
 import { useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactElement, type ReactNode, type SubmitEvent } from "react";
 import {
   rulesContract,
@@ -56,26 +56,16 @@ const opLabel = (t: T, op: Op, field: AutomationField | undefined) =>
 const RUN_TONES: Record<RunStatus, StatusTone> = { ok: "ok", failed: "error", skipped: "idle" };
 const RUN_COLOURS: Record<RunStatus, string> = { ok: "bg-emerald-500", failed: "bg-destructive", skipped: "bg-muted-foreground/30" };
 const selectClass = "h-9 rounded-md border border-input bg-background px-2 text-sm";
-const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 /** Sources whose names the page knows; any other shows its id. */
 const KNOWN_SOURCES = ["rules", "app", "tasks", "files", "notes", "messaging", "snippets", "orgs", "push", "ai", "calendar"] as const;
 
-function problemText(t: T, error: unknown): string {
-  if (error instanceof ModuleRpcError) {
-    if (error.status === 400) return t("error.invalid");
-    if (error.status === 403) return t("error.forbidden");
-    if (error.status === 404) return t("error.notFound");
-  }
-  return t("error.other");
-}
-
-function Problem({ children }: { children: ReactNode }) {
-  return children ? (
-    <Alert variant="destructive">
-      <AlertDescription>{children}</AlertDescription>
-    </Alert>
-  ) : null;
-}
+const problemText = (t: T, error: unknown) =>
+  problemOf(error, {
+    400: t("error.invalid"),
+    403: t("error.forbidden"),
+    404: t("error.notFound"),
+    other: t("error.other"),
+  });
 
 const sourceName = (t: T, source: string) =>
   (KNOWN_SOURCES as readonly string[]).includes(source) ? t(`source.${source as (typeof KNOWN_SOURCES)[number]}`) : source;
@@ -581,7 +571,7 @@ function ComingUp({ rules: all }: { rules: readonly Rule[] }) {
         <ul className="space-y-1 text-sm">
           {upcoming.data.map((u, i) => (
             <li key={i} className="flex flex-wrap gap-x-3">
-              <span className="w-40 text-muted-foreground">{formatDateTime(u.at, language, timeZone())}</span>
+              <span className="w-40 text-muted-foreground">{formatDateTime(u.at, language, deviceTimeZone())}</span>
               <span className="font-medium">{names.get(u.ruleId) ?? `#${u.ruleId}`}</span>
               {u.count !== undefined && <span className="text-muted-foreground">{t.plural("upcomingCount", u.count)}</span>}
             </li>
@@ -676,7 +666,7 @@ function Runs({ ruleId }: { ruleId: number }) {
       {runs.data.map((r) => (
         <li key={r.id} className="flex flex-wrap gap-x-3">
           <StatusBadge tone={RUN_TONES[r.status]}>{t(`run.${r.status}`)}</StatusBadge>
-          <span className="text-muted-foreground">{formatDateTime(r.createdAt, language, timeZone())}</span>
+          <span className="text-muted-foreground">{formatDateTime(r.createdAt, language, deviceTimeZone())}</span>
           {r.error && <span className="text-destructive">{r.error}</span>}
         </li>
       ))}

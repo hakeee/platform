@@ -8,9 +8,9 @@
  */
 import { formatDate } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
-import { ModuleRpcError, useCan, webModule } from "@hakeee/module-host/web";
+import { useCan, webModule, problemOf } from "@hakeee/module-host/web";
 import { answerText, checkAnswers, type FormField } from "@hakeee/module-kit/forms";
-import { Alert, AlertDescription, Button, fieldsComplete, FormFields, FormFieldsEditor, type FormValues } from "@hakeee/ui";
+import { Button, fieldsComplete, FormFields, FormFieldsEditor, Problem, type FormValues } from "@hakeee/ui";
 import { useState } from "react";
 import { CUSTOM_KINDS, fieldsContract, type CustomFieldsProps, type Definition } from "./contract.js";
 import { fieldsStrings } from "./strings.js";
@@ -20,16 +20,12 @@ export { fieldsStrings } from "./strings.js";
 const mod = webModule({ contract: fieldsContract, strings: fieldsStrings });
 type T = ReturnType<typeof mod.useT>;
 
-const problemText = (t: T, error: unknown) => (error instanceof ModuleRpcError && error.status === 403 ? t("error.forbidden") : t("error.other"));
+const problemText = (t: T, error: unknown) =>
+  problemOf(error, {
+    403: t("error.forbidden"),
+    other: t("error.other"),
+  });
 const formLabels = (t: T) => ({ required: t("form.required"), choose: t("form.choose"), yes: t("form.yes"), no: t("form.no") });
-
-function Problem({ text }: { text: string | null }) {
-  return text ? (
-    <Alert variant="destructive">
-      <AlertDescription>{text}</AlertDescription>
-    </Alert>
-  ) : null;
-}
 
 function SettingsPage() {
   const t = mod.useT();
@@ -95,7 +91,7 @@ function TypeFields({ definition, may }: { definition: Definition; may: boolean 
               empty: t("editor.empty"),
             }}
           />
-          <Problem text={problem} />
+          <Problem>{problem}</Problem>
           <div className="flex items-center gap-3">
             <Button disabled={!dirty || !fieldsComplete(fields)} onClick={() => void save()}>
               {t("save")}
@@ -181,7 +177,7 @@ export function CustomFields({ target, title }: CustomFieldsProps) {
           }}
         >
           <FormFields fields={v.fields} values={editing} onChange={setEditing} errors={errors} labels={formLabels(t)} />
-          <Problem text={problem} />
+          <Problem>{problem}</Problem>
           <div className="flex gap-2">
             <Button type="submit" size="sm">
               {t("save")}

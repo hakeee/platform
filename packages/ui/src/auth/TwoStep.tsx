@@ -1,3 +1,4 @@
+import { downloadBlob } from "../lib/download.js";
 import {
   ApiError,
   useAuthStatus,
@@ -72,10 +73,7 @@ export function RecoveryCodes({ codes, onDone, doneLabel }: { codes: string[]; o
   const [saved, setSaved] = useState(false);
   const text = codes.join("\n");
   function download() {
-    const url = URL.createObjectURL(new Blob([`Recovery codes for ${window.location.host}\nEach works once.\n\n${text}\n`], { type: "text/plain" }));
-    const a = Object.assign(document.createElement("a"), { href: url, download: "recovery-codes.txt" });
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(new Blob([`Recovery codes for ${window.location.host}\nEach works once.\n\n${text}\n`], { type: "text/plain" }), "recovery-codes.txt");
   }
   return (
     <div className="flex flex-col gap-3">

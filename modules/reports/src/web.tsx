@@ -7,8 +7,8 @@
  * ```
  */
 import { useLanguage } from "@hakeee/i18n/react";
-import { ModuleRpcError, useCan, webModule } from "@hakeee/module-host/web";
-import { Alert, AlertDescription, Button, downloadBlob, Field, formatHours, formatMoney, Input, SegmentedControl } from "@hakeee/ui";
+import { useCan, webModule, problemOf } from "@hakeee/module-host/web";
+import { Button, downloadBlob, Field, formatHours, formatMoney, Input, SegmentedControl, Problem } from "@hakeee/ui";
 import { useState, type ReactNode } from "react";
 import { PERIODS, reportsContract, type CatalogItem, type Dashboard, type MetricTileProps, type Period, type Tile } from "./contract.js";
 import { reportsStrings } from "./strings.js";
@@ -18,7 +18,11 @@ export { reportsStrings } from "./strings.js";
 const mod = webModule({ contract: reportsContract, strings: reportsStrings });
 type T = ReturnType<typeof mod.useT>;
 
-const problemText = (t: T, error: unknown) => (error instanceof ModuleRpcError && error.status === 403 ? t("error.forbidden") : t("error.other"));
+const problemText = (t: T, error: unknown) =>
+  problemOf(error, {
+    403: t("error.forbidden"),
+    other: t("error.other"),
+  });
 const selectClass = "h-9 rounded-md border bg-background px-2 text-sm";
 
 /** A metric's value as people read it. */
@@ -219,11 +223,7 @@ function Editor({ dashboard, catalog, onDone }: { dashboard: Dashboard | null; c
           {t("addTile")}
         </Button>
       </fieldset>
-      {problem && (
-        <Alert variant="destructive">
-          <AlertDescription>{problem}</AlertDescription>
-        </Alert>
-      )}
+      <Problem>{problem}</Problem>
       <div className="flex flex-wrap gap-2">
         <Button disabled={!name.trim()} onClick={() => void save()}>
           {t("save")}

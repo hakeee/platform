@@ -12,27 +12,18 @@
  * <LanguageProvider language="cs"><PortalApp baseUrl="/p/portal" /></LanguageProvider>
  * ```
  */
-import { formatDate, formatDateTime } from "@hakeee/i18n";
+import { formatDate, formatDateTime, deviceTimeZone } from "@hakeee/i18n";
 import { useLanguage, useT } from "@hakeee/i18n/react";
 import { ModuleRpcError, useCan, webModule } from "@hakeee/module-host/web";
 import { checkAnswers, type FormField } from "@hakeee/module-kit/forms";
-import { Alert, AlertDescription, Button, FormFields, type FormValues } from "@hakeee/ui";
-import { useEffect, useState, type ReactNode } from "react";
+import { Alert, AlertDescription, Button, FormFields, Problem, type FormValues } from "@hakeee/ui";
+import { useEffect, useState } from "react";
 import { portalContract, type PortalAccessProps } from "./contract.js";
 import { portalStrings } from "./strings.js";
 
 export { portalStrings } from "./strings.js";
 
 const mod = webModule({ contract: portalContract, strings: portalStrings });
-const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-function Problem({ children }: { children: ReactNode }) {
-  return children ? (
-    <Alert variant="destructive">
-      <AlertDescription>{children}</AlertDescription>
-    </Alert>
-  ) : null;
-}
 
 // --- staff: on a client's page ------------------------------------------------------------
 
@@ -47,7 +38,7 @@ function PortalAccess({ subject, title }: PortalAccessProps) {
   const [problem, setProblem] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
-  const when = (iso: string) => formatDateTime(iso, language, zone());
+  const when = (iso: string) => formatDateTime(iso, language, deviceTimeZone());
 
   const problemText = (error: unknown) => {
     if (error instanceof ModuleRpcError) {
@@ -454,7 +445,7 @@ export function PortalApp({ baseUrl }: { baseUrl: string }) {
               <li key={`${item.source}:${item.id}`} className="space-y-1 p-4 text-sm">
                 <div className="flex flex-wrap items-baseline gap-x-3">
                   <span className="font-medium">{item.title}</span>
-                  {item.date && <span className="text-muted-foreground">{formatDateTime(item.date, language, zone())}</span>}
+                  {item.date && <span className="text-muted-foreground">{formatDateTime(item.date, language, deviceTimeZone())}</span>}
                 </div>
                 {item.body && <p className="whitespace-pre-wrap text-muted-foreground">{item.body}</p>}
                 {item.file && (

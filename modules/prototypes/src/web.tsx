@@ -13,7 +13,7 @@
  * and budget, and the owner's reviews. Generated code runs in `PrototypeFrame`: a sandboxed frame whose only way
  * out is `window.app`, answered here (preview: sample data; installed: `bridge`, as the person).
  */
-import { formatDate, formatDateTime } from "@hakeee/i18n";
+import { formatDate, formatDateTime, deviceTimeZone } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
 import type { AnyContract } from "@hakeee/module-host";
 import { Link, PersonName, useCan, useNavigate, useVaultUnlocked, webModule, type ModuleRpcError, type PageProps } from "@hakeee/module-host/web";
@@ -55,7 +55,6 @@ interface ListsHooks {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const localDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
 /** The prototypes web module, with the app's collections contract (lists on prototypes' pages need it). */
 export function createPrototypesWeb(options: PrototypesWebOptions = {}) {
@@ -355,7 +354,7 @@ export function createPrototypesWeb(options: PrototypesWebOptions = {}) {
         <Pieces p={p} live={false} />
         {app && <Capabilities bundle={bundle} grants={null} />}
         <div className="flex flex-wrap items-center gap-2">
-          <Button disabled={install.isPending} onClick={() => install.mutate({ id: p.id, timeZone: timeZone() })}>
+          <Button disabled={install.isPending} onClick={() => install.mutate({ id: p.id, timeZone: deviceTimeZone() })}>
             {t("install")}
           </Button>
           {!app && (
@@ -491,7 +490,7 @@ export function createPrototypesWeb(options: PrototypesWebOptions = {}) {
           <ul className="space-y-0.5 text-xs text-muted-foreground">
             {log.data.slice(0, 15).map((a, i) => (
               <li key={i}>
-                {formatDateTime(a.at, language, timeZone())} · {a.op} · {t(`outcome.${a.outcome}`)}
+                {formatDateTime(a.at, language, deviceTimeZone())} · {a.op} · {t(`outcome.${a.outcome}`)}
               </li>
             ))}
           </ul>

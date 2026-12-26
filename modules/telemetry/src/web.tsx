@@ -9,8 +9,6 @@
 import { useLanguage } from "@hakeee/i18n/react";
 import { Link, ModuleRpcError, useNavigate, webModule, type PageProps } from "@hakeee/module-host/web";
 import {
-  Alert,
-  AlertDescription,
   Badge,
   Button,
   Card,
@@ -32,6 +30,7 @@ import {
   TableRow,
   TimeSeriesChart,
   TraceWaterfall,
+  Problem,
 } from "@hakeee/ui";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { telemetryContract, type AggregateRow, type AlertDto, type LogRow, type SavedDto, type TraceSpan } from "./contract.js";
@@ -109,14 +108,6 @@ function problemOf(t: T, error: unknown): string {
   if (error instanceof QueryError || (error instanceof ModuleRpcError && error.status === 400)) return t("error.query", { message: error.message });
   if (error instanceof ModuleRpcError && (error.status === 502 || error.status === 503)) return t("error.store", { message: error.message });
   return t("error.other");
-}
-
-function Problem({ children }: { children: ReactNode }) {
-  return (
-    <Alert variant="destructive">
-      <AlertDescription>{children}</AlertDescription>
-    </Alert>
-  );
 }
 
 /** The presets, plus the current range when it's none of them (a zoomed-in window, a `last` from a link). */

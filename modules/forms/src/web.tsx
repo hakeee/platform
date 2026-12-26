@@ -7,9 +7,9 @@
  * <mod.Component of={formsContract.components.RecordForms} about={`client:${id}`} />
  * ```
  */
-import { formatDate, formatDateTime } from "@hakeee/i18n";
+import { formatDate, formatDateTime, deviceTimeZone } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
-import { Link, ModuleRpcError, PersonName, useCan, useNavigate, webModule, type PageProps } from "@hakeee/module-host/web";
+import { Link, PersonName, useCan, useNavigate, webModule, problemOf, type PageProps } from "@hakeee/module-host/web";
 import { answerText, checkAnswers, FIELD_KINDS, type FieldKind, type FormField } from "@hakeee/module-kit/forms";
 import {
   Alert,
@@ -33,6 +33,7 @@ import {
   TabsList,
   TabsTrigger,
   Textarea,
+  Problem,
   type FormValues,
 } from "@hakeee/ui";
 import { useState, type SubmitEvent } from "react";
@@ -43,13 +44,13 @@ export { formsStrings } from "./strings.js";
 
 const mod = webModule({ contract: formsContract, strings: formsStrings });
 type T = ReturnType<typeof mod.useT>;
-const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const selectClass = "h-10 rounded-md border border-input bg-background px-2 text-sm";
 
-function problemText(t: T, error: unknown): string {
-  if (error instanceof ModuleRpcError && error.status === 403) return t("error.forbidden");
-  return t("error.other");
-}
+const problemText = (t: T, error: unknown) =>
+  problemOf(error, {
+    403: t("error.forbidden"),
+    other: t("error.other"),
+  });
 const editorLabels = (t: T) => ({
   kinds: Object.fromEntries(FIELD_KINDS.map((k) => [k, t(`kind.${k}`)])) as Record<FieldKind, string>,
   label: t("label"),
@@ -65,14 +66,6 @@ const editorLabels = (t: T) => ({
   empty: t("noFields"),
 });
 const fieldLabels = (t: T) => ({ required: t("form.required"), signHint: t("form.signHint"), choose: t("form.choose"), yes: t("form.yes"), no: t("form.no") });
-
-function Problem({ text }: { text: string | null }) {
-  return text ? (
-    <Alert variant="destructive">
-      <AlertDescription>{text}</AlertDescription>
-    </Alert>
-  ) : null;
-}
 
 // --- the forms page ---------------------------------------------------------------------
 
@@ -150,7 +143,7 @@ function NewFormDialog({ open, onClose, onCreated }: { open: boolean; onClose: (
           <Field label={t("name")}>
             <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} />
           </Field>
-          <Problem text={problem} />
+          <Problem>{problem}</Problem>
           <DialogFooter>
             <Button type="submit" disabled={!name.trim()}>
               {t("newForm")}
@@ -169,7 +162,7 @@ function FormPage({ params }: PageProps<typeof formsContract.pages.form>) {
   const api = mod.useModule(formsContract);
   const may = useCan("forms:manage");
   const form = api.queries.form.useQuery({ id: params.id });
-  if (form.isError) return <Problem text={problemText(t, form.error)} />;
+  if (form.isError) return <Problem>{problemText(t, form.error)}</Problem>;
   if (!form.data) return null;
   const f = form.data;
   return (
@@ -237,7 +230,7 @@ function FillIn({ form, about, onDone }: { form: Form; about?: string; onDone?: 
   return (
     <form className="max-w-xl space-y-4" aria-label={form.name} onSubmit={(e) => void submit(e)}>
       <FormFields fields={form.fields} values={values} onChange={setValues} errors={errors} disabled={busy} labels={fieldLabels(t)} />
-      <Problem text={problem} />
+      <Problem>{problem}</Problem>
       <div className="flex items-center gap-3">
         <Button type="submit" disabled={busy}>
           {t("send")}
@@ -267,7 +260,7 @@ function SubmissionList({ formId, about }: { formId?: number; about?: string }) 
         {items.map((s) => (
           <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3 text-sm">
             <span className="font-medium">{s.formName}</span>
-            <span className="text-muted-foreground">{formatDateTime(s.createdAt, language, zone())}</span>
+            <span className="text-muted-foreground">{formatDateTime(s.createdAt, language, deviceTimeZone())}</span>
             <span className="text-muted-foreground">
               {s.via === "portal" ? t("viaPortal") : s.submittedBy !== null ? <PersonName id={s.submittedBy} /> : t("viaStaff")}
             </span>
@@ -309,7 +302,7 @@ function SubmissionView({ submission: s, onDone }: { submission: Submission; onD
         <DialogTitle>{s.formName}</DialogTitle>
       </DialogHeader>
       <p className="text-sm text-muted-foreground">
-        {formatDateTime(s.createdAt, language, zone())} · {s.via === "portal" ? t("viaPortal") : t("viaStaff")}
+        {formatDateTime(s.createdAt, language, deviceTimeZone())} · {s.via === "portal" ? t("viaPortal") : t("viaStaff")}
         {s.about && ` · ${t("about")} ${s.about}`}
       </p>
       <dl className="space-y-3 text-sm">
@@ -329,7 +322,7 @@ function SubmissionView({ submission: s, onDone }: { submission: Submission; onD
           <AlertDescription>{verified ? t("valid") : t("invalid")}</AlertDescription>
         </Alert>
       )}
-      <Problem text={problem} />
+      <Problem>{problem}</Problem>
       <DialogFooter className="flex-wrap gap-2">
         <Button variant="secondary" onClick={() => void api.queries.verify.fetch({ id: s.id }).then((r) => setVerified(r.valid))}>
           {t("verify")}
@@ -410,7 +403,7 @@ function Builder({ form }: { form: Form }) {
         <h2 className="pt-2 text-lg font-semibold">{t("fields")}</h2>
         <FormFieldsEditor fields={fields} onChange={(f) => setFields(f as FormField[])} labels={editorLabels(t)} />
         <p className="text-xs text-muted-foreground">{t("versionNote")}</p>
-        <Problem text={problem} />
+        <Problem>{problem}</Problem>
         <div className="flex items-center gap-3">
           <Button onClick={() => void save()} disabled={!draft.name.trim() || !usable}>
             {t("saveForm")}
@@ -530,7 +523,7 @@ export function RecordForms({ about, request = true, title }: RecordFormsProps) 
           )}
         </div>
       )}
-      <Problem text={problem} />
+      <Problem>{problem}</Problem>
     </section>
   );
 }

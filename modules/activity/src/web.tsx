@@ -7,11 +7,11 @@
  * <mod.Component of={activityContract.components.ActivityFeed} target={`client:${id}`} />
  * ```
  */
-import { formatDateTime } from "@hakeee/i18n";
+import { formatDateTime, deviceTimeZone } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
-import { ModuleRpcError, PersonName, useCan, useMe, usePeople, webModule } from "@hakeee/module-host/web";
-import { Alert, AlertDescription, Button, Textarea } from "@hakeee/ui";
-import { useRef, useState, type ReactNode } from "react";
+import { PersonName, useCan, useMe, usePeople, webModule, problemOf, useRun } from "@hakeee/module-host/web";
+import { Button, Textarea, Problem } from "@hakeee/ui";
+import { useRef, useState } from "react";
 import { activityContract, type ActivityFeedProps, type Comment, type CommentsProps } from "./contract.js";
 import { activityStrings } from "./strings.js";
 
@@ -19,11 +19,12 @@ export { activityStrings } from "./strings.js";
 
 const mod = webModule({ contract: activityContract, strings: activityStrings });
 type T = ReturnType<typeof mod.useT>;
-const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-function problemText(t: T, error: unknown) {
-  return error instanceof ModuleRpcError && error.status === 403 ? t("error.forbidden") : t("error.other");
-}
+const problemText = (t: T, error: unknown) =>
+  problemOf(error, {
+    403: t("error.forbidden"),
+    other: t("error.other"),
+  });
 
 /** `@Name` at the caret, while typing it. */
 export function mentionAt(text: string, caret: number): { start: number; query: string } | null {
@@ -156,27 +157,14 @@ function Composer({
   );
 }
 
-function useRun() {
+function useRunner() {
   const t = mod.useT();
   const api = mod.useModule(activityContract);
-  const [problem, setProblem] = useState<string | null>(null);
-  const run = async (action: () => Promise<unknown>) => {
-    setProblem(null);
-    try {
-      await action();
-      await api.invalidateAll();
-      return true;
-    } catch (error) {
-      setProblem(problemText(t, error));
-      return false;
-    }
-  };
-  const shown: ReactNode = problem && (
-    <Alert variant="destructive">
-      <AlertDescription>{problem}</AlertDescription>
-    </Alert>
+  const { did, problem } = useRun(
+    (error) => problemText(t, error),
+    () => api.invalidateAll(),
   );
-  return { run, problem: shown };
+  return { run: did, problem };
 }
 
 /** One comment: who, when, the text with mentions; edit and remove for its author (remove for managers too); reply. */
@@ -197,7 +185,7 @@ function CommentItem({ comment, replies, run }: { comment: Comment; replies: rea
     <li className="space-y-2" data-comment={comment.id}>
       <div className="flex flex-wrap items-baseline gap-2 text-xs text-muted-foreground">
         {comment.authorId === null ? <span>{t("formerUser")}</span> : <PersonName id={comment.authorId} className="text-sm font-medium text-foreground" />}
-        <time dateTime={comment.createdAt}>{formatDateTime(comment.createdAt, language, zone())}</time>
+        <time dateTime={comment.createdAt}>{formatDateTime(comment.createdAt, language, deviceTimeZone())}</time>
         {comment.editedAt && <span>· {t("edited")}</span>}
       </div>
       {editing ? (
@@ -278,7 +266,7 @@ export function Comments({ target, title }: CommentsProps) {
   const t = mod.useT();
   const api = mod.useModule(activityContract);
   const list = api.queries.comments.useQuery({ target });
-  const { run, problem } = useRun();
+  const { run, problem } = useRunner();
   const all = list.data ?? [];
   const top = all.filter((c) => c.parentId === null);
   return (
@@ -290,7 +278,7 @@ export function Comments({ target, title }: CommentsProps) {
           <CommentItem key={c.id} comment={c} replies={all.filter((r) => r.parentId === c.id)} run={run} />
         ))}
       </ul>
-      {problem}
+      <Problem>{problem}</Problem>
       <Composer label={t("write")} submitLabel={t("send")} onSubmit={(text, mentions) => run(() => api.commands.comment.call({ target, text, mentions }))} />
     </section>
   );
@@ -303,7 +291,7 @@ export function ActivityFeed({ target, title, composer = true }: ActivityFeedPro
   const api = mod.useModule(activityContract);
   const feed = api.queries.feed.useQuery({ target, language });
   const comments = api.queries.comments.useQuery({ target });
-  const { run, problem } = useRun();
+  const { run, problem } = useRunner();
   const items = feed.data ?? [];
   const all = comments.data ?? [];
   return (
@@ -312,7 +300,7 @@ export function ActivityFeed({ target, title, composer = true }: ActivityFeedPro
       {composer && (
         <Composer label={t("write")} submitLabel={t("send")} onSubmit={(text, mentions) => run(() => api.commands.comment.call({ target, text, mentions }))} />
       )}
-      {problem}
+      <Problem>{problem}</Problem>
       {feed.isSuccess && !items.length && <p className="text-sm text-muted-foreground">{t("nothingHappened")}</p>}
       <ol className="space-y-4 border-l pl-4">
         {items.map((item) =>
@@ -323,7 +311,7 @@ export function ActivityFeed({ target, title, composer = true }: ActivityFeedPro
               <span className="text-foreground">{item.text}</span>
               {item.actorId !== null && <PersonName id={item.actorId} />}
               <time dateTime={item.at} className="text-xs">
-                {formatDateTime(item.at, language, zone())}
+                {formatDateTime(item.at, language, deviceTimeZone())}
               </time>
             </li>
           ),

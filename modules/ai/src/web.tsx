@@ -19,10 +19,8 @@
  */
 import { formatDate, formatNumber } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
-import { ModuleRpcError, useCan, useNavigateHref, usePersonName, useWebHost, webModule, type WebHost } from "@hakeee/module-host/web";
+import { ModuleRpcError, useCan, useNavigateHref, usePersonName, useWebHost, webModule, problemOf, type WebHost } from "@hakeee/module-host/web";
 import {
-  Alert,
-  AlertDescription,
   Badge,
   Button,
   Checkbox,
@@ -41,8 +39,9 @@ import {
   TableHeader,
   TableRow,
   Textarea,
+  Problem,
 } from "@hakeee/ui";
-import { useEffect, useMemo, useRef, useState, type ReactNode, type SubmitEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type SubmitEvent } from "react";
 import { createTelemetryClient, type TelemetryHandle } from "./telemetry.js";
 import {
   aiContract,
@@ -64,16 +63,15 @@ export { aiStrings } from "./strings.js";
 const mod = webModule({ contract: aiContract, strings: aiStrings });
 type T = ReturnType<typeof mod.useT>;
 
-function problemText(t: T, error: unknown): string {
-  if (error instanceof ModuleRpcError) {
-    if (error.status === 409) return t("error.off");
-    if (error.status === 503) return /busy/.test(error.message) ? t("error.busy") : t("error.unavailable");
-    if (error.status === 504) return t("error.timeout");
-    if (error.status === 403) return /no consent to AI/.test(error.message) ? t("noConsent") : t("error.forbidden");
-    if (error.status === 400 && /consent/.test(error.message)) return t("error.consent");
-  }
-  return t("error.other");
-}
+const problemText = (t: T, error: unknown) =>
+  problemOf(error, {
+    409: t("error.off"),
+    503: (m) => (/busy/.test(m) ? t("error.busy") : t("error.unavailable")),
+    504: t("error.timeout"),
+    403: (m) => (/no consent to AI/.test(m) ? t("noConsent") : t("error.forbidden")),
+    400: (m) => (/consent/.test(m) ? t("error.consent") : undefined),
+    other: t("error.other"),
+  });
 
 /**
  * Reads a streamed answer from one of the module's routes, telling `onText`
@@ -110,14 +108,6 @@ const headerJson = <T,>(headers: Headers, name: string, fallback: T): T => {
     return fallback;
   }
 };
-
-function Problem({ children }: { children: ReactNode }) {
-  return children ? (
-    <Alert variant="destructive">
-      <AlertDescription>{children}</AlertDescription>
-    </Alert>
-  ) : null;
-}
 
 // --- settings -------------------------------------------------------------------------
 

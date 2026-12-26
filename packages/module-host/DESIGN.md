@@ -218,6 +218,10 @@ export default mod.define({
   `.useQuery`, `.fetch`, `.key`, `.invalidate`, `.useMutation`, `.call`.
   Query keys are `[contractId, op, input]`, so invalidating `[contractId]`
   covers a whole module.
+- **Running commands:** `useRun(textOf, refresh)` gives `run` (what the action returned, or undefined), `did`
+  (whether it worked) and `problem`, the text of the last failure; it refreshes afterwards either way.
+  `problemOf(error, { 403: t("error.forbidden"), other: t("error.other") })` picks the module's own words by
+  status (a function gets the server's message). Show it with ui's `<Problem>{problem}</Problem>`.
 - **Router:** the host owns a small router. Paths come from contracts and
   params are parsed by the page's schema. `<Link to={page} params={...}>`
   is type-checked across modules, and the more specific path wins.

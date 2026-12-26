@@ -9,23 +9,10 @@
  * <mod.Component of={pushContract.components.PushToggle} description="Reminders before your lessons." />
  * ```
  */
-import { formatDateTime } from "@hakeee/i18n";
+import { formatDateTime, deviceTimeZone } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
 import { Link, useCan, useNavigateHref, webModule } from "@hakeee/module-host/web";
-import {
-  Alert,
-  AlertDescription,
-  Button,
-  Checkbox,
-  cn,
-  EmptyState,
-  Input,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-  SegmentedControl,
-  useToast,
-} from "@hakeee/ui";
+import { Button, Checkbox, cn, EmptyState, Input, Popover, PopoverContent, PopoverTrigger, SegmentedControl, useToast, Problem } from "@hakeee/ui";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { pushContract, type NotificationBellProps, type NotificationDto, type NotificationSettingsProps, type PushToggleProps } from "./contract.js";
 import { pushStrings } from "./strings.js";
@@ -160,18 +147,13 @@ export function PushToggle({ title, description }: PushToggleProps) {
         </div>
       )}
       {devices > 0 && <p className="text-sm text-muted-foreground">{t.plural("devices", devices)}</p>}
-      {problem && (
-        <Alert variant="destructive">
-          <AlertDescription>{t(problem)}</AlertDescription>
-        </Alert>
-      )}
+      {problem && <Problem>{t(problem)}</Problem>}
     </section>
   );
 }
 
 // --- the inbox -------------------------------------------------------------------------
 
-const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 /** Only paths in the app open from a notification; anything else stays text. */
 const inApp = (url: string | null): url is string => !!url && url.startsWith("/") && !url.startsWith("//");
 
@@ -228,7 +210,7 @@ function NotificationItem({ item, onOpen, actions }: { item: NotificationDto; on
           heading
         )}
         {item.body && <p className="whitespace-pre-line break-words text-sm text-muted-foreground">{item.body}</p>}
-        <p className="text-xs text-muted-foreground">{formatDateTime(item.createdAt, language, timeZone())}</p>
+        <p className="text-xs text-muted-foreground">{formatDateTime(item.createdAt, language, deviceTimeZone())}</p>
       </div>
       {actions && (
         <div className="flex shrink-0 items-start gap-1">
@@ -466,11 +448,7 @@ export function NotificationSettings({ title }: NotificationSettingsProps) {
           {t("prefs.saved")}
         </p>
       )}
-      {problem && (
-        <Alert variant="destructive">
-          <AlertDescription>{t("error.other")}</AlertDescription>
-        </Alert>
-      )}
+      {problem && <Problem>{t("error.other")}</Problem>}
     </section>
   );
 }

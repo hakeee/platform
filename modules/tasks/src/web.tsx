@@ -9,10 +9,8 @@
  */
 import { formatDate, formatDateTime } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
-import { Link, ModuleRpcError, PersonName, useCan, useMe, useNavigate, usePeople, usePersonName, webModule, type PageProps } from "@hakeee/module-host/web";
+import { Link, PersonName, useCan, useMe, useNavigate, usePeople, usePersonName, webModule, problemOf, useRun, type PageProps } from "@hakeee/module-host/web";
 import {
-  Alert,
-  AlertDescription,
   Badge,
   Button,
   Checkbox,
@@ -28,9 +26,6 @@ import {
   Sheet,
   Timeline,
   TimelineLegendItem,
-  type TimelineBar,
-  type TimelineChange,
-  type TimelineRow,
   autoSwatch,
   swatchVar,
   SheetContent,
@@ -38,8 +33,12 @@ import {
   SheetHeader,
   SheetTitle,
   Textarea,
+  Problem,
+  type TimelineBar,
+  type TimelineChange,
+  type TimelineRow,
 } from "@hakeee/ui";
-import { useState, type DragEvent, type ReactNode, type SubmitEvent } from "react";
+import { useState, type DragEvent, type SubmitEvent } from "react";
 import { DEFAULT_COLUMNS, tasksContract, type MyTasksProps, type Project, type Task } from "./contract.js";
 import { tasksStrings } from "./strings.js";
 
@@ -65,50 +64,26 @@ function columnName(t: T, column: Column): string {
   return standard && standard.name === column.name ? t(`column.${standard.id}`) : column.name;
 }
 
-function problemText(t: T, error: unknown): string {
-  if (error instanceof ModuleRpcError) {
-    if (error.status === 403) return t("error.forbidden");
-    if (error.status === 404) return t("error.notFound");
-    if (error.status === 409) return t("error.conflict");
-    if (error.status === 400 && /start date/.test(error.message)) return t("error.dates");
-    if (error.status === 400 && /each other/.test(error.message)) return t("deps.loop");
-  }
-  return t("error.other");
-}
+const problemText = (t: T, error: unknown) =>
+  problemOf(error, {
+    403: t("error.forbidden"),
+    404: t("error.notFound"),
+    409: t("error.conflict"),
+    400: (m) => (/start date/.test(m) ? t("error.dates") : /each other/.test(m) ? t("deps.loop") : undefined),
+    other: t("error.other"),
+  });
 
 /** Runs a command, refreshes the module's queries and keeps the last refusal to show. */
 function useRunner() {
   const t = mod.useT();
-  const tasks = mod.useModule(tasksContract);
-  const [problem, setProblem] = useState<string | null>(null);
-  const run = async (action: () => Promise<unknown>): Promise<boolean> => {
-    setProblem(null);
-    try {
-      await action();
-      return true;
-    } catch (error) {
-      setProblem(problemText(t, error));
-      return false;
-    } finally {
-      await Promise.all([
-        tasks.queries.board.invalidate(),
-        tasks.queries.projects.invalidate(),
-        tasks.queries.mine.invalidate(),
-        tasks.queries.comments.invalidate(),
-      ]);
-    }
-  };
-  return { run, problem };
+  const { queries } = mod.useModule(tasksContract);
+  const { did, problem } = useRun(
+    (error) => problemText(t, error),
+    () => Promise.all([queries.board, queries.projects, queries.mine, queries.comments].map((q) => q.invalidate())),
+  );
+  return { run: did, problem };
 }
 type Run = ReturnType<typeof useRunner>["run"];
-
-function Problem({ children }: { children: ReactNode }) {
-  return children ? (
-    <Alert variant="destructive">
-      <AlertDescription>{children}</AlertDescription>
-    </Alert>
-  ) : null;
-}
 
 /** A one-line form: text input and a button. Clears itself after a successful submit. */
 function QuickAdd({

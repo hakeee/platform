@@ -9,8 +9,8 @@
  */
 import { formatDateTime, formatNumber } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
-import { ModuleRpcError, useCan, useMe, usePersonName, useWebHost, webModule, type WebHost } from "@hakeee/module-host/web";
-import { Alert, AlertDescription, Badge, Button, Checkbox } from "@hakeee/ui";
+import { ModuleRpcError, useCan, useMe, usePersonName, useWebHost, webModule, problemOf, type WebHost } from "@hakeee/module-host/web";
+import { Alert, AlertDescription, Badge, Button, Checkbox, Problem } from "@hakeee/ui";
 import { useRef, useState, type DragEvent } from "react";
 import { filesContract, type FileInfo, type FilesPanelProps } from "./contract.js";
 import { filesStrings } from "./strings.js";
@@ -20,16 +20,15 @@ export { filesStrings } from "./strings.js";
 const mod = webModule({ contract: filesContract, strings: filesStrings });
 type T = ReturnType<typeof mod.useT>;
 
-function problemText(t: T, error: unknown, name = ""): string {
-  if (error instanceof ModuleRpcError) {
-    if (error.status === 415) return t("error.type", { name });
-    if (error.status === 413) return t("error.size", { name });
-    if (error.status === 400 && /empty/.test(error.message)) return t("error.empty", { name });
-    if (error.status === 403) return t("error.forbidden");
-    if (error.status === 404) return t("error.notFound");
-  }
-  return t("error.other");
-}
+const problemText = (t: T, error: unknown, name = "") =>
+  problemOf(error, {
+    415: t("error.type", { name }),
+    413: t("error.size", { name }),
+    400: (m) => (/empty/.test(m) ? t("error.empty", { name }) : undefined),
+    403: t("error.forbidden"),
+    404: t("error.notFound"),
+    other: t("error.other"),
+  });
 
 /** 1 234 B, 12,5 kB, 3,4 MB, as the language writes numbers. */
 export function formatSize(bytes: number, language: string): string {
@@ -158,9 +157,7 @@ export function FilesPanel({ target, title, accept, share = false }: FilesPanelP
       {list.isPending ? (
         <p className="text-sm text-muted-foreground">{t("loading")}</p>
       ) : list.isError ? (
-        <Alert variant="destructive">
-          <AlertDescription>{problemText(t, list.error)}</AlertDescription>
-        </Alert>
+        <Problem>{problemText(t, list.error)}</Problem>
       ) : items.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("empty")}</p>
       ) : (

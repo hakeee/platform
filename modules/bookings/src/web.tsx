@@ -9,7 +9,7 @@
  */
 import { formatDate } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
-import { ModuleRpcError, PersonName, useCan, useMe, usePeople, webModule } from "@hakeee/module-host/web";
+import { PersonName, useCan, useMe, usePeople, webModule, problemOf } from "@hakeee/module-host/web";
 import {
   AgendaList,
   Alert,
@@ -38,6 +38,7 @@ import {
   todayIso,
   addDays,
   WeekGrid,
+  Problem,
   type SwatchColor,
   type WeekGridEvent,
 } from "@hakeee/ui";
@@ -57,11 +58,12 @@ const endOf = (b: { time: string; durationMinutes: number }) => {
 const colorOf = (r: Resource | undefined) =>
   r ? swatchVar(r.color && (SWATCHES as readonly string[]).includes(r.color) ? (r.color as SwatchColor) : autoSwatch(r.id)) : undefined;
 
-function problemText(t: T, error: unknown): string {
-  if (error instanceof ModuleRpcError && error.status === 403) return t("error.forbidden");
-  if (error instanceof ModuleRpcError && error.status === 409) return t("error.conflict");
-  return t("error.other");
-}
+const problemText = (t: T, error: unknown) =>
+  problemOf(error, {
+    403: t("error.forbidden"),
+    409: t("error.conflict"),
+    other: t("error.other"),
+  });
 
 function useRefresh() {
   const api = mod.useModule(bookingsContract);
@@ -331,11 +333,7 @@ function BookForm({ initial, resources, onDone }: { initial: Draft; resources: r
         <Checkbox checked={waitlist} onCheckedChange={(v) => setWaitlist(v === true)} />
         {t("waitlist")}
       </label>
-      {problem && (
-        <Alert variant="destructive">
-          <AlertDescription>{problem}</AlertDescription>
-        </Alert>
-      )}
+      <Problem>{problem}</Problem>
       <DialogFooter>
         <Button type="submit" disabled={busy || !form.title.trim() || !form.resourceId}>
           {t("book")}
@@ -472,11 +470,7 @@ function BookingDetails({
           <Field label={t("notes")}>
             <Textarea rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} maxLength={5000} />
           </Field>
-          {problem && (
-            <Alert variant="destructive">
-              <AlertDescription>{problem}</AlertDescription>
-            </Alert>
-          )}
+          <Problem>{problem}</Problem>
           <DialogFooter className="flex-wrap gap-2">
             {confirming ? (
               <>
@@ -634,11 +628,7 @@ function ResourceForm({ resource, onDone }: { resource: Resource | null; onDone:
           {t("resources.archived")}
         </label>
       )}
-      {problem && (
-        <Alert variant="destructive">
-          <AlertDescription>{problem}</AlertDescription>
-        </Alert>
-      )}
+      <Problem>{problem}</Problem>
       <DialogFooter>
         <Button type="submit" disabled={!form.name.trim() || !form.open.days.length || form.open.from >= form.open.to}>
           {t("save")}

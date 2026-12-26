@@ -21,6 +21,17 @@ export const weekdayOf = (iso: string) => (new Date(dayNumber(iso) * 86_400_000)
 export const weekStart = (iso: string) => addDays(iso, -weekdayOf(iso));
 /** The date with weekday `weekday` (0 = Monday) in the week of `iso`. */
 export const inWeek = (iso: string, weekday: number) => addDays(weekStart(iso), weekday);
+/** `iso` moved by whole months, the day kept or cut to the month's last (31 January + 1 = 28 February). */
+export const addMonths = (iso: string, months: number) => {
+  const [y, m, d] = iso.split("-").map(Number) as [number, number, number];
+  const first = new Date(Date.UTC(y, m - 1 + months, 1)).toISOString().slice(0, 10);
+  return `${first.slice(0, 8)}${[monthEnd(first).slice(8), String(d).padStart(2, "0")].sort()[0]}`;
+};
+/** The last day of a month, from any day in it or `YYYY-MM`. */
+export const monthEnd = (iso: string) => {
+  const [y, m] = iso.split("-").map(Number) as [number, number];
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+};
 
 export const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 export const timeOf = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;

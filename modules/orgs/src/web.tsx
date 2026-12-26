@@ -13,10 +13,10 @@
  */
 import { formatDate, languages as languageInfo, pick } from "@hakeee/i18n";
 import { useLanguage, useLanguageSettings } from "@hakeee/i18n/react";
-import { Link, ModuleRpcError, PersonName, useCan, useMe, usePeople, usePersonName, webModule, type PageProps } from "@hakeee/module-host/web";
+import { Link, PersonName, useCan, useMe, usePeople, usePersonName, webModule, problemOf, useRun, type PageProps } from "@hakeee/module-host/web";
 import { checkAnswers } from "@hakeee/module-kit/forms";
-import { Alert, AlertDescription, Badge, Button, Checkbox, Field, FormFields, Input, type FormValues } from "@hakeee/ui";
-import { useState, type ReactNode, type SubmitEvent } from "react";
+import { Badge, Button, Checkbox, Field, FormFields, Input, Problem, type FormValues } from "@hakeee/ui";
+import { useState, type SubmitEvent } from "react";
 import { orgsContract, type AttributeField, type Division, type Member, type Org, type OrgSwitcherProps } from "./contract.js";
 import { orgsStrings } from "./strings.js";
 
@@ -40,40 +40,22 @@ export function slugify(name: string): string {
     .replace(/-+$/, "");
 }
 
-function problemText(t: T, error: unknown): string {
-  if (error instanceof ModuleRpcError) {
-    if (error.status === 409) return t("error.taken");
-    if (error.status === 400) return t("error.invalid");
-    if (error.status === 403) return t("error.forbidden");
-    if (error.status === 404) return t("error.notFound");
-  }
-  return t("error.other");
-}
-
-function Problem({ children }: { children: ReactNode }) {
-  return children ? (
-    <Alert variant="destructive">
-      <AlertDescription>{children}</AlertDescription>
-    </Alert>
-  ) : null;
-}
+const problemText = (t: T, error: unknown) =>
+  problemOf(error, {
+    409: t("error.taken"),
+    400: t("error.invalid"),
+    403: t("error.forbidden"),
+    404: t("error.notFound"),
+    other: t("error.other"),
+  });
 
 function useRunner() {
   const t = mod.useT();
-  const orgs = mod.useModule(orgsContract);
-  const [problem, setProblem] = useState<string | null>(null);
-  const run = async <R,>(action: () => Promise<R>): Promise<R | undefined> => {
-    setProblem(null);
-    try {
-      return await action();
-    } catch (error) {
-      setProblem(problemText(t, error));
-      return undefined;
-    } finally {
-      await orgs.invalidateAll();
-    }
-  };
-  return { run, problem };
+  const api = mod.useModule(orgsContract);
+  return useRun(
+    (error) => problemText(t, error),
+    () => api.invalidateAll(),
+  );
 }
 
 const formLabels = (t: T) => ({ required: t("form.required"), choose: t("form.choose"), yes: t("form.yes"), no: t("form.no") });

@@ -1,5 +1,5 @@
 import { cva, type VariantProps } from "class-variance-authority";
-import { forwardRef, type HTMLAttributes } from "react";
+import { forwardRef, type HTMLAttributes, type ReactNode } from "react";
 import { cn } from "../lib/cn.js";
 
 export const alertVariants = cva(
@@ -36,3 +36,12 @@ export const AlertDescription = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDi
   <div ref={ref} className={cn("text-sm [&_p]:leading-relaxed", className)} {...props} />
 ));
 AlertDescription.displayName = "AlertDescription";
+
+/** What went wrong, or nothing while there's nothing to say: `<Problem>{problem}</Problem>`. */
+export function Problem({ children }: { children?: ReactNode }) {
+  return children ? (
+    <Alert variant="destructive">
+      <AlertDescription>{children}</AlertDescription>
+    </Alert>
+  ) : null;
+}

@@ -9,8 +9,8 @@
  */
 import { formatDate } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
-import { ModuleRpcError, PersonName, useCan, webModule } from "@hakeee/module-host/web";
-import { addDays, Alert, AlertDescription, Button, Checkbox, DateNavigator, downloadBlob, Input, Label, startOfWeek, StatTile, todayIso } from "@hakeee/ui";
+import { PersonName, useCan, webModule, problemOf } from "@hakeee/module-host/web";
+import { addDays, Button, Checkbox, DateNavigator, downloadBlob, Input, Label, startOfWeek, StatTile, todayIso, Problem } from "@hakeee/ui";
 import { useEffect, useId, useState } from "react";
 import { timeContract, type Entry, type RecordTimeProps } from "./contract.js";
 import { timeStrings } from "./strings.js";
@@ -20,7 +20,11 @@ export { timeStrings } from "./strings.js";
 const mod = webModule({ contract: timeContract, strings: timeStrings });
 type T = ReturnType<typeof mod.useT>;
 
-const problemText = (t: T, error: unknown) => (error instanceof ModuleRpcError && error.status === 403 ? t("error.forbidden") : t("error.other"));
+const problemText = (t: T, error: unknown) =>
+  problemOf(error, {
+    403: t("error.forbidden"),
+    other: t("error.other"),
+  });
 
 /** Minutes as `1:05`. */
 export const formatMinutes = (minutes: number) => `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
@@ -35,14 +39,6 @@ export function parseDuration(text: string): number | null {
   else if ((m = s.match(/^(\d+(?:\.\d+)?)\s*h?$/))) minutes = Math.round(Number(m[1]) * 60);
   else return null;
   return minutes >= 1 && minutes <= 24 * 60 ? minutes : null;
-}
-
-function Problem({ text }: { text: string | null }) {
-  return text ? (
-    <Alert variant="destructive">
-      <AlertDescription>{text}</AlertDescription>
-    </Alert>
-  ) : null;
 }
 
 const sum = (entries: readonly Entry[]) => entries.reduce((n, e) => n + e.minutes, 0);
@@ -106,7 +102,7 @@ function LogForm({ about, defaultDate }: { about?: string; defaultDate?: string 
         </label>
         <Button type="submit">{t("add")}</Button>
       </div>
-      <Problem text={problem} />
+      <Problem>{problem}</Problem>
     </form>
   );
 }
@@ -158,7 +154,7 @@ function TimerBar({ about }: { about?: string }) {
           </>
         )}
       </div>
-      <Problem text={problem} />
+      <Problem>{problem}</Problem>
     </div>
   );
 }
