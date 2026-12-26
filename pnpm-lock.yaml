@@ -1179,6 +1179,31 @@ importers:
 
   packages/ai-kit: {}
 
+  packages/app-kit:
+    dependencies:
+      '@hakeee/module-messaging':
+        specifier: workspace:*
+        version: link:../../modules/messaging
+      '@hakeee/module-orgs':
+        specifier: workspace:*
+        version: link:../../modules/orgs
+      '@hakeee/module-profile':
+        specifier: workspace:*
+        version: link:../../modules/profile
+      '@hakeee/vault-service':
+        specifier: workspace:*
+        version: link:../vault-service
+    devDependencies:
+      '@fastify/secure-session':
+        specifier: ^8.1.1
+        version: 8.4.2(bare-events@2.10.2)
+      '@hakeee/module-host':
+        specifier: workspace:*
+        version: link:../module-host
+      better-sqlite3:
+        specifier: ^13.2.0
+        version: 13.2.0
+
   packages/module-host:
     dependencies:
       '@opentelemetry/api':

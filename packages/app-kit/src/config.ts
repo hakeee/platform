@@ -1,0 +1,78 @@
+/**
+ * The settings of an install with real accounts, from the environment:
+ *
+ *   DATABASE_PATH     the SQLite file (default ./data/app.db); uploads go in FILES_DIR (default: files/ beside it)
+ *   SESSION_SECRET    32 bytes as hex (openssl rand -hex 32): encrypts the login cookie
+ *   MFA_KEY           32 bytes as hex, another one: encrypts authenticator secrets. Losing it: everyone sets two-step up again
+ *   IAM_ROOT_EMAIL    the root account; made with `create-root`
+ *   WEB_ORIGIN        the https address people open; TRUST_PROXY=1 behind one proxy
+ *   MFA_REQUIRED      all (default) or off (never in production)
+ *   BACKGROUND_WORK   off: this process leaves what runs on a timer (sending email, jobs, reminders) to another one on the same
+ *                     database. A pilot release runs beside the normal one that way: two would send everything twice
+ *   SMTP_*, MAIL_*    email: `./mail`
+ *
+ * In production (NODE_ENV=production) a missing or unsafe one stops the start. In development the two secrets are
+ * made once and kept beside the database.
+ */
+import * as kit from "@hakeee/module-host/kit";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+
+export interface AccountsConfig {
+  databasePath: string;
+  filesDir: string;
+  origins: string[];
+  secure: boolean;
+  sessionSecret: string;
+  mfaKey: string;
+  mfaRequired: boolean;
+  rootEmail?: string;
+  vaultIdleMs: number;
+}
+
+/** The web app's addresses, the first for links; in development devhost's, else the local web server's. */
+export const originsOf = (env: NodeJS.ProcessEnv, webPort = 5173) =>
+  kit.webOrigins(env, [env.DEVHOST_URL ?? `http://localhost:${env.WEB_PORT ?? env.PORT ?? webPort}`]);
+
+export const ROOT_HINT = "create it with create-root";
+
+export const backgroundWork = (env: NodeJS.ProcessEnv): boolean => env.BACKGROUND_WORK?.trim() !== "off";
+
+/** `webPort`: where the app's web server is in development without devhost. */
+export function accountsConfig(env: NodeJS.ProcessEnv = process.env, { webPort }: { webPort?: number } = {}): AccountsConfig {
+  if (kit.isProduction(env)) {
+    kit.mustPassProductionProblems(env, {
+      rootHint: ROOT_HINT,
+      extra: (e) => [
+        ...(e.DATABASE_PATH?.trim() ? [] : ["DATABASE_PATH must be set: where the database is kept"]),
+        // The server kit also knows OIDC, which `./accounts` hasn't wired yet.
+        ...((e.AUTH_MODE ?? "single") === "single" ? [] : ["AUTH_MODE must be single: the only login here so far"]),
+      ],
+    });
+  }
+  const databasePath = resolve(env.DATABASE_PATH?.trim() || "./data/app.db");
+  const dir = dirname(databasePath);
+  mkdirSync(dir, { recursive: true });
+  const secrets = kit.isProduction(env) ? { SESSION_SECRET: "", MFA_KEY: "" } : devSecrets(join(dir, "dev-secrets.json"));
+  const origins = originsOf(env, webPort);
+  return {
+    databasePath,
+    filesDir: resolve(env.FILES_DIR?.trim() || join(dir, "files")),
+    origins,
+    secure: kit.cookieSecure(env, origins),
+    sessionSecret: env.SESSION_SECRET?.trim() || secrets.SESSION_SECRET,
+    mfaKey: env.MFA_KEY?.trim() || secrets.MFA_KEY,
+    mfaRequired: (env.MFA_REQUIRED?.trim() || "all") !== "off",
+    rootEmail: env.IAM_ROOT_EMAIL?.trim() || undefined,
+    vaultIdleMs: Number(env.VAULT_IDLE_TIMEOUT_SECONDS ?? 1800) * 1000,
+  };
+}
+
+function devSecrets(file: string): { SESSION_SECRET: string; MFA_KEY: string } {
+  if (!existsSync(file)) {
+    const made = { SESSION_SECRET: randomBytes(32).toString("hex"), MFA_KEY: randomBytes(32).toString("hex") };
+    writeFileSync(file, JSON.stringify(made, null, 2), { mode: 0o600 });
+  }
+  return JSON.parse(readFileSync(file, "utf8")) as { SESSION_SECRET: string; MFA_KEY: string };
+}

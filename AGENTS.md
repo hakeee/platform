@@ -20,6 +20,8 @@ packages/   the platform itself
   module-host           modules, contracts, server and web hosts, IAM, people, live events, observe, telemetry spans
   vault-service         users, login, sessions, per-user vault (server); sealed boxes; ./seal for browsers
   vault-service-react   headless hooks for it
+  app-kit               what an app's server needs around its modules: accounts, settings, account emails, commands,
+                        the build, a NixOS module (README: how to make a new app)
   ai-kit                local-first AI that never touches disk: Ollama, speech-to-text, voice and chat agents, decisions
   ui                    components, platform screens, palettes; planner, charts, TraceWaterfall, DataTable, BlockEditor
 libs/       pure libraries, no database

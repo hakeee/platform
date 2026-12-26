@@ -1,0 +1,97 @@
+{
+  "name": "@hakeee/app-kit",
+  "version": "0.1.0",
+  "description": "What every app's server needs around its modules: accounts on a database file, settings, account emails, server commands, a self-contained build, a NixOS module",
+  "type": "module",
+  "exports": {
+    "./identity": {
+      "types": "./src/identity.ts",
+      "default": "./src/identity.ts"
+    },
+    "./config": {
+      "types": "./src/config.ts",
+      "default": "./src/config.ts"
+    },
+    "./accounts": {
+      "types": "./src/accounts.ts",
+      "default": "./src/accounts.ts"
+    },
+    "./mail": {
+      "types": "./src/mail.ts",
+      "default": "./src/mail.ts"
+    },
+    "./commands": {
+      "types": "./src/commands.ts",
+      "default": "./src/commands.ts"
+    },
+    "./build": {
+      "types": "./src/build.ts",
+      "default": "./src/build.ts"
+    }
+  },
+  "files": [
+    "dist",
+    "nix",
+    "!dist/**/*.test.*"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "otel-tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "publishConfig": {
+    "exports": {
+      "./identity": {
+        "types": "./dist/identity.d.ts",
+        "default": "./dist/identity.js"
+      },
+      "./config": {
+        "types": "./dist/config.d.ts",
+        "default": "./dist/config.js"
+      },
+      "./accounts": {
+        "types": "./dist/accounts.d.ts",
+        "default": "./dist/accounts.js"
+      },
+      "./mail": {
+        "types": "./dist/mail.d.ts",
+        "default": "./dist/mail.js"
+      },
+      "./commands": {
+        "types": "./dist/commands.d.ts",
+        "default": "./dist/commands.js"
+      },
+      "./build": {
+        "types": "./dist/build.d.ts",
+        "default": "./dist/build.js"
+      }
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hakeee/platform.git",
+    "directory": "packages/app-kit"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@hakeee/module-messaging": "workspace:*",
+    "@hakeee/module-orgs": "workspace:*",
+    "@hakeee/module-profile": "workspace:*",
+    "@hakeee/vault-service": "workspace:*"
+  },
+  "peerDependencies": {
+    "@fastify/secure-session": "^8.1.1",
+    "@hakeee/module-host": "^0.3.0",
+    "better-sqlite3": "^13.2.0",
+    "drizzle-orm": "^0.45.0",
+    "fastify": "^5.5.0"
+  },
+  "devDependencies": {
+    "@fastify/secure-session": "^8.1.1",
+    "@hakeee/module-host": "workspace:*",
+    "better-sqlite3": "^13.2.0"
+  }
+}
