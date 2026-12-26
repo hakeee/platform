@@ -37,7 +37,7 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
   bookings    resources, opening hours, bookings about any record, repeats, waitlist; a portal source
   forms       forms people build, filled in by staff or by the client in the portal, signatures
   activity    comments with replies and @mentions, a record's history from the modules' events
-  billing     invoices and credit notes, VAT per country and date, numbering, payments, payment QR
+  billing     invoices and credit notes, VAT per country and date, numbering, payments, payment QR, PDFs with a logo, by email
   search      the modules' `lookup` queries ranked, stores nothing; CommandPalette (Ctrl+K)
   fields      custom fields per org on the app's record types
   time        time logged per person and day on any record, timers, totals, CSV
