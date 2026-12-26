@@ -57,3 +57,5 @@ export function parseRef(ref: string): Ref | null {
 
 /** Access to records another module owns, registered by the app: may this caller see (or change) `ref`? */
 export type RefAccess = (call: CallerLike, ref: Ref, mode: "read" | "write") => boolean | Promise<boolean>;
+
+export { mentions, termsFor } from "./mentions.js";

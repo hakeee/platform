@@ -1,6 +1,6 @@
 import { OperationError, type Client } from "@hakeee/module-host";
 import { defineServerModule, type CallContext, type Caller } from "@hakeee/module-host/server";
-import { iso, isoOrNull, json, parseRef, resolveOptions, type ModuleOptions, type RefAccess } from "@hakeee/module-kit";
+import { iso, isoOrNull, json, mentions, parseRef, resolveOptions, type ModuleOptions, type RefAccess } from "@hakeee/module-kit";
 import { defineAutomation, type Label } from "@hakeee/module-kit/automation";
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
@@ -177,12 +177,23 @@ export function createNotesServer(options: NotesOptions) {
               }
             : undefined;
         },
-        erase: (_call, clientId) => ({
-          removed: db
-            .delete(notesNote)
-            .where(eq(notesNote.target, `${clientTarget}:${clientId}`))
-            .run().changes,
-        }),
+        erase: (call, clientId, { terms }) => {
+          const target = `${clientTarget}:${clientId}`;
+          const removed = db.delete(notesNote).where(eq(notesNote.target, target)).run().changes;
+          // Notes about others may still name them.
+          const review = terms.length
+            ? db
+                .select()
+                .from(notesNote)
+                .where(and(eq(notesNote.orgId, orgOf(call)), ne(notesNote.visibility, "private")))
+                .all()
+                .flatMap((r) => {
+                  const excerpt = mentions(r.text, terms);
+                  return excerpt ? [{ what: `Note on ${r.target}`, ref: r.target, excerpt }] : [];
+                })
+            : [];
+          return { removed, ...(review.length ? { review } : {}) };
+        },
       });
       ctx.privacy.handle("user", {
         export: (call, userId) => {

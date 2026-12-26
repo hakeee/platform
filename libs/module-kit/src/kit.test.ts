@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultOrgOf, json, parseRef, refOf, resolveOptions } from "./index.js";
+import { defaultOrgOf, json, mentions, parseRef, refOf, resolveOptions, termsFor } from "./index.js";
 
 describe("module kit", () => {
   it("scopes by org, parses refs and JSON defensively", () => {
@@ -48,5 +48,17 @@ describe("search by meaning", () => {
     expect(ranked.map((p) => p.title)).toEqual(["Recall games", "Přivolání"]);
     expect(ranked[0]!.score).toBeGreaterThan(ranked[1]!.score);
     expect(rankHybrid("timetable", passages, { queryVector: [1, 0], vectors: [] }).map((p) => p.title)).toEqual(["Timetable"]);
+  });
+});
+
+describe("mentions", () => {
+  it("finds a name in free text whatever the accents, and says where", () => {
+    const terms = termsFor("Bára Nováková");
+    expect(terms).toEqual(["Bára Nováková", "Bára", "Nováková"]);
+    expect(mentions("Zavolat paní NOVAKOVE", terms)).toBeUndefined();
+    expect(mentions("Zavolat paní Novakova kvůli lekci", terms)).toBe("Zavolat paní Novakova kvůli lekci");
+    const long = `${"ž".repeat(50)} bára ${"x".repeat(50)}`;
+    expect(mentions(long, terms)).toBe(`…${"ž".repeat(29)} bára ${"x".repeat(29)}…`);
+    expect(mentions(null, terms)).toBeUndefined();
   });
 });
