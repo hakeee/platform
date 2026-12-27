@@ -20,6 +20,10 @@
     },
     "./style.css": "./dist/style.css"
   },
+  "sideEffects": [
+    "**/*.css",
+    "./dist/theme.js"
+  ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [

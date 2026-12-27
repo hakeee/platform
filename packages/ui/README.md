@@ -19,9 +19,13 @@ Not on npm. Each `v*` tag builds release tarballs on GitHub; depend on the relea
 "@hakeee/ui": "https://github.com/hakeee/ui/releases/download/v0.1.0/hakeee-ui-0.1.0.tgz"
 ```
 
-Apps that work on this repo alongside install it from a sibling checkout instead (`link:`). The
-release tarballs hold only the build: their `exports` point at `dist/`, while a linked checkout
-resolves the `development` condition to `src/`.
+Apps that work on this repo alongside install it from a sibling checkout instead (`link:`). Either
+way `exports` point at `dist/` (there's no `development` condition): build it after changing it.
+
+`dist/` keeps one file per source file, its dependencies stay imports, and `sideEffects` says only the
+CSS and `theme.js` do anything on import. So an app's bundler keeps only the components a page
+imports: HodnyPes's public booking page takes a button and an alert, not the BlockEditor or the
+DataTable.
 
 ## Using it
 
@@ -38,7 +42,10 @@ separate stylesheets.
 ## What's here (v0.1)
 
 `Button`, `Input`, `Card` (+ `CardHeader`/`Title`/`Description`/`Content`/
-`Footer`), `Badge`, `Alert` (+ `AlertTitle`/`AlertDescription`; `Problem`, an error box that is only there while it has something to say), `Dialog`
+`Footer`), `Badge`, `Alert` (+ `AlertTitle`/`AlertDescription`; `Problem`, an error box that is only there while it has something to say;
+`LoadProblems`, mounted once above the pages, a warning with Try again while any query on screen failed on the way (network, 5xx,
+408, 429), so missing data doesn't pass for no data (it needs `@tanstack/react-query`); `retryFailedLoads` is the matching
+QueryClient `retry`), `Dialog`
 (+ `DialogTrigger`/`Content`/`Header`/`Footer`/`Title`/`Description`) -
 chosen because both consumer apps' *existing* screens already use
 something shaped exactly like these, not from shadcn's full catalog.

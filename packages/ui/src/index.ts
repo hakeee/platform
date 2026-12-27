@@ -50,6 +50,7 @@ export * from "./components/FormFields.js";
 export * from "./components/FormFieldsEditor.js";
 export * from "./components/QrCode.js";
 export * from "./components/Toast.js";
+export * from "./components/LoadProblems.js";
 export * from "./lib/format.js";
 export * from "./lib/text.js";
 export * from "./lib/download.js";

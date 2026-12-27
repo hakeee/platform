@@ -24,15 +24,15 @@ export default defineConfig({
       // The app provides these, one copy each: React contexts (react-query,
       // module-host's host, vault-service's client) only work if the screens
       // and the app share the same module instance.
-      // TanStack Table stays an import (it's a dependency, installed next to
-      // ui): its store uses React's CommonJS use-sync-external-store shim,
+      // TanStack Table must stay an import (it's a dependency, installed next
+      // to ui): its store uses React's CommonJS use-sync-external-store shim,
       // which only the app's bundler can turn into ES modules.
-      external: (id) =>
-        ["react", "react-dom", "react/jsx-runtime", "@tanstack/react-query"].includes(id) ||
-        id.startsWith("@tanstack/react-table") ||
-        id.startsWith("@hakeee/i18n") ||
-        id.startsWith("@hakeee/module-host") ||
-        id.startsWith("@hakeee/vault-service-react"),
+      // The other dependencies (Radix, lucide, the QR code…) stay imports too: they're installed next to ui, and the
+      // app's bundler then keeps only what its pages use.
+      external: (id) => !id.startsWith(".") && !id.startsWith("/") && !id.startsWith("\0") && !/^[A-Za-z]:/.test(id),
+      // One file per source file, so an app's bundler can leave out what a page doesn't use: the public booking page
+      // needs a button and an alert, not the BlockEditor or the DataTable.
+      output: { preserveModules: true, preserveModulesRoot: "src" },
     },
     // index.ts's own `import "./styles.css"` is what Tailwind's plugin
     // scans (and everything it transitively pulls in, i.e. every
