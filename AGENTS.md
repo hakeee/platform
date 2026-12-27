@@ -64,7 +64,7 @@ modules/    module-host modules: src/contract.ts, schema.ts, server.ts, tests; m
 apps/demo   every ui component and module web part against a real server with seeded data (`pnpm demo`) (private)
 apps/ai-kit-demo   ai-kit against local models: assistant, speech to text, model comparison, decisions (`pnpm ai-demo`)
 tools/testing   createTestHost, ./web (mountWeb) and ./dom for tests (private)
-scripts/    scaffold.sh, new-module.sh, generate.sh (migrations), check.sh (one package), affected.mjs, pre-commit.mjs
+scripts/    scaffold.sh, new-module.sh, generate.sh (migrations), check.sh (one package), affected.mjs, pre-commit.mjs, unreleased.mjs
 schemas/    JSON Schema of every contract (generated: `pnpm schemas`), for backends in other languages
 ```
 
@@ -114,6 +114,7 @@ node scripts/affected.mjs typecheck test         # only the packages a change to
                                                  # (--since master, --staged, --all; full output in /tmp)
 scripts/generate.sh [module...]                  # drizzle-kit migrations after a schema change
 pnpm schemas                                     # schemas/<module>.json
+pnpm unreleased                                  # packages changed since their release, in release order
 pnpm format                                      # Prettier over the repo (CI runs format:check)
 ```
 
@@ -139,7 +140,8 @@ packages, keep their versions equal) and push the tag (one tag per push: GitHub 
 replaced, since apps' lockfiles hold the hashes. Release URLs:
 `https://github.com/hakeee/platform/releases/download/<tag>/hakeee-<name>-<version>.tgz`.
 A package's `workspace:*` dependencies become the exact version when packed, so release those first (modules need
-`module-kit`). `@hakeee/i18n` is a peer of module-host's `./web` (one `LanguageProvider` context for app and
+`module-kit`). `pnpm unreleased` lists what changed since its release but kept the version, in that order; CI prints it
+on every push as a reminder. `@hakeee/i18n` is a peer of module-host's `./web` (one `LanguageProvider` context for app and
 modules): release it before module-host 0.3.0, and apps using `./web` from release tarballs install it too. The old repos' releases stay where they are.
 - Tests: each module's `*.test.ts` builds a host with `createTestHost`, calls operations with `host.client(contract)`
   as `as(user, org)`, and passes `authorize` when a test needs someone to lack an action (without it, everything is
