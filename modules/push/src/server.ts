@@ -1,7 +1,7 @@
 import { OperationError } from "@hakeee/module-host";
 import { defineServerModule, type Caller } from "@hakeee/module-host/server";
 import { defineAutomation, say, type Label } from "@hakeee/module-kit/automation";
-import { defaultOrgOf } from "@hakeee/module-kit";
+import { defaultOrgOf, mentions } from "@hakeee/module-kit";
 import { and, count, desc, eq, inArray, isNotNull, isNull, lt, type SQL } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { generateVAPIDKeys, sendNotification } from "web-push";
@@ -56,7 +56,22 @@ export interface PushOptions {
    * (`{ en, cs }`) is written in each person's. Without it, and for anyone it leaves out, English.
    */
   languageOf?: (call: Caller, userIds: number[]) => readonly { userId: number; language: string }[] | Promise<readonly { userId: number; language: string }[]>;
+  /** Privacy: the app's client subject (`client:<id>`), whose name is erased from colleagues' notifications. Default `client`. */
+  clientSubject?: string;
 }
+
+/** Accents and case ignored. */
+const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+/** Whether `text` names `name` in full, as whole words ("Anna Malá" isn't in "Hanna Malá"). */
+export function namesInFull(text: string, name: string): boolean {
+  const wanted = fold(name.trim()).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return wanted.length > 0 && new RegExp(`(^|[^\\p{L}\\p{N}])${wanted}($|[^\\p{L}\\p{N}])`, "u").test(fold(text));
+}
+
+/** How long one push service may take before that browser counts as failed this time. */
+const PUSH_TIMEOUT_MS = 10_000;
+/** Browsers sent to at once. */
+const PUSH_PARALLEL = 20;
 
 export interface NotificationKind {
   label: Label;
@@ -146,6 +161,7 @@ export function createPushServer(options: PushOptions) {
               send: async (sub, payload) => {
                 await sendNotification(sub, payload, {
                   TTL: 3600,
+                  timeout: PUSH_TIMEOUT_MS,
                   vapidDetails: { subject: options.subject, publicKey: keys!.publicKey, privateKey: keys!.privateKey },
                 });
               },
@@ -224,6 +240,30 @@ export function createPushServer(options: PushOptions) {
             removed: db.delete(pushSubscription).where(eq(pushSubscription.userId, userId)).run().changes,
             notifications: db.delete(pushNotification).where(eq(pushNotification.userId, userId)).run().changes,
           };
+        },
+      });
+
+      // Colleagues' notifications name clients ("Booking request: Anna Malá", a handed-over lesson): erased with the client.
+      // Those naming them in full go; those with one of their names are listed for a person to look at.
+      ctx.privacy.handle(options.clientSubject ?? "client", {
+        erase: (call, _clientId, { terms }) => {
+          const [name, ...words] = terms;
+          if (!name) return undefined;
+          const rows = db
+            .select({ id: pushNotification.id, title: pushNotification.title, body: pushNotification.body })
+            .from(pushNotification)
+            .where(eq(pushNotification.orgId, orgOf(call)))
+            .all();
+          const named = rows.filter((r) => namesInFull(`${r.title}\n${r.body}`, name)).map((r) => r.id);
+          for (let i = 0; i < named.length; i += 500)
+            db.delete(pushNotification)
+              .where(inArray(pushNotification.id, named.slice(i, i + 500)))
+              .run();
+          const review = rows.flatMap((r) => {
+            const excerpt = named.includes(r.id) || !words.length ? undefined : mentions(`${r.title} · ${r.body}`, words);
+            return excerpt ? [{ what: "A notification", ref: `notification:${r.id}`, excerpt }] : [];
+          });
+          return named.length || review.length ? { removed: named.length, ...(review.length ? { review } : {}) } : undefined;
         },
       });
 
@@ -362,7 +402,8 @@ export function createPushServer(options: PushOptions) {
         const subs = toPush.length ? db.select().from(pushSubscription).where(inArray(pushSubscription.userId, toPush)).all() : [];
         const payloadOf = (userId: number) => JSON.stringify({ ...textOf(userId), ...(url ? { url } : {}), ...(tag ? { tag } : {}) });
         const result = { sent: 0, removed: 0, failed: 0, emailed };
-        for (const s of subs) {
+        // Several browsers at once, each with a timeout: a slow push service mustn't hold up whatever caused the notification.
+        const deliver = async (s: (typeof subs)[number]) => {
           try {
             await sender.send({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payloadOf(s.userId));
             db.update(pushSubscription).set({ lastOkAt: now() }).where(eq(pushSubscription.id, s.id)).run();
@@ -374,7 +415,8 @@ export function createPushServer(options: PushOptions) {
               result.removed++;
             } else result.failed++;
           }
-        }
+        };
+        for (let i = 0; i < subs.length; i += PUSH_PARALLEL) await Promise.all(subs.slice(i, i + PUSH_PARALLEL).map(deliver));
         return result;
       }
     },

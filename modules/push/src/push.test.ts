@@ -2,7 +2,7 @@ import { defineServerModule, type ServerContext } from "@hakeee/module-host/serv
 import { createTestHost } from "@hakeee/testing";
 import { describe, expect, it } from "vitest";
 import { pushContract } from "./contract.js";
-import { createPushServer, inQuietHours, isPushService } from "./server.js";
+import { createPushServer, inQuietHours, isPushService, namesInFull } from "./server.js";
 
 const sent: { endpoint: string; payload: string }[] = [];
 const gone = new Set<string>();
@@ -151,6 +151,50 @@ describe("push privacy", () => {
     ]);
     expect(await privacy!.run("erase", t.as(1), "user", 2)).toEqual([{ module: "push", result: { removed: 1, notifications: 1 } }]);
     expect(await privacy!.run("export", t.as(1), "user", 2)).toEqual([]);
+  });
+
+  it("erases an erased client's name from colleagues' notifications, and lists near matches", async () => {
+    // biome-ignore lint: any contract
+    let privacy: ServerContext<any, any, any>["privacy"];
+    const coordinator = defineServerModule({ id: "coord", setup: (ctx) => void (privacy = ctx.privacy) });
+    const t = createTestHost([createPushServer({ subject: "mailto:a@example.com", sender: () => ({ send: async () => {} }) }), coordinator]);
+    const push = t.host.client(pushContract);
+    await push.commands.notify(t.as(1, 1), { userIds: [2, 3], title: "Booking request: Anna Malá", body: "Training centre, 28 Dec" });
+    await push.commands.notify(t.as(1, 1), { userIds: [2], title: "Jan offers you a session", body: "ANNA MALA · 2026-12-28 17:00" });
+    await push.commands.notify(t.as(1, 1), { userIds: [2], title: "Booking request: Hanna Malá", body: "Somebody else" });
+    await push.commands.notify(t.as(1, 1), { userIds: [2], title: "Mrs Malá called", body: "" });
+    await push.commands.notify(t.as(1, 2), { userIds: [2], title: "Booking request: Anna Malá", body: "another company's client" });
+    const [report] = await privacy!.run("erase", t.as(1, 1), "client", 4, { terms: ["Anna Malá", "Anna", "Malá"] });
+    expect(report!.result.removed).toBe(3);
+    expect(report!.result.review?.map((r) => r.excerpt)).toEqual(["Booking request: Hanna Malá · Somebody else", "Mrs Malá called · "]);
+    expect((await push.queries.inbox(t.as(2, 2), { limit: 10 })).items).toHaveLength(1);
+    expect(namesInFull("Booking request: Anna Malá", "anna mala")).toBe(true);
+    expect(namesInFull("Joanna Malá", "Anna Malá")).toBe(false);
+  });
+});
+
+describe("push delivery", () => {
+  it("sends to several browsers at once, so a slow push service doesn't hold up the rest", async () => {
+    let inFlight = 0;
+    let most = 0;
+    const t = createTestHost([
+      createPushServer({
+        subject: "mailto:a@example.com",
+        sender: () => ({
+          send: async () => {
+            most = Math.max(most, ++inFlight);
+            await new Promise((r) => setTimeout(r, 30));
+            inFlight--;
+          },
+        }),
+      }),
+    ]);
+    const push = t.host.client(pushContract);
+    for (const n of [1, 2, 3, 4, 5]) await push.commands.subscribe(t.as(n), { endpoint: `https://fcm.googleapis.com/p${n}`, keys });
+    const started = Date.now();
+    expect(await push.commands.notify(t.as(1, 1), { userIds: [1, 2, 3, 4, 5], title: "Hi", body: "" })).toMatchObject({ sent: 5 });
+    expect(most).toBe(5);
+    expect(Date.now() - started).toBeLessThan(140);
   });
 });
 
