@@ -54,7 +54,7 @@ function serve(canCreateServiceUsers: boolean) {
             ? [{ ...camera, roles: [{ name: "device", source: "manual", until: null }] }]
             : []
           : op === "roles"
-            ? [{ name: "device", description: "The board's hardware", policies: [] }]
+            ? [{ name: "device", description: "Sensors and cameras", policies: [] }]
             : op === "settings"
               ? { ...none, canCreateServiceUsers }
               : op === "createServiceUser"
