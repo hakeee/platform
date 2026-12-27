@@ -121,7 +121,7 @@ loads them.
     sign-in link instead) and the Security page an Email card (verify, change).
 - **`@hakeee/ui/access`**: `accessWeb`, the admin pages for module-host's
   built-in IAM (Users, Roles, Policies). Users invites people when IAM has
-  `invites` (status, new link, revoke) and resets two-step login. Install it in
+  `invites` (status, new link, revoke), resets two-step login, and adds devices (service accounts: a token, no login). Install it in
   `createWebHost({ modules })`.
 
 ```tsx

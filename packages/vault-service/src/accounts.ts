@@ -558,6 +558,13 @@ export function createAccountStore(db: BetterSQLite3Database<any>, options: Acco
       return { id: created.id };
     },
 
+    /** A machine account, as module-host's IAM asks for one (`createServiceUser`). */
+    async createService(input: { email: string; displayName: string }): Promise<{ id: number } | { error: "email-taken" }> {
+      const created = await this.create({ ...input, service: true });
+      if ("error" in created && created.error !== "email-taken") throw new Error(created.error);
+      return created as { id: number } | { error: "email-taken" };
+    },
+
     /** Creates (or revokes) API tokens server-side, for apps/admin tools managing them. */
     apiTokens,
   };

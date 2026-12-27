@@ -6,6 +6,7 @@ What an app's server needs around its modules, so a new app starts with it inste
 |---|---|
 | `./config` | `accountsConfig(env)`: the settings from the environment, refusing unsafe ones in production; `originsOf`, `backgroundWork` |
 | `./accounts` | `accountsIdentity(config, { name })`: logins with a second step, invites, vaults, on a database file that stays |
+| `./local` | `localIdentity(config, { name })`: no login, one person on their own machine, for development. Refuses production and a database with real accounts; listen on 127.0.0.1 only |
 | `./identity` | `Identity`, the interface both real accounts and an app's own demo implement; `cookie` |
 | `./mail` | `ACCOUNT_TEMPLATES` and `createMail`: invites, one-time links, security notices and notifications through messaging's outbox, in English and Czech; `mailTemplate` for the app's own; `mailTransport(env)` |
 | `./commands` | `runCommand`: `create-root`, `reset-mfa`, `reset-password`, `backup`, `migrate` and the app's own |

@@ -2,6 +2,7 @@
  * Who is calling, and where the data lives. An app's server only knows this interface, so the same app runs with
  *
  *   accounts   real accounts (vault-service login, two-step) on a database file: `./accounts`
+ *   local      no login, one person on their own machine, for development: `./local`
  *   a demo     made-up people picked in a switcher without a login, in memory: the app's own, never in production
  */
 import type { createAudit } from "@hakeee/module-host/audit/server";
@@ -12,7 +13,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { AppMail } from "./mail.js";
 
 export interface Identity {
-  kind: "accounts" | "demo";
+  kind: "accounts" | "local" | "demo";
   sqlite: Database.Database;
   /** The accounts, for IAM: who there is, and (with real ones) inviting and disabling them. */
   accounts: IamAccounts;

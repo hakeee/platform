@@ -2446,6 +2446,9 @@ describe("api tokens", () => {
     expect((await b("POST", "/auth/login", { email: "ci@example.com", password: "correct-password" })).statusCode).toBe(401);
     expect((await b("GET", "/token-whoami", undefined, bearer(token))).json()).toMatchObject({ userId: 1 });
     expect((await accounts.list())[0]).toMatchObject({ service: true, login: false });
+    expect(await accounts.createService({ email: "CI@example.com", displayName: "Again" })).toEqual({ error: "email-taken" });
+    expect(await accounts.createService({ email: "camera@example.com", displayName: "Camera" })).toEqual({ id: 2 });
+    expect((await accounts.list()).find((a) => a.id === 2)).toMatchObject({ service: true, login: false });
 
     await db
       .update(schema.userApiToken)

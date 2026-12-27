@@ -16,6 +16,10 @@
       "types": "./src/accounts.ts",
       "default": "./src/accounts.ts"
     },
+    "./local": {
+      "types": "./src/local.ts",
+      "default": "./src/local.ts"
+    },
     "./mail": {
       "types": "./src/mail.ts",
       "default": "./src/mail.ts"
@@ -52,6 +56,10 @@
       "./accounts": {
         "types": "./dist/accounts.d.ts",
         "default": "./dist/accounts.js"
+      },
+      "./local": {
+        "types": "./dist/local.d.ts",
+        "default": "./dist/local.js"
       },
       "./mail": {
         "types": "./dist/mail.d.ts",

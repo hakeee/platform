@@ -32,6 +32,7 @@ type User = {
   displayName: string;
   root: boolean;
   disabled: boolean;
+  service: boolean;
   login: boolean;
   mfa: boolean | null;
   invite: { state: "pending" | "expired" | "accepted" | "revoked"; expiresAt: string } | null;
@@ -44,6 +45,7 @@ type Settings = {
   canRevokeSessions: boolean;
   canInvite: boolean;
   emailsInvites: boolean;
+  canCreateServiceUsers: boolean;
   canResetMfa: boolean;
   rolesAtIdp: boolean;
 };
@@ -76,6 +78,7 @@ export function UsersPage() {
   const settings = iam.queries.settings.useQuery({});
   const unlocked = useVaultUnlocked();
   const canCreate = useCan("iam:createUser") && (settings.data?.canCreateUsers === true || settings.data?.canInvite === true);
+  const canAddDevice = useCan("iam:createServiceUser") && settings.data?.canCreateServiceUsers === true;
   const canManage = [
     useCan("iam:setUserRoles"),
     useCan("iam:disableUser"),
@@ -87,17 +90,25 @@ export function UsersPage() {
   ].some(Boolean);
   const [editing, setEditing] = useState<User | null>(null);
   const [creating, setCreating] = useState(false);
+  const [addingDevice, setAddingDevice] = useState(false);
   const roleOptions = (roles.data ?? []).map((r) => ({ name: r.name, hint: r.description || r.policies.join(", ") }));
 
   return (
     <AccessLayout
       current="users"
       actions={
-        canCreate && (
-          <Button type="button" size="sm" disabled={!unlocked} onClick={() => setCreating(true)}>
-            {settings.data?.canInvite ? "Invite user" : "Create account"}
-          </Button>
-        )
+        <div className="flex flex-wrap gap-2">
+          {canAddDevice && (
+            <Button type="button" variant="secondary" size="sm" disabled={!unlocked} onClick={() => setAddingDevice(true)}>
+              Add device
+            </Button>
+          )}
+          {canCreate && (
+            <Button type="button" size="sm" disabled={!unlocked} onClick={() => setCreating(true)}>
+              {settings.data?.canInvite ? "Invite user" : "Create account"}
+            </Button>
+          )}
+        </div>
       }
     >
       <Table>
@@ -118,6 +129,7 @@ export function UsersPage() {
               <TableCell>
                 <div className="flex flex-wrap gap-1">
                   {u.root && <Badge>root</Badge>}
+                  {u.service && <Badge variant="outline">device</Badge>}
                   {u.disabled && <Badge variant="destructive">disabled</Badge>}
                   {loginBadges(u)}
                   {u.roles.map((r) => (
@@ -154,6 +166,7 @@ export function UsersPage() {
         />
       )}
       {creating && settings.data && <CreateUserDialog roleOptions={roleOptions} settings={settings.data} onClose={() => setCreating(false)} />}
+      {addingDevice && <AddDeviceDialog roleOptions={roleOptions} onClose={() => setAddingDevice(false)} />}
     </AccessLayout>
   );
 }
@@ -494,6 +507,69 @@ function CreateUserDialog({ roleOptions, settings, onClose }: { roleOptions: { n
               </Button>
               <Button type="submit" disabled={create.isPending || !email || (!byInvite && password.length < 8)}>
                 {create.isPending ? "Working…" : byInvite ? (settings.emailsInvites ? "Send invite" : "Create invite link") : "Create"}
+              </Button>
+            </DialogFooter>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** A service account for a device or a program: no login, only an API token, shown once. */
+function AddDeviceDialog({ roleOptions, onClose }: { roleOptions: { name: string; hint?: string }[]; onClose: () => void }) {
+  const iam = iamUi.useModule(iamContract);
+  const [name, setName] = useState("");
+  const [roles, setRoles] = useState<string[]>([]);
+  // It never gets mail: the address only has to be its own.
+  const [address] = useState(() => `device-${temporaryPassword()}@device.internal`);
+  const create = iam.commands.createServiceUser.useMutation({ onSuccess: () => void iam.queries.users.invalidate() });
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        {create.isSuccess ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>{name} added</DialogTitle>
+              <DialogDescription>Put this token in the device's settings. It isn't shown again.</DialogDescription>
+            </DialogHeader>
+            <CopyField value={create.data.token} label="Copy token" />
+            <DialogFooter>
+              <Button type="button" onClick={onClose}>
+                Done
+              </Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              create.mutate({ email: address, displayName: name.trim(), roles });
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>Add device</DialogTitle>
+              <DialogDescription>
+                For a device or a program that calls this app by itself. It gets a token instead of a login, and can only do what its roles allow.
+              </DialogDescription>
+            </DialogHeader>
+            <Label htmlFor="device-name">Name</Label>
+            <Input id="device-name" required autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+            <Label>Roles</Label>
+            <Checklist options={roleOptions} value={roles} onChange={setRoles} />
+            {create.isError && (
+              <Alert variant="destructive">
+                <AlertDescription>{errorText(create.error)}</AlertDescription>
+              </Alert>
+            )}
+            <DialogFooter>
+              <Button type="button" variant="secondary" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={create.isPending || !name.trim() || roles.length === 0}>
+                {create.isPending ? "Working…" : "Add device"}
               </Button>
             </DialogFooter>
           </form>
