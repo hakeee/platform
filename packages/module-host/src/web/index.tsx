@@ -365,8 +365,11 @@ export interface WebHostOptions {
   /** Where `/` goes when no page claims it. */
   home?: PageRef;
   fetch?: typeof fetch;
-  /** WebSocket URL for live updates. Default: `baseUrl` with ws(s):// and `/_live`. */
-  liveUrl?: string;
+  /**
+   * WebSocket URL for live updates. Default: `baseUrl` with ws(s):// and `/_live`. A function is asked each time the
+   * socket opens, e.g. to say which org the tab acts in (`host.live.reconnect()` after switching).
+   */
+  liveUrl?: string | (() => string);
   /** For tests. */
   WebSocket?: typeof WebSocket;
   /**

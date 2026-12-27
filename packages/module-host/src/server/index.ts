@@ -23,7 +23,7 @@ import { callerOf, type Caller, type CallerAuthFacts, type Client } from "../cli
 import { evaluate, type ActionMeta } from "../iam/policy.js";
 import { ContractInputError, ContractValidationError, validate, type Input, type Output, type Schema } from "../standardSchema.js";
 import { createRemoteInvoker, registerInternalRoutes, relayLive, type RemoteDef } from "./internal.js";
-import { JOBS_TABLE, MAX_JOB_DEFERRALS, createJobStore, retryDelayMs, type JobRow, type JobStore, type RawSqlite } from "./jobs.js";
+import { JOBS_TABLE, createJobStore, retryDelayMs, type JobRow, type JobStore, type RawSqlite } from "./jobs.js";
 import { createLiveHub, type LiveHub, type LiveMessage, type VaultChange } from "./live.js";
 import { checkTables } from "./tables.js";
 import { currentTraceParent, inJob, inOperation, inSubscriber, statusOf, traceSqlite, type JobOutcome, type TelemetryOptions } from "./telemetry.js";
@@ -39,7 +39,7 @@ import { ipBucket } from "./ipBucket.js";
 export { checkTables, tablesOf } from "./tables.js";
 export { callerOf } from "../client.js";
 export type { Caller, CallerAuthFacts, CallerSession, Client } from "../client.js";
-export { JOBS_TABLE, MAX_JOB_DEFERRALS, retryDelayMs } from "./jobs.js";
+export { JOBS_TABLE, MAX_JOB_WAIT_MS, retryDelayMs } from "./jobs.js";
 export { LIVE_CLOSE_VAULT_LOCKED, type LiveMessage, type VaultChange } from "./live.js";
 export { ModuleRemoteError, type RemoteDef } from "./internal.js";
 
@@ -825,6 +825,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
       maxAttempts: enqueueOptions.maxAttempts ?? 3,
       runAt: at + (enqueueOptions.delayMs ?? 0),
       traceParent: currentTraceParent(),
+      now: at,
     });
     publishLive(caller.userId, { type: "jobs", module: module.id });
     return jobId;
@@ -1009,7 +1010,7 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
   const runJobTraced = async (row: JobRow, now: number): Promise<JobOutcome> => {
     const runtime = runtimes.get(row.module)!;
     const event = { id: row.id, module: row.module, name: row.name, sessionId: row.session_id };
-    const caller = callerOf({
+    const queuedBy = callerOf({
       userId: row.user_id,
       sessionId: row.session_id,
       orgId: row.org_id ?? undefined,
@@ -1023,21 +1024,37 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
             },
           }),
     });
-    let call: CallContext;
-    let lockedOutcome: JobOutcome = "waiting-for-vault";
+    let call: CallContext | undefined;
+    // The session that queued it, else another unlocked session of the same person: the job's vault scope is theirs either
+    // way, so a job queued before a logout runs at their next login instead of waiting for a session that has ended.
+    let caller = queuedBy;
     try {
       await options.prepareVault?.(row.session_id);
-      call = callFor(runtime, caller);
+      call = callFor(runtime, queuedBy);
     } catch (error) {
       if (!(error instanceof ModuleVaultLockedError)) throw error;
-      // Nothing ran, so this isn't an attempt - wait for the next unlock (capped: a
-      // session that never unlocks again must not hold the job forever).
-      if (jobs().defer(row.id, now + LOCKED_RETRY_MS) === "failed") {
-        options.onJob?.({ ...event, type: "failed", error: "too-many-deferrals" });
+      const others = (options.activeCallers?.() ?? []).filter((c) => c.userId === row.user_id && c.sessionId !== row.session_id);
+      for (const other of others) {
+        try {
+          await options.prepareVault?.(other.sessionId);
+          call = callFor(runtime, { ...queuedBy, sessionId: other.sessionId });
+          caller = { ...queuedBy, sessionId: other.sessionId };
+          break;
+        } catch {
+          // Locked meanwhile, or its keys can't be fetched: try the next one.
+        }
+      }
+    }
+    if (!call) {
+      // Nothing ran, so this isn't an attempt: wait for an unlock (capped by time, so a person who never comes back
+      // doesn't hold the job forever).
+      let lockedOutcome: JobOutcome = "waiting-for-vault";
+      if (jobs().defer(row.id, now + LOCKED_RETRY_MS, now) === "failed") {
+        options.onJob?.({ ...event, type: "failed", error: "waited-too-long" });
         lockedOutcome = "failed";
         publishLive(row.user_id, { type: "jobs", module: row.module });
         logError(
-          new Error(`job ${row.module}.${row.name} #${row.id} deferred too many times waiting for its vault`),
+          new Error(`job ${row.module}.${row.name} #${row.id} waited too long for its vault`),
           `job ${row.module}.${row.name} #${row.id} failed for good`,
         );
       } else {
@@ -1059,8 +1076,8 @@ export function createServerHost(options: ServerHostOptions): ServerHost {
     } catch (error) {
       if (error instanceof JobDeferredError) {
         let deferred: JobOutcome = "deferred";
-        if (jobs().defer(row.id, now + Math.max(1000, error.retryInMs)) === "failed") {
-          options.onJob?.({ ...event, type: "failed", error: "too-many-deferrals" });
+        if (jobs().defer(row.id, now + Math.max(1000, error.retryInMs), now) === "failed") {
+          options.onJob?.({ ...event, type: "failed", error: "waited-too-long" });
           logError(error, `job ${row.module}.${row.name} #${row.id} failed for good`);
           deferred = "failed";
         } else {

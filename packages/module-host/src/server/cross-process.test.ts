@@ -8,7 +8,7 @@ import { z } from "zod";
 import { OperationError, defineContract } from "../contract.js";
 import {
   JobDeferredError,
-  MAX_JOB_DEFERRALS,
+  MAX_JOB_WAIT_MS,
   ModuleRemoteError,
   ModuleVaultLockedError,
   createServerHost,
@@ -335,7 +335,7 @@ describe("deferred jobs", () => {
     expect(events.filter((e) => e === "deferred")).toHaveLength(10);
   });
 
-  it("fails for good (payload scrubbed) once deferrals run out, instead of looping forever", async () => {
+  it("fails for good (payload scrubbed) once it has waited too long, instead of looping forever", async () => {
     let ctxRef: any;
     const stuck = defineServerModule({
       id: "stuck",
@@ -353,13 +353,56 @@ describe("deferred jobs", () => {
     host.migrate();
     await ctxRef.jobs.enqueue(unlock("d1", 9), "call", {});
     const t0 = Date.now();
-    for (let i = 0; i < MAX_JOB_DEFERRALS + 5; i++) await host.jobs.runDue({ now: t0 + i * 61_000 });
-    const row = db.$client.prepare("SELECT status, attempts, deferrals, error, length(payload) AS payload_bytes FROM __module_jobs").get() as Record<
-      string,
-      unknown
-    >;
-    expect(row).toMatchObject({ status: "failed", attempts: 0, error: "too-many-deferrals", payload_bytes: 0 });
-    expect(Number(row.deferrals)).toBeGreaterThan(MAX_JOB_DEFERRALS);
+    // A day's outage after another: it keeps waiting, attempts untouched...
+    for (let day = 0; day * 86_400_000 < MAX_JOB_WAIT_MS; day++) await host.jobs.runDue({ now: t0 + day * 86_400_000 });
+    expect(db.$client.prepare("SELECT status, attempts FROM __module_jobs").get()).toEqual({ status: "queued", attempts: 0 });
+    // ...until it's been waiting longer than MAX_JOB_WAIT_MS.
+    await host.jobs.runDue({ now: t0 + MAX_JOB_WAIT_MS + 86_400_000 });
+    const row = db.$client.prepare("SELECT status, attempts, error, length(payload) AS payload_bytes FROM __module_jobs").get();
+    expect(row).toMatchObject({ status: "failed", attempts: 0, error: "waited-too-long", payload_bytes: 0 });
     expect(events.at(-1)).toBe("failed");
+  });
+});
+
+describe("jobs of a session that has ended", () => {
+  it("run with another unlocked session of the same person, and wait (not fail) while there's none", async () => {
+    const dek = generateDek();
+    const open = new Set<string>(["phone"]);
+    const vaultOf = (id: string): VaultHandle | undefined =>
+      open.has(id) ? { userId: 5, scope: (n: string) => createVaultScope(n, deriveScopeKeys(dek, n)), legacy: createLegacyScope(dek) } : undefined;
+    const ran: string[] = [];
+    let ctxRef: any;
+    const summaries = defineServerModule({
+      id: "summaries",
+      jobs: { write: z.object({ text: z.string() }) },
+      setup(ctx) {
+        ctxRef = ctx;
+        ctx.jobs.handle("write", (call, { text }) => void ran.push(`${call.sessionId}: ${text}`));
+      },
+    });
+    const events: string[] = [];
+    const db = memoryDb();
+    const host = createServerHost({
+      modules: [summaries] as AnyServerModule[],
+      db,
+      vaultFor: vaultOf,
+      requireVault,
+      live: false,
+      activeCallers: () => [...open].map((sessionId) => ({ userId: 5, sessionId })),
+      onJob: (e) => void events.push(e.type),
+    });
+    host.migrate();
+    await ctxRef.jobs.enqueue({ userId: 5, sessionId: "phone" }, "write", { text: "the week" });
+    // Logged out on the phone before it ran, nowhere else unlocked: it waits, for hours if need be.
+    open.delete("phone");
+    const t0 = Date.now();
+    for (let hour = 0; hour < 6; hour++) await host.jobs.runDue({ now: t0 + hour * 3_600_000 });
+    expect(ran).toEqual([]);
+    expect(events).toEqual(Array(6).fill("waiting-for-vault"));
+    // Unlocked on the laptop: it runs there, as the same person.
+    open.add("laptop");
+    await host.jobs.runDue({ now: t0 + 7 * 3_600_000 });
+    expect(ran).toEqual(["laptop: the week"]);
+    expect(db.$client.prepare("SELECT status FROM __module_jobs").get()).toEqual({ status: "done" });
   });
 });

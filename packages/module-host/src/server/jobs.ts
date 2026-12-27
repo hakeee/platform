@@ -8,8 +8,11 @@
 
 export const JOBS_TABLE = "__module_jobs";
 
-/** Deferrals (vault-locked waits and handler-requested postpones) before a job fails for good (payload scrubbed). */
-export const MAX_JOB_DEFERRALS = 100;
+/**
+ * How long a job may wait without running (for an unlock, or out of a dependency's outage) before it fails for good and
+ * its payload is scrubbed: counted from when it was queued.
+ */
+export const MAX_JOB_WAIT_MS = 14 * 86_400_000;
 
 export const JOBS_DDL = `
 CREATE TABLE IF NOT EXISTS ${JOBS_TABLE} (
@@ -50,7 +53,7 @@ export interface JobRow {
   payload: Buffer;
   status: "queued" | "running" | "done" | "failed";
   attempts: number;
-  /** Times deferred without running (see MAX_JOB_DEFERRALS); null on rows made before the column existed. */
+  /** Times deferred without running; null on rows made before the column existed. */
   deferrals: number | null;
   max_attempts: number;
   run_at: number;
@@ -96,8 +99,10 @@ export function createJobStore(sqlite: RawSqlite) {
       maxAttempts: number;
       runAt: number;
       traceParent?: string | undefined;
+      /** The host's clock (tests run on a fake one); default `Date.now()`. */
+      now?: number;
     }): number {
-      const now = Date.now();
+      const now = row.now ?? Date.now();
       // Retention: terminal rows older than 30 days are deleted opportunistically
       // (sampled, indexed) — finished jobs keep only their audit shadow briefly.
       if (Math.random() < 1 / 32) sqlite.prepare(`DELETE FROM ${JOBS_TABLE} WHERE status IN ('done', 'failed') AND updated_at < ?`).run(now - 30 * 86_400_000);
@@ -143,24 +148,23 @@ export function createJobStore(sqlite: RawSqlite) {
     },
 
     /**
-     * Back to the queue without counting an attempt (the vault was locked, nothing ran) —
-     * but capped: a job whose vault never unlocks (or a handler that always defers)
-     * must not loop forever holding its encrypted payload. Past the cap the job
+     * Back to the queue without counting an attempt (the vault was locked, or a dependency is down: nothing ran). Capped by
+     * time, not by count: a job may wait out an outage of any length up to `maxWaitMs` after it was queued, but one whose
+     * person never unlocks again (or a handler that always defers) must not hold its encrypted payload forever. Past that it
      * fails for good and the payload is scrubbed, like any terminal row.
      */
-    defer(id: number, runAt: number, maxDeferrals: number = MAX_JOB_DEFERRALS): "deferred" | "failed" {
-      const row = sqlite.prepare(`SELECT deferrals FROM ${JOBS_TABLE} WHERE id = ?`).get(id) as { deferrals: number | null } | undefined;
+    defer(id: number, runAt: number, now: number = Date.now(), maxWaitMs: number = MAX_JOB_WAIT_MS): "deferred" | "failed" {
+      const row = sqlite.prepare(`SELECT deferrals, created_at FROM ${JOBS_TABLE} WHERE id = ?`).get(id) as
+        { deferrals: number | null; created_at: number } | undefined;
       if (!row) return "failed";
       const next = (row.deferrals ?? 0) + 1;
-      if (next > maxDeferrals) {
+      if (now - row.created_at > maxWaitMs) {
         sqlite
-          .prepare(
-            `UPDATE ${JOBS_TABLE} SET status = 'failed', deferrals = ?, error = 'too-many-deferrals', payload = zeroblob(0), updated_at = ? WHERE id = ?`,
-          )
-          .run(next, Date.now(), id);
+          .prepare(`UPDATE ${JOBS_TABLE} SET status = 'failed', deferrals = ?, error = 'waited-too-long', payload = zeroblob(0), updated_at = ? WHERE id = ?`)
+          .run(next, now, id);
         return "failed";
       }
-      sqlite.prepare(`UPDATE ${JOBS_TABLE} SET status = 'queued', deferrals = ?, run_at = ?, updated_at = ? WHERE id = ?`).run(next, runAt, Date.now(), id);
+      sqlite.prepare(`UPDATE ${JOBS_TABLE} SET status = 'queued', deferrals = ?, run_at = ?, updated_at = ? WHERE id = ?`).run(next, runAt, now, id);
       return "deferred";
     },
 

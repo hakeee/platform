@@ -404,6 +404,11 @@ Events marked `live: true` are pushed over a WebSocket
   with backoff, and after a reconnect or an unlock it refetches every live
   contract's queries, since events may have been missed. `useLiveStatus()` reports
   the connection state.
+  - The socket's org is fixed when it connects. An app that switches org in a
+    tab calls `host.live.reconnect()` after the switch, and gives
+    `createWebHost` a `liveUrl` function that says the new org (`?org=2`),
+    asked anew at every connect. Without that the tab keeps hearing the old
+    org until the socket happens to reconnect.
 - Only events are pushed, never query results. A push says "this
   changed"; clients refetch through the normal validated RPC path.
 
@@ -433,8 +438,14 @@ defineServerModule({
   - Tests with a fake clock give it to the host (`now: () => clock`, also
     `createTestHost`'s option), so a job a handler queues is due at the
     test's time, not the machine's.
-  - If the job's session vault is locked, the job waits (deferred 30s, not
-    counted as an attempt).
+  - If the job's session vault is locked, it runs with another unlocked
+    session of the same person (`activeCallers`), whose vault scope is the
+    same; with none, the job waits (deferred 30s, not counted as an
+    attempt). A job queued before a logout runs at the next login.
+  - Waiting is capped by time: a job that hasn't run `MAX_JOB_WAIT_MS` (14
+    days) after it was queued fails for good (`waited-too-long`) and its
+    payload is scrubbed, so a person who never comes back doesn't keep
+    encrypted payloads around forever.
   - Failures retry with backoff (1s, 2s, 4s…) up to `maxAttempts`
     (default 3). Only the error's class name is stored, never its message,
     which could echo decrypted content.
@@ -444,8 +455,8 @@ defineServerModule({
 - **"Not now":** a handler throws `JobDeferredError(retryInMs)` when a
   dependency is down rather than the job being broken (an AI answering
   503, say). The job is requeued that much later without counting an
-  attempt, so an outage of any length doesn't use up its retries. It just
-  waits, like a job waiting for an unlock. Plain errors still back off
+  attempt, so an outage doesn't use up its retries. It just waits, like a
+  job waiting for an unlock, up to the same `MAX_JOB_WAIT_MS`. Plain errors still back off
   (2s, 4s, ...) and fail after `maxAttempts`.
 - **`ctx.jobs.pendingCount(userId, name?)`**: how many of the module's jobs
   are queued or running, e.g. to skip a catch-up run while work is in

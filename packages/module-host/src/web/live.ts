@@ -21,9 +21,19 @@ export interface LiveClient {
   subscribe(contractId: string, event: string, listener: (payload: unknown) => void): () => void;
   status(): LiveStatus;
   subscribeStatus(listener: () => void): () => void;
+  /**
+   * Closes the socket and opens it again (when anything is connected), e.g. after the tab switched organization: the
+   * server picks the socket's org when it opens. Live queries refetch, as after any reconnect.
+   */
+  reconnect(): void;
 }
 
-export function createLiveClient(config: { url: string; contracts: ReadonlyMap<string, AnyContract>; WebSocketImpl?: typeof WebSocket }): LiveClient {
+export function createLiveClient(config: {
+  /** The socket's URL, or a function giving it each time the socket opens (it may carry the tab's org). */
+  url: string | (() => string);
+  contracts: ReadonlyMap<string, AnyContract>;
+  WebSocketImpl?: typeof WebSocket;
+}): LiveClient {
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
   const statusListeners = new Set<() => void>();
   let status: LiveStatus = "idle";
@@ -81,7 +91,7 @@ export function createLiveClient(config: { url: string; contracts: ReadonlyMap<s
     const Impl = config.WebSocketImpl ?? globalThis.WebSocket;
     if (!Impl || users === 0) return;
     setStatus("connecting");
-    const ws = new Impl(config.url);
+    const ws = new Impl(typeof config.url === "function" ? config.url() : config.url);
     socket = ws;
     ws.onopen = () => {
       failures = 0;
@@ -126,6 +136,18 @@ export function createLiveClient(config: { url: string; contracts: ReadonlyMap<s
       set.add(listener);
       listeners.set(key, set);
       return () => set.delete(listener);
+    },
+    reconnect() {
+      if (users === 0) return;
+      if (retryTimer) clearTimeout(retryTimer);
+      const ws = socket;
+      socket = undefined;
+      ws?.close(1000, "reconnect");
+      failures = 0;
+      vaultUnlocked = undefined;
+      // Whatever arrived for the old socket's org is stale: refetch once the new one opens.
+      everOpened = true;
+      open();
     },
     status: () => status,
     subscribeStatus(listener) {

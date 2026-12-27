@@ -214,6 +214,30 @@ describe("live updates", () => {
     vi.useRealTimers();
   });
 
+  it("reconnects on request to a URL asked anew (a tab that switched org), and refetches", () => {
+    let org = 1;
+    const host = createWebHost({
+      modules: [pagesWeb],
+      baseUrl: "https://api.test/m",
+      history: memoryHistory("/"),
+      WebSocket: FakeSocket as never,
+      liveUrl: () => `wss://api.test/m/_live?org=${org}`,
+    });
+    const { queryClient } = mount(host);
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    FakeSocket.instances[0]!.open();
+    expect(FakeSocket.instances[0]!.url).toBe("wss://api.test/m/_live?org=1");
+    org = 2;
+    act(() => host.live.reconnect());
+    expect(FakeSocket.instances[0]!.closed).toBe(true);
+    expect(FakeSocket.instances[1]!.url).toBe("wss://api.test/m/_live?org=2");
+    // The old socket closing late doesn't start a third one.
+    FakeSocket.instances[0]!.drop(1000);
+    expect(FakeSocket.instances).toHaveLength(2);
+    FakeSocket.instances[1]!.open();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["people"] });
+  });
+
   it("closes the socket when <LiveConnection> unmounts", () => {
     const { root } = mount(makeHost());
     FakeSocket.instances[0]!.open();
