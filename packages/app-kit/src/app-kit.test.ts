@@ -18,7 +18,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { accountsIdentity, type AccountsIdentity } from "./accounts.js";
+import { accountsIdentity, hasAccounts, type AccountsIdentity } from "./accounts.js";
 import { runCommand, slugOf } from "./commands.js";
 import { accountsConfig, backgroundWork, originsOf } from "./config.js";
 import type { Identity } from "./identity.js";
@@ -153,6 +153,26 @@ describe("the server", () => {
     expect(kept!.text).toContain("[hidden]");
     expect((await built.host.client(orgsContract).queries.mine(root, {})).length).toBe(1);
     await built.app.close();
+  });
+});
+
+describe("open sign-up", () => {
+  it("is off unless the settings or the app say so, and works in production then", async () => {
+    expect(accountsConfig(env).signup).toBe("closed");
+    expect(accountsConfig(env, { signup: "open" }).signup).toBe("open");
+    expect(accountsConfig({ ...env, SIGNUP: "closed" }, { signup: "open" }).signup).toBe("closed");
+    expect(() => accountsConfig({ ...env, SIGNUP: "yes" })).toThrow(/SIGNUP/);
+
+    const people = identity(accountsConfig({ ...env, DATABASE_PATH: join(dir, "open.db"), SIGNUP: "open" }));
+    expect(hasAccounts(people)).toBe(false);
+    vi.stubEnv("NODE_ENV", "production");
+    const { app } = await open(people);
+    const payload = { email: "new@example.com", password: "correct horse battery staple", create: true, name: "New" };
+    const made = await app.inject({ method: "POST", url: "/auth/login", headers: { origin: ORIGIN }, payload });
+    expect(made.statusCode, made.body).toBe(200);
+    expect(hasAccounts(people)).toBe(true);
+    await app.close();
+    vi.unstubAllEnvs();
   });
 });
 

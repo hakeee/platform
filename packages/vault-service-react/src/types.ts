@@ -13,6 +13,8 @@ export interface AuthStatus {
   mustChangePassword?: boolean;
   /** The server's configured minimum secret length, so forms gate on the real policy. */
   passwordMinLength?: number;
+  /** Anyone may make an account here (`useLogin` with `create: true`). */
+  signup?: "open";
   /** Once logged in: the account's email, and whether its ownership was proved. */
   email?: string;
   emailVerified?: boolean;

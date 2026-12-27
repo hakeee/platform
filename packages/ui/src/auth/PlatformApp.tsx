@@ -14,6 +14,7 @@ import { ChangePasswordScreen, LoginScreen } from "./Login.js";
 import { MfaSetupScreen, MfaVerifyScreen } from "./TwoStep.js";
 import { UnlockProvider, useUnlock, type VaultInfo } from "./Unlock.js";
 import { useText } from "./text.js";
+import { useVaultShown, VaultForContext } from "./useVaultShown.js";
 
 export interface PlatformAppProps {
   /**
@@ -48,6 +49,11 @@ export interface PlatformAppProps {
    * (they set it when something first needs the vault, or via Unlock).
    */
   askForPassphrase?: boolean;
+  /**
+   * Only people who may do this action (`module:action`) see Lock and Unlock, for apps where the vault is an administrator's business
+   * (adding accounts): `vaultFor="iam:createUser"`. Default: everyone. `<SecurityPage>` follows it too.
+   */
+  vaultFor?: string;
   /**
    * The app's own frame around its pages (its header, nav and a `<RouterOutlet>`), instead of the built-in one. It's
    * rendered once someone is logged in, inside the host, access and unlock providers; login, two-step login, invites
@@ -88,6 +94,7 @@ export function PlatformApp({
   // safe-area), never the wrapped desktop header. `mobileNav={false}` opts out.
   mobileNav = true,
   askForPassphrase = true,
+  vaultFor,
   shell: ownShell,
 }: PlatformAppProps) {
   const t = useText();
@@ -174,7 +181,7 @@ export function PlatformApp({
       return (
         <ModuleHostProvider host={host} unlocked={vault.unlocked}>
           {/* Permissions for useCan / nav / page actions; the server enforces them on every call. */}
-          {iam ? <IamAccess>{shell}</IamAccess> : shell}
+          <VaultForContext value={vaultFor}>{iam ? <IamAccess>{shell}</IamAccess> : shell}</VaultForContext>
         </ModuleHostProvider>
       );
     }
@@ -245,6 +252,7 @@ function Shell({
   const t = useText();
   const nav = useNav();
   const go = useNavigateHref();
+  const vault = useVaultShown();
   const mobile = mobileTabs !== undefined;
   return (
     <div className={cn("min-h-dvh", mobile && "pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0")}>
@@ -271,7 +279,7 @@ function Shell({
         <div className="ml-auto flex items-center gap-2">
           {palettes && palettes.length > 0 && <PaletteSelect palettes={palettes} />}
           {themeToggle && <ThemeToggle />}
-          {unlocked ? (
+          {!vault ? null : unlocked ? (
             <Button type="button" variant="secondary" size="sm" onClick={lock}>
               {t("Lock")}
             </Button>
@@ -289,6 +297,7 @@ function Shell({
         <MobileNav
           title={title}
           tabs={mobileTabs}
+          vault={vault}
           unlocked={unlocked}
           themeToggle={themeToggle}
           palettes={palettes}
@@ -313,6 +322,7 @@ function Shell({
 function MobileNav({
   title,
   tabs,
+  vault,
   unlocked,
   themeToggle,
   palettes,
@@ -322,6 +332,8 @@ function MobileNav({
 }: {
   title: ReactNode;
   tabs: number;
+  /** Show Lock and Unlock. */
+  vault: boolean;
   unlocked: boolean;
   themeToggle: boolean;
   palettes?: PaletteOption[];
@@ -346,7 +358,7 @@ function MobileNav({
     <>
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border bg-background/95 px-4 py-2.5 backdrop-blur md:hidden">
         <span className="font-semibold">{title}</span>
-        {!unlocked && (
+        {vault && !unlocked && (
           <Button type="button" size="sm" onClick={onUnlock}>
             <LockOpen className="h-4 w-4" /> {t("Unlock")}
           </Button>
@@ -410,7 +422,7 @@ function MobileNav({
             </div>
           )}
           <div className="grid grid-cols-2 gap-2 border-t border-border pt-4">
-            {unlocked ? (
+            {!vault ? null : unlocked ? (
               <Button type="button" variant="secondary" onClick={() => (onLock(), setMoreOpen(false))}>
                 <Lock className="h-4 w-4" /> {t("Lock")}
               </Button>

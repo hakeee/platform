@@ -191,6 +191,7 @@ async function migrate({ name, identity, open }: CommandsOptions) {
       sessionSecret: randomBytes(32).toString("hex"),
       mfaKey: randomBytes(32).toString("hex"),
       mfaRequired: true,
+      signup: "closed",
       vaultIdleMs: 60_000,
     }),
   );

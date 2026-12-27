@@ -43,7 +43,14 @@ const claimedName = (claims: Record<string, unknown> | undefined) => {
 // Secret inputs are capped: every login attempt pays full Argon2 over the
 // input, and the MFA reauth paths already cap at 1024 — a longer password
 // set here could never be re-entered there.
-const loginBodySchema = z.object({ email: z.email(), password: z.string().min(1).max(1024) });
+const loginBodySchema = z.object({
+  email: z.email(),
+  password: z.string().min(1).max(1024),
+  /** With open signup: `false` never makes an account (a login form, where a mistyped email shouldn't); left out, an unknown email does. */
+  create: z.boolean().optional(),
+  /** What a new account is called. Default: the email's first part. */
+  name: z.string().trim().min(1).max(100).optional(),
+});
 // Length/breach are checked against the app's password policy in the handlers (400 with its message), not here.
 const acceptInviteBodySchema = z.object({ password: z.string().min(1).max(1024) });
 const passkeyLoginBodySchema = z.object({
@@ -678,6 +685,8 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         mode,
         authenticated: status === "ok",
         passwordMinLength: resolvedMinLength(config.passwordPolicy),
+        // So the login page can offer "Create an account".
+        ...(mode === "single" && config.signup !== "closed" ? { signup: "open" as const } : {}),
         ...(step ? { mfa: step } : {}),
         ...(status === "ok" && session.get("mustChangePassword") === "1" ? { mustChangePassword: true } : {}),
         ...(who ? { email: who.email, emailVerified: who.emailVerifiedAt !== null } : {}),
@@ -876,7 +885,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
         return;
       }
 
-      const { email, password } = loginBodySchema.parse(request.body);
+      const { email, password, create, name } = loginBodySchema.parse(request.body);
       const accountKey = email.toLowerCase();
       const ipKey = ipBucket(request.ip);
       const pairKey = `${accountKey} ${ipKey}`;
@@ -916,7 +925,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       // "first unlock creates the vault" shape, one level up the stack.
       if (!existingUser) {
         // Same answer and timing as a wrong password, so closed signup doesn't reveal which emails exist.
-        if (!(await signupOpen(email, true))) {
+        if (create === false || !(await signupOpen(email, true))) {
           await burnPasswordCheck(password);
           return failed("no such account");
         }
@@ -949,7 +958,7 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
             }
             const [created] = tx
               .insert(user)
-              .values({ displayName: nameFromEmail(email), email: normalizeEmail(email), createdAt: new Date() })
+              .values({ displayName: name ?? nameFromEmail(email), email: normalizeEmail(email), createdAt: new Date() })
               .returning()
               .all();
             if (!created) throw new Error("user insert returned no row");

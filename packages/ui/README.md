@@ -47,7 +47,7 @@ separate stylesheets.
 408, 429), so missing data doesn't pass for no data (it needs `@tanstack/react-query`); `retryFailedLoads` is the matching
 QueryClient `retry`), `Dialog`
 (+ `DialogTrigger`/`Content`/`Header`/`Footer`/`Title`/`Description`) -
-chosen because both consumer apps' *existing* screens already use
+chosen because both consumer apps' _existing_ screens already use
 something shaped exactly like these, not from shadcn's full catalog.
 
 Since then, also `Label`, `Checkbox`, `Select`, `Tabs`, `Table`, `Textarea`,
@@ -93,8 +93,11 @@ loads them.
     module-host IAM if you pass `iam`. `mobileNav` turns the nav into a
     bottom tab bar on phones (the first nav entries, with their `icon`, plus
     a "More" sheet); `askForPassphrase={false}` stops the first-run
-    passphrase prompt for apps that work without the vault.
-  - The pieces: `LoginScreen` (shows an OIDC `login_error`),
+    passphrase prompt for apps that work without the vault, and
+    `vaultFor="iam:createUser"` shows Lock and Unlock only to people who may
+    do that (`SecurityPage` follows it).
+  - The pieces: `LoginScreen` (shows an OIDC `login_error`; offers "Create an account"
+    where signup is open),
     `UnlockProvider` / `useUnlock` / `LockedNotice`, `SecurityPage`
     (two-step login, passkeys, recovery key, vault passphrase, login
     password) and its cards.
@@ -133,7 +136,7 @@ const host = createWebHost({ modules: [homeWeb, accessWeb], baseUrl });
   <VaultServiceProvider baseUrl={api}>
     <PlatformApp host={host} title="My app" iam securityPage={homeContract.pages.security} />
   </VaultServiceProvider>
-</QueryClientProvider>
+</QueryClientProvider>;
 ```
 
 The platform packages stay external in the build, so the screens share
