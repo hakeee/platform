@@ -12,6 +12,7 @@ import {
   totals,
   vatRatesOn,
   withoutVat,
+  lineBase,
 } from "./index.js";
 import { czechAccountToIban, isValidIco, spayd, variableSymbolOf } from "./cz.js";
 import { epcQr } from "./eu.js";
@@ -38,6 +39,38 @@ describe("money and VAT", () => {
     });
     expect(totals([{ quantity: 1, unitPrice: 500, vatRate: 21 }], false)).toEqual({ base: 500, vat: 0, total: 500, byRate: [] });
     expect(withoutVat(1210, 21)).toBe(1000);
+  });
+
+  it("works VAT out downwards from prices that include it, so the total is exactly the price", () => {
+    // Upwards from a price without VAT rounded to haléře, 100.00 at 21 % can't be reached: 82.64 makes 99.99, 82.65 makes 100.01.
+    expect(totals([{ quantity: 1, unitPrice: 82.64, vatRate: 21 }], true).total).toBe(99.99);
+    expect(totals([{ quantity: 1, unitPrice: 82.65, vatRate: 21 }], true).total).toBe(100.01);
+    for (let price = 1; price <= 5000; price += 7) {
+      const line = { quantity: 1, unitPrice: withoutVat(price, 21), vatRate: 21, unitPriceWithVat: price };
+      expect(totals([line], true).total).toBe(price);
+    }
+    // An hour and a half at 900 an hour, two lessons at 500, and a book without VAT included.
+    const t = totals(
+      [
+        { quantity: 1.5, unitPrice: 743.8, vatRate: 21, unitPriceWithVat: 900 },
+        { quantity: 2, unitPrice: 413.22, vatRate: 21, unitPriceWithVat: 500 },
+        { quantity: 1, unitPrice: 300, vatRate: 12 },
+      ],
+      true,
+    );
+    // 2,350 with VAT at 21 % (407.85 of it VAT), plus 300 + 36.
+    expect(t).toEqual({
+      base: 2242.15,
+      vat: 443.85,
+      total: 2686,
+      byRate: [
+        { rate: 21, base: 1942.15, vat: 407.85 },
+        { rate: 12, base: 300, vat: 36 },
+      ],
+    });
+    expect(lineBase({ quantity: 1, unitPrice: 82.64, vatRate: 21, unitPriceWithVat: 100 })).toBe(82.64);
+    // Not a VAT payer: the price is the price.
+    expect(totals([{ quantity: 1, unitPrice: 100, vatRate: 0, unitPriceWithVat: 100 }], false).total).toBe(100);
   });
 
   it("picks the VAT rates in force on a date", () => {

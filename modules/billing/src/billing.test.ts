@@ -112,9 +112,13 @@ describe("billing", () => {
     const paid = await billing.commands.recordPayment(as(3, 1), { invoiceId: issued.id, amount: 452, date: "2026-12-04" });
     expect([paid.status, paid.due, paid.paid]).toEqual(["paid", 0, 1452]);
     await expect(billing.commands.recordPayment(as(3, 1), { invoiceId: issued.id, amount: 1, date: "2026-12-04" })).rejects.toThrow(/paid already/);
+    // Someone who pays a little too much has paid all the same.
+    const other = await billing.commands.issue(as(3, 1), { id: (await billing.commands.saveDraft(as(3, 1), { about: "client:4", lines: [lesson] })).id });
+    const over = await billing.commands.recordPayment(as(3, 1), { invoiceId: other.id, amount: other.total + 1, date: "2026-12-05" });
+    expect([over.status, over.due]).toEqual(["paid", 0]);
     const { payments } = await billing.queries.invoice(as(3, 1), { id: issued.id });
     expect((await billing.commands.removePayment(as(3, 1), { id: payments[1]!.id })).status).toBe("issued");
-    expect(events).toEqual(["issued FV20260001", "issued FV20260002", "paid FV20260001"]);
+    expect(events).toEqual(["issued FV20260001", "issued FV20260002", "paid FV20260001", "issued FV20260003", "paid FV20260003"]);
   });
 
   it("corrects with a credit note, voids unpaid invoices, and gives the payment QR for what's due", async () => {

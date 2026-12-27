@@ -3,6 +3,7 @@ import {
   country,
   formatDocumentNumber,
   isValidIban,
+  lineBase,
   normalizeIban,
   numberFormatProblem,
   registeredCountries,
@@ -133,7 +134,7 @@ export function createBillingServer(options: BillingOptions = {}) {
               ...l,
               unit: l.unit ?? "",
               vatRate: seller.vatPayer ? l.vatRate : 0,
-              base: toMajor(Math.round(l.quantity * toMinor(l.unitPrice))),
+              base: lineBase(l, seller.vatPayer),
             })),
             base: t.base,
             vat: t.vat,
@@ -236,10 +237,14 @@ export function createBillingServer(options: BillingOptions = {}) {
         at: now(),
       });
       const changed = (call: Caller) => ctx.emit(call, "changed", {});
-      /** Paid in full: marked paid and announced; less again (a payment removed): issued again. */
+      /**
+       * Paid in full (or more: a customer who paid too much has still paid): marked paid and announced; less again (a payment
+       * removed): issued again. A credit note's total and refunds are negative, so "reached" counts the other way there.
+       */
       const settle = async (call: Caller, r: InvoiceRow) => {
         const i = dto(r);
-        const covered = Math.abs(toMinor(i.paid) - toMinor(i.total)) === 0 && i.total !== 0;
+        const [paid, total] = [toMinor(i.paid), toMinor(i.total)];
+        const covered = total > 0 ? paid >= total : total < 0 ? paid <= total : false;
         if (r.status === "issued" && covered) {
           const done = db.update(billingInvoice).set({ status: "paid" }).where(eq(billingInvoice.id, r.id)).returning().get();
           await ctx.emit(call, "paid", facts(dto(done), r.orgId));

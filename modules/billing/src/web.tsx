@@ -6,6 +6,7 @@
  * <mod.Component of={billingContract.components.RecordInvoices} about={`client:${id}`} />
  * ```
  */
+import { lineBase, totals } from "@hakeee/business";
 import { formatDate, formatMoney, languages } from "@hakeee/i18n";
 import { useLanguage } from "@hakeee/i18n/react";
 import { Link, PersonName, useCan, useNavigate, webModule, problemOf, useRun, type PageProps } from "@hakeee/module-host/web";
@@ -171,11 +172,20 @@ function DraftEditor({ invoice }: { invoice: Invoice }) {
   const vatPayer = invoice.seller.vatPayer;
   const { run, problem } = useRunner();
   const defaultRate = rates.data?.[0] ?? 0;
-  const base = lines.reduce((s, l) => s + Math.round(l.quantity * l.unitPrice * 100), 0) / 100;
-  const vat = vatPayer ? lines.reduce((s, l) => s + Math.round(Math.round(l.quantity * l.unitPrice * 100) * (l.vatRate / 100)), 0) / 100 : 0;
+  // The server's own arithmetic, so what's shown here is what the invoice will say.
+  const { base, vat } = totals(lines, vatPayer);
 
   const save = () => run(() => api.commands.saveDraft.call({ id: invoice.id, customer, ...dates, lines, notes }));
-  const set = (i: number, patch: Partial<Line>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  // A price with VAT included stops counting once someone changes the price or the rate: the price is theirs then.
+  const set = (i: number, patch: Partial<Line>) =>
+    setLines(
+      lines.map((l, j) => {
+        if (j !== i) return l;
+        const next = { ...l, ...patch };
+        if ("unitPrice" in patch || "vatRate" in patch) delete next.unitPriceWithVat;
+        return next;
+      }),
+    );
   const usable = !!customer.name.trim() && lines.every((l) => l.text.trim());
 
   return (
@@ -274,7 +284,7 @@ function DraftEditor({ invoice }: { invoice: Invoice }) {
                       </select>
                     </td>
                   )}
-                  <td className="py-1 text-right tabular-nums">{formatMoney(Math.round(l.quantity * l.unitPrice * 100) / 100, invoice.currency, language)}</td>
+                  <td className="py-1 text-right tabular-nums">{formatMoney(lineBase(l, vatPayer), invoice.currency, language)}</td>
                   <td className="py-1 pl-1">
                     <Button
                       size="sm"

@@ -47,6 +47,11 @@ export const lineInput = z.object({
   unitPrice: money,
   /** Percent; must be one of the country's rates on the taxable date when the seller pays VAT. */
   vatRate: z.number().min(0).max(100),
+  /**
+   * For a price set with VAT included (what the customer was told): the line's VAT is worked out downwards from it, so the
+   * invoice totals exactly that. `unitPrice` then only shows the price without VAT. Ignored when the seller doesn't pay VAT.
+   */
+  unitPriceWithVat: money.optional(),
   /** What it bills, as the app names it (`entry:12`): never shown, and `billed` says which of them are on an invoice. */
   ref: ref.optional(),
 });

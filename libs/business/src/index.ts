@@ -21,6 +21,12 @@ export interface Line {
   unitPrice: number;
   /** Percent, e.g. 21. */
   vatRate: number;
+  /**
+   * The price with VAT, for a price set with VAT included (what the customer was told). The line's VAT is then worked out
+   * from it downwards, so the total is exactly that; `unitPrice` only shows the price without VAT. Worked out upwards
+   * from `unitPrice` instead, some totals are a haléř off and some can't be reached at all (100.00 at 21 %).
+   */
+  unitPriceWithVat?: number;
 }
 
 export interface Totals {
@@ -31,22 +37,41 @@ export interface Totals {
   byRate: { rate: number; base: number; vat: number }[];
 }
 
-export const lineBase = (line: Pick<Line, "quantity" | "unitPrice">) => toMajor(Math.round(line.quantity * toMinor(line.unitPrice)));
+const net = (l: Pick<Line, "quantity" | "unitPrice">) => Math.round(l.quantity * toMinor(l.unitPrice));
+const gross = (l: Line) => Math.round(l.quantity * toMinor(l.unitPriceWithVat ?? 0));
+const priceIncludesVat = (l: Line) => l.unitPriceWithVat !== undefined;
+/** The VAT inside an amount that includes it (minor units). */
+const vatInside = (grossMinor: number, rate: number) => Math.round((grossMinor * rate) / (100 + rate));
+
+/** A line's amount without VAT; for a price with VAT included, what's left of it once its VAT is taken out. */
+export const lineBase = (line: Pick<Line, "quantity" | "unitPrice"> & Partial<Line>, vatPayer = true) =>
+  toMajor(vatPayer && line.unitPriceWithVat !== undefined ? gross(line as Line) - vatInside(gross(line as Line), line.vatRate ?? 0) : net(line));
 
 /**
  * Document totals. VAT is computed once per rate from that rate's base and
  * rounded to the minor unit (the usual way in CZ, SK and SE), so it matches the
- * recap table. Non-payers charge no VAT at all.
+ * recap table. Lines priced with VAT included (`unitPriceWithVat`) add their
+ * VAT worked out downwards from their sum per rate, so they total exactly what
+ * the customer was told. Non-payers charge no VAT at all.
  */
 export function totals(lines: readonly Line[], vatPayer: boolean): Totals {
-  const minor = (ls: readonly Line[]) => ls.reduce((sum, l) => sum + Math.round(l.quantity * toMinor(l.unitPrice)), 0);
-  const base = minor(lines);
-  if (!vatPayer) return { base: toMajor(base), vat: 0, total: toMajor(base), byRate: [] };
+  const sum = (ls: readonly Line[], f: (l: Line) => number) => ls.reduce((s, l) => s + f(l), 0);
+  if (!vatPayer) {
+    const base = sum(lines, net);
+    return { base: toMajor(base), vat: 0, total: toMajor(base), byRate: [] };
+  }
   const rates = [...new Set(lines.map((l) => l.vatRate))].sort((a, b) => b - a);
   const byRate = rates.map((rate) => {
-    const b = minor(lines.filter((l) => l.vatRate === rate));
-    return { rate, base: b, vat: Math.round((b * rate) / 100) };
+    const of = lines.filter((l) => l.vatRate === rate);
+    const upwards = sum(
+      of.filter((l) => !priceIncludesVat(l)),
+      net,
+    );
+    const included = sum(of.filter(priceIncludesVat), gross);
+    const vat = Math.round((upwards * rate) / 100) + vatInside(included, rate);
+    return { rate, base: upwards + included - vatInside(included, rate), vat };
   });
+  const base = byRate.reduce((s, r) => s + r.base, 0);
   const vat = byRate.reduce((s, r) => s + r.vat, 0);
   return {
     base: toMajor(base),
