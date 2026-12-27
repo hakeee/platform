@@ -62,9 +62,9 @@ if (!ordered.length) console.log("Every package is as released.");
 else {
   console.log(`${ordered.length} of ${packages.length} packages changed since their release (bump, commit, tag ${"<name>-v<version>"}; in this order):`);
   const width = Math.max(...ordered.map((p) => p.name.length));
-  for (const p of ordered) {
-    console.log(`  ${p.name.padEnd(width)}  ${p.version.padEnd(7)}  ${p.why}`);
-    if (process.env.GITHUB_ACTIONS) console.log(`::notice title=${p.name} is unreleased::${p.why}`);
-  }
+  for (const p of ordered) console.log(`  ${p.name.padEnd(width)}  ${p.version.padEnd(7)}  ${p.why}`);
+  // One notice: GitHub shows only the first 10 of a step's notices on the run's page.
+  if (process.env.GITHUB_ACTIONS)
+    console.log(`::notice title=${ordered.length} packages unreleased (in release order; the step's log says why)::${ordered.map((p) => p.name).join(", ")}`);
 }
 if (process.argv.includes("--strict") && ordered.length) process.exit(1);
