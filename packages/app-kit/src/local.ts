@@ -55,7 +55,7 @@ export function localIdentity(config: AccountsConfig, { name, env = process.env 
     host: {
       requireCaller: createRequireCaller({ db, mode: "none", noneMode }),
       requireVault: createRequireVault(sessionCache),
-      vaultFor: (sessionId) => sessionCache.getVault(sessionId),
+      vaultFor: (sessionId) => sessionCache.peekVault(sessionId),
       vaultEvents: (listener) => sessionCache.onChange(listener),
       activeCallers: () => sessionCache.unlockedSessions(),
       extraActions: SELF_SERVICE_ACTIONS.map((action) => ({ action, kind: "self-service" as const })),
