@@ -26,12 +26,13 @@ import {
   validTimeZone,
   type ExistingList,
   type Habit,
+  type ModelPurpose,
   type PrototypeModel,
   type Use,
 } from "./generate.js";
 import * as schema from "./schema.js";
 
-export { ownModel, providerModel, type ModelRequest, type ModelResult, type PrototypeModel, type Use } from "./generate.js";
+export { ownModel, providerModel, type ModelPurpose, type ModelRequest, type ModelResult, type PrototypeModel, type Use } from "./generate.js";
 
 const {
   prototypesPrototype: P,
@@ -56,7 +57,8 @@ interface Payload {
   bundle: Bundle | null;
   /** The ideas it came from, or what was asked for. */
   ideas: string[];
-  request?: { text?: string; ideaIds?: number[]; language: string; purpose: "bundle" | "code" };
+  /** `lists`: the names of the lists that may go along (the person ticked them); absent, all. `ideas: false`: none of the ideas. */
+  request?: { text?: string; ideaIds?: number[]; language: string; purpose: "bundle" | "code"; lists?: string[]; ideas?: boolean };
   error?: string;
 }
 /** What installing made. `created`: lists it made itself (the only ones it may ever remove). */
@@ -116,6 +118,12 @@ type IdeasOps = {
 export interface PrototypesOptions extends ModuleOptions {
   /** The app's model, for sketches and questions. People may bring their own (settings); without either, only templates. */
   model?: PrototypeModel;
+  /**
+   * Another model for one person and purpose (a model they reach through the app, chosen in its settings), or
+   * undefined for the app's. Asked after their own provider and before `model`. Never asked for what runs by itself:
+   * the daily scan of their ideas (`themes`) and the sketch it starts stay on the app's model.
+   */
+  modelFor?(call: Caller, purpose: Exclude<ModelPurpose, "themes">, about: { prototypeId?: number }): PrototypeModel | undefined;
   /** Contracts the app's model calls (its ai module), handed to `model.generate` as `use`. */
   uses?: readonly AnyContract[];
   /** The collections module's contract: lists, quick adds, charts, and what code may read and add to. */
@@ -272,8 +280,19 @@ export function createPrototypesServer(options: PrototypesOptions = {}) {
             .values({ orgId: orgOf(call), userId: call.userId, month: month(), tokens, ownTokens: own ? tokens : 0 })
             .run();
       };
-      /** The model for a purpose: the person's own (code always, everything if they said so), else the app's. */
-      const modelFor = (call: CallContext, purpose: "bundle" | "code" | "ask"): { model: PrototypeModel; own: boolean } => {
+      /**
+       * The model for a purpose: the person's own (code always, everything if they said so), then the app's choice for
+       * them (`modelFor`), else the app's. The theme scan runs by itself: only ever the app's own model.
+       */
+      const modelFor = (
+        call: CallContext,
+        purpose: ModelPurpose,
+        about: { prototypeId?: number; auto?: boolean } = {},
+      ): { model: PrototypeModel; own: boolean } => {
+        if (purpose === "themes") {
+          if (!options.model) throw new SketchError("there's no model to scan ideas with");
+          return { model: options.model, own: false };
+        }
         const s = settingsRow(call);
         const hasOwn = !!(s?.ownBaseUrl && s.ownModel);
         if (hasOwn && (purpose === "code" || s!.ownFor === "everything" || !options.model)) {
@@ -282,12 +301,21 @@ export function createPrototypesServer(options: PrototypesOptions = {}) {
           const key = s!.ownKey ? v(call).decryptString("prototypes.key", s!.ownKey) : undefined;
           return { model: ownModel(s!.ownBaseUrl!, s!.ownModel!, key, options.fetch), own: true };
         }
+        // What runs by itself (a sketch the daily scan started) stays on the app's model: only what the person starts
+        // themselves may go where the app's choice for them says.
+        const chosen = about.auto ? undefined : options.modelFor?.(call, purpose, about.prototypeId === undefined ? {} : { prototypeId: about.prototypeId });
+        if (chosen) return { model: chosen, own: false };
         if (!options.model) throw new SketchError("there's no model to sketch with: add your own in the settings");
         return { model: options.model, own: false };
       };
       /** Runs a model; "down for now" defers a job instead of failing it. */
-      const withModel = async <T>(call: CallContext, purpose: "bundle" | "code" | "ask", run: (m: PrototypeModel) => Promise<{ value: T; tokens: number }>) => {
-        const { model, own } = modelFor(call, purpose);
+      const withModel = async <T>(
+        call: CallContext,
+        purpose: ModelPurpose,
+        run: (m: PrototypeModel) => Promise<{ value: T; tokens: number }>,
+        about: { prototypeId?: number; auto?: boolean } = {},
+      ) => {
+        const { model, own } = modelFor(call, purpose, about);
         try {
           const { value, tokens } = await run(model);
           addUsage(call, tokens, own);
@@ -341,18 +369,24 @@ export function createPrototypesServer(options: PrototypesOptions = {}) {
       /** Makes the draft for a `generating` row: a bundle, or code when asked for. */
       const sketchFor = async (call: CallContext, row: Row) => {
         const p = payloadOf(call, row);
-        const request = p.request ?? { language: "en", purpose: "bundle" as const };
-        const lists = await listsOf(call);
-        const ideas = p.ideas.length ? p.ideas : await ideaTexts(call, json<number[]>(row.ideaIds, []));
+        const request: NonNullable<Payload["request"]> = p.request ?? { language: "en", purpose: "bundle" };
+        // Only what the person ticked goes along: the lists by name, the ideas or none.
+        const lists = (await listsOf(call)).filter((l) => !request.lists || request.lists.includes(l.name));
+        const ideas = request.ideas === false ? [] : p.ideas.length ? p.ideas : await ideaTexts(call, json<number[]>(row.ideaIds, []));
         let bundle: Bundle;
         if (request.purpose === "code") {
           const prompt = codePrompt({ language: request.language, ideas, current: p.bundle, lists });
-          ({ value: bundle } = await withModel(call, "code", (m) => generateChecked(m, call, use, bundleDto, { ...prompt, temperature: 0.4 })));
+          ({ value: bundle } = await withModel(call, "code", (m) => generateChecked(m, call, use, bundleDto, { ...prompt, temperature: 0.4 }), {
+            prototypeId: row.id,
+          }));
           if (!appOf(bundle)) throw new SketchError("the model wrote no app");
         } else {
           const habits = await habitsOf(call);
           const prompt = bundlePrompt({ language: request.language, ideas, ...(request.text ? { request: request.text } : {}), lists, habits });
-          ({ value: bundle } = await withModel(call, "bundle", (m) => generateChecked(m, call, use, bundleDto, prompt)));
+          ({ value: bundle } = await withModel(call, "bundle", (m) => generateChecked(m, call, use, bundleDto, prompt), {
+            prototypeId: row.id,
+            auto: row.origin === "suggested",
+          }));
         }
         checkLists(bundle, lists);
         const next: Payload = { bundle, ideas: ideas.length ? ideas : request.text ? [request.text] : [] };
@@ -710,11 +744,16 @@ export function createPrototypesServer(options: PrototypesOptions = {}) {
             return collections().commands.removeEntry(as, { id: entryId() });
           case "ask": {
             const prompt = askPrompt({ language, text: str(input.prompt, 4000) });
-            const { value } = await withModel(call, "ask", async (m) => {
-              // The model is the app's (its own module calls), not the prototype's data access: asked as the person, once `ask` was granted.
-              const r = await m.generate(plain(call), { ...prompt }, use);
-              return { value: r.text, tokens: r.tokens ?? estimateTokens(prompt.system, prompt.prompt, r.text) };
-            });
+            const { value } = await withModel(
+              call,
+              "ask",
+              async (m) => {
+                // The model is the app's (its own module calls), not the prototype's data access: asked as the person, once `ask` was granted.
+                const r = await m.generate(plain(call), { ...prompt }, use);
+                return { value: r.text, tokens: r.tokens ?? estimateTokens(prompt.system, prompt.prompt, r.text) };
+              },
+              { prototypeId: id },
+            );
             return { text: value };
           }
           case "load": {
@@ -1113,7 +1152,7 @@ export function createPrototypesServer(options: PrototypesOptions = {}) {
         if (ideas.length < minIdeas) return;
         let themes: z.infer<typeof themesDto>["themes"];
         try {
-          ({ value: themes } = await withModel(call, "bundle", async (m) => {
+          ({ value: themes } = await withModel(call, "themes", async (m) => {
             const { value, tokens } = await generateChecked(m, call, use, themesDto, themesPrompt(ideas, minIdeas));
             return { value: value.themes, tokens };
           }));
@@ -1223,9 +1262,17 @@ export function createPrototypesServer(options: PrototypesOptions = {}) {
           metrics: metrics.catalog,
           measure: metrics.measure,
           suggestions: (call, { language = "en" }) => suggestions(call, language),
+          modelOf: (call, { purpose, prototypeId }) => {
+            try {
+              const { model, own } = modelFor(call, purpose, prototypeId === undefined ? {} : { prototypeId });
+              return { name: model.name, kind: model.kind, own };
+            } catch {
+              return null;
+            }
+          },
         },
         commands: {
-          sketch: async (call, { text, ideaIds = [], language = "en" }) => {
+          sketch: async (call, { text, ideaIds = [], language = "en", lists }) => {
             if (!text && !ideaIds.length) throw new OperationError(400, "say what to sketch");
             const ideas = ideaIds.length ? await ideaTexts(call, ideaIds) : [];
             const row = newRow(call, {
@@ -1234,17 +1281,17 @@ export function createPrototypesServer(options: PrototypesOptions = {}) {
               payload: {
                 bundle: null,
                 ideas: ideas.length ? ideas : text ? [text] : [],
-                request: { ...(text ? { text } : {}), ideaIds, language, purpose: "bundle" },
+                request: { ...(text ? { text } : {}), ideaIds, language, purpose: "bundle", ...(lists ? { lists } : {}) },
               },
             });
             await ctx.jobs.enqueue(call, "sketch", { id: row.id });
             await changed(call);
             return summary(row, payloadOf(call, row));
           },
-          buildCode: async (call, { id, language = "en" }) => {
+          buildCode: async (call, { id, language = "en", lists, ideas }) => {
             const row = rowFor(call, id);
             const p = payloadOf(call, row);
-            const request = { language, purpose: "code" as const };
+            const request = { language, purpose: "code" as const, ...(lists ? { lists } : {}), ...(ideas === false ? { ideas: false } : {}) };
             if (row.status === "draft" || row.status === "failed") {
               db.update(P)
                 .set({ status: "generating", payload: seal(call, { ...p, error: undefined, request } as Payload) })
@@ -1314,10 +1361,15 @@ export function createPrototypesServer(options: PrototypesOptions = {}) {
             const prompt = askPrompt({ language, text: piece.text, ...(list ? { list } : {}) });
             let result: { value: string; model: PrototypeModel };
             try {
-              result = await withModel(call, "ask", async (m) => {
-                const r = await m.generate(plain(call), prompt, use);
-                return { value: r.text, tokens: r.tokens ?? estimateTokens(prompt.system, prompt.prompt, r.text) };
-              });
+              result = await withModel(
+                call,
+                "ask",
+                async (m) => {
+                  const r = await m.generate(plain(call), prompt, use);
+                  return { value: r.text, tokens: r.tokens ?? estimateTokens(prompt.system, prompt.prompt, r.text) };
+                },
+                { prototypeId: id },
+              );
             } catch (error) {
               if (error instanceof SketchError) throw new OperationError(409, error.message);
               if (error instanceof ModelDown) throw new OperationError(503, "the model isn't reachable right now");

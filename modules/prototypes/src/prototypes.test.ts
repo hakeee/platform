@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import type { Bundle } from "./bundle.js";
 import { prototypesContract } from "./contract.js";
 import { checkOwnUrl, lastDue, type ModelRequest, type PrototypeModel } from "./generate.js";
-import { createPrototypesServer } from "./server.js";
+import { createPrototypesServer, type PrototypesOptions } from "./server.js";
 
 const START = Date.parse("2026-12-14T09:00:00Z"); // a Monday
 const DAY = 86_400_000;
@@ -75,7 +75,12 @@ let privacy: ServerContext<any, any, any>["privacy"];
 const coordinator = defineServerModule({ id: "coord", setup: (ctx) => void (privacy = ctx.privacy) });
 
 function setup(
-  options: { model?: PrototypeModel; notify?: (call: Caller, m: { title: string; body: string; href: string }) => void; fetch?: typeof fetch } = {},
+  options: {
+    model?: PrototypeModel;
+    notify?: (call: Caller, m: { title: string; body: string; href: string }) => void;
+    fetch?: typeof fetch;
+    modelFor?: PrototypesOptions["modelFor"];
+  } = {},
 ) {
   let clock = START;
   const fake = fakeModel();
@@ -93,6 +98,7 @@ function setup(
         ideas: { source: captureContract, kinds: ["idea"] },
         ...(options.notify ? { notify: options.notify } : {}),
         ...(options.fetch ? { fetch: options.fetch } : {}),
+        ...(options.modelFor ? { modelFor: options.modelFor } : {}),
         now: () => clock,
         logError: () => {},
       }),
@@ -334,6 +340,57 @@ describe("prototypes: tier 2 code", () => {
     expect((await p.queries.get(me, { id: draft.id })).status).toBe("removed");
     expect((await p.queries.get(me, { id: next.id })).lists.log).toBe(logId);
     expect((await lists.queries.entries(me, { collectionId: logId }))[0]!.values.route).toBe("Kept");
+  });
+});
+
+describe("prototypes: a model per purpose (modelFor)", () => {
+  it("asks the app's choice for what I start, never for what runs by itself (test 9)", async () => {
+    const cloud = fakeModel();
+    const claude: PrototypeModel = { ...cloud.model, name: "claude", kind: "cloud" };
+    const asked: string[] = [];
+    const t = setup({ modelFor: (_call, purpose, about) => (asked.push(`${purpose}:${about.prototypeId ?? ""}`), claude) });
+    expect(await t.p.queries.modelOf(t.me, { purpose: "bundle" })).toEqual({ name: "claude", kind: "cloud", own: false });
+    const draft = await t.sketched("a climbing log");
+    expect(cloud.seen).toHaveLength(1);
+    expect(t.fake.seen).toHaveLength(0);
+    expect(asked).toContain(`bundle:${draft.id}`);
+
+    // The daily scan, and the sketch it starts, stay on the app's model whatever the choice.
+    cloud.seen.length = 0;
+    t.active.push(t.me); // schedules run for people who are around
+    await t.ideas(["I want to log my climbs", "grades of my climbing routes", "how often do I go climbing"]);
+    t.tick(DAY + 1);
+    await t.work();
+    await t.work();
+    expect(t.fake.seen.some((r) => r.system.includes("find themes"))).toBe(true);
+    expect(t.fake.seen.some((r) => r.system.includes("You design small personal features"))).toBe(true);
+    expect(cloud.seen).toEqual([]);
+    expect(asked.some((a) => a.startsWith("themes"))).toBe(false);
+  });
+
+  it("keeps the theme scan off the person's own provider too, even set to everything", async () => {
+    const calls: string[] = [];
+    const fetchImpl = (async (url: string) => (calls.push(url), new Response("{}", { status: 500 }))) as unknown as typeof fetch;
+    const t = setup({ fetch: fetchImpl });
+    await t.p.commands.saveSettings(t.me, { own: { baseUrl: "https://api.example.com/v1", model: "big" }, ownFor: "everything" });
+    t.active.push(t.me);
+    await t.ideas(["climb more", "log my climbs", "climbing grades"]);
+    t.tick(DAY + 1);
+    await t.work();
+    expect(t.fake.seen.some((r) => r.system.includes("find themes"))).toBe(true);
+    expect(calls.filter((u) => u.includes("api.example.com"))).toHaveLength(calls.length);
+    // Whatever went to the own provider was the sketch they asked "everything" for, never the scan itself.
+    expect(t.fake.seen.filter((r) => r.system.includes("find themes"))).toHaveLength(1);
+  });
+
+  it("sends only the lists the person ticked", async () => {
+    const t = setup();
+    for (const name of ["Climbs", "Sleep"]) await t.lists.commands.create(t.me, { name, fields: [{ key: "note", label: "Note", kind: "text" }] });
+    const s = await t.p.commands.sketch(t.me, { text: "a climbing log", lists: ["Climbs"] });
+    await t.work();
+    expect(t.fake.seen[0]!.prompt).toContain("Climbs");
+    expect(t.fake.seen[0]!.prompt).not.toContain("Sleep");
+    expect((await t.p.queries.get(t.me, { id: s.id })).status).toBe("draft");
   });
 });
 

@@ -13,6 +13,9 @@ import { APP_API_DOC } from "./frame.js";
 
 export type Use = (contract: AnyContract) => Client<AnyContract>;
 
+/** What a model is asked for: a sketch, the daily scan of ideas for themes, code, or a prototype's question. */
+export type ModelPurpose = "bundle" | "themes" | "code" | "ask";
+
 export interface ModelRequest {
   system: string;
   prompt: string;

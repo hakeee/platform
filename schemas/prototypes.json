@@ -3157,6 +3157,66 @@
         }
       }
     },
+    "modelOf": {
+      "kind": "query",
+      "path": "/prototypes/rpc/modelOf",
+      "locked": false,
+      "serverOnly": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "bundle",
+              "code",
+              "ask"
+            ]
+          },
+          "prototypeId": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "purpose"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "local",
+                  "cloud"
+                ]
+              },
+              "own": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "kind",
+              "own"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
     "sketch": {
       "kind": "command",
       "path": "/prototypes/rpc/sketch",
@@ -3182,6 +3242,14 @@
           "language": {
             "type": "string",
             "pattern": "^[a-z]{2,3}$"
+          },
+          "lists": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 100
+            }
           }
         }
       },
@@ -3286,6 +3354,17 @@
           "language": {
             "type": "string",
             "pattern": "^[a-z]{2,3}$"
+          },
+          "lists": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          "ideas": {
+            "type": "boolean"
           }
         },
         "required": [

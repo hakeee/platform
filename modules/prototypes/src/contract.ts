@@ -170,15 +170,39 @@ export const prototypesContract = defineContract({
     measure: measureQuery,
     /** For attune (a suggestion source): sketches from the person's ideas, "share this?", "remove this?". */
     suggestions: suggestionsQuery,
+    /**
+     * The model a purpose would use for me now, without asking it anything: a cloud one sends what goes along off the
+     * machine, so the page shows what that is first, with a tick box for each idea and list.
+     */
+    modelOf: {
+      input: z.object({ purpose: z.enum(["bundle", "code", "ask"]), prototypeId: id.optional() }),
+      output: z.object({ name: z.string(), kind: z.enum(["local", "cloud"]), own: z.boolean() }).nullable(),
+    },
   },
   commands: {
     /** Sketch a prototype from some text (an idea, a wish) or capture entries; the model works in the background. */
     sketch: {
-      input: z.object({ text: z.string().trim().max(4000).optional(), ideaIds: z.array(id).max(50).optional(), language }),
+      input: z.object({
+        text: z.string().trim().max(4000).optional(),
+        ideaIds: z.array(id).max(50).optional(),
+        language,
+        /** Only these of my lists (by name) go along to the model; absent, all. */
+        lists: z.array(z.string().max(100)).max(100).optional(),
+      }),
       output: summaryDto,
     },
     /** A tier 2 version with code: in place for a draft, a new draft (a revision) for an installed one. */
-    buildCode: { input: z.object({ id, language }), output: summaryDto },
+    buildCode: {
+      input: z.object({
+        id,
+        language,
+        /** Only these lists (by name) go along; absent, all. */
+        lists: z.array(z.string().max(100)).max(100).optional(),
+        /** False: the ideas it came from stay here. */
+        ideas: z.boolean().optional(),
+      }),
+      output: summaryDto,
+    },
     /** Install a draft as one unit, granting what its code asks for. A revision replaces the one it's for. */
     install: { input: z.object({ id, timeZone: z.string().max(60) }), output: summaryDto },
     /** Remove it as one unit. Lists with entries stay (the person's data) unless `keepData` is false. */

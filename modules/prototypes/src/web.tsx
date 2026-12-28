@@ -47,6 +47,7 @@ interface EntryInfo {
 type Hooks<I, O> = { useQuery(input: I, options?: { enabled?: boolean }): UseQueryResult<O, ModuleRpcError> };
 interface ListsHooks {
   queries: {
+    list: Hooks<Record<string, never>, ListInfo[]>;
     get: Hooks<{ id: number }, ListInfo>;
     entries: Hooks<{ collectionId: number; limit?: number }, EntryInfo[]>;
     measure: Hooks<{ metric: string; from: string; to: string; by?: "day" | "week" | "month" }, { total: number; series: { key: string; value: number }[] }>;
@@ -69,6 +70,90 @@ export function createPrototypesWeb(options: PrototypesWebOptions = {}) {
     const piece = bundle.pieces.find((p) => p.kind === "collection" && `$${p.key}` === ref);
     return piece && piece.kind === "collection" ? t("newList", { name: piece.name }) : ref;
   };
+
+  /**
+   * The button that starts a model call I asked for. With a cloud model it first shows what goes along, off this
+   * machine, with a tick box for each idea and each list; with a local one it just sends.
+   */
+  function GoingAlong({
+    purpose,
+    prototypeId,
+    ideas,
+    label,
+    title,
+    size,
+    variant = "secondary",
+    disabled,
+    onSend,
+  }: {
+    purpose: "bundle" | "code";
+    prototypeId?: number;
+    ideas: readonly { key: string; text: string }[];
+    label: string;
+    title?: string;
+    size?: "sm";
+    variant?: "secondary" | "default";
+    disabled?: boolean;
+    onSend(choice: { ideas: string[]; lists?: string[] }): void;
+  }) {
+    const t = mod.useT();
+    const api = useApi();
+    const [open, setOpen] = useState(false);
+    const model = api.queries.modelOf.useQuery(prototypeId === undefined ? { purpose } : { purpose, prototypeId });
+    const lists = useLists()?.queries.list.useQuery({}, { enabled: open });
+    const [offIdeas, setOffIdeas] = useState<string[]>([]);
+    const [offLists, setOffLists] = useState<string[]>([]);
+    const cloud = model.data?.kind === "cloud";
+    const names = (lists?.data ?? []).map((l) => l.name);
+    const toggle = (list: string[], set: (v: string[]) => void, key: string) => set(list.includes(key) ? list.filter((k) => k !== key) : [...list, key]);
+    // Shown once it's known which model it would be: sending first and checking after would be too late.
+    if (model.isPending) return null;
+    if (!open)
+      return (
+        <Button
+          size={size}
+          variant={variant}
+          title={title}
+          disabled={disabled}
+          onClick={() => (cloud ? setOpen(true) : onSend({ ideas: ideas.map((i) => i.key) }))}
+        >
+          {label}
+        </Button>
+      );
+    return (
+      <div role="group" aria-label={t("goingAlong", { model: model.data!.name })} className="space-y-2 rounded-md border px-3 py-2 text-sm">
+        <p>{t("goingAlong", { model: model.data!.name })}</p>
+        {ideas.map((i) => (
+          <label key={i.key} className="flex items-start gap-2">
+            <input type="checkbox" checked={!offIdeas.includes(i.key)} onChange={() => toggle(offIdeas, setOffIdeas, i.key)} />
+            <span>{i.text}</span>
+          </label>
+        ))}
+        {names.length > 0 && <p className="text-xs text-muted-foreground">{t("goingAlongLists")}</p>}
+        {names.map((n) => (
+          <label key={n} className="flex items-center gap-2">
+            <input type="checkbox" checked={!offLists.includes(n)} onChange={() => toggle(offLists, setOffLists, n)} />
+            <span>{n}</span>
+          </label>
+        ))}
+        <div className="flex gap-2">
+          <Button
+            size="sm"
+            disabled={disabled || (lists !== undefined && lists.isPending)}
+            onClick={() => {
+              setOpen(false);
+              onSend({ ideas: ideas.map((i) => i.key).filter((k) => !offIdeas.includes(k)), lists: names.filter((n) => !offLists.includes(n)) });
+            }}
+          >
+            {t("send")}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+            {t("cancel")}
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   function ErrorLine({ show }: { show: boolean }) {
     const t = mod.useT();
@@ -358,9 +443,17 @@ export function createPrototypesWeb(options: PrototypesWebOptions = {}) {
             {t("install")}
           </Button>
           {!app && (
-            <Button variant="secondary" disabled={code.isPending} onClick={() => code.mutate({ id: p.id, language })} title={t("buildCodeHint")}>
-              {t("buildCode")}
-            </Button>
+            <GoingAlong
+              purpose="code"
+              prototypeId={p.id}
+              ideas={p.ideas.length ? [{ key: "ideas", text: p.ideas.join(" · ") }] : []}
+              label={t("buildCode")}
+              title={t("buildCodeHint")}
+              disabled={code.isPending}
+              onSend={(c) =>
+                code.mutate({ id: p.id, language, ...(c.lists ? { lists: c.lists } : {}), ...(p.ideas.length && !c.ideas.length ? { ideas: false } : {}) })
+              }
+            />
           )}
           <Button
             variant="ghost"
@@ -405,9 +498,17 @@ export function createPrototypesWeb(options: PrototypesWebOptions = {}) {
           </>
         )}
         <div className="flex flex-wrap gap-2 border-t pt-4">
-          <Button size="sm" variant="secondary" disabled={code.isPending} onClick={() => code.mutate({ id: p.id, language })}>
-            {t("newVersion")}
-          </Button>
+          <GoingAlong
+            purpose="code"
+            prototypeId={p.id}
+            ideas={p.ideas.length ? [{ key: "ideas", text: p.ideas.join(" · ") }] : []}
+            label={t("newVersion")}
+            size="sm"
+            disabled={code.isPending}
+            onSend={(c) =>
+              code.mutate({ id: p.id, language, ...(c.lists ? { lists: c.lists } : {}), ...(p.ideas.length && !c.ideas.length ? { ideas: false } : {}) })
+            }
+          />
           {!p.share || p.share.status === "withdrawn" || p.share.status === "declined" ? (
             <Link to={prototypesContract.pages.share} params={{ id: p.id }} className="inline-flex items-center text-sm underline">
               {t("share")}
@@ -1235,14 +1336,18 @@ export function createPrototypesWeb(options: PrototypesWebOptions = {}) {
     const sketch = api.commands.sketch.useMutation({ onSuccess: (s) => go(prototypesContract.pages.detail, { id: s.id }) });
     return (
       <>
-        <Button
+        <GoingAlong
+          purpose="bundle"
+          ideas={text ? [{ key: "text", text }] : []}
+          label={label ?? t("sketchIdea")}
           size="sm"
-          variant="secondary"
           disabled={sketch.isPending}
-          onClick={() => sketch.mutate({ text, ...(ideaIds?.length ? { ideaIds: [...ideaIds] } : {}), language })}
-        >
-          {label ?? t("sketchIdea")}
-        </Button>
+          onSend={(c) => {
+            // Unticking the idea leaves only the lists: there's nothing to sketch from then.
+            if (text && !c.ideas.length) return;
+            sketch.mutate({ text, ...(ideaIds?.length ? { ideaIds: [...ideaIds] } : {}), language, ...(c.lists ? { lists: c.lists } : {}) });
+          }}
+        />
         <ErrorLine show={sketch.isError} />
       </>
     );
