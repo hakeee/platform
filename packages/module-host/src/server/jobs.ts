@@ -14,6 +14,12 @@ export const JOBS_TABLE = "__module_jobs";
  */
 export const MAX_JOB_WAIT_MS = 14 * 86_400_000;
 
+/**
+ * @deprecated Nothing reads it: a job's waiting is capped by time now, `MAX_JOB_WAIT_MS`. Exported until 0.4.0 so 0.3.x
+ * stays compatible.
+ */
+export const MAX_JOB_DEFERRALS = 100;
+
 export const JOBS_DDL = `
 CREATE TABLE IF NOT EXISTS ${JOBS_TABLE} (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
