@@ -47,12 +47,17 @@ export function useAuthStatus(): UseQueryResult<AuthStatus> {
 // Secret-bearing mutations/queries set gcTime: 0 below: TanStack otherwise keeps
 // mutation variables/results (passwords, recovery keys/codes, TOTP secrets, minted
 // tokens) in its cache for minutes after the screen clears its own fields.
-export function useLogin(): UseMutationResult<LoginResult, Error, { email: string; password: string }> {
+/**
+ * `create`: with open signup, `true` makes the account (called `name`) and logs in, `false` never makes one. Left out: an unknown
+ * email makes one where the server allows it.
+ */
+export function useLogin(): UseMutationResult<LoginResult, Error, { email: string; password: string; create?: boolean; name?: string }> {
   const client = useVaultServiceClient();
   const queryClient = useQueryClient();
   return useMutation({
     gcTime: 0,
-    mutationFn: ({ email, password }) => client.request("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+    mutationFn: ({ email, password, create, name }) =>
+      client.request("/auth/login", { method: "POST", body: JSON.stringify({ email, password, create, name }) }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["vaultService", "authStatus"] });
     },

@@ -224,6 +224,9 @@ login and the rest after unlock:
   identities get a 403, unless an invite or (when `linkByEmail` allows) a
   verified email ties them to an existing account. Default `"open"` keeps
   the old behavior.
+- With open signup, `/auth/status` says `signup: "open"`, and `/auth/login`
+  takes `create: true` with a `name` (a sign-up form) or `create: false`
+  (a login form: a mistyped email then makes no account).
 - `bootstrapEmail` (with closed signup): on an empty database only this
   email (any case) can create the first account; OIDC also needs the IdP's
   `email_verified`. A single-mode login can't prove it owns the email, so

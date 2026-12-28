@@ -8,6 +8,12 @@ import { useMemo } from "react";
 const cs = {
   // Logging in
   "Log in": "Přihlásit se",
+  "Create an account": "Vytvořit účet",
+  "Create account": "Vytvořit účet",
+  "Creating the account…": "Vytváření účtu…",
+  "Already have an account? Log in": "Už máte účet? Přihlaste se",
+  "Your name, as others see it": "Vaše jméno, jak ho uvidí ostatní",
+  "That didn't work. If you already have an account with this email, log in instead.": "Nepovedlo se. Pokud už účet s tímto e-mailem máte, přihlaste se.",
   "Logging in…": "Přihlašování…",
   "Log out": "Odhlásit se",
   "Log in with {provider}": "Přihlásit se přes {provider}",

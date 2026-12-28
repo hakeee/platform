@@ -79,3 +79,43 @@ describe("PlatformApp with the app's own shell", () => {
     expect(await screen.findByPlaceholderText("Password")).toBeInTheDocument();
   });
 });
+
+describe("Lock and Unlock", () => {
+  beforeEach(() => vi.stubGlobal("WebSocket", QuietSocket));
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Someone whose policies allow `allowed`. */
+  function show(allowed: string[], vaultFor?: string) {
+    serve(true);
+    const plain = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (!url.includes("/iam/rpc/myAccess")) return plain(input, init);
+      const access = { userId: 2, root: false, selfService: [], statements: [{ effect: "allow", actions: allowed }] };
+      return new Response(JSON.stringify(access), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    const host = createWebHost({ modules: [], baseUrl: "/m" });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <VaultServiceProvider baseUrl="">
+          <PlatformApp host={host} iam askForPassphrase={false} vaultFor={vaultFor} />
+        </VaultServiceProvider>
+      </QueryClientProvider>,
+    );
+  }
+
+  it("are for everyone, or only for who the app says", async () => {
+    show(["board:*"], "iam:createUser");
+    await screen.findByRole("button", { name: "Log out" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole("button", { name: "Unlock" })).not.toBeInTheDocument();
+  });
+  it("are there for those", async () => {
+    show(["iam:*"], "iam:createUser");
+    expect((await screen.findAllByRole("button", { name: "Unlock" })).length).toBeGreaterThan(0);
+  });
+  it("are there for everyone by default", async () => {
+    show([]);
+    expect((await screen.findAllByRole("button", { name: "Unlock" })).length).toBeGreaterThan(0);
+  });
+});

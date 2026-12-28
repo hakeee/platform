@@ -6,6 +6,7 @@
  *   MFA_KEY           32 bytes as hex, another one: encrypts authenticator secrets. Losing it: everyone sets two-step up again
  *   IAM_ROOT_EMAIL    the root account; made with `create-root`
  *   WEB_ORIGIN        the https address people open; TRUST_PROXY=1 behind one proxy
+ *   SIGNUP            closed (default; everyone is invited) or open (anyone who reaches the address makes their own account)
  *   MFA_REQUIRED      all (default) or off (never in production)
  *   BACKGROUND_WORK   off: this process leaves what runs on a timer (sending email, jobs, reminders) to another one on the same
  *                     database. A pilot release runs beside the normal one that way: two would send everything twice
@@ -28,6 +29,7 @@ export interface AccountsConfig {
   mfaKey: string;
   mfaRequired: boolean;
   rootEmail?: string;
+  signup: "open" | "closed";
   vaultIdleMs: number;
 }
 
@@ -39,8 +41,13 @@ export const ROOT_HINT = "create it with create-root";
 
 export const backgroundWork = (env: NodeJS.ProcessEnv): boolean => env.BACKGROUND_WORK?.trim() !== "off";
 
-/** `webPort`: where the app's web server is in development without devhost. */
-export function accountsConfig(env: NodeJS.ProcessEnv = process.env, { webPort }: { webPort?: number } = {}): AccountsConfig {
+/** `webPort`: where the app's web server is in development without devhost. `signup`: the app's own default, when SIGNUP isn't set. */
+export function accountsConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  { webPort, signup = "closed" }: { webPort?: number; signup?: AccountsConfig["signup"] } = {},
+): AccountsConfig {
+  const asked = env.SIGNUP?.trim() || signup;
+  if (asked !== "open" && asked !== "closed") throw new Error(`SIGNUP must be open or closed, not "${asked}"`);
   if (kit.isProduction(env)) {
     kit.mustPassProductionProblems(env, {
       rootHint: ROOT_HINT,
@@ -65,6 +72,7 @@ export function accountsConfig(env: NodeJS.ProcessEnv = process.env, { webPort }
     mfaKey: env.MFA_KEY?.trim() || secrets.MFA_KEY,
     mfaRequired: (env.MFA_REQUIRED?.trim() || "all") !== "off",
     rootEmail: env.IAM_ROOT_EMAIL?.trim() || undefined,
+    signup: asked,
     vaultIdleMs: Number(env.VAULT_IDLE_TIMEOUT_SECONDS ?? 1800) * 1000,
   };
 }

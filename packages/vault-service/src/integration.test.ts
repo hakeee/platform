@@ -432,6 +432,34 @@ describe("mode: single - guessing and weak secrets", () => {
   });
 });
 
+describe("open signup", () => {
+  it("makes an account by name when asked to, never from a login that says not to", async () => {
+    const { app, db } = buildTestApp("single", { signup: "open" });
+    await app.ready();
+    const login = (payload: object) => app.inject({ method: "POST", url: "/auth/login", payload });
+    expect((await app.inject({ url: "/auth/status" })).json()).toMatchObject({ signup: "open" });
+    const ana = { email: "ana@example.com", password: "correct-password" };
+    expect((await login({ ...ana, create: false })).statusCode).toBe(401);
+    expect(db.select().from(schema.user).all()).toEqual([]);
+    expect((await login({ ...ana, create: true, name: " Ana " })).statusCode).toBe(200);
+    expect(db.select().from(schema.user).all()).toMatchObject([{ email: "ana@example.com", displayName: "Ana" }]);
+    expect((await login({ ...ana, create: false })).statusCode).toBe(200);
+    // Someone who has an account isn't renamed, nor let in without the password.
+    expect((await login({ ...ana, password: "another-password", create: true, name: "Eve" })).statusCode).toBe(401);
+    expect((await login({ email: "bob@example.com", password: "correct-password", create: true })).statusCode).toBe(200);
+    expect(db.select().from(schema.user).all()).toMatchObject([{ displayName: "Ana" }, { displayName: "bob" }]);
+  });
+
+  it("isn't offered when it's closed, and can't be asked for", async () => {
+    const { app } = buildTestApp("single", { signup: "closed" });
+    await app.ready();
+    await app.inject({ method: "POST", url: "/auth/login", payload: { email: "me@example.com", password: "correct-password" } });
+    expect((await app.inject({ url: "/auth/status" })).json()).not.toHaveProperty("signup");
+    const res = await app.inject({ method: "POST", url: "/auth/login", payload: { email: "ana@example.com", password: "correct-password", create: true } });
+    expect(res.statusCode).toBe(401);
+  });
+});
+
 describe("bootstrapEmail - only the owner creates the first account", () => {
   it("single mode: other emails can't create it, the owner's can (any case)", async () => {
     const { app } = buildTestApp("single", { signup: "closed", bootstrapEmail: "Owner@Example.com" });
@@ -1085,7 +1113,7 @@ describe("mode: single - two-step login (MFA)", () => {
     const b = browser(app);
 
     expect((await b("POST", "/auth/login", { email: "me@example.com", password: "correct-password" })).json()).toEqual({ status: "mfa_setup_required" });
-    expect((await b("GET", "/auth/status")).json()).toEqual({ mode: "single", authenticated: false, mfa: "setup", passwordMinLength: 8 });
+    expect((await b("GET", "/auth/status")).json()).toEqual({ mode: "single", signup: "open", authenticated: false, mfa: "setup", passwordMinLength: 8 });
     // Half logged in is nobody to the rest of the app.
     expect((await b("GET", "/whoami")).statusCode).toBe(401);
     expect((await b("POST", "/vault/unlock", { password: "passphrase" })).statusCode).toBe(401);
@@ -1192,7 +1220,7 @@ describe("mode: single - two-step login (MFA)", () => {
     const now = Date.now();
     vi.spyOn(Date, "now").mockReturnValue(now + 11 * 60_000);
     try {
-      expect((await d("GET", "/auth/status")).json()).toEqual({ mode: "single", authenticated: false, passwordMinLength: 8 });
+      expect((await d("GET", "/auth/status")).json()).toEqual({ mode: "single", signup: "open", authenticated: false, passwordMinLength: 8 });
       expect((await d("POST", "/auth/mfa/verify/recovery", { code: "x" })).statusCode).toBe(401);
     } finally {
       vi.restoreAllMocks();
@@ -2446,6 +2474,9 @@ describe("api tokens", () => {
     expect((await b("POST", "/auth/login", { email: "ci@example.com", password: "correct-password" })).statusCode).toBe(401);
     expect((await b("GET", "/token-whoami", undefined, bearer(token))).json()).toMatchObject({ userId: 1 });
     expect((await accounts.list())[0]).toMatchObject({ service: true, login: false });
+    expect(await accounts.createService({ email: "CI@example.com", displayName: "Again" })).toEqual({ error: "email-taken" });
+    expect(await accounts.createService({ email: "camera@example.com", displayName: "Camera" })).toEqual({ id: 2 });
+    expect((await accounts.list()).find((a) => a.id === 2)).toMatchObject({ service: true, login: false });
 
     await db
       .update(schema.userApiToken)
