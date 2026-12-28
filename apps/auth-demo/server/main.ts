@@ -189,7 +189,7 @@ const host = createServerHost({
   modules: [iam.module, portal],
   db: staffDb as never,
   sharedTables: ["user"],
-  vaultFor: (sessionId) => staffSessionCache.getVault(sessionId),
+  vaultFor: (sessionId) => staffSessionCache.peekVault(sessionId),
   requireCaller: staffRequireCaller,
   requireVault: createRequireVault(staffSessionCache, { db: staffDb }),
   authorize: (caller, action, resource) => iam.authorize(caller, action, resource),

@@ -38,7 +38,7 @@ const host = createServerHost({
   db,
   sharedTables: ["user"],
   requireVault: createRequireVault(sessionCache),
-  vaultFor: (id) => sessionCache.getVault(id),
+  vaultFor: (id) => sessionCache.peekVault(id),
 });
 migrateVaultService(db); host.migrate(); /* then the app's own migrations */
 app.register(async (protectedRoutes) => {
