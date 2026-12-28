@@ -79,7 +79,7 @@ export function accountsIdentity(config: AccountsConfig, { name }: { name: strin
     host: {
       requireCaller: createRequireCaller({ db, mode: "single", noneMode }),
       requireVault: createRequireVault(sessionCache),
-      vaultFor: (sessionId) => sessionCache.getVault(sessionId),
+      vaultFor: (sessionId) => sessionCache.peekVault(sessionId),
       vaultEvents: (listener) => sessionCache.onChange(listener),
       activeCallers: () => sessionCache.unlockedSessions(),
       // vault-service's self-service actions, so IAM lists them and policies can deny them.

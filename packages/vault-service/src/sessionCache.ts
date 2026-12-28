@@ -155,9 +155,25 @@ export function createSessionCache(idleTimeoutMs: number, absoluteTimeoutMs: num
   }
 
   const cache = {
-    /** The unlocked vault for this session id, or undefined if it's locked or expired. */
+    /**
+     * The unlocked vault for this session id, or undefined if it's locked or
+     * expired. Counts as the person being active: it restarts the idle
+     * timeout. For their own requests (`createRequireVault` uses it).
+     */
     getVault(sessionId: string): VaultHandle | undefined {
       const session = getSession(sessionId);
+      return session ? toHandle(session) : undefined;
+    },
+
+    /**
+     * Like `getVault`, but doesn't restart the idle timeout: for what the
+     * server does by itself (background jobs, schedules, live-socket
+     * heartbeats). With `getVault` there, an open tab or a frequent schedule
+     * would keep the vault unlocked up to the absolute limit. module-host's
+     * `vaultFor` takes this one.
+     */
+    peekVault(sessionId: string): VaultHandle | undefined {
+      const session = peekSession(sessionId);
       return session ? toHandle(session) : undefined;
     },
 

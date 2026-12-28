@@ -75,6 +75,22 @@ describe("session cache", () => {
     expect(cache.getVault("s1")).toBeUndefined();
   });
 
+  it("peekVault hands out a working vault without extending the idle timeout", () => {
+    vi.useFakeTimers();
+    const cache = createSessionCache(1_000);
+    sessionCacheInternals(cache).cacheSession("s1", 1, generateDek());
+
+    // A heartbeat every 100 ms, as module-host's live sockets do: it can use the vault, but isn't the person being active.
+    for (let i = 0; i < 9; i++) {
+      vi.advanceTimersByTime(100);
+      const scope = cache.peekVault("s1")!.scope("notes");
+      expect(scope.decryptString("c", scope.encryptString("c", "x"))).toBe("x");
+    }
+    vi.advanceTimersByTime(101); // t=1001
+    expect(cache.peekVault("s1")).toBeUndefined();
+    expect(cache.isUnlocked("s1")).toBe(false);
+  });
+
   it("locks at the absolute cap even if reads keep extending the idle timeout", () => {
     vi.useFakeTimers();
     const cache = createSessionCache(1_000, 2_500);
