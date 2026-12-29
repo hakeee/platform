@@ -18,6 +18,10 @@
       "types": "./dist/access/index.d.ts",
       "import": "./dist/access.js"
     },
+    "./query": {
+      "types": "./dist/query.d.ts",
+      "import": "./dist/query.js"
+    },
     "./style.css": "./dist/style.css"
   },
   "sideEffects": [
