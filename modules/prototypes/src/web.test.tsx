@@ -64,11 +64,17 @@ const homeWeb = home.define({
   },
 });
 
-function setup(bundle = log) {
+function setup(bundle = log, options: { cloud?: () => boolean } = {}) {
+  const cloud = { ...model(bundle), name: "claude", kind: "cloud" as const };
   const t = createTestHost([
     createCollectionsServer(),
     createAttuneServer({ sources: [prototypesContract] }),
-    createPrototypesServer({ model: model(bundle), collections: collectionsContract, attune: attuneContract }),
+    createPrototypesServer({
+      model: model(bundle),
+      collections: collectionsContract,
+      attune: attuneContract,
+      ...(options.cloud ? { modelFor: () => (options.cloud!() ? cloud : undefined) } : {}),
+    }),
   ]);
   t.unlock(1);
   const prototypesWeb = createPrototypesWeb({ collections: collectionsContract });
@@ -78,12 +84,37 @@ function setup(bundle = log) {
 }
 
 describe("prototypes web", () => {
+  it("shows what goes along before a cloud model gets what I typed, asking which model when the button is pressed", async () => {
+    let cloud = false;
+    const t = setup(log, { cloud: () => cloud });
+    t.mount("/prototypes");
+    await shows("What would help?");
+    await type(document.querySelector("textarea")!, "A log of my climbing");
+    const sketchIt = await until(() => button("Sketch it"));
+    cloud = true; // the route changed after the page loaded: the answer it has is stale
+    await click(sketchIt);
+    await shows("This goes to claude, off this machine");
+    await shows("Also: which pages you open most");
+    expect(await t.p.queries.list(t.me, {})).toEqual([]);
+    // Send waits for the lists to be known, so what's listed is what goes.
+    await click(
+      await until(() => {
+        const send = button("Send");
+        if (send.disabled) throw new Error("Send is still disabled");
+        return send;
+      }),
+    );
+    await shows("Sketching");
+    expect(await t.p.queries.list(t.me, {})).toHaveLength(1);
+  });
+
   it("sketches what the person asks, previews it on sample data, and installs it", async () => {
     const t = setup();
     const web = t.mount("/prototypes");
     await shows("What would help?");
     await type(document.querySelector("textarea")!, "A log of my climbing");
-    await click(button("Sketch it"));
+    // The button is there once it's known which model would answer.
+    await click(await until(() => button("Sketch it")));
     await shows("Sketching");
     await t.host.jobs.runDue();
     await web.refresh();

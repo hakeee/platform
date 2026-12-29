@@ -289,7 +289,9 @@ export function createPrototypesServer(options: PrototypesOptions = {}) {
         purpose: ModelPurpose,
         about: { prototypeId?: number; auto?: boolean } = {},
       ): { model: PrototypeModel; own: boolean } => {
-        if (purpose === "themes") {
+        // What runs by itself, the theme scan and the sketch it starts, only ever uses the app's own model: not the
+        // person's own provider (even set to "everything"), not the app's choice for them. Nobody saw what it sends.
+        if (purpose === "themes" || about.auto) {
           if (!options.model) throw new SketchError("there's no model to scan ideas with");
           return { model: options.model, own: false };
         }
@@ -301,9 +303,7 @@ export function createPrototypesServer(options: PrototypesOptions = {}) {
           const key = s!.ownKey ? v(call).decryptString("prototypes.key", s!.ownKey) : undefined;
           return { model: ownModel(s!.ownBaseUrl!, s!.ownModel!, key, options.fetch), own: true };
         }
-        // What runs by itself (a sketch the daily scan started) stays on the app's model: only what the person starts
-        // themselves may go where the app's choice for them says.
-        const chosen = about.auto ? undefined : options.modelFor?.(call, purpose, about.prototypeId === undefined ? {} : { prototypeId: about.prototypeId });
+        const chosen = options.modelFor?.(call, purpose, about.prototypeId === undefined ? {} : { prototypeId: about.prototypeId });
         if (chosen) return { model: chosen, own: false };
         if (!options.model) throw new SketchError("there's no model to sketch with: add your own in the settings");
         return { model: options.model, own: false };
@@ -370,9 +370,12 @@ export function createPrototypesServer(options: PrototypesOptions = {}) {
       const sketchFor = async (call: CallContext, row: Row) => {
         const p = payloadOf(call, row);
         const request: NonNullable<Payload["request"]> = p.request ?? { language: "en", purpose: "bundle" };
-        // Only what the person ticked goes along: the lists by name, the ideas or none.
-        const lists = (await listsOf(call)).filter((l) => !request.lists || request.lists.includes(l.name));
-        const ideas = request.ideas === false ? [] : p.ideas.length ? p.ideas : await ideaTexts(call, json<number[]>(row.ideaIds, []));
+        // Only what the person ticked goes along: the lists by name, the ideas or none. Unticked ideas stay with the
+        // prototype (its page and later versions still show them); they're only left out of this prompt.
+        const allLists = await listsOf(call);
+        const lists = allLists.filter((l) => !request.lists || request.lists.includes(l.name));
+        const known = p.ideas.length ? p.ideas : await ideaTexts(call, json<number[]>(row.ideaIds, []));
+        const ideas = request.ideas === false ? [] : known;
         let bundle: Bundle;
         if (request.purpose === "code") {
           const prompt = codePrompt({ language: request.language, ideas, current: p.bundle, lists });
@@ -388,8 +391,9 @@ export function createPrototypesServer(options: PrototypesOptions = {}) {
             auto: row.origin === "suggested",
           }));
         }
-        checkLists(bundle, lists);
-        const next: Payload = { bundle, ideas: ideas.length ? ideas : request.text ? [request.text] : [] };
+        // Lists it may use: any of the person's own. One left unticked may still be in the sketch so far, by id.
+        checkLists(bundle, allLists);
+        const next: Payload = { bundle, ideas: known.length ? known : request.text ? [request.text] : [] };
         db.update(P)
           .set({ status: "draft", tier: tierOf(bundle), payload: seal(call, next) })
           .where(eq(P.id, row.id))

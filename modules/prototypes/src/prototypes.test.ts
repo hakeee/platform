@@ -368,7 +368,7 @@ describe("prototypes: a model per purpose (modelFor)", () => {
     expect(asked.some((a) => a.startsWith("themes"))).toBe(false);
   });
 
-  it("keeps the theme scan off the person's own provider too, even set to everything", async () => {
+  it("keeps the theme scan and the sketch it starts off the person's own provider too, even set to everything", async () => {
     const calls: string[] = [];
     const fetchImpl = (async (url: string) => (calls.push(url), new Response("{}", { status: 500 }))) as unknown as typeof fetch;
     const t = setup({ fetch: fetchImpl });
@@ -377,10 +377,28 @@ describe("prototypes: a model per purpose (modelFor)", () => {
     await t.ideas(["climb more", "log my climbs", "climbing grades"]);
     t.tick(DAY + 1);
     await t.work();
+    await t.work();
     expect(t.fake.seen.some((r) => r.system.includes("find themes"))).toBe(true);
-    expect(calls.filter((u) => u.includes("api.example.com"))).toHaveLength(calls.length);
-    // Whatever went to the own provider was the sketch they asked "everything" for, never the scan itself.
-    expect(t.fake.seen.filter((r) => r.system.includes("find themes"))).toHaveLength(1);
+    expect(t.fake.seen.some((r) => r.system.includes("You design small personal features"))).toBe(true);
+    expect(calls).toEqual([]); // nothing went to api.example.com: nobody saw what it would send
+    // What I start myself still goes to my own provider, as I asked.
+    await t.p.commands.sketch(t.me, { text: "a climbing log" });
+    await t.work();
+    expect(calls).toHaveLength(1);
+  });
+
+  it("keeps the ideas with the prototype when they're left out of a code prompt, and may still use an unticked list", async () => {
+    const t = setup();
+    await t.lists.commands.create(t.me, { name: "Climbs", fields: [{ key: "note", label: "Note", kind: "text" }] });
+    const draft = await t.sketched("a climbing log");
+    const ideas = (await t.p.queries.get(t.me, { id: draft.id })).ideas;
+    expect(ideas).toEqual(["a climbing log"]);
+    t.fake.seen.length = 0;
+    await t.p.commands.buildCode(t.me, { id: draft.id, ideas: false, lists: [] });
+    await t.work();
+    expect(t.fake.seen.at(-1)!.prompt).not.toContain("a climbing log\n");
+    expect(t.fake.seen.at(-1)!.prompt).not.toContain("Their ideas");
+    expect((await t.p.queries.get(t.me, { id: draft.id })).ideas).toEqual(ideas);
   });
 
   it("sends only the lists the person ticked", async () => {

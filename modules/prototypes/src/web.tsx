@@ -103,26 +103,35 @@ export function createPrototypesWeb(options: PrototypesWebOptions = {}) {
     const lists = useLists()?.queries.list.useQuery({}, { enabled: open });
     const [offIdeas, setOffIdeas] = useState<string[]>([]);
     const [offLists, setOffLists] = useState<string[]>([]);
-    const cloud = model.data?.kind === "cloud";
+    const [checking, setChecking] = useState(false);
     const names = (lists?.data ?? []).map((l) => l.name);
     const toggle = (list: string[], set: (v: string[]) => void, key: string) => set(list.includes(key) ? list.filter((k) => k !== key) : [...list, key]);
+    const modelName = model.data?.name ?? t("unknownModel");
     // Shown once it's known which model it would be: sending first and checking after would be too late.
     if (model.isPending) return null;
     if (!open)
       return (
         <Button
+          type="button"
           size={size}
           variant={variant}
           title={title}
-          disabled={disabled}
-          onClick={() => (cloud ? setOpen(true) : onSend({ ideas: ideas.map((i) => i.key) }))}
+          disabled={disabled || checking}
+          onClick={async () => {
+            // Asked again now, not from an answer that may be stale (the route may have changed since). Only a model
+            // known to be local skips the list: one that couldn't be told is treated as off this machine.
+            setChecking(true);
+            const fresh = await model.refetch().finally(() => setChecking(false));
+            if (fresh.data?.kind === "local") onSend({ ideas: ideas.map((i) => i.key) });
+            else setOpen(true);
+          }}
         >
           {label}
         </Button>
       );
     return (
-      <div role="group" aria-label={t("goingAlong", { model: model.data!.name })} className="space-y-2 rounded-md border px-3 py-2 text-sm">
-        <p>{t("goingAlong", { model: model.data!.name })}</p>
+      <div role="group" aria-label={t("goingAlong", { model: modelName })} className="space-y-2 rounded-md border px-3 py-2 text-sm">
+        <p>{t("goingAlong", { model: modelName })}</p>
         {ideas.map((i) => (
           <label key={i.key} className="flex items-start gap-2">
             <input type="checkbox" checked={!offIdeas.includes(i.key)} onChange={() => toggle(offIdeas, setOffIdeas, i.key)} />
@@ -136,8 +145,11 @@ export function createPrototypesWeb(options: PrototypesWebOptions = {}) {
             <span>{n}</span>
           </label>
         ))}
+        <p className="text-xs text-muted-foreground">{t(purpose === "bundle" ? "goingAlongHabits" : "goingAlongSketch")}</p>
         <div className="flex gap-2">
+          {/* type="button": the panel may sit in a form (SketchBox), which must not send a second time. */}
           <Button
+            type="button"
             size="sm"
             disabled={disabled || (lists !== undefined && lists.isPending)}
             onClick={() => {
@@ -147,7 +159,7 @@ export function createPrototypesWeb(options: PrototypesWebOptions = {}) {
           >
             {t("send")}
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>
             {t("cancel")}
           </Button>
         </div>
@@ -263,16 +275,24 @@ export function createPrototypesWeb(options: PrototypesWebOptions = {}) {
     return (
       <form
         className="space-y-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (text.trim()) sketch.mutate({ text: text.trim(), language });
-        }}
+        // Sending goes through GoingAlong (what goes along first, with a cloud model), never a plain submit.
+        onSubmit={(e) => e.preventDefault()}
       >
         <Label htmlFor={id}>{t("sketchLabel")}</Label>
         <Textarea id={id} rows={3} value={text} placeholder={t("sketchPlaceholder")} onChange={(e) => setText(e.target.value)} />
-        <Button type="submit" size="sm" disabled={!text.trim() || sketch.isPending}>
-          {t("sketch")}
-        </Button>
+        <GoingAlong
+          purpose="bundle"
+          ideas={text.trim() ? [{ key: "text", text: text.trim() }] : []}
+          label={t("sketch")}
+          size="sm"
+          variant="default"
+          disabled={!text.trim() || sketch.isPending}
+          onSend={(c) => {
+            // Unticking what I wrote leaves nothing to sketch from.
+            if (!c.ideas.length) return;
+            sketch.mutate({ text: text.trim(), language, ...(c.lists ? { lists: c.lists } : {}) });
+          }}
+        />
         <ErrorLine show={sketch.isError} />
       </form>
     );
@@ -400,13 +420,21 @@ export function createPrototypesWeb(options: PrototypesWebOptions = {}) {
         </p>
         <div className="flex gap-2">
           {p.ideas.length > 0 && (
-            <Button
+            <GoingAlong
+              purpose="bundle"
+              ideas={[{ key: "text", text: p.ideas.join("\n") }]}
+              label={t("tryAgain")}
               size="sm"
+              variant="default"
               disabled={retry.isPending}
-              onClick={() => retry.mutate({ text: p.ideas.join("\n"), language }, { onSuccess: (s) => go(prototypesContract.pages.detail, { id: s.id }) })}
-            >
-              {t("tryAgain")}
-            </Button>
+              onSend={(c) => {
+                if (!c.ideas.length) return;
+                retry.mutate(
+                  { text: p.ideas.join("\n"), language, ...(c.lists ? { lists: c.lists } : {}) },
+                  { onSuccess: (s) => go(prototypesContract.pages.detail, { id: s.id }) },
+                );
+              }}
+            />
           )}
           <Button
             size="sm"

@@ -14,8 +14,10 @@ in this order:
    e.g. a model they reach through the app (Ebba's bridge to their own Claude);
 3. the app's `model`.
 
-What runs by itself, the `themes` scan and the sketch it starts, never goes to 2: the theme scan stays on the app's
-model, and isn't sent to the person's own provider either. A model of `kind: "cloud"` sends text off the machine:
+What runs by itself, the `themes` scan and the sketch it starts, only ever uses 3, the app's own model: nobody saw what
+it sends, so it goes neither to the person's own provider (even set to "everything") nor to the app's choice for them. A model of `kind: "cloud"` sends text off the machine:
 `modelOf({ purpose })` says which model a call would use, and the web part's buttons then show what goes along (the
 ideas, the lists' names and fields) with a tick box for each before anything is sent (`sketch` and `buildCode` take
-`lists`, and `buildCode` `ideas: false`).
+`lists`, and `buildCode` `ideas: false`), and say what else goes along (habits, the sketch so far). The model is asked
+again when the button is pressed, and one that can't be told is treated as off the machine. Ideas left out of a prompt
+stay with the prototype.
