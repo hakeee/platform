@@ -27,6 +27,46 @@ function renderLogin() {
   );
 }
 
+describe("open sign-up", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  function serveOpen(signup?: "open") {
+    const fetch = vi.fn(async (url: string, _init?: RequestInit) => {
+      const body = url.endsWith("/auth/status") ? { mode: "single", authenticated: false, passwordMinLength: 8, signup } : { remembered: false };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    vi.stubGlobal("fetch", fetch);
+    return () => fetch.mock.calls.filter(([url]) => url.endsWith("/auth/login")).map(([, init]) => JSON.parse(String(init!.body)));
+  }
+  const type = (label: string, value: string) => fireEvent.change(screen.getByPlaceholderText(label), { target: { value } });
+
+  it("makes an account with a name; logging in says not to make one", async () => {
+    const sent = serveOpen("open");
+    renderLogin();
+    const create = await screen.findByRole("button", { name: "Create an account" });
+    type("Email", "ana@example.com");
+    type("Password", "long-enough");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Log in" })));
+    fireEvent.click(create);
+    type("Your name, as others see it", "Ana");
+    type("New password (at least 8 characters)", "short");
+    expect(screen.getByRole("button", { name: "Create account" })).toBeDisabled();
+    type("New password (at least 8 characters)", "long-enough");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Create account" })));
+    const ana = { email: "ana@example.com", password: "long-enough" };
+    expect(sent()).toEqual([
+      { ...ana, create: false },
+      { ...ana, name: "Ana", create: true },
+    ]);
+  });
+
+  it("isn't offered when the server is closed", async () => {
+    serveOpen();
+    renderLogin();
+    await screen.findByPlaceholderText("Password");
+    expect(screen.queryByRole("button", { name: "Create an account" })).not.toBeInTheDocument();
+  });
+});
+
 describe("LoginScreen", () => {
   afterEach(() => vi.unstubAllGlobals());
 

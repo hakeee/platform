@@ -308,20 +308,86 @@ export function ChangePasswordScreen({ onChanged }: { onChanged: () => void }) {
   );
 }
 
+/** With open signup: a name, an email and a password make an account and log in. */
+function CreateAccount({ initialEmail, minLength, onBack }: { initialEmail: string; minLength: number; onBack: () => void }) {
+  const t = useText();
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState(initialEmail);
+  const [password, setPassword] = useState("");
+  const create = useLogin();
+  const ready = !!name.trim() && !!email && password.length >= minLength;
+  const status = create.error instanceof ApiError ? create.error.status : undefined;
+  const error = !create.isError
+    ? null
+    : status === 401
+      ? t("That didn't work. If you already have an account with this email, log in instead.")
+      : status === 429
+        ? t("Too many tries. Wait a few minutes and try again.")
+        : status === 400
+          ? t.server(create.error.message)
+          : t("Couldn't reach the server - try again.");
+  return (
+    <main className="flex min-h-dvh flex-col items-center p-6 py-10">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ready) create.mutate({ name: name.trim(), email, password, create: true });
+        }}
+        className="flex my-auto w-full max-w-sm flex-col gap-3"
+      >
+        <h1 className="text-2xl font-semibold">{t("Create an account")}</h1>
+        <Input
+          autoFocus
+          maxLength={100}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder={t("Your name, as others see it")}
+          aria-label={t("Your name, as others see it")}
+          autoComplete="name"
+        />
+        <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t("Email")} aria-label={t("Email")} autoComplete="email" />
+        <Input
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder={t("New password (at least {min} characters)", { min: minLength })}
+          aria-label={t("New password")}
+          autoComplete="new-password"
+        />
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        <Button type="submit" disabled={create.isPending || !ready}>
+          {create.isPending ? t("Creating the account…") : t("Create account")}
+        </Button>
+        <Button type="button" variant="link" className="px-0" onClick={onBack}>
+          {t("Already have an account? Log in")}
+        </Button>
+      </form>
+    </main>
+  );
+}
+
 function PasswordLogin({ footer }: { footer?: ReactNode }) {
   const t = useText();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [forgot, setForgot] = useState(false);
+  const [other, setOther] = useState<"forgot" | "create" | null>(null);
+  const status = useAuthStatus().data;
+  const open = status?.signup === "open";
   const login = useLogin();
   const discoverable = useDiscoverablePasskeyLogin();
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (email && password) login.mutate({ email, password });
+    // Where anyone can make an account, a mistyped email shouldn't.
+    if (email && password) login.mutate({ email, password, ...(open ? { create: false } : {}) });
   }
 
-  if (forgot) return <ForgotPassword initialEmail={email} onBack={() => setForgot(false)} />;
+  if (other === "forgot") return <ForgotPassword initialEmail={email} onBack={() => setOther(null)} />;
+  if (other === "create") return <CreateAccount initialEmail={email} minLength={status?.passwordMinLength ?? 8} onBack={() => setOther(null)} />;
 
   const loginError =
     login.error instanceof ApiError && login.error.status === 401
@@ -360,7 +426,12 @@ function PasswordLogin({ footer }: { footer?: ReactNode }) {
           <KeyRound aria-hidden />
           {discoverable.isPending ? t("Waiting for the passkey…") : t("Log in with a passkey instead")}
         </Button>
-        <Button type="button" variant="link" className="px-0" onClick={() => setForgot(true)}>
+        {open && (
+          <Button type="button" variant="secondary" onClick={() => setOther("create")}>
+            {t("Create an account")}
+          </Button>
+        )}
+        <Button type="button" variant="link" className="px-0" onClick={() => setOther("forgot")}>
           {t("Forgot your password?")}
         </Button>
         {footer}

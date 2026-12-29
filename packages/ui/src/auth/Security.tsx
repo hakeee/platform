@@ -46,6 +46,7 @@ import { clearRecovered, wasRecovered } from "./recovered.js";
 import { AddPasskey } from "./AddPasskey.js";
 import { TwoStepLoginCard } from "./TwoStep.js";
 import { LockedNotice } from "./Unlock.js";
+import { useVaultShown } from "./useVaultShown.js";
 import { useText, type Say } from "./text.js";
 
 /**
@@ -54,6 +55,7 @@ import { useText, type Say } from "./text.js";
  */
 export function SecurityPage() {
   const t = useText();
+  const vault = useVaultShown();
   return (
     <main className="flex flex-col items-center gap-4 p-6">
       <h1 className="w-full max-w-xl text-2xl font-semibold">{t("Security")}</h1>
@@ -61,9 +63,13 @@ export function SecurityPage() {
       <SessionsCard />
       <ApiTokensCard />
       <TwoStepLoginCard />
-      <WhenUnlocked fallback={<LockedNotice what={t("your passkeys, recovery key and passphrase settings")} />}>
-        <UnlockedSecurityCards />
-      </WhenUnlocked>
+      {vault ? (
+        <WhenUnlocked fallback={<LockedNotice what={t("your passkeys, recovery key and passphrase settings")} />}>
+          <UnlockedSecurityCards />
+        </WhenUnlocked>
+      ) : (
+        <LoginPasswordCard />
+      )}
     </main>
   );
 }

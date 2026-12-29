@@ -336,7 +336,11 @@ export interface ServerHostOptions {
   db: ModuleDb;
   /** Per-request vault gate - e.g. vault-service's `createRequireVault(sessionCache)`. Must reply itself when locked. */
   requireVault(request: FastifyRequest, reply: FastifyReply): UnlockedRequest | undefined;
-  /** The vault for a session id - e.g. `sessionCache.getVault`. */
+  /**
+   * The vault for a session id, without counting as activity: vault-service's `sessionCache.peekVault`. Jobs, schedules and
+   * the live sockets' heartbeat (every 30 s per open tab) look it up on their own, so `getVault`, which restarts the idle
+   * timeout, would keep the vault from ever locking. Requests restart it through `requireVault`.
+   */
   vaultFor(sessionId: string): VaultHandle | undefined;
   /**
    * Who's calling, needing only a login - e.g. vault-service's

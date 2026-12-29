@@ -63,7 +63,7 @@ export interface IamAccounts {
    * granted there, so the IdP stays where roles live.
    */
   setIdpRoles?(userId: number, roles: readonly string[]): Promise<{ ok: true } | { error: "no-idp" } | { error: "idp"; message: string }>;
-  /** A machine account with no password and no vault (vault-service's `accounts.create({ service: true })`). */
+  /** A machine account with no password and no vault (vault-service's `accounts.createService`). */
   createService?(input: { email: string; displayName: string }): Promise<{ id: number } | { error: "email-taken" }>;
   /** API tokens for an account (vault-service's `createApiTokenStore`), for `createServiceUser`/`revokeApiToken`. */
   apiTokens?: {

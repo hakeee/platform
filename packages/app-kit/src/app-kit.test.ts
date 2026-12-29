@@ -18,9 +18,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { accountsIdentity, type AccountsIdentity } from "./accounts.js";
+import { accountsIdentity, hasAccounts, type AccountsIdentity } from "./accounts.js";
 import { runCommand, slugOf } from "./commands.js";
 import { accountsConfig, backgroundWork, originsOf } from "./config.js";
+import type { Identity } from "./identity.js";
+import { localIdentity } from "./local.js";
 import { ACCOUNT_TEMPLATES, createMail, mailTransport } from "./mail.js";
 
 const ORIGIN = "https://shop.test";
@@ -38,7 +40,7 @@ const env = {
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const sent: OutgoingEmail[] = [];
-async function open(identity: AccountsIdentity, mailed = false) {
+async function open(identity: Identity, mailed = false) {
   const { sqlite } = identity;
   const iam = createIam({ accounts: identity.accounts, rootEmail: identity.rootEmail });
   const audit = createAudit();
@@ -154,6 +156,26 @@ describe("the server", () => {
   });
 });
 
+describe("open sign-up", () => {
+  it("is off unless the settings or the app say so, and works in production then", async () => {
+    expect(accountsConfig(env).signup).toBe("closed");
+    expect(accountsConfig(env, { signup: "open" }).signup).toBe("open");
+    expect(accountsConfig({ ...env, SIGNUP: "closed" }, { signup: "open" }).signup).toBe("closed");
+    expect(() => accountsConfig({ ...env, SIGNUP: "yes" })).toThrow(/SIGNUP/);
+
+    const people = identity(accountsConfig({ ...env, DATABASE_PATH: join(dir, "open.db"), SIGNUP: "open" }));
+    expect(hasAccounts(people)).toBe(false);
+    vi.stubEnv("NODE_ENV", "production");
+    const { app } = await open(people);
+    const payload = { email: "new@example.com", password: "correct horse battery staple", create: true, name: "New" };
+    const made = await app.inject({ method: "POST", url: "/auth/login", headers: { origin: ORIGIN }, payload });
+    expect(made.statusCode, made.body).toBe(200);
+    expect(hasAccounts(people)).toBe(true);
+    await app.close();
+    vi.unstubAllEnvs();
+  });
+});
+
 describe("the settings", () => {
   it("refuse an unsafe production, and find the web app in development", () => {
     expect(() => accountsConfig({ ...env, MFA_KEY: "" })).toThrow(/MFA_KEY/);
@@ -163,5 +185,34 @@ describe("the settings", () => {
     expect(originsOf({ DEVHOST_URL: "https://shop.dev.test" })).toEqual(["https://shop.dev.test"]);
     expect(backgroundWork({ BACKGROUND_WORK: "off" })).toBe(false);
     expect(mailTransport({})).toBeNull();
+  });
+});
+
+describe("without a login", () => {
+  const local = (file: string) => ({ ...env, NODE_ENV: "development", DATABASE_PATH: join(dir, file) });
+  const start = (e: NodeJS.ProcessEnv) => localIdentity(accountsConfig(e), { name: "Shop", env: e });
+
+  it("lets the one person in as root, the same one next time", async () => {
+    const e = local("local.db");
+    for (let run = 0; run < 2; run++) {
+      const id = start(e);
+      const { app } = await open(id);
+      expect((await app.inject({ url: "/auth/status" })).json()).toMatchObject({ authenticated: true });
+      const orgs = await app.inject({ method: "POST", url: "/m/orgs/rpc/mine", headers: { origin: ORIGIN }, payload: {} });
+      expect(orgs.statusCode, orgs.body).toBe(200);
+      // Another site open in the same browser doesn't get to act as them.
+      expect((await app.inject({ method: "POST", url: "/m/orgs/rpc/mine", headers: { origin: "https://evil.test" }, payload: {} })).statusCode).toBe(403);
+      expect(id.sqlite.prepare("SELECT count(*) AS n FROM user").get()).toEqual({ n: 1 });
+      await app.close();
+      id.sqlite.close();
+    }
+  });
+  it("refuses production, and a database with real accounts", () => {
+    expect(() => localIdentity(accountsConfig(env), { name: "Shop", env })).toThrow("development only");
+    const e = local("real.db");
+    const id = start(e);
+    id.sqlite.prepare("UPDATE user SET email = 'someone@example.com'").run();
+    id.sqlite.close();
+    expect(() => start(e)).toThrow("real accounts");
   });
 });

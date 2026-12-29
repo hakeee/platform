@@ -30,6 +30,9 @@ const noneMode = { placeholderEmail: "local@app.internal", placeholderDisplayNam
 
 export type AccountsIdentity = Identity & { accounts: ReturnType<typeof createAccountStore> };
 
+/** Whether anyone has an account yet. Before that, opening the address to others lets a stranger make the first one, the owner's. */
+export const hasAccounts = ({ sqlite }: Pick<AccountsIdentity, "sqlite">): boolean => !!sqlite.prepare("SELECT 1 FROM user").get();
+
 /** `name`: the app's, as passkeys and authenticator apps show it. */
 export function accountsIdentity(config: AccountsConfig, { name }: { name: string }): AccountsIdentity {
   const sqlite = new Database(config.databasePath);
@@ -79,7 +82,7 @@ export function accountsIdentity(config: AccountsConfig, { name }: { name: strin
     host: {
       requireCaller: createRequireCaller({ db, mode: "single", noneMode }),
       requireVault: createRequireVault(sessionCache),
-      vaultFor: (sessionId) => sessionCache.getVault(sessionId),
+      vaultFor: (sessionId) => sessionCache.peekVault(sessionId),
       vaultEvents: (listener) => sessionCache.onChange(listener),
       activeCallers: () => sessionCache.unlockedSessions(),
       // vault-service's self-service actions, so IAM lists them and policies can deny them.
@@ -98,8 +101,10 @@ export function accountsIdentity(config: AccountsConfig, { name }: { name: strin
           postLoginRedirectUrl: origin,
           webOrigins: config.origins,
           sessionCache,
-          // Only the first account signs itself up; everyone else is invited (Access page).
-          signup: "closed",
+          // Closed: only the first account signs itself up; everyone else is invited (Access page). Open: IAM's `defaultRoles` say
+          // what new accounts may do.
+          signup: config.signup,
+          allowOpenSignup: config.signup === "open",
           bootstrapEmail: config.rootEmail,
           onLogin: (event) => iam.onLogin(event),
           authorize: (caller, action) => iam.authorize(caller, action),

@@ -202,6 +202,10 @@ login and the rest after unlock:
   onward, and the vault unlocks under that same id. Anything served
   through it is readable by whoever holds the cookie, so never return
   vault-encrypted data from it.
+- `sessionCache.getVault(sessionId)` restarts the idle timeout, so use it
+  only for what the person does. `sessionCache.peekVault(sessionId)` gives
+  the same vault without restarting it, for background work: jobs,
+  schedules, socket heartbeats. module-host's `vaultFor` takes `peekVault`.
 - `sessionCache.onChange(listener)` reports `{ sessionId, userId,
   unlocked }` on every unlock, lock, logout and idle timeout. An idle
   timeout is noticed on the next read or sweep, so up to a minute late.
@@ -220,6 +224,9 @@ login and the rest after unlock:
   identities get a 403, unless an invite or (when `linkByEmail` allows) a
   verified email ties them to an existing account. Default `"open"` keeps
   the old behavior.
+- With open signup, `/auth/status` says `signup: "open"`, and `/auth/login`
+  takes `create: true` with a `name` (a sign-up form) or `create: false`
+  (a login form: a mistyped email then makes no account).
 - `bootstrapEmail` (with closed signup): on an empty database only this
   email (any case) can create the first account; OIDC also needs the IdP's
   `email_verified`. A single-mode login can't prove it owns the email, so
