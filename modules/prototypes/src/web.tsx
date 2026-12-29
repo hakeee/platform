@@ -94,7 +94,8 @@ export function createPrototypesWeb(options: PrototypesWebOptions = {}) {
     size?: "sm";
     variant?: "secondary" | "default";
     disabled?: boolean;
-    onSend(choice: { ideas: string[]; lists?: string[] }): void;
+    /** `cloud`: sent from the list of what goes along, to a model off this machine (the request says so). */
+    onSend(choice: { ideas: string[]; lists?: string[]; cloud: boolean }): void;
   }) {
     const t = mod.useT();
     const api = useApi();
@@ -122,7 +123,7 @@ export function createPrototypesWeb(options: PrototypesWebOptions = {}) {
             // known to be local skips the list: one that couldn't be told is treated as off this machine.
             setChecking(true);
             const fresh = await model.refetch().finally(() => setChecking(false));
-            if (fresh.data?.kind === "local") onSend({ ideas: ideas.map((i) => i.key) });
+            if (!fresh.isError && fresh.data?.kind === "local") onSend({ ideas: ideas.map((i) => i.key), cloud: false });
             else setOpen(true);
           }}
         >
@@ -154,7 +155,7 @@ export function createPrototypesWeb(options: PrototypesWebOptions = {}) {
             disabled={disabled || (lists !== undefined && lists.isPending)}
             onClick={() => {
               setOpen(false);
-              onSend({ ideas: ideas.map((i) => i.key).filter((k) => !offIdeas.includes(k)), lists: names.filter((n) => !offLists.includes(n)) });
+              onSend({ ideas: ideas.map((i) => i.key).filter((k) => !offIdeas.includes(k)), lists: names.filter((n) => !offLists.includes(n)), cloud: true });
             }}
           >
             {t("send")}
@@ -290,7 +291,7 @@ export function createPrototypesWeb(options: PrototypesWebOptions = {}) {
           onSend={(c) => {
             // Unticking what I wrote leaves nothing to sketch from.
             if (!c.ideas.length) return;
-            sketch.mutate({ text: text.trim(), language, ...(c.lists ? { lists: c.lists } : {}) });
+            sketch.mutate({ text: text.trim(), language, ...(c.lists ? { lists: c.lists } : {}), ...(c.cloud ? { cloud: true } : {}) });
           }}
         />
         <ErrorLine show={sketch.isError} />
@@ -430,7 +431,7 @@ export function createPrototypesWeb(options: PrototypesWebOptions = {}) {
               onSend={(c) => {
                 if (!c.ideas.length) return;
                 retry.mutate(
-                  { text: p.ideas.join("\n"), language, ...(c.lists ? { lists: c.lists } : {}) },
+                  { text: p.ideas.join("\n"), language, ...(c.lists ? { lists: c.lists } : {}), ...(c.cloud ? { cloud: true } : {}) },
                   { onSuccess: (s) => go(prototypesContract.pages.detail, { id: s.id }) },
                 );
               }}
@@ -479,7 +480,13 @@ export function createPrototypesWeb(options: PrototypesWebOptions = {}) {
               title={t("buildCodeHint")}
               disabled={code.isPending}
               onSend={(c) =>
-                code.mutate({ id: p.id, language, ...(c.lists ? { lists: c.lists } : {}), ...(p.ideas.length && !c.ideas.length ? { ideas: false } : {}) })
+                code.mutate({
+                  id: p.id,
+                  language,
+                  ...(c.lists ? { lists: c.lists } : {}),
+                  ...(p.ideas.length && !c.ideas.length ? { ideas: false } : {}),
+                  ...(c.cloud ? { cloud: true } : {}),
+                })
               }
             />
           )}
@@ -534,7 +541,13 @@ export function createPrototypesWeb(options: PrototypesWebOptions = {}) {
             size="sm"
             disabled={code.isPending}
             onSend={(c) =>
-              code.mutate({ id: p.id, language, ...(c.lists ? { lists: c.lists } : {}), ...(p.ideas.length && !c.ideas.length ? { ideas: false } : {}) })
+              code.mutate({
+                id: p.id,
+                language,
+                ...(c.lists ? { lists: c.lists } : {}),
+                ...(p.ideas.length && !c.ideas.length ? { ideas: false } : {}),
+                ...(c.cloud ? { cloud: true } : {}),
+              })
             }
           />
           {!p.share || p.share.status === "withdrawn" || p.share.status === "declined" ? (
@@ -1373,7 +1386,13 @@ export function createPrototypesWeb(options: PrototypesWebOptions = {}) {
           onSend={(c) => {
             // Unticking the idea leaves only the lists: there's nothing to sketch from then.
             if (text && !c.ideas.length) return;
-            sketch.mutate({ text, ...(ideaIds?.length ? { ideaIds: [...ideaIds] } : {}), language, ...(c.lists ? { lists: c.lists } : {}) });
+            sketch.mutate({
+              text,
+              ...(ideaIds?.length ? { ideaIds: [...ideaIds] } : {}),
+              language,
+              ...(c.lists ? { lists: c.lists } : {}),
+              ...(c.cloud ? { cloud: true } : {}),
+            });
           }}
         />
         <ErrorLine show={sketch.isError} />

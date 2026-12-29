@@ -188,6 +188,8 @@ export const prototypesContract = defineContract({
         language,
         /** Only these of my lists (by name) go along to the model; absent, all. */
         lists: z.array(z.string().max(100)).max(100).optional(),
+        /** I saw what goes along to a model off this machine and said yes. Without it, a cloud model chosen for me isn't used. */
+        cloud: z.boolean().optional(),
       }),
       output: summaryDto,
     },
@@ -200,6 +202,8 @@ export const prototypesContract = defineContract({
         lists: z.array(z.string().max(100)).max(100).optional(),
         /** False: the ideas it came from stay here. */
         ideas: z.boolean().optional(),
+        /** I saw what goes along to a model off this machine and said yes. Without it, a cloud model chosen for me isn't used. */
+        cloud: z.boolean().optional(),
       }),
       output: summaryDto,
     },

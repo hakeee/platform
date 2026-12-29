@@ -113,8 +113,9 @@ function setup(
   const attune = t.host.client(attuneContract);
   const capture = t.host.client(captureContract);
   const work = () => t.host.jobs.runDue({ now: clock });
-  const sketched = async (text = "a climbing log") => {
-    const s = await p.commands.sketch(me, { text });
+  /** `cloud`: what goes along was shown and I said yes (the web part's GoingAlong). */
+  const sketched = async (text = "a climbing log", options: { cloud?: boolean } = {}) => {
+    const s = await p.commands.sketch(me, { text, ...(options.cloud ? { cloud: true } : {}) });
     expect(s.status).toBe("generating");
     await work();
     return p.queries.get(me, { id: s.id });
@@ -350,7 +351,7 @@ describe("prototypes: a model per purpose (modelFor)", () => {
     const asked: string[] = [];
     const t = setup({ modelFor: (_call, purpose, about) => (asked.push(`${purpose}:${about.prototypeId ?? ""}`), claude) });
     expect(await t.p.queries.modelOf(t.me, { purpose: "bundle" })).toEqual({ name: "claude", kind: "cloud", own: false });
-    const draft = await t.sketched("a climbing log");
+    const draft = await t.sketched("a climbing log", { cloud: true });
     expect(cloud.seen).toHaveLength(1);
     expect(t.fake.seen).toHaveLength(0);
     expect(asked).toContain(`bundle:${draft.id}`);
@@ -381,8 +382,8 @@ describe("prototypes: a model per purpose (modelFor)", () => {
     expect(t.fake.seen.some((r) => r.system.includes("find themes"))).toBe(true);
     expect(t.fake.seen.some((r) => r.system.includes("You design small personal features"))).toBe(true);
     expect(calls).toEqual([]); // nothing went to api.example.com: nobody saw what it would send
-    // What I start myself still goes to my own provider, as I asked.
-    await t.p.commands.sketch(t.me, { text: "a climbing log" });
+    // What I start myself still goes to my own provider, as I asked, once I've seen what goes along.
+    await t.p.commands.sketch(t.me, { text: "a climbing log", cloud: true });
     await t.work();
     expect(calls).toHaveLength(1);
   });
@@ -399,6 +400,23 @@ describe("prototypes: a model per purpose (modelFor)", () => {
     expect(t.fake.seen.at(-1)!.prompt).not.toContain("a climbing log\n");
     expect(t.fake.seen.at(-1)!.prompt).not.toContain("Their ideas");
     expect((await t.p.queries.get(t.me, { id: draft.id })).ideas).toEqual(ideas);
+  });
+
+  it("sends nothing to a cloud model I didn't see what goes along for, even when the route changed while it waited", async () => {
+    const cloud = fakeModel();
+    let route: "local" | "cloud" = "local";
+    const t = setup({ modelFor: () => (route === "cloud" ? { ...cloud.model, name: "claude", kind: "cloud" } : undefined) });
+    // Asked while local (no list shown), then the route changes before the job runs.
+    const s = await t.p.commands.sketch(t.me, { text: "a climbing log" });
+    route = "cloud";
+    await t.work();
+    expect(cloud.seen).toEqual([]);
+    expect(await t.p.queries.get(t.me, { id: s.id })).toMatchObject({ status: "failed", error: expect.stringContaining("ask again") });
+    // With the yes the list asks for, it goes.
+    const again = await t.p.commands.sketch(t.me, { text: "a climbing log", cloud: true });
+    await t.work();
+    expect(cloud.seen).toHaveLength(1);
+    expect((await t.p.queries.get(t.me, { id: again.id })).status).toBe("draft");
   });
 
   it("sends only the lists the person ticked", async () => {
@@ -429,18 +447,18 @@ describe("prototypes: bring your own model", () => {
 
     const draft = await sketched(); // a bundle: the app's model
     expect(calls).toEqual([]);
-    await p.commands.buildCode(me, { id: draft.id });
+    await p.commands.buildCode(me, { id: draft.id, cloud: true });
     await work();
     expect(calls[0]).toMatchObject({ url: "https://api.example.com/v1/chat/completions", auth: "Bearer sk-secret" });
     expect(calls[0]!.body).not.toContain("response_format");
     expect((await p.queries.settings(me, {})).usage).toMatchObject({ ownTokens: 1100 });
     const second = await sketched();
-    await p.commands.buildCode(me, { id: second.id });
+    await p.commands.buildCode(me, { id: second.id, cloud: true });
     await work();
     await work();
     expect((await p.queries.settings(me, {})).usage.ownTokens).toBe(2200);
     const third = await sketched();
-    await p.commands.buildCode(me, { id: third.id });
+    await p.commands.buildCode(me, { id: third.id, cloud: true });
     await work();
     expect(await p.queries.get(me, { id: third.id })).toMatchObject({ status: "failed", error: "your own model is over its monthly budget" });
   });

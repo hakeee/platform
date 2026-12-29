@@ -3250,6 +3250,9 @@
               "type": "string",
               "maxLength": 100
             }
+          },
+          "cloud": {
+            "type": "boolean"
           }
         }
       },
@@ -3364,6 +3367,9 @@
             }
           },
           "ideas": {
+            "type": "boolean"
+          },
+          "cloud": {
             "type": "boolean"
           }
         },

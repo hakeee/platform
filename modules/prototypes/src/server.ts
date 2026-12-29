@@ -58,7 +58,16 @@ interface Payload {
   /** The ideas it came from, or what was asked for. */
   ideas: string[];
   /** `lists`: the names of the lists that may go along (the person ticked them); absent, all. `ideas: false`: none of the ideas. */
-  request?: { text?: string; ideaIds?: number[]; language: string; purpose: "bundle" | "code"; lists?: string[]; ideas?: boolean };
+  request?: {
+    text?: string;
+    ideaIds?: number[];
+    language: string;
+    purpose: "bundle" | "code";
+    lists?: string[];
+    ideas?: boolean;
+    /** The person saw what goes along to a model off this machine, and said yes. */
+    cloud?: boolean;
+  };
   error?: string;
 }
 /** What installing made. `created`: lists it made itself (the only ones it may ever remove). */
@@ -308,14 +317,21 @@ export function createPrototypesServer(options: PrototypesOptions = {}) {
         if (!options.model) throw new SketchError("there's no model to sketch with: add your own in the settings");
         return { model: options.model, own: false };
       };
-      /** Runs a model; "down for now" defers a job instead of failing it. */
+      /**
+       * Runs a model; "down for now" defers a job instead of failing it. `approved` is what the person saw when they
+       * asked: a model chosen for them (their own, or the app's choice for them) that sends off this machine needs
+       * their yes to that, given in the request. The choice may have changed since (a job waits while a model is
+       * down, and the route may be changed meanwhile): then nothing is sent, and they're asked to ask again.
+       */
       const withModel = async <T>(
         call: CallContext,
         purpose: ModelPurpose,
         run: (m: PrototypeModel) => Promise<{ value: T; tokens: number }>,
-        about: { prototypeId?: number; auto?: boolean } = {},
+        about: { prototypeId?: number; auto?: boolean; approved?: { cloud: boolean } } = {},
       ) => {
         const { model, own } = modelFor(call, purpose, about);
+        if (about.approved && !about.approved.cloud && model.kind === "cloud" && model !== options.model)
+          throw new SketchError(`it would go to ${model.name}, off this machine, and you didn't see what goes along: ask again`);
         try {
           const { value, tokens } = await run(model);
           addUsage(call, tokens, own);
@@ -381,6 +397,7 @@ export function createPrototypesServer(options: PrototypesOptions = {}) {
           const prompt = codePrompt({ language: request.language, ideas, current: p.bundle, lists });
           ({ value: bundle } = await withModel(call, "code", (m) => generateChecked(m, call, use, bundleDto, { ...prompt, temperature: 0.4 }), {
             prototypeId: row.id,
+            approved: { cloud: request.cloud === true },
           }));
           if (!appOf(bundle)) throw new SketchError("the model wrote no app");
         } else {
@@ -389,6 +406,7 @@ export function createPrototypesServer(options: PrototypesOptions = {}) {
           ({ value: bundle } = await withModel(call, "bundle", (m) => generateChecked(m, call, use, bundleDto, prompt), {
             prototypeId: row.id,
             auto: row.origin === "suggested",
+            approved: { cloud: request.cloud === true },
           }));
         }
         // Lists it may use: any of the person's own. One left unticked may still be in the sketch so far, by id.
@@ -1276,7 +1294,7 @@ export function createPrototypesServer(options: PrototypesOptions = {}) {
           },
         },
         commands: {
-          sketch: async (call, { text, ideaIds = [], language = "en", lists }) => {
+          sketch: async (call, { text, ideaIds = [], language = "en", lists, cloud }) => {
             if (!text && !ideaIds.length) throw new OperationError(400, "say what to sketch");
             const ideas = ideaIds.length ? await ideaTexts(call, ideaIds) : [];
             const row = newRow(call, {
@@ -1285,17 +1303,23 @@ export function createPrototypesServer(options: PrototypesOptions = {}) {
               payload: {
                 bundle: null,
                 ideas: ideas.length ? ideas : text ? [text] : [],
-                request: { ...(text ? { text } : {}), ideaIds, language, purpose: "bundle", ...(lists ? { lists } : {}) },
+                request: { ...(text ? { text } : {}), ideaIds, language, purpose: "bundle", ...(lists ? { lists } : {}), ...(cloud ? { cloud } : {}) },
               },
             });
             await ctx.jobs.enqueue(call, "sketch", { id: row.id });
             await changed(call);
             return summary(row, payloadOf(call, row));
           },
-          buildCode: async (call, { id, language = "en", lists, ideas }) => {
+          buildCode: async (call, { id, language = "en", lists, ideas, cloud }) => {
             const row = rowFor(call, id);
             const p = payloadOf(call, row);
-            const request = { language, purpose: "code" as const, ...(lists ? { lists } : {}), ...(ideas === false ? { ideas: false } : {}) };
+            const request = {
+              language,
+              purpose: "code" as const,
+              ...(lists ? { lists } : {}),
+              ...(ideas === false ? { ideas: false } : {}),
+              ...(cloud ? { cloud } : {}),
+            };
             if (row.status === "draft" || row.status === "failed") {
               db.update(P)
                 .set({ status: "generating", payload: seal(call, { ...p, error: undefined, request } as Payload) })

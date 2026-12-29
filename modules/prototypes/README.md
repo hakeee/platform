@@ -21,3 +21,8 @@ ideas, the lists' names and fields) with a tick box for each before anything is 
 `lists`, and `buildCode` `ideas: false`), and say what else goes along (habits, the sketch so far). The model is asked
 again when the button is pressed, and one that can't be told is treated as off the machine. Ideas left out of a prompt
 stay with the prototype.
+
+Sending from that list puts `cloud: true` in the request (`sketch`, `buildCode`). A cloud model chosen for the person
+(their own provider, or `modelFor`) is used only with it: a request made while the choice was local, whose job then
+waited (a model down) while the route changed, fails with "ask again" instead of sending what nobody saw. The app's own
+`model` is the app's decision and needs no such yes.
