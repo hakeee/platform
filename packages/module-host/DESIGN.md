@@ -649,7 +649,11 @@ Every operation is an **action**: `module:operation` (`notes:list`,
 `@hakeee/module-host/kit` is the hardening every app's API needs, from
 HodyPesTracker's security audits: `hardenApp` (cross-site guard for anything
 but GET/HEAD/OPTIONS from a foreign `Origin`, open prefixes like `/p/` aside;
-nosniff, no referrer, no framing, a deny-all CSP, HSTS on https),
+nosniff, no referrer, no framing, a deny-all CSP, HSTS on https; its onSend
+hook isn't async, and an app's own mustn't be either: Fastify takes a reply as
+sent only once it's written, so an async one, slowed further by @fastify/otel,
+lets a handler that answered without `return reply` answer twice and a hook's
+refusal go on to the route),
 `sessionCookie` (`__Host-session` on https, Lax), `trustProxy` / `webOrigins` /
 `cookieSecure` / `listenHost` from the environment, `requestLogger` (secret
 links masked), `logUserIds`, `closeOnSignals` (PID 1 in a container), and

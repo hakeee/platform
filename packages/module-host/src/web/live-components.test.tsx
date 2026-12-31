@@ -28,6 +28,7 @@ class FakeSocket {
   onmessage: ((e: { data: string }) => void) | null = null;
   onclose: ((e: { code: number }) => void) | null = null;
   closed = false;
+  readyState: number | undefined;
   constructor(readonly url: string) {
     FakeSocket.instances.push(this);
   }
@@ -243,6 +244,18 @@ describe("live updates", () => {
     FakeSocket.instances[0]!.open();
     act(() => root.unmount());
     expect(FakeSocket.instances[0]!.closed).toBe(true);
+  });
+
+  it("closes a socket still connecting once it opens, which the browser doesn't call an error", () => {
+    const { root } = mount(makeHost());
+    const socket = FakeSocket.instances[0]!;
+    socket.readyState = 0;
+    act(() => root.unmount());
+    expect(socket.closed).toBe(false);
+    socket.readyState = 1;
+    socket.open();
+    expect(socket.closed).toBe(true);
+    expect(FakeSocket.instances).toHaveLength(1);
   });
 });
 

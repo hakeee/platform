@@ -87,6 +87,17 @@ export function createLiveClient(config: {
     listeners.get(`${contract.id}.${ref.name}`)?.forEach((l) => l(payload));
   };
 
+  /**
+   * Closing a socket that is still connecting makes the browser print an error ("closed before the connection is
+   * established", in Firefox "can't establish a connection"), and React's development mode mounts everything twice, so
+   * every page load did. Such a socket is closed the moment it opens instead, and nothing it says is listened to.
+   */
+  const close = (ws: WebSocket, reason: string) => {
+    ws.onmessage = null;
+    if (ws.readyState === 0) ws.onopen = () => ws.close(1000, reason);
+    else ws.close(1000, reason);
+  };
+
   const open = () => {
     const Impl = config.WebSocketImpl ?? globalThis.WebSocket;
     if (!Impl || users === 0) return;
@@ -123,7 +134,7 @@ export function createLiveClient(config: {
         if (retryTimer) clearTimeout(retryTimer);
         const ws = socket;
         socket = undefined;
-        ws?.close(1000, "done");
+        if (ws) close(ws, "done");
         everOpened = false;
         vaultUnlocked = undefined;
         failures = 0;
@@ -142,7 +153,7 @@ export function createLiveClient(config: {
       if (retryTimer) clearTimeout(retryTimer);
       const ws = socket;
       socket = undefined;
-      ws?.close(1000, "reconnect");
+      if (ws) close(ws, "reconnect");
       failures = 0;
       vaultUnlocked = undefined;
       // Whatever arrived for the old socket's org is stale: refetch once the new one opens.

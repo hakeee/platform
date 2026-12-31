@@ -105,12 +105,16 @@ export function hardenApp(app: FastifyInstance, options: HardenOptions): void {
     const origin = request.headers.origin;
     if (origin !== undefined && !origins.has(origin)) return reply.code(403).send({ error: "cross-site request refused" });
   });
-  app.addHook("onSend", async (_request, reply) => {
+  // Not async: Fastify takes a reply as sent only once it's written, and every async onSend hook (with @fastify/otel, two
+  // ticks each) puts that off. Meanwhile a handler that answered without `return reply` is answered again, and a hook's
+  // refusal goes on to the route. The app's own onSend hooks have to be the same (`done(null, payload)`).
+  app.addHook("onSend", (_request, reply, payload, done) => {
     reply.header("x-content-type-options", "nosniff");
     reply.header("referrer-policy", "no-referrer");
     reply.header("x-frame-options", "DENY");
     reply.header("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
     if (options.secure) reply.header("strict-transport-security", "max-age=15552000");
+    done(null, payload);
   });
 }
 
