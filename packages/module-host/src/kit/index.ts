@@ -148,6 +148,11 @@ export interface ProductionOptions {
   rootHint?: string;
   /** The app's own checks, added to the list. */
   extra?: (env: Env) => readonly string[];
+  /**
+   * The app leaves two-step login to each person (single mode): `MFA_REQUIRED=off` is then a setting, not a problem. Those who set
+   * a second step up are still asked for it; the others log in with their password alone. Without it, production requires `all`.
+   */
+  mfaOptional?: boolean;
 }
 
 /**
@@ -177,7 +182,10 @@ export function productionProblems(env: Env, options: ProductionOptions = {}): s
     const mfaKey = hexSecret("MFA_KEY");
     if (mfaKey && sessionSecret && mfaKey === sessionSecret)
       problems.push("SESSION_SECRET and MFA_KEY must be different secrets: one leak must not unwrap both");
-    if ((env.MFA_REQUIRED?.trim() || "all") !== "all") problems.push("MFA_REQUIRED must be all: two-step login is required for everyone");
+    const mfaRequired = env.MFA_REQUIRED?.trim() || "all";
+    if (options.mfaOptional) {
+      if (mfaRequired !== "all" && mfaRequired !== "off") problems.push(`MFA_REQUIRED must be all or off, not ${mfaRequired}`);
+    } else if (mfaRequired !== "all") problems.push("MFA_REQUIRED must be all: two-step login is required for everyone");
   } else if (mode === "oidc") {
     for (const name of ["OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_REDIRECT_URL"])
       if (!set(name)) problems.push(`${name} must be set for AUTH_MODE=oidc`);

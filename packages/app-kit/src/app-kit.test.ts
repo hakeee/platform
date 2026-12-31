@@ -176,6 +176,27 @@ describe("open sign-up", () => {
   });
 });
 
+describe("optional two-step login", () => {
+  it("is what the app says, refused in production only where the app requires it", async () => {
+    expect(accountsConfig(env).mfaRequired).toBe(true);
+    expect(accountsConfig(env, { mfa: "optional" }).mfaRequired).toBe(false);
+    expect(accountsConfig({ ...env, MFA_REQUIRED: "all" }, { mfa: "optional" }).mfaRequired).toBe(true);
+    expect(accountsConfig({ ...env, MFA_REQUIRED: "off" }, { mfa: "optional" }).mfaRequired).toBe(false);
+    expect(() => accountsConfig({ ...env, MFA_REQUIRED: "off" })).toThrow(/MFA_REQUIRED must be all/);
+    expect(() => accountsConfig({ ...env, MFA_REQUIRED: "none" }, { mfa: "optional" })).toThrow(/MFA_REQUIRED must be all or off/);
+    expect(accountsConfig({ ...env, NODE_ENV: "development", MFA_REQUIRED: "off" }).mfaRequired).toBe(false);
+
+    const people = identity(accountsConfig({ ...env, DATABASE_PATH: join(dir, "optional.db"), SIGNUP: "open" }, { mfa: "optional" }));
+    vi.stubEnv("NODE_ENV", "production");
+    const { app } = await open(people);
+    const payload = { email: "own@example.com", password: "correct horse battery staple", create: true, name: "Own" };
+    const made = await app.inject({ method: "POST", url: "/auth/login", headers: { origin: ORIGIN }, payload });
+    expect(made.json(), made.body).toEqual({ status: "logged_in" });
+    await app.close();
+    vi.unstubAllEnvs();
+  });
+});
+
 describe("the settings", () => {
   it("refuse an unsafe production, and find the web app in development", () => {
     expect(() => accountsConfig({ ...env, MFA_KEY: "" })).toThrow(/MFA_KEY/);

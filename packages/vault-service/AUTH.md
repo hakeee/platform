@@ -62,8 +62,9 @@ mail delivery for invites/security events, and the WebAuthn RP config.
 - **Around it:** org memberships with divisions and active dates; a DB-backed
   magic-link portal for non-user clients (15-minute one-time link, 7-day session,
   revocable); audit hooks (`onAudit`, `onOperation`, the `audit` module); and
-  `productionProblems()` refusing prod starts with weak settings (mandatory MFA,
-  `linkByEmail` off, HTTPS origins) in `packages/module-host/src/kit`.
+  `productionProblems()` refusing prod starts with weak settings (mandatory MFA
+  unless the app passes `mfaOptional`, `linkByEmail` off, HTTPS origins) in
+  `packages/module-host/src/kit`.
 
 ## How separated is vault-service auth from the rest of the platform?
 

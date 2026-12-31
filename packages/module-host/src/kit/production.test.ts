@@ -38,6 +38,12 @@ describe("productionProblems", () => {
     expect(productionProblems({ ...single, MFA_REQUIRED: "off" })).toHaveLength(1);
   });
 
+  it("lets an app leave two-step login to each person", () => {
+    expect(productionProblems({ ...single, MFA_REQUIRED: "off" }, { mfaOptional: true })).toEqual([]);
+    expect(productionProblems({ ...single, MFA_REQUIRED: "all" }, { mfaOptional: true })).toEqual([]);
+    expect(productionProblems({ ...single, MFA_REQUIRED: "of" }, { mfaOptional: true })).toEqual(["MFA_REQUIRED must be all or off, not of"]);
+  });
+
   it("refuses http origins, insecure cookies and a missing or blanket TRUST_PROXY", () => {
     expect(productionProblems({ ...single, WEB_ORIGIN: "https://a.cz,http://b.cz" })).toEqual(["WEB_ORIGIN must be https only, not http://b.cz"]);
     expect(productionProblems({ ...single, COOKIE_SECURE: "false" })).toHaveLength(1);

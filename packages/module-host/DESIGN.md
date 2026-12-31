@@ -655,7 +655,9 @@ nosniff, no referrer, no framing, a deny-all CSP, HSTS on https),
 links masked), `logUserIds`, `closeOnSignals` (PID 1 in a container), and
 `productionProblems` (returns the list of unsafe production settings —
 call it at boot and abort on a non-empty list; it does not enforce by
-itself, and it checks env names, not constructed config).
+itself, and it checks env names, not constructed config). It requires
+`MFA_REQUIRED=all` unless the app passes `mfaOptional: true`: two-step login
+left to each person, which only the app can decide.
 
 ## Audit trail
 

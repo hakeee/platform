@@ -7,7 +7,9 @@
  *   IAM_ROOT_EMAIL    the root account; made with `create-root`
  *   WEB_ORIGIN        the https address people open; TRUST_PROXY=1 behind one proxy
  *   SIGNUP            closed (default; everyone is invited) or open (anyone who reaches the address makes their own account)
- *   MFA_REQUIRED      all (default) or off (never in production)
+ *   MFA_REQUIRED      all (everyone sets up a second step at login) or off (only those who chose one on their Security page are
+ *                     asked for it). The app's `mfa` is the default: all for "required", off for "optional". In production off
+ *                     only where the app says "optional"
  *   BACKGROUND_WORK   off: this process leaves what runs on a timer (sending email, jobs, reminders) to another one on the same
  *                     database. A pilot release runs beside the normal one that way: two would send everything twice
  *   SMTP_*, MAIL_*    email: `./mail`
@@ -41,16 +43,23 @@ export const ROOT_HINT = "create it with create-root";
 
 export const backgroundWork = (env: NodeJS.ProcessEnv): boolean => env.BACKGROUND_WORK?.trim() !== "off";
 
-/** `webPort`: where the app's web server is in development without devhost. `signup`: the app's own default, when SIGNUP isn't set. */
+/**
+ * `webPort`: where the app's web server is in development without devhost. `signup`: the app's own default, when SIGNUP isn't set.
+ * `mfa`: whether two-step login is for everyone ("required", the default) or each person's choice ("optional", in production too);
+ * MFA_REQUIRED overrides it, though an app that requires it can only be made optional outside production.
+ */
 export function accountsConfig(
   env: NodeJS.ProcessEnv = process.env,
-  { webPort, signup = "closed" }: { webPort?: number; signup?: AccountsConfig["signup"] } = {},
+  { webPort, signup = "closed", mfa = "required" }: { webPort?: number; signup?: AccountsConfig["signup"]; mfa?: "required" | "optional" } = {},
 ): AccountsConfig {
   const asked = env.SIGNUP?.trim() || signup;
   if (asked !== "open" && asked !== "closed") throw new Error(`SIGNUP must be open or closed, not "${asked}"`);
+  const mfaRequired = env.MFA_REQUIRED?.trim() || (mfa === "optional" ? "off" : "all");
+  if (mfaRequired !== "all" && mfaRequired !== "off") throw new Error(`MFA_REQUIRED must be all or off, not "${mfaRequired}"`);
   if (kit.isProduction(env)) {
     kit.mustPassProductionProblems(env, {
       rootHint: ROOT_HINT,
+      mfaOptional: mfa === "optional",
       extra: (e) => [
         ...(e.DATABASE_PATH?.trim() ? [] : ["DATABASE_PATH must be set: where the database is kept"]),
         // The server kit also knows OIDC, which `./accounts` hasn't wired yet.
@@ -70,7 +79,7 @@ export function accountsConfig(
     secure: kit.cookieSecure(env, origins),
     sessionSecret: env.SESSION_SECRET?.trim() || secrets.SESSION_SECRET,
     mfaKey: env.MFA_KEY?.trim() || secrets.MFA_KEY,
-    mfaRequired: (env.MFA_REQUIRED?.trim() || "all") !== "off",
+    mfaRequired: mfaRequired === "all",
     rootEmail: env.IAM_ROOT_EMAIL?.trim() || undefined,
     signup: asked,
     vaultIdleMs: Number(env.VAULT_IDLE_TIMEOUT_SECONDS ?? 1800) * 1000,
