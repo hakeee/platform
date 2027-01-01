@@ -9,12 +9,14 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
     lib: {
-      // `auth` and `access` are ready-made platform screens; they're separate
-      // entries so apps using only the components never load the platform.
+      // `auth` and `access` are ready-made platform screens, `query` what needs
+      // react-query; they're separate entries so apps using only the
+      // components never load the platform or react-query.
       entry: {
         index: resolve(root, "src/index.ts"),
         auth: resolve(root, "src/auth/index.ts"),
         access: resolve(root, "src/access/index.ts"),
+        query: resolve(root, "src/query.ts"),
       },
       formats: ["es"],
       fileName: (_format, name) => `${name}.js`,

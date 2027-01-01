@@ -43,9 +43,7 @@ separate stylesheets.
 
 `Button`, `Input`, `Card` (+ `CardHeader`/`Title`/`Description`/`Content`/
 `Footer`), `Badge`, `Alert` (+ `AlertTitle`/`AlertDescription`; `Problem`, an error box that is only there while it has something to say;
-`LoadProblems`, mounted once above the pages, a warning with Try again while any query on screen failed on the way (network, 5xx,
-408, 429), so missing data doesn't pass for no data (it needs `@tanstack/react-query`); `retryFailedLoads` is the matching
-QueryClient `retry`), `Dialog`
+`LoadProblems` is in `@hakeee/ui/query`, see below), `Dialog`
 (+ `DialogTrigger`/`Content`/`Header`/`Footer`/`Title`/`Description`) -
 chosen because both consumer apps' _existing_ screens already use
 something shaped exactly like these, not from shadcn's full catalog.
@@ -82,10 +80,14 @@ For dashboards over live systems (TopoLab first; Mernel's admin pages fit too):
 
 ## Ready-made platform screens
 
-Two optional entries for apps on the self-hosted platform (vault-service +
-module-host). They need `@hakeee/vault-service-react`, `@hakeee/module-host`
-and `@tanstack/react-query`, which are optional peers: the core entry never
-loads them.
+Optional entries for apps on the self-hosted platform (vault-service +
+module-host). They need `@hakeee/vault-service-react`, `@hakeee/module-host`,
+`@tanstack/react-query` and `@hakeee/i18n`, which are optional peers: the core
+entry never loads them.
+
+- **`@hakeee/ui/query`** (react-query and i18n only): `LoadProblems`, mounted once above the pages, a warning with Try
+  again while any query on screen failed on the way (network, 5xx, 408, 429), so missing data doesn't pass for no data;
+  `retryFailedLoads` is the matching QueryClient `retry`, and `failedToLoad` tells such a failure from a refusal.
 
 - **`@hakeee/ui/auth`**:
   - `PlatformApp` is a whole app frame: the login gate, the shell (module

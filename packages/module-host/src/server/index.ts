@@ -39,7 +39,7 @@ import { ipBucket } from "./ipBucket.js";
 export { checkTables, tablesOf } from "./tables.js";
 export { callerOf } from "../client.js";
 export type { Caller, CallerAuthFacts, CallerSession, Client } from "../client.js";
-export { JOBS_TABLE, MAX_JOB_WAIT_MS, retryDelayMs } from "./jobs.js";
+export { JOBS_TABLE, MAX_JOB_DEFERRALS, MAX_JOB_WAIT_MS, retryDelayMs } from "./jobs.js";
 export { LIVE_CLOSE_VAULT_LOCKED, type LiveMessage, type VaultChange } from "./live.js";
 export { ModuleRemoteError, type RemoteDef } from "./internal.js";
 
