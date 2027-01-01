@@ -1521,7 +1521,10 @@ export function createAuthRoutes(config: AuthRoutesConfig) {
       const provider = providerId !== undefined ? oidcProvider(providerId) : undefined;
       if (!provider) return refuseOidc(request, reply, 400, "failed", "unknown identity provider for this login");
       const oidcClient = await getOidcClient(provider);
-      const currentUrl = new URL(request.url, new URL(provider.redirectUrl).origin);
+      // The registered redirect URL with the query the IdP sent back: behind a proxy that strips a path
+      // prefix (Vite's /api), request.url lacks it, and the token exchange's redirect_uri must match exactly.
+      const currentUrl = new URL(provider.redirectUrl);
+      currentUrl.search = new URL(request.url, currentUrl.origin).search;
 
       let claims: Awaited<ReturnType<typeof handleOidcCallback>>;
       try {

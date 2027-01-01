@@ -873,6 +873,38 @@ describe("mode: oidc - callback resolution", () => {
 
     expect(callbackRes.statusCode).toBe(302);
   });
+
+  it("exchanges the code for the registered redirect URL, also behind a proxy that strips a path prefix", async () => {
+    // Vite serves the API under /api and strips it: the request arrives as /auth/oidc/callback, but the IdP only
+    // accepts the redirect_uri it was given, /api included.
+    ({ app } = buildTestApp("oidc", {
+      oidc: {
+        issuerUrl: "https://idp.example.com",
+        clientId: "test-client",
+        clientSecret: "test-secret",
+        redirectUrl: "https://app.example.com/api/auth/oidc/callback",
+      },
+    }));
+    await app.ready();
+    vi.mocked(handleOidcCallback).mockResolvedValueOnce({
+      issuer: "https://idp.example.com",
+      subject: "sub-3",
+      email: "proxy@example.com",
+      emailVerified: true,
+      isAuthorized: true,
+    });
+    const cookie = await startLogin();
+
+    const callbackRes = await app.inject({
+      method: "GET",
+      url: "/auth/oidc/callback?code=test-code&state=test-state",
+      cookies: { [cookie.name]: cookie.value },
+    });
+
+    expect(callbackRes.statusCode).toBe(302);
+    const { currentUrl } = vi.mocked(handleOidcCallback).mock.lastCall![2];
+    expect(currentUrl.href).toBe("https://app.example.com/api/auth/oidc/callback?code=test-code&state=test-state");
+  });
 });
 
 describe("passkey and recovery-key unlock methods", () => {
